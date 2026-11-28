@@ -14,17 +14,22 @@ const stagingHead = 'c'.repeat(40);
 const stagingCached = 'd'.repeat(40);
 const unrelatedCommit = 'e'.repeat(40);
 const oldPackageSet = 'f'.repeat(40);
-const linuxOutputs = ['/nix/store/test-go-x86_64', '/nix/store/test-go-aarch64'];
+/** @param {string} revision */
+const linuxOutputs = revision => [
+	`/nix/store/${revision}-go-x86_64-linux`,
+	`/nix/store/${revision}-go-aarch64-linux`,
+];
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {{available?: boolean, mismatch?: boolean, checkFails?: boolean, lockFails?: boolean, invalidLock?: boolean, wrongRevision?: boolean, currentMatches?: boolean, missingFamily?: boolean, cachedRevision?: string, packageSetChanged?: boolean}} options
+ * @param {{available?: boolean, mismatch?: boolean, darwinMismatch?: boolean, checkFails?: boolean, lockFails?: boolean, invalidLock?: boolean, wrongRevision?: boolean, currentMatches?: boolean, missingFamily?: boolean, cachedRevision?: string, packageSetChanged?: boolean}} options
  */
 function fixture(
 	t,
 	{
 		available = true,
 		mismatch = false,
+		darwinMismatch = false,
 		checkFails = false,
 		lockFails = false,
 		invalidLock = false,
@@ -62,7 +67,10 @@ function fixture(
 	}
 	/** @type {string[][]} */
 	const calls = [];
-	let evaluatedRevision = '';
+	const cachedOutputs = new Set([
+		linuxOutputs(newRevision)[0],
+		...(cachedRevision ? linuxOutputs(cachedRevision) : []),
+	]);
 	const run = (/** @type {string} */ command, /** @type {string[]} */ args) => {
 		calls.push([command, ...args]);
 		if (command === 'gh') {
@@ -84,13 +92,16 @@ function fixture(
 		}
 		assert.equal(command, 'nix');
 		if (args[0] === 'eval') {
-			evaluatedRevision = args.at(-1)?.match(/github:NixOS\/nixpkgs\/([a-f0-9]{40})/)?.[1] ?? '';
-			assert.ok(evaluatedRevision);
-			return JSON.stringify(mismatch ? [linuxOutputs[0], null] : linuxOutputs);
+			const revision = args.at(-1)?.match(/github:NixOS\/nixpkgs\/([a-f0-9]{40})/)?.[1];
+			assert.ok(revision);
+			const outputs = linuxOutputs(revision);
+			return JSON.stringify({
+				linuxOutputs: mismatch ? [outputs[0], null] : outputs,
+				darwinVersion: darwinMismatch ? '1.99.2' : '1.99.3',
+			});
 		}
 		if (args[0] === 'path-info') {
-			assert.deepEqual(args, ['path-info', '--store', 'https://cache.nixos.org', ...linuxOutputs]);
-			if (evaluatedRevision !== cachedRevision) throw new Error('Go output is not in the binary cache');
+			if (args.slice(3).some(path => !cachedOutputs.has(path))) throw new Error('Go output is not in the binary cache');
 			return '';
 		}
 		if (args[1] === 'lock') {
@@ -108,7 +119,7 @@ function fixture(
 	return { root, run, files, calls };
 }
 
-test('updates the toolchain and compiler pin after checking both Linux outputs', t => {
+test('checks all three compiler versions and looks up only the Linux outputs', t => {
 	const f = fixture(t);
 	assert.equal(updateToolchain('go1.99.3', f), newRevision);
 	assert.match(readFileSync(join(f.root, 'go.mod'), 'utf8'), /go 1\.26\.0\n\ntoolchain go1\.99\.3/);
@@ -118,6 +129,15 @@ test('updates the toolchain and compiler pin after checking both Linux outputs',
 	assert.equal(evals.length, 1);
 	assert.match(evals[0].at(-1) ?? '', /\.go_1_99 or null/);
 	assert.match(evals[0].at(-1) ?? '', /"x86_64-linux" "aarch64-linux"/);
+	assert.ok(evals[0].at(-1)?.includes(`github:NixOS/nixpkgs/${oldPackageSet}").legacyPackages.aarch64-darwin`));
+	assert.ok(evals[0].at(-1)?.includes('darwinPkgs.callPackage (src + "/pkgs/development/compilers/go/1.99.nix")'));
+	assert.deepEqual(f.calls.find(call => call[1] === 'path-info'), [
+		'nix',
+		'path-info',
+		'--store',
+		'https://cache.nixos.org',
+		...linuxOutputs(newRevision),
+	]);
 	const lock = JSON.parse(readFileSync(join(f.root, 'flake.lock'), 'utf8'));
 	assert.equal(lock.nodes['nixpkgs-go'].locked.rev, newRevision);
 	assert.deepEqual(lock.nodes.nixpkgs, JSON.parse(f.files['flake.lock']).nodes.nixpkgs);
@@ -132,13 +152,19 @@ test('finds a cached staging-next ancestor when the newer revisions lack a Linux
 		evals.map(call => call.at(-1)?.match(/github:NixOS\/nixpkgs\/([a-f0-9]{40})/)?.[1]),
 		[newRevision, stagingHead, stagingCached],
 	);
+	const cacheChecks = f.calls.filter(call => call[1] === 'path-info');
+	assert.deepEqual(
+		cacheChecks.map(call => call.slice(4)),
+		[newRevision, stagingHead, stagingCached].map(linuxOutputs),
+	);
 });
 
 for (
 	const [name, options]
-		of /** @type {[string, {available?: boolean, mismatch?: boolean, cachedRevision?: string}][]} */ ([
+		of /** @type {[string, {available?: boolean, mismatch?: boolean, darwinMismatch?: boolean, cachedRevision?: string}][]} */ ([
 			['unavailable target', { available: false }],
 			['unavailable Linux compiler attribute or version', { mismatch: true }],
+			['unavailable Darwin compiler version', { darwinMismatch: true }],
 			['uncached Linux compiler', { cachedRevision: '' }],
 		])
 ) {
@@ -146,7 +172,7 @@ for (
 		const f = fixture(t, options);
 		assert.throws(
 			() => updateToolchain('go1.99.3', f),
-			/not available on https:\/\/cache\.nixos\.org for both Linux systems/,
+			/No nixpkgs revision provides go1\.99\.3 on all supported systems/,
 		);
 		for (const [name, before] of Object.entries(f.files)) {
 			assert.equal(readFileSync(join(f.root, name), 'utf8'), before);

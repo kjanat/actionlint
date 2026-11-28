@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 const linuxSystems = ['x86_64-linux', 'aarch64-linux'];
 const nixpkgsRepo = 'NixOS/nixpkgs';
 const cacheURL = 'https://cache.nixos.org';
+const gitRevision = /^[a-f0-9]{40}$/;
 const compilerPin =
 	/^(?<prefix>[ \t]*inputs\.nixpkgs-go\s*=\s*\{\s*url\s*=\s*"github:NixOS\/nixpkgs\/)(?<revision>[a-f0-9]{40})(?<suffix>";)/m;
 
@@ -42,11 +43,12 @@ function* compilerCandidates(run) {
  * @param {string} expected
  * @param {string} attribute
  * @param {string} recipe
+ * @param {string} packageSetRevision
  * @param {Run} run
  * @returns {string[] | undefined}
  */
-function compilerOutputs(revision, expected, attribute, recipe, run) {
-	if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid nixpkgs commit ID');
+function compilerOutputs(revision, expected, attribute, recipe, packageSetRevision, run) {
+	if (!gitRevision.test(revision)) throw new Error('Invalid nixpkgs commit ID');
 	// Check the recipe before downloading and evaluating a full nixpkgs snapshot.
 	const response = run('curl', [
 		'--silent',
@@ -64,22 +66,29 @@ function compilerOutputs(revision, expected, attribute, recipe, run) {
 	if (status !== '200') throw new Error(`Could not read the Go recipe at nixpkgs ${revision} (HTTP ${status})`);
 	if (response.slice(0, statusLine).match(/\bversion\s*=\s*"([^"]+)"\s*;/)?.[1] !== expected) return;
 
-	// Import the same snapshot with the same system as goFor does on Linux.
-	const outputs = JSON.parse(run('nix', [
+	// Use the compiler snapshot on Linux and the locked package set to evaluate the Darwin recipe.
+	const { linuxOutputs, darwinVersion } = JSON.parse(run('nix', [
 		'eval',
 		'--json',
 		'--expr',
 		`let
   src = (builtins.getFlake "github:${nixpkgsRepo}/${revision}").outPath;
+  darwinPkgs = (builtins.getFlake "github:${nixpkgsRepo}/${packageSetRevision}").legacyPackages.aarch64-darwin;
   output = system:
     let go = (import src { inherit system; }).${attribute} or null;
     in if go != null && go.version == "${expected}" then go.outPath else null;
-in map output [ ${linuxSystems.map(system => `"${system}"`).join(' ')} ]`,
+in {
+  linuxOutputs = map output [ ${linuxSystems.map(system => `"${system}"`).join(' ')} ];
+  darwinVersion = (darwinPkgs.callPackage (src + "/${recipe}") { }).version;
+}`,
 	]));
 	if (
-		outputs.length === linuxSystems.length && outputs.every((/** @type {unknown} */ path) => typeof path === 'string')
+		darwinVersion === expected
+		&& Array.isArray(linuxOutputs)
+		&& linuxOutputs.length === linuxSystems.length
+		&& linuxOutputs.every(path => typeof path === 'string')
 	) {
-		return outputs;
+		return linuxOutputs;
 	}
 }
 
@@ -107,24 +116,30 @@ export function updateToolchain(version, { root = process.cwd(), run, write = wr
 	const read = (/** @type {string} */ name) => readFileSync(resolve(root, name), 'utf8');
 	const originalLock = read('flake.lock');
 	const lock = JSON.parse(originalLock);
+	const packageSetRevision = lock.nodes.nixpkgs.locked.rev;
+	if (!gitRevision.test(packageSetRevision)) throw new Error('Invalid nixpkgs package-set commit ID');
 	const current = read('flake.nix').match(compilerPin)?.groups?.revision;
 	if (!current || current !== lock.nodes['nixpkgs-go']?.locked.rev) {
 		throw new Error('Expected the same nixpkgs-go pin in flake.nix and flake.lock');
 	}
-	let revision = compilerOutputs(current, expected, attribute, recipe, run) ? current : undefined;
+	let revision = compilerOutputs(current, expected, attribute, recipe, packageSetRevision, run) ? current : undefined;
 	if (!revision) {
 		const seen = new Set([current]);
 		for (const candidate of compilerCandidates(run)) {
 			if (seen.has(candidate)) continue;
 			seen.add(candidate);
-			const outputs = compilerOutputs(candidate, expected, attribute, recipe, run);
+			const outputs = compilerOutputs(candidate, expected, attribute, recipe, packageSetRevision, run);
 			if (outputs && availableInCache(outputs, run)) {
 				revision = candidate;
 				break;
 			}
 		}
 	}
-	if (!revision) throw new Error(`${version} is not available on ${cacheURL} for both Linux systems yet`);
+	if (!revision) {
+		throw new Error(
+			`No nixpkgs revision provides ${version} on all supported systems with both Linux builds on ${cacheURL}`,
+		);
+	}
 
 	// Validate every replacement before touching the repository.
 	const replacements = (/** @type {[string, RegExp, string][]} */ ([
