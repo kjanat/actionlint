@@ -396,14 +396,14 @@
 		"descriptor": {
 			"default_level": "info",
 			"name": "unused-suppression",
-			"description": "Report unused inline suppression selectors",
+			"description": "Report unused inline and configured suppressions",
 			"category": "correctness",
 			"subcategory": "suppressions",
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report inline suppression selectors that match no enabled finding.",
-			"help": "Run actionlint fix --apply or the editor quick fix. The fix keeps used selectors and the reason, and deletes a comment when none of its selectors are used.",
+			"explanation": "Report inline selectors and configured ignores that match no enabled finding. A partial check reports an ignore only if it checks every file the ignore can select.",
+			"help": "Correct or remove an unused configured ignore. For inline suppressions, run actionlint fix --apply or use the editor quick fix.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#unused-suppression"
 		},
 		"supports_actions": true,

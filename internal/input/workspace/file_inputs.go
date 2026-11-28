@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/files"
@@ -19,8 +20,29 @@ type File struct {
 
 // FileSelection discovery reads no workflow bytes and validates no repository configuration.
 type FileSelection struct {
-	Files  []File
-	Inputs []string
+	Files                []File
+	Inputs               []string
+	CompleteRepositories []string
+}
+
+// IncludesCompleteRepository reports whether selection discovered the whole repository.
+func (selection FileSelection) IncludesCompleteRepository(root string) bool {
+	return selection.includesCompleteRepository(files.DiskFilesystem{}, root)
+}
+
+func (selection FileSelection) includesCompleteRepository(filesystem files.Filesystem, root string) bool {
+	return root != "" && slices.Contains(selection.CompleteRepositories, fileIdentity(filesystem, root))
+}
+
+func fileIdentity(filesystem files.Filesystem, path string) string {
+	path = absPath(path)
+	if physical, err := filesystem.EvalSymlinks(path); err == nil {
+		path = physical
+	}
+	if filesystem.Platform() == "windows" {
+		path = strings.ToLower(path)
+	}
+	return path
 }
 
 // ExpandHome expands a leading ~/ or ~\ without interpreting shell expressions.
@@ -45,16 +67,6 @@ func FindFiles(ctx context.Context, paths []string, noIgnore bool) (FileSelectio
 
 // FindFilesWithFilesystem runs local Git commands for ignore rules when query is nil.
 func FindFilesWithFilesystem(ctx context.Context, paths []string, noIgnore bool, filesystem files.Filesystem, query discovery.GitQuery) (FileSelection, error) {
-	identity := func(path string) string {
-		path = absPath(path)
-		if physical, err := filesystem.EvalSymlinks(path); err == nil {
-			path = physical
-		}
-		if filesystem.Platform() == "windows" {
-			path = strings.ToLower(path)
-		}
-		return path
-	}
 	var candidates []File
 	explicit := make(map[string]bool)
 	for _, path := range paths {
@@ -82,14 +94,14 @@ func FindFilesWithFilesystem(ctx context.Context, paths []string, noIgnore bool,
 		literal := statErr != nil || !info.IsDir()
 		candidates = append(candidates, File{Path: path, Explicit: literal})
 		if literal {
-			explicit[identity(path)] = true
+			explicit[fileIdentity(filesystem, path)] = true
 		}
 	}
 	listed := &InputFiles{}
 	reader := files.NewFilesystem(ctx, filesystem, listed.Add)
 	seen, directories := make(map[string]bool), make(map[string]bool)
 	options := discovery.Discovery{NoIgnore: noIgnore, Repositories: true, QueryGit: query, SkipDirectory: func(path string) bool {
-		key := identity(path)
+		key := fileIdentity(filesystem, path)
 		if directories[key] {
 			return true
 		}
@@ -97,8 +109,9 @@ func FindFilesWithFilesystem(ctx context.Context, paths []string, noIgnore bool,
 		return false
 	}}
 	var files []File
+	var completeRepositories []string
 	add := func(file File) {
-		key := identity(file.Path)
+		key := fileIdentity(filesystem, file.Path)
 		if seen[key] || !file.Explicit && explicit[key] {
 			return
 		}
@@ -151,6 +164,9 @@ func FindFilesWithFilesystem(ctx context.Context, paths []string, noIgnore bool,
 				listed.Add(file)
 				add(File{Path: file})
 			}
+			if _, err := filesystem.Stat(filepath.Join(path, ".git")); err == nil {
+				completeRepositories = append(completeRepositories, fileIdentity(filesystem, path))
+			}
 			continue
 		}
 		included, err := discovery.DocumentFile(ctx, path, reader, options)
@@ -165,5 +181,5 @@ func FindFilesWithFilesystem(ctx context.Context, paths []string, noIgnore bool,
 	if len(paths) != 0 && len(files) == 0 {
 		return FileSelection{}, errors.New("no workflow or action files were found in the selected paths")
 	}
-	return FileSelection{Files: files, Inputs: listed.List()}, nil
+	return FileSelection{Files: files, Inputs: listed.List(), CompleteRepositories: completeRepositories}, nil
 }

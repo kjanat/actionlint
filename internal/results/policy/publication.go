@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/model/rule"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/facts"
 	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
@@ -18,15 +20,18 @@ import (
 // Batch Sources and References must contain only sources accepted by final
 // capture validation.
 type Batch struct {
-	Processor          Processor
-	Policy             DocumentInputs
-	Project, InputPath string
-	Source             sourcetext.Revision
-	Action             bool
-	Findings           []*finding.Finding
-	Sources            map[string][]byte
-	References         map[string]facts.SourceIndex
-	EntryAliases       []string
+	Processor              Processor
+	Policy                 DocumentInputs
+	Project, InputPath     string
+	Source                 sourcetext.Revision
+	Action                 bool
+	Findings               []*finding.Finding
+	Sources                map[string][]byte
+	References             map[string]facts.SourceIndex
+	EntryAliases           []string
+	ConfiguredIgnoreFiles  ConfiguredIgnoreInventory
+	ConfiguredIgnoreConfig *configuration.Config
+	RulesRun               []rule.Descriptor
 }
 
 // Publication lists each rule named in an inline directive once in
@@ -36,6 +41,7 @@ type Publication struct {
 	Findings           [][]*finding.Finding
 	IncompleteChecks   []report.IncompleteCheck
 	InlineSuppressions []report.InlineSuppression
+	ConfiguredIgnores  []report.ConfiguredIgnoreEvidence
 }
 
 type obligation struct{ domain, identity string }
@@ -48,6 +54,7 @@ func Publish(batches []Batch, incomplete []report.IncompleteCheck) (Publication,
 	files := make([]evaluatedBatch, len(batches))
 	authority := make(map[*finding.Finding]obligation)
 	usage := suppressionUses{}
+	configuredUses := make(map[report.ConfiguredIgnoreLocation]struct{})
 	sourceCopies := sourceCopies{}
 	records := finding.NewCopier()
 	declared := make(map[report.InlineSuppression]struct{})
@@ -99,6 +106,7 @@ func Publish(batches []Batch, incomplete []report.IncompleteCheck) (Publication,
 		p.declaredSuppression = func(path string, position sourcetext.Position, rule string) {
 			declared[report.InlineSuppression{Path: path, Line: position.Line, Rule: rule}] = struct{}{}
 		}
+		p.configuredUses = configuredUses
 		sources := maps.Clone(batch.Sources)
 		if sources == nil {
 			sources = make(map[string][]byte)
@@ -118,9 +126,11 @@ func Publish(batches []Batch, incomplete []report.IncompleteCheck) (Publication,
 		files[i].Policy = p
 		files[i].Findings = findings
 	}
+	incomplete = append(incomplete, configuredInventoryFailures(files)...)
 	usage.discardUnproven(files, incomplete)
 	addUnusedSuppressionFixes(files)
 	result := Publication{Diagnostics: retain(files, authority), Findings: make([][]*finding.Finding, len(files)), IncompleteChecks: incomplete, InlineSuppressions: slices.SortedFunc(maps.Keys(declared), compareInlineSuppressions)}
+	result.ConfiguredIgnores = configuredIgnoreEvidence(files, incomplete, configuredUses)
 	for i, file := range files {
 		result.Findings[i] = file.Findings
 	}

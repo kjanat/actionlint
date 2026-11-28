@@ -12,6 +12,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
 	"actionlint.kjanat.dev/v2/internal/results"
+	"actionlint.kjanat.dev/v2/internal/results/policy"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
@@ -57,9 +58,12 @@ func CheckProjects(ctx context.Context, options checking.Options, input checkreq
 		}
 		sources, err := selection.Resolve(ctx, options.WorkingDir, input)
 		if err != nil {
-			return nil, err
+			return nil, configuredPluginFailure(err, sources)
 		}
 		result, err := CheckWithPlugins(ctx, options, input, sources)
+		if result == nil && err != nil {
+			err = configuredPluginFailure(err, sources)
+		}
 		return result, err
 	}
 	if input.Kind != checkrequest.Files || len(input.Paths) == 0 {
@@ -81,20 +85,37 @@ func CheckProjects(ctx context.Context, options checking.Options, input checkreq
 	var failures []error
 	for _, batch := range batches {
 		if err := ctx.Err(); err != nil {
+			combined.RecordConfiguredIgnores([]report.ConfiguredIgnoreEvidence{report.UnknownConfiguredIgnoreScope{}})
 			return combined, errors.Join(append(failures, err)...)
 		}
 		result, err := check(checkrequest.FromFiles(batch))
 		if err != nil {
 			failures = append(failures, err)
+			if result == nil {
+				if failure, ok := errors.AsType[*report.ConfiguredIgnoreFailure](err); ok {
+					combined.RecordConfiguredIgnores(failure.Evidence)
+				} else {
+					combined.RecordConfiguredIgnores([]report.ConfiguredIgnoreEvidence{report.UnknownConfiguredIgnoreScope{}})
+				}
+			}
 		}
 		if result != nil {
 			merged, mergeErr := report.Merge(*combined, *result)
 			if mergeErr != nil {
-				return combined, errors.Join(append(failures, mergeErr)...)
+				combined.RecordUnmergedConfiguredIgnores(*result)
+				failures = append(failures, mergeErr)
+				continue
 			}
 			*combined = merged
 		}
 	}
 	combined.Inputs = slices.Compact(slices.Sorted(slices.Values(combined.Inputs)))
 	return combined, errors.Join(failures...)
+}
+
+func configuredPluginFailure(err error, sources pluginselection.Sources) error {
+	if _, ok := errors.AsType[*report.ConfiguredIgnoreFailure](err); ok || len(sources.Configurations) == 0 {
+		return err
+	}
+	return &report.ConfiguredIgnoreFailure{Err: err, Evidence: policy.UncheckedConfiguredIgnores(sources.Configurations...)}
 }

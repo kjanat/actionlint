@@ -88,12 +88,16 @@ type analysisRequest struct {
 	LogLevel             LogLevel
 	Processes            *hostprocess.ProcessPool
 	AllowConfigProcesses bool
+
+	configuredIgnoreFiles map[string]policy.ConfiguredIgnoreInventory
 }
 
 type analysisResult struct {
 	report.Analysis
 	files     []analyzedFile
 	completed map[string]int
+
+	configuredIgnoreFiles map[string]policy.ConfiguredIgnoreInventory
 }
 
 type analyzedFile struct {
@@ -502,6 +506,7 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 		return strings.Compare(a.CacheKey, b.CacheKey)
 	})
 	result.RunnerResults = session.runnerReports
+	result.configuredIgnoreFiles = request.configuredIgnoreFiles
 	err = errors.Join(err, result.publishDiagnostics())
 	result.Rules = selection.Templates()
 	for _, file := range result.files {
@@ -669,6 +674,9 @@ func (r *analysisResult) publishDiagnostics() error {
 			batch = *file.publication
 		}
 		batch.Project = projectRoot(file.source.Project)
+		batch.ConfiguredIgnoreFiles = r.configuredIgnoreFiles[batch.Project]
+		batch.ConfiguredIgnoreConfig = file.source.Config
+		batch.RulesRun = file.rules
 		batch.InputPath, batch.Source = file.source.InputPath, file.captured.Revision()
 		_, batch.Action = file.outline.(outline.Action)
 		batch.Findings = file.errors
@@ -678,6 +686,7 @@ func (r *analysisResult) publishDiagnostics() error {
 	r.Diagnostics = published.Diagnostics
 	r.IncompleteChecks = published.IncompleteChecks
 	r.InlineSuppressions = published.InlineSuppressions
+	r.RecordConfiguredIgnores(published.ConfiguredIgnores)
 	completed := r.completedRules()
 	r.CollectedByRule = make([]report.RuleCollection, 0, len(collected))
 	for _, name := range slices.Sorted(maps.Keys(collected)) {

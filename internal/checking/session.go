@@ -328,17 +328,36 @@ func Check(ctx context.Context, options Options, input checkrequest.Request) (re
 	default:
 		return nil, fmt.Errorf("unknown input kind %d", input.Kind)
 	}
-	if err == nil {
+	var failedEvidence []report.ConfiguredIgnoreEvidence
+	if selection != nil {
 		request.Sources = selection.Sources
 		request.WorkingDir = session.WorkingDir()
-		result, err = analyzePrepared(ctx, request)
+		if len(options.SourceOverlays) == 0 && (input.Kind == checkrequest.Files || input.Kind == checkrequest.Repository) {
+			request.configuredIgnoreFiles = configuredIgnoreFiles(ctx, selection.Sources, input, options.NoIgnore)
+		}
+		var analysisErr error
+		if len(selection.Sources) != 0 || err == nil {
+			result, analysisErr = analyzePrepared(ctx, request)
+		}
+		err = errors.Join(err, analysisErr)
+		failed := selection.FailedSourceConfigs
+		if result == nil {
+			for _, source := range selection.Sources {
+				failed = append(failed, source.Config)
+			}
+			failedEvidence = policy.UncheckedConfiguredIgnores(failed...)
+		}
 		if result != nil {
+			result.RecordConfiguredIgnores(policy.UncheckedConfiguredIgnores(failed...))
 			result.Configurations = selection.Configurations
 			result.Inputs = slices.Compact(slices.Sorted(slices.Values(append(result.Inputs, selection.Inputs...))))
 		}
 	}
 	if options.LegacyErrors && err != nil {
 		err = LegacyAnalysisError(err)
+	}
+	if err != nil && result == nil && selection != nil {
+		err = &report.ConfiguredIgnoreFailure{Err: err, Evidence: failedEvidence}
 	}
 	return result, err
 }

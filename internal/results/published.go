@@ -7,8 +7,9 @@ import (
 
 type PublishedDiagnostic struct {
 	Diagnostic
-	Source  DiagnosticSource `json:"-"`
-	Excerpt Excerpt          `json:"-"`
+	Source                 DiagnosticSource `json:"-"`
+	Excerpt                Excerpt          `json:"-"`
+	ConfiguredIgnoreNotice bool             `json:"-"`
 }
 
 type ExcerptKind uint8

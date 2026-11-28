@@ -14,5 +14,6 @@ func appendAnalysis(dst *Analysis, part Analysis) {
 	dst.LintedFiles = append(dst.LintedFiles, part.LintedFiles...)
 	dst.CollectedByRule = append(dst.CollectedByRule, part.CollectedByRule...)
 	dst.InlineSuppressions = append(dst.InlineSuppressions, part.InlineSuppressions...)
+	dst.configuredIgnores = append(dst.configuredIgnores, part.configuredIgnores...)
 	dst.Providers = append(dst.Providers, part.Providers...)
 }

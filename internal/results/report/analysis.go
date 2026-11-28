@@ -33,8 +33,9 @@ type Analysis struct {
 	CollectedByRule []RuleCollection `merge:"append"`
 	// InlineSuppressions lists the rules that inline directives in analyzed
 	// sources name, whether or not a finding matched them.
-	InlineSuppressions []InlineSuppression `merge:"append"`
-	Providers          []ProviderStatus    `merge:"append"`
+	InlineSuppressions []InlineSuppression        `merge:"append"`
+	configuredIgnores  []ConfiguredIgnoreEvidence `merge:"append"`
+	Providers          []ProviderStatus           `merge:"append"`
 }
 
 // LintedFile identifies one entry document by its selected path and the
