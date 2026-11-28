@@ -49,13 +49,15 @@ func (s *editorPluginHost) analyze(ctx context.Context, documents map[string]Doc
 }
 
 func analyzeDocuments(ctx context.Context, options checking.Options, documents map[string]Document) (Analysis, error) {
-	return analyzeEditorDocuments(ctx, options, documents, func(ctx context.Context, options checking.Options, sources []workspace.InputFile) (*report.Analysis, error) {
-		paths := make([]string, 0, len(sources))
-		for _, source := range sources {
-			paths = append(paths, source.Path)
-		}
-		return checking.Check(ctx, options, checkrequest.Request{Kind: checkrequest.Files, Paths: paths})
-	})
+	return analyzeEditorDocuments(ctx, options, documents, checkEditorDocuments)
+}
+
+func checkEditorDocuments(ctx context.Context, options checking.Options, sources []workspace.InputFile) (*report.Analysis, error) {
+	paths := make([]string, 0, len(sources))
+	for _, source := range sources {
+		paths = append(paths, source.Path)
+	}
+	return checking.Check(ctx, options, checkrequest.Request{Kind: checkrequest.Files, Paths: paths})
 }
 
 // AnalyzeEditorDocuments does no filesystem discovery, and open buffers override ReadFile.

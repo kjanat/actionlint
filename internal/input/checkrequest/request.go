@@ -33,6 +33,7 @@ type Request struct {
 func FromFiles(selection workspace.FileSelection) Request {
 	selection.Files = slices.Clone(selection.Files)
 	selection.Inputs = slices.Clone(selection.Inputs)
+	selection.CompleteRepositories = slices.Clone(selection.CompleteRepositories)
 	paths := make([]string, 0, len(selection.Files))
 	for _, file := range selection.Files {
 		paths = append(paths, file.Path)

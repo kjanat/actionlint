@@ -1175,9 +1175,9 @@ Use an explicit conditional, or give b a truthy value.
 
 ## unused-suppression
 
-Report inline suppression selectors that match no enabled finding.
+Report inline selectors and configured ignores that match no enabled finding. A partial check reports an ignore only if it checks every file the ignore can select.
 
-Run actionlint fix or the editor quick fix. The fix keeps used selectors and the reason, and deletes a comment when none of its selectors are used.
+Correct or remove an unused configured ignore. For inline suppressions, run actionlint fix or use the editor quick fix.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.unused-suppression`
