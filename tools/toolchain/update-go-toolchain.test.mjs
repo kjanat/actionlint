@@ -10,23 +10,34 @@ import { updateToolchain } from './update-go-toolchain.mjs';
 
 const oldRevision = 'a'.repeat(40);
 const newRevision = 'b'.repeat(40);
+const stagingHead = 'c'.repeat(40);
+const stagingCached = 'd'.repeat(40);
+const unrelatedCommit = 'e'.repeat(40);
+const oldPackageSet = 'f'.repeat(40);
+/** @param {string} revision */
+const linuxOutputs = revision => [
+	`/nix/store/${revision}-go-x86_64-linux`,
+	`/nix/store/${revision}-go-aarch64-linux`,
+];
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {{available?: boolean, mismatch?: boolean, checkFails?: boolean, lockFails?: boolean, invalidLock?: boolean, wrongRevision?: boolean, currentMatches?: boolean, missingFamily?: boolean, missingAttribute?: boolean}} options
+ * @param {{available?: boolean, mismatch?: boolean, darwinMismatch?: boolean, checkFails?: boolean, lockFails?: boolean, invalidLock?: boolean, wrongRevision?: boolean, currentMatches?: boolean, missingFamily?: boolean, cachedRevision?: string, packageSetChanged?: boolean}} options
  */
 function fixture(
 	t,
 	{
 		available = true,
 		mismatch = false,
+		darwinMismatch = false,
 		checkFails = false,
 		lockFails = false,
 		invalidLock = false,
 		wrongRevision = false,
 		currentMatches = false,
 		missingFamily = false,
-		missingAttribute = false,
+		cachedRevision = newRevision,
+		packageSetChanged = false,
 	} = {},
 ) {
 	const root = mkdtempSync(join(tmpdir(), 'actionlint-go-update-'));
@@ -35,8 +46,20 @@ function fixture(
 	const files = {
 		'go.mod': 'module test\n\ngo 1.26.0\n\ntoolchain go1.98.2\n',
 		'distribution/docker/Dockerfile': 'ARG GOLANG_VER=1.98.2\n# Keep other settings\n',
-		'flake.nix': `inputs.nixpkgs.url = "github:NixOS/nixpkgs/${oldRevision}";\n# Keep other settings\n`,
-		'flake.lock': JSON.stringify({ nodes: { nixpkgs: { locked: { rev: oldRevision } } } }),
+		'flake.nix': `{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+  inputs.nixpkgs-go = {
+    url = "github:NixOS/nixpkgs/${oldRevision}";
+    flake = false;
+  };
+}
+`,
+		'flake.lock': JSON.stringify({
+			nodes: {
+				nixpkgs: { locked: { rev: oldPackageSet }, original: { ref: 'nixpkgs-unstable' } },
+				'nixpkgs-go': { locked: { rev: oldRevision }, original: { rev: oldRevision }, flake: false },
+			},
+		}),
 	};
 	for (const [name, content] of Object.entries(files)) {
 		mkdirSync(dirname(join(root, name)), { recursive: true });
@@ -44,12 +67,17 @@ function fixture(
 	}
 	/** @type {string[][]} */
 	const calls = [];
+	const cachedOutputs = new Set([
+		linuxOutputs(newRevision)[0],
+		...(cachedRevision ? linuxOutputs(cachedRevision) : []),
+	]);
 	const run = (/** @type {string} */ command, /** @type {string[]} */ args) => {
 		calls.push([command, ...args]);
 		if (command === 'gh') {
 			assert.equal(args[0], 'api');
-			assert.match(args[1], /^repos\/NixOS\/nixpkgs\/commits\?/);
-			return newRevision;
+			if (args[1] === 'repos/NixOS/nixpkgs/git/ref/heads/nixpkgs-unstable') return newRevision;
+			assert.equal(args[1], 'repos/NixOS/nixpkgs/commits?sha=staging-next&per_page=100');
+			return `${stagingHead}\t${stagingCached}\n${unrelatedCommit}\t${oldRevision}\n${stagingCached}\t${oldRevision}\n${oldRevision}`;
 		}
 		if (command === 'curl') {
 			const url = args.at(-1);
@@ -58,16 +86,30 @@ function fixture(
 				url,
 				/^https:\/\/raw\.githubusercontent\.com\/NixOS\/nixpkgs\/[a-f0-9]{40}\/pkgs\/development\/compilers\/go\/1\.99\.nix$/,
 			);
-			if (missingFamily && url.includes(oldRevision)) throw new Error('HTTP 404: compiler family absent');
-			const matches = available && (currentMatches || url.includes(newRevision));
-			return `version = "${matches ? '1.99.3' : '1.98.2'}";`;
+			if (missingFamily && url.includes(oldRevision)) return 'Not Found\n404';
+			const matches = available && (currentMatches || !url.includes(oldRevision));
+			return `version = "${matches ? '1.99.3' : '1.98.2'}";\n200`;
 		}
 		assert.equal(command, 'nix');
-		if (args[0] === 'eval' && missingAttribute) throw new Error('Nix compiler attribute missing');
-		if (args[0] === 'eval') return mismatch && args[2].includes('aarch64-darwin') ? '1.99.2' : '1.99.3';
+		if (args[0] === 'eval') {
+			const revision = args.at(-1)?.match(/github:NixOS\/nixpkgs\/([a-f0-9]{40})/)?.[1];
+			assert.ok(revision);
+			const outputs = linuxOutputs(revision);
+			return JSON.stringify({
+				linuxOutputs: mismatch ? [outputs[0], null] : outputs,
+				darwinVersion: darwinMismatch ? '1.99.2' : '1.99.3',
+			});
+		}
+		if (args[0] === 'path-info') {
+			if (args.slice(3).some(path => !cachedOutputs.has(path))) throw new Error('Go output is not in the binary cache');
+			return '';
+		}
 		if (args[1] === 'lock') {
-			const lock = { nodes: { nixpkgs: { locked: { rev: currentMatches ? oldRevision : newRevision } } } };
-			if (wrongRevision) lock.nodes.nixpkgs.locked.rev = 'c'.repeat(40);
+			const lock = JSON.parse(files['flake.lock']);
+			const revision = wrongRevision ? unrelatedCommit : currentMatches ? oldRevision : cachedRevision;
+			lock.nodes['nixpkgs-go'].locked.rev = revision;
+			lock.nodes['nixpkgs-go'].original.rev = revision;
+			if (packageSetChanged) lock.nodes.nixpkgs.locked.rev = newRevision;
 			writeFileSync(join(root, 'flake.lock'), invalidLock ? '{partial' : JSON.stringify(lock));
 			if (lockFails) throw new Error('flake lock fetch failed');
 		}
@@ -77,27 +119,61 @@ function fixture(
 	return { root, run, files, calls };
 }
 
-test('updates every toolchain surface after verifying all platform compilers', t => {
+test('checks all three compiler versions and looks up only the Linux outputs', t => {
 	const f = fixture(t);
 	assert.equal(updateToolchain('go1.99.3', f), newRevision);
 	assert.match(readFileSync(join(f.root, 'go.mod'), 'utf8'), /go 1\.26\.0\n\ntoolchain go1\.99\.3/);
 	assert.match(readFileSync(join(f.root, 'distribution/docker/Dockerfile'), 'utf8'), /GOLANG_VER=1\.99\.3/);
 	assert.equal(readFileSync(join(f.root, 'flake.nix'), 'utf8'), f.files['flake.nix'].replace(oldRevision, newRevision));
 	const evals = f.calls.filter(call => call[0] === 'nix' && call[1] === 'eval');
-	assert.equal(evals.length, 3);
-	for (const call of evals) assert.match(call[3], /\.go_1_99\.version$/);
+	assert.equal(evals.length, 1);
+	assert.match(evals[0].at(-1) ?? '', /\.go_1_99 or null/);
+	assert.match(evals[0].at(-1) ?? '', /"x86_64-linux" "aarch64-linux"/);
+	assert.ok(evals[0].at(-1)?.includes(`github:NixOS/nixpkgs/${oldPackageSet}").legacyPackages.aarch64-darwin`));
+	assert.ok(evals[0].at(-1)?.includes('darwinPkgs.callPackage (src + "/pkgs/development/compilers/go/1.99.nix")'));
+	assert.deepEqual(f.calls.find(call => call[1] === 'path-info'), [
+		'nix',
+		'path-info',
+		'--store',
+		'https://cache.nixos.org',
+		...linuxOutputs(newRevision),
+	]);
+	const lock = JSON.parse(readFileSync(join(f.root, 'flake.lock'), 'utf8'));
+	assert.equal(lock.nodes['nixpkgs-go'].locked.rev, newRevision);
+	assert.deepEqual(lock.nodes.nixpkgs, JSON.parse(f.files['flake.lock']).nodes.nixpkgs);
 	assert.deepEqual(f.calls.at(-1), ['nix', 'flake', 'check', '--all-systems', '--no-build', '--no-update-lock-file']);
 });
 
+test('finds a cached staging-next ancestor when the newer revisions lack a Linux output', t => {
+	const f = fixture(t, { cachedRevision: stagingCached });
+	assert.equal(updateToolchain('go1.99.3', f), stagingCached);
+	const evals = f.calls.filter(call => call[0] === 'nix' && call[1] === 'eval');
+	assert.deepEqual(
+		evals.map(call => call.at(-1)?.match(/github:NixOS\/nixpkgs\/([a-f0-9]{40})/)?.[1]),
+		[newRevision, stagingHead, stagingCached],
+	);
+	const cacheChecks = f.calls.filter(call => call[1] === 'path-info');
+	assert.deepEqual(
+		cacheChecks.map(call => call.slice(4)),
+		[newRevision, stagingHead, stagingCached].map(linuxOutputs),
+	);
+});
+
 for (
-	const [name, options, message] of /** @type {[string, {available?: boolean, mismatch?: boolean}, RegExp][]} */ ([
-		['unavailable target', { available: false }, /No nixpkgs compiler provides/],
-		['platform compiler mismatch', { mismatch: true }, /aarch64-darwin provides Go/],
-	])
+	const [name, options]
+		of /** @type {[string, {available?: boolean, mismatch?: boolean, darwinMismatch?: boolean, cachedRevision?: string}][]} */ ([
+			['unavailable target', { available: false }],
+			['unavailable Linux compiler attribute or version', { mismatch: true }],
+			['unavailable Darwin compiler version', { darwinMismatch: true }],
+			['uncached Linux compiler', { cachedRevision: '' }],
+		])
 ) {
 	test(`${name} rejects without modifying files`, t => {
 		const f = fixture(t, options);
-		assert.throws(() => updateToolchain('go1.99.3', f), message);
+		assert.throws(
+			() => updateToolchain('go1.99.3', f),
+			/No nixpkgs revision provides go1\.99\.3 on all supported systems/,
+		);
 		for (const [name, before] of Object.entries(f.files)) {
 			assert.equal(readFileSync(join(f.root, name), 'utf8'), before);
 		}
@@ -105,18 +181,24 @@ for (
 	});
 }
 
-test('keeps a matching pin without querying new commits', t => {
+test('leaves an already synchronized toolchain untouched', t => {
 	const f = fixture(t, { currentMatches: true });
-	assert.equal(updateToolchain('go1.99.3', f), oldRevision);
-	assert.equal(f.calls.some(call => call[2]?.includes('/commits?')), false);
+	for (const name of ['go.mod', 'distribution/docker/Dockerfile']) {
+		f.files[name] = f.files[name].replace('1.98.2', '1.99.3');
+		writeFileSync(join(f.root, name), f.files[name]);
+	}
+	assert.equal(updateToolchain('go1.99.3', { ...f, write: () => assert.fail('wrote synchronized file') }), oldRevision);
+	assert.deepEqual(f.calls.map(call => call.slice(0, 2)), [['curl', '--silent'], ['nix', 'eval']]);
+	for (const [name, before] of Object.entries(f.files)) assert.equal(readFileSync(join(f.root, name), 'utf8'), before);
 });
 
 for (
 	const [name, options, message]
-		of /** @type {[string, {checkFails?: boolean, lockFails?: boolean, invalidLock?: boolean, wrongRevision?: boolean}, RegExp][]} */ ([
+		of /** @type {[string, {checkFails?: boolean, lockFails?: boolean, invalidLock?: boolean, wrongRevision?: boolean, packageSetChanged?: boolean}, RegExp][]} */ ([
 			['lock command failure', { lockFails: true }, /flake lock fetch failed/],
 			['invalid lock JSON', { invalidLock: true }, /JSON|property name/],
 			['unexpected locked revision', { wrongRevision: true }, /Nix locked an unexpected compiler revision/],
+			['modified package set lock', { packageSetChanged: true }, /Nix changed the package-set lock/],
 			['final flake validation failure', { checkFails: true }, /flake validation failed/],
 		])
 ) {
@@ -197,12 +279,6 @@ reportFailure(new AggregateError([
 test('a family absent from the old pin can resolve from a new compiler commit', t => {
 	const f = fixture(t, { missingFamily: true });
 	assert.equal(updateToolchain('go1.99.3', f), newRevision);
-});
-
-test('a missing compiler attribute rejects before modifying files', t => {
-	const f = fixture(t, { missingAttribute: true });
-	assert.throws(() => updateToolchain('go1.99.3', f), /Nix compiler attribute missing/);
-	for (const [name, before] of Object.entries(f.files)) assert.equal(readFileSync(join(f.root, name), 'utf8'), before);
 });
 
 test('invalid target rejects before external commands or file writes', t => {

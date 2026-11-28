@@ -157,7 +157,7 @@ jobs:
           commit-message: "Bump Go toolchain to ${{ steps.version.outputs.version }}"
           title: "Bump Go toolchain to ${{ steps.version.outputs.version }}"
           body: |
-            Updates the preferred Go toolchain, mise, Docker builder, contributor example, and verified Nix compiler pin to `${{ steps.version.outputs.version }}`. The minimum supported Go version remains unchanged.
+            Updates the preferred Go toolchain and Docker builder to `${{ steps.version.outputs.version }}`. The Nix compiler pin provides cached builds for both Linux architectures.
 
             Created by [this Upkeep run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
           labels: |

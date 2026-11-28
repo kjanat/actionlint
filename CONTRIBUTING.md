@@ -114,7 +114,7 @@ FUZZ_FUNC=FuzzParse mise run fuzz
 
 [`Dockerfile`] selects its base images with the `GOLANG_VER` and `ALPINE_VER` build arguments. To move the defaults:
 
-1. For Go, run `node tools/toolchain/update-go-toolchain.mjs go<major>.<minor>.<patch>` with Node, `gh` and Nix available. The script updates `go.mod`, the Docker builder default and the Nix pin together.
+1. For Go, run `node tools/toolchain/update-go-toolchain.mjs go<major>.<minor>.<patch>` with Node, `curl`, `gh` and Nix available. The script updates `go.mod`, the Docker builder default and the `nixpkgs-go` compiler pin together. If the version is still missing from `nixpkgs-unstable`, the script checks recent `staging-next` commits. Run it again once both Linux compiler builds are available on `cache.nixos.org`.
 2. Update the Alpine `ARG` from [alpine] by hand.
 3. Verify with `droast distribution/docker/Dockerfile` and `docker build -f distribution/docker/Dockerfile -t actionlint .`.
 4. Send the upgrade as its own pull request.
