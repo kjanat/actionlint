@@ -2,7 +2,7 @@
   description = "GitHub Actions workflow linter";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-  # Go 1.27.4 as Hydra built it on staging-next, so Linux fetches it from cache.nixos.org.
+  # Pin a Go compiler revision with Linux builds on cache.nixos.org.
   inputs.nixpkgs-go = {
     url = "github:NixOS/nixpkgs/294345d17e2f91dcfaa12cd7025dbd459a2eaea2";
     flake = false;
