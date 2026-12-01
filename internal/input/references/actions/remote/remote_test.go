@@ -214,8 +214,18 @@ func TestDockerfileOnlyEvidenceCannotConflictWithManifest(t *testing.T) {
 			}
 			return value, nil
 		}))
-		if _, err := service.Inspect(t.Context(), "example/action@v1"); err != nil {
+		inspection, err := service.Inspect(t.Context(), "example/action@v1")
+		if err != nil {
 			t.Fatal(err)
+		}
+		if firstDockerfile {
+			definition := inspection.Definition()
+			if !definition.Present() || definition.Using() != "docker" || !definition.AcceptsUndeclaredInput("args") || definition.AcceptsUndeclaredInput("extra") {
+				t.Fatalf("incorrect Dockerfile definition: %+v", definition)
+			}
+			if _, available := inspection.Manifest(); available || inspection.Availability().State() != actions.MetadataUnavailable || inspection.Availability().Reason() != availability.InaccessibleReason {
+				t.Fatalf("incorrect manifest availability: %+v", inspection.Availability())
+			}
 		}
 		if _, err := service.Inspect(t.Context(), "example/action@alias"); err == nil {
 			t.Fatal("one commit identity changed between a manifest and a Dockerfile-only action")

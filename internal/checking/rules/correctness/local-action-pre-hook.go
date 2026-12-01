@@ -4,8 +4,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
+	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
-	"actionlint.kjanat.dev/v2/internal/model/workflows"
 )
 
 var LocalActionPreHookRule = &define.Rule{
@@ -19,14 +19,15 @@ var LocalActionPreHookRule = &define.Rule{
 	Scope:           rule.CompositeConfiguration,
 	Explanation:     "The runner skips the pre-stage of actions invoked with ./, including composite actions with resolved repository pre-steps.",
 	Help:            "Run the initialization explicitly or call the action by repository and ref.",
-	Walker: func(_ define.RuleInputs, base workflowvisit.Base) workflowvisit.Rule {
-		return &localActionPreHook{base}
-	},
+	Checks:          define.Fixed(define.Checks{ActionInvocation: checkLocalActionPreHook}),
 }
 
-type localActionPreHook struct{ workflowvisit.Base }
-
-func (r *localActionPreHook) ReportSkippedLocalPreHook(step workflows.BoundStep) {
-	action, _ := step.Action()
-	r.Errorf(reporting.SourcePosition(action.Uses), "the runner skips the pre-hook of local action %q", action.Uses.Text())
+func checkLocalActionPreHook(call workflowvisit.ActionInvocation) []reporting.StepFinding {
+	if call.ReferenceForm != callreferences.FormWorkspace || !call.HasPreStep {
+		return nil
+	}
+	action, _ := call.Step.Action()
+	var report reporting.Collector
+	report.Errorf(reporting.SourcePosition(action.Uses), "the runner skips the pre-hook of local action %q", action.Uses.Text())
+	return report.Findings
 }

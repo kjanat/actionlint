@@ -120,10 +120,7 @@ func (r *containerAdapter) checkStep(step workflows.BoundStep) error {
 	docker := form == callreferences.FormContainer
 	if !docker && (form == callreferences.FormWorkspace || form == callreferences.FormSelfRepository) {
 		result, _ := r.actions.LookupMetadata(spec)
-		docker = result.Status() == localactions.MetadataDockerfileOnly
-		if meta := result.Metadata(); meta != nil {
-			docker = strings.EqualFold(meta.Runs.Using, "docker")
-		}
+		docker = strings.EqualFold(result.Definition().Using(), "docker")
 	} else if !docker {
 		if err := r.ctx.Err(); err != nil {
 			return err
@@ -171,9 +168,9 @@ func (r *containerAdapter) LeaveInvocation(scope invocation.Context) error {
 
 func (r *containerAdapter) VisitInvocationStep(workflows.BoundStep) error { return nil }
 
-func (r *containerAdapter) VisitOpaqueAction(step workflows.BoundStep) error {
-	if len(r.frames) == 0 {
+func (r *containerAdapter) VisitActionInvocation(call workflowvisit.ActionInvocation) error {
+	if call.Expanded || len(r.frames) == 0 {
 		return nil
 	}
-	return r.checkStep(step)
+	return r.checkStep(call.Step)
 }

@@ -58,10 +58,7 @@ func (analysis *compositeAnalyzer) interrupt(err error) error {
 }
 
 func metadataOutcome(result localactions.MetadataResult) (invocation.Outcome, error) {
-	detail := ""
-	if result.Err() != nil {
-		detail = result.Err().Error()
-	}
+	detail := result.Detail()
 	switch result.Status() {
 	case localactions.MetadataDockerfileOnly:
 		return invocation.Opaque(invocation.ReasonDockerfileOnly, detail)
@@ -102,9 +99,13 @@ func (analysis *compositeAnalyzer) resolveAction(action *definition.ExecAction) 
 		outcome, err := invocation.Unresolved(invocation.ReasonInvalidCall, "action reference has invalid syntax")
 		return nil, "", outcome, err
 	}
-	lookup, _ := analysis.actions.Prepared().LookupMetadata(spec)
+	lookup, _, source, _ := analysis.actions.Prepared().FindMetadataDocument(spec)
 	if lookup.Status() == localactions.MetadataNonLocal && analysis.remoteActions != nil {
-		return analysis.resolveRemoteAction(spec)
+		var err error
+		lookup, err = analysis.resolveRemoteMetadata(spec)
+		if err != nil {
+			return nil, "", invocation.Outcome{}, err
+		}
 	}
 	if errors.Is(lookup.Err(), context.Canceled) || errors.Is(lookup.Err(), context.DeadlineExceeded) {
 		return nil, "", invocation.Outcome{}, lookup.Err()
@@ -112,37 +113,42 @@ func (analysis *compositeAnalyzer) resolveAction(action *definition.ExecAction) 
 	if err := analysis.cancelled(); err != nil {
 		return nil, "", invocation.Outcome{}, err
 	}
-	sourceDocument, hasSource := analysis.actions.SourceDocument(lookup)
-	var snapshot parsing.SourceSnapshot
-	if hasSource {
-		admitted, err := analysis.sourceSnapshots.Admit(sourceDocument.Capture(), sourceDocument.Parsed())
-		if err != nil {
-			return nil, sourceDocument.Address(), invocation.Outcome{}, err
+	address := source.Address()
+	snapshot := lookup.RepositorySnapshot()
+	if snapshot.Present() {
+		if !analysis.sourceSnapshots.HasSnapshot(snapshot) {
+			return nil, "", invocation.Outcome{}, errors.New("remote action source belongs to a different registry")
 		}
-		snapshot = admitted
+		address = snapshot.Reference().Document
+	} else if source.Capture().Valid() {
+		var err error
+		snapshot, err = analysis.sourceSnapshots.Admit(source.Capture(), source.Parsed())
+		if err != nil {
+			return nil, address, invocation.Outcome{}, err
+		}
 	}
 	if lookup.Status() != localactions.MetadataResolved {
 		outcome, err := metadataOutcome(lookup)
-		return nil, sourceDocument.Address(), outcome, err
+		return nil, address, outcome, err
 	}
 	meta := lookup.Metadata()
 	if meta == nil {
-		return nil, sourceDocument.Address(), invocation.Outcome{}, errors.New("resolved action metadata is unavailable")
+		return nil, address, invocation.Outcome{}, errors.New("resolved action metadata is unavailable")
 	}
 	if !snapshot.Present() {
-		return nil, sourceDocument.Address(), invocation.Outcome{}, errors.New("resolved action source document is unavailable")
+		return nil, address, invocation.Outcome{}, errors.New("resolved action source document is unavailable")
 	}
 	actionView, available := snapshot.ActionView()
 	if !available {
-		return nil, sourceDocument.Address(), invocation.Outcome{}, errors.New("resolved action source has no action view")
+		return nil, address, invocation.Outcome{}, errors.New("resolved action source has no action view")
 	}
 	using := actionView.Using()
 	if !strings.EqualFold(using, "composite") {
 		outcome, err := invocation.Opaque(invocation.ReasonNonComposite, using)
-		return meta, sourceDocument.Address(), outcome, err
+		return meta, address, outcome, err
 	}
 	outcome, err := invocation.Expanded(snapshot.Reference())
-	return meta, sourceDocument.Address(), outcome, err
+	return meta, address, outcome, err
 }
 
 func invalidActionReference(spec string, position sourcetext.Position, hasPosition bool) bool {

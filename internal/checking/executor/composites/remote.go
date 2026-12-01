@@ -11,17 +11,15 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/localactions"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
-	"actionlint.kjanat.dev/v2/internal/model/availability"
-	"actionlint.kjanat.dev/v2/internal/model/calls/invocation"
 	"actionlint.kjanat.dev/v2/internal/model/parsing"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 )
 
 type remoteDocument struct {
 	parsing.SourceSnapshot
-	document         parsing.Document
+	parsed           *parsing.ParsedSource
+	result           localactions.MetadataResult
 	identity         actions.Identity
-	valid            bool
 	metadataChecked  bool
 	metadataFindings []*finding.Finding
 }
@@ -57,7 +55,7 @@ func (analysis *compositeAnalyzer) checkRemoteMetadata(address string, meta *act
 
 var errRemoteMetadataLookupLimit = errors.New("remote action metadata lookup limit exceeded")
 
-func (d remoteDocument) Parsed() *parsing.ParsedSource { return d.document.Parsed }
+func (d remoteDocument) Parsed() *parsing.ParsedSource { return d.parsed }
 
 func (analysis *compositeAnalyzer) reserveRemoteLookup(spec string) (bool, error) {
 	reference, err := actions.ParseReference("github.com", spec)
@@ -99,36 +97,30 @@ func (analysis *compositeAnalyzer) prepareDependencies(snapshot parsing.SourceSn
 	return errors.Join(analysis.prepareSource(snapshot, references), limitErr)
 }
 
-func (analysis *compositeAnalyzer) resolveRemoteAction(spec string) (*actionmeta.Metadata, string, invocation.Outcome, error) {
+func (analysis *compositeAnalyzer) resolveRemoteMetadata(spec string) (localactions.MetadataResult, error) {
 	if _, err := analysis.reserveRemoteLookup(spec); err != nil {
-		return nil, "", invocation.Outcome{}, err
+		return localactions.MetadataResult{}, err
 	}
 	result, err := analysis.remoteActions.Inspect(analysis.ctx, spec)
 	if err != nil {
-		return nil, "", invocation.Outcome{}, err
+		return localactions.MetadataResult{}, err
 	}
 	if result.DockerfileOnly() {
-		outcome, err := invocation.Opaque(invocation.ReasonDockerfileOnly, "")
-		return nil, "", outcome, err
+		return localactions.DockerfileOnlyMetadata(), nil
 	}
 	manifest, available := result.Manifest()
 	if !available {
-		reason := invocation.ReasonNotFetched
-		if result.Availability().Reason() == availability.LookupDisabledReason {
-			reason = invocation.ReasonLookupDisabled
-		}
-		outcome, err := invocation.Unavailable(reason, string(result.Availability().Reason()))
-		return nil, "", outcome, err
+		return localactions.UnavailableRepositoryMetadata(result.Availability().Reason()), nil
 	}
 	if analysis.captures == nil {
-		return nil, "", invocation.Outcome{}, errors.New("remote action analysis requires source captures")
+		return localactions.MetadataResult{}, errors.New("remote action analysis requires source captures")
 	}
 	address := manifest.URL()
 	document, found := analysis.remoteDocuments[address]
 	if !found {
 		captured, err := analysis.captures.CaptureRemote(analysis.ctx, address, []byte(manifest.Content()), sourcetext.YAML)
 		if err != nil {
-			return nil, address, invocation.Outcome{}, err
+			return localactions.MetadataResult{}, err
 		}
 		parsed := parsing.Action(address, captured.Bytes())
 		if analysis.onRemoteDocument != nil {
@@ -136,45 +128,27 @@ func (analysis *compositeAnalyzer) resolveRemoteAction(spec string) (*actionmeta
 		}
 		snapshot, err := analysis.sourceSnapshots.Admit(captured, parsed.Parsed)
 		if err != nil {
-			return nil, address, invocation.Outcome{}, err
+			return localactions.MetadataResult{}, err
 		}
-		document = remoteDocument{SourceSnapshot: snapshot, document: parsed, identity: manifest.Identity(), valid: result.Availability().State() != actions.MetadataInvalid}
+		var metadata localactions.MetadataResult
+		if result.Availability().State() == actions.MetadataInvalid {
+			metadata = localactions.InvalidRepositoryManifest(snapshot, parsed)
+		} else {
+			metadata = localactions.CapturedRepositoryManifest(snapshot, parsed)
+		}
+		document = remoteDocument{SourceSnapshot: snapshot, parsed: parsed.Parsed, result: metadata, identity: manifest.Identity()}
 		analysis.remoteDocuments[address] = document
 	}
-	if !document.valid || !document.document.CanAnalyze() {
-		outcome, err := invocation.Unresolved(invocation.ReasonParseFailed, "remote action manifest is invalid")
-		return nil, address, outcome, err
-	}
-	metadata := document.document.Metadata
-	view, available := document.ActionView()
-	if !available {
-		return nil, address, invocation.Outcome{}, errors.New("remote action source has no action view")
-	}
-	if !strings.EqualFold(view.Using(), "composite") {
-		outcome, err := invocation.Opaque(invocation.ReasonNonComposite, view.Using())
-		return metadata, address, outcome, err
-	}
-	outcome, err := invocation.Expanded(document.Reference())
-	return metadata, address, outcome, err
+	return document.result, nil
 }
 
 func (analysis *compositeAnalyzer) repositorySource(identity actions.Identity) func(string) localactions.MetadataResult {
 	return func(local string) localactions.MetadataResult {
 		spec := identity.Repository() + "/" + strings.TrimPrefix(local, "./") + "@" + identity.Commit()
-		_, address, outcome, err := analysis.resolveRemoteAction(spec)
+		result, err := analysis.resolveRemoteMetadata(spec)
 		if err != nil {
 			return localactions.MetadataReadFailure(err)
 		}
-		if outcome.Reason() == invocation.ReasonDockerfileOnly {
-			return localactions.DockerfileOnlyMetadata()
-		}
-		if outcome.Kind() == invocation.OutcomeUnavailable {
-			return localactions.UnfetchedMetadata()
-		}
-		document := analysis.remoteDocuments[address]
-		if outcome.Reason() == invocation.ReasonParseFailed {
-			return localactions.InvalidRepositoryManifest(document.Capture(), document.document)
-		}
-		return localactions.CapturedRepositoryManifest(document.Capture(), document.document)
+		return result
 	}
 }

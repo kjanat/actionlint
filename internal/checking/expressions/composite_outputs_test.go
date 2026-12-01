@@ -13,8 +13,8 @@ import (
 
 type invocationMetadata struct{ metadata *actionmeta.Metadata }
 
-func (m invocationMetadata) FindMetadata(string) (*actionmeta.Metadata, bool, error) {
-	return m.metadata, true, nil
+func (m invocationMetadata) FindDefinition(string) (actionmeta.Definition, error) {
+	return actionmeta.NewDefinition(m.metadata), nil
 }
 
 func TestRepeatedCompositeInvocationsResolveOutputsPerInvocation(t *testing.T) {

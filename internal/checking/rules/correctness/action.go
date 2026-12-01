@@ -105,10 +105,6 @@ func (rule *ruleAction) VisitStep(n workflows.BoundStep) error {
 		return err
 	}
 	inspection := rule.remote.Inspect(spec)
-	if inspection.DockerfileOnly() {
-		rule.Report(actioncheck.DockerfileOnlyInputs(e, spec)...)
-		return nil
-	}
 	if inspection.Availability().State() == actions.MetadataInvalid {
 		for _, problem := range inspection.Availability().Problems() {
 			code := problem.Code
@@ -151,21 +147,14 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 		}
 		return nil
 	}
-	if result.Status() == localactions.MetadataDockerfileOnly {
-		rule.Report(actioncheck.DockerfileOnlyInputs(action, displaySpec)...)
+	description := fmt.Sprintf("%q", displaySpec)
+	if meta := result.Metadata(); meta != nil {
+		if err := rule.replayMetadataFindings(meta, source, action, displaySpec); err != nil {
+			return err
+		}
+		description = fmt.Sprintf("%q defined at %q", meta.Name, displaySpec)
 	}
-	meta := result.Metadata()
-	if meta == nil {
-		return nil
-	}
-
-	if err := rule.replayMetadataFindings(meta, source, action, displaySpec); err != nil {
-		return err
-	}
-
-	rule.Report(actioncheck.Inputs(meta, action, func(m *actionmeta.Metadata) string {
-		return fmt.Sprintf("%q defined at %q", m.Name, displaySpec)
-	})...)
+	rule.Report(actioncheck.Inputs(result.Definition(), action, description)...)
 	return nil
 }
 

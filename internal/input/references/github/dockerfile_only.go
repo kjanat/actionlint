@@ -3,7 +3,6 @@ package github
 import (
 	"context"
 	"encoding/json"
-	"path"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
@@ -12,7 +11,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
-// Two raw 404s identify a candidate. Only the complete tree of the selected
+// Two raw 404s identify a candidate. Only the complete action directory at the selected
 // commit can prove that neither manifest exists and the Dockerfile is regular.
 func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID) (string, repository.ID, *availability.Unavailability, error) {
 	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "action-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
@@ -22,7 +21,7 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 			return "", expectedID, nil, err
 		}
 		// Two repository identity checks bracket the commit and tree reads.
-		const cost = 4
+		cost := 3 + directoryTreeReads(ref.Directory())
 		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
 			return "", expectedID, missing, err
 		}
@@ -59,59 +58,79 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 	return filename, id, nil, nil
 }
 
+func directoryTreeReads(directory string) uint64 {
+	if directory == "" {
+		return 1
+	}
+	return uint64(strings.Count(directory, "/")) + 2
+}
+
 func (g *GitHub) confirmDockerfileOnly(ctx context.Context, ref actions.Reference, treeSHA string) (string, *availability.Unavailability, error) {
 	unresolved := availability.Inaccessible()
 	if !fullSHA1(treeSHA) {
 		return "", &unresolved, nil
 	}
-	address := repositoryURL(ref) + "/git/trees/" + treeSHA
-	if ref.Directory() != "" {
-		address += "?recursive=1"
-	}
 	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
-		request, err := g.request(ctx, address, false)
+		request, err := g.request(ctx, repositoryURL(ref), false)
 		if err != nil {
 			return "", nil, err
 		}
-		// A confirmed tree still needs a final repository identity check.
-		if missing, err := admitBatch(ctx, session, request, 2); missing != nil || err != nil {
+		// The walk includes the root tree and ends with a repository identity check.
+		if missing, err := admitBatch(ctx, session, request, directoryTreeReads(ref.Directory())+1); missing != nil || err != nil {
 			return "", missing, err
 		}
 	}
-	data, missing, err := g.get(ctx, address, false)
-	if missing != nil || err != nil {
-		return "", missing, err
+	directory := ref.Directory()
+	for {
+		data, missing, err := g.get(ctx, repositoryURL(ref)+"/git/trees/"+treeSHA, false)
+		if missing != nil || err != nil {
+			return "", missing, err
+		}
+		entries := verifiedDirectoryEntries(data, treeSHA)
+		if directory == "" {
+			if _, exists := entries["action.yml"]; exists {
+				return "", &unresolved, nil
+			}
+			if _, exists := entries["action.yaml"]; exists {
+				return "", &unresolved, nil
+			}
+			for _, name := range []string{"Dockerfile", "dockerfile"} {
+				entry := entries[name]
+				if entry.Type == "blob" && (entry.Mode == "100644" || entry.Mode == "100755") {
+					return name, nil, nil
+				}
+			}
+			return "", &unresolved, nil
+		}
+		next, rest, _ := strings.Cut(directory, "/")
+		entry := entries[next]
+		if entry.Type != "tree" || entry.Mode != "040000" || !fullSHA1(entry.SHA) {
+			return "", &unresolved, nil
+		}
+		treeSHA, directory = entry.SHA, rest
 	}
-	if filename := dockerfileOnlyFromTree(data, treeSHA, ref.Directory()); filename != "" {
-		return filename, nil, nil
-	}
-	return "", &unresolved, nil
 }
 
-func dockerfileOnlyFromTree(data []byte, treeSHA, directory string) string {
+type directoryEntry struct{ Path, Mode, Type, SHA string }
+
+func verifiedDirectoryEntries(data []byte, expectedSHA string) map[string]directoryEntry {
 	var tree struct {
 		SHA       string
 		Truncated *bool
-		Tree      []struct{ Path, Mode, Type string }
+		Tree      []directoryEntry
 	}
-	if json.Unmarshal(data, &tree) != nil || tree.SHA != treeSHA || tree.Truncated == nil || *tree.Truncated {
-		return ""
+	if json.Unmarshal(data, &tree) != nil || tree.SHA != expectedSHA || tree.Truncated == nil || *tree.Truncated {
+		return nil
 	}
-	var filename string
+	entries := make(map[string]directoryEntry, len(tree.Tree))
 	for _, entry := range tree.Tree {
-		if entry.Path == path.Join(directory, "action.yml") || entry.Path == path.Join(directory, "action.yaml") {
-			return ""
+		if entry.Path == "" || strings.Contains(entry.Path, "/") {
+			return nil
 		}
-		if entry.Type == "blob" && (entry.Mode == "100644" || entry.Mode == "100755") {
-			switch entry.Path {
-			case path.Join(directory, "Dockerfile"):
-				filename = "Dockerfile"
-			case path.Join(directory, "dockerfile"):
-				if filename == "" {
-					filename = "dockerfile"
-				}
-			}
+		if _, duplicate := entries[entry.Path]; duplicate {
+			return nil
 		}
+		entries[entry.Path] = entry
 	}
-	return filename
+	return entries
 }

@@ -38,8 +38,11 @@ func (r *sourceMutationRule) VisitInvocationStep(step workflows.BoundStep) error
 	return r.VisitStep(step)
 }
 
-func (r *sourceMutationRule) VisitOpaqueAction(step workflows.BoundStep) error {
-	return r.VisitStep(step)
+func (r *sourceMutationRule) VisitActionInvocation(call workflowvisit.ActionInvocation) error {
+	if call.Expanded {
+		return nil
+	}
+	return r.VisitStep(call.Step)
 }
 
 func (r *sourceMutationRule) ForMetadata(*localactions.Resolver) workflowvisit.MetadataParticipant {

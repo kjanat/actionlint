@@ -1,32 +1,39 @@
 package conformance_test
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 )
 
-// ContainerActionHandler selects its main executable and arguments separately:
-// https://github.com/actions/runner/blob/a5af204a857807848fd3e6c2a52da83ede3095d9/src/Runner.Worker/Handlers/ContainerActionHandler.cs#L103-L158
-// ActionManager's NodeJSActionExecutionData and ContainerActionExecutionData
-// each derive HasPre from their own nonempty pre field:
-// https://github.com/actions/runner/blob/a5af204a857807848fd3e6c2a52da83ede3095d9/src/Runner.Worker/ActionManager.cs
 func TestPinnedRunnerActionManifestCommandAndPreStage(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name, runs                               string
-		manifestEntrypoint, manifestArgs, hasPre bool
-	}{
-		{"caller supplies both", "{using: docker, image: 'docker://alpine'}", false, false, false},
-		{"manifest selects executable", "{using: docker, image: 'docker://alpine', entrypoint: /bin/sh}", true, false, false},
-		{"manifest selects zero arguments", "{using: docker, image: 'docker://alpine', args: []}", false, true, false},
-		{"manifest evaluates argument sequence", "{using: docker, image: 'docker://alpine', args: ['${{ inputs.args }}'], pre-entrypoint: init.sh}", false, true, true},
-		{"node pre with condition", "{using: node24, main: main.js, pre: init.js, pre-if: 'false'}", false, false, true},
-		{"node post only", "{using: node24, main: main.js, post: cleanup.js}", false, false, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	data, err := os.ReadFile("testdata/action-invocation/reference.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var capture struct {
+		Revision     string
+		Caller       struct{ Entrypoint, Args string }
+		Observations []struct {
+			Name, Manifest   string
+			HasPre           *bool
+			Entrypoint, Args *string // Node actions never call the container hook.
+		}
+	}
+	if err := json.Unmarshal(data, &capture); err != nil {
+		t.Fatal(err)
+	}
+	if capture.Revision != "a5af204a857807848fd3e6c2a52da83ede3095d9" || len(capture.Observations) != 6 ||
+		capture.Caller.Entrypoint == "" || capture.Caller.Args == "" {
+		t.Fatal("expected six observations and both caller inputs from the pinned runner")
+	}
+	for _, observed := range capture.Observations {
+		t.Run(observed.Name, func(t *testing.T) {
 			t.Parallel()
-			source := []byte("name: fixture\ndescription: fixture\nruns: " + tc.runs + "\n")
+			source := []byte(observed.Manifest)
 			meta, err := actionmeta.ParseActionMetadata("action.yml", source)
 			if err != nil {
 				t.Fatal(err)
@@ -36,16 +43,23 @@ func TestPinnedRunnerActionManifestCommandAndPreStage(t *testing.T) {
 			if !ok {
 				t.Fatalf("inspection: %v", remote.Problems())
 			}
-			for _, d := range []actionmeta.Definition{actionmeta.NewDefinition(meta), definition} {
-				if got := d.ManifestSelectsContainerCommandField("entrypoint"); got != tc.manifestEntrypoint {
-					t.Errorf("manifest selects entrypoint = %v, want %v", got, tc.manifestEntrypoint)
-				}
-				if got := d.ManifestSelectsContainerCommandField("args"); got != tc.manifestArgs {
-					t.Errorf("manifest selects args = %v, want %v", got, tc.manifestArgs)
-				}
+			if observed.HasPre == nil {
+				t.Fatal("runner observation is missing HasPre")
 			}
-			if got := meta.Runs.HasDeclaredPreHook(); got != tc.hasPre {
-				t.Errorf("HasPre = %v, want %v", got, tc.hasPre)
+			if got := meta.Runs.HasDeclaredPreHook(); got != *observed.HasPre {
+				t.Errorf("HasDeclaredPreHook() = %v, runner HasPre = %v", got, *observed.HasPre)
+			}
+			// The driver supplies distinct caller values. The Docker hook sees them
+			// unchanged only when the handler takes that field from the caller.
+			for path, d := range map[string]actionmeta.Definition{"parsed": actionmeta.NewDefinition(meta), "inspected": definition} {
+				wantEntrypoint := observed.Entrypoint != nil && *observed.Entrypoint != capture.Caller.Entrypoint
+				if got := d.ManifestSelectsContainerCommandField("entrypoint"); got != wantEntrypoint {
+					t.Errorf("%s manifest selects entrypoint = %v, want %v", path, got, wantEntrypoint)
+				}
+				wantArgs := observed.Args != nil && *observed.Args != capture.Caller.Args
+				if got := d.ManifestSelectsContainerCommandField("args"); got != wantArgs {
+					t.Errorf("%s manifest selects args = %v, want %v", path, got, wantArgs)
+				}
 			}
 		})
 	}

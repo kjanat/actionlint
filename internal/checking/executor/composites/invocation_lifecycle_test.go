@@ -69,8 +69,11 @@ func (p *invocationLifecycleProbe) VisitInvocationStep(step workflows.BoundStep)
 	return p.stepFailure
 }
 
-func (p *invocationLifecycleProbe) VisitOpaqueAction(step workflows.BoundStep) error {
-	p.emit("opaque", step.Reference())
+func (p *invocationLifecycleProbe) VisitActionInvocation(call workflowvisit.ActionInvocation) error {
+	if call.Expanded {
+		return nil
+	}
+	p.emit("opaque", call.Step.Reference())
 	return p.stepFailure
 }
 

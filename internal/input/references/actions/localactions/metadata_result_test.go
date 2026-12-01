@@ -441,9 +441,17 @@ func TestRepositoryMetadataLookupRecordsOnlyCapturedManifests(t *testing.T) {
 		t.Fatal(err)
 	}
 	parsed := parsing.Action(address, captured.Bytes())
+	registry, err := parsing.NewSourceSnapshots(cache.captures)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := registry.Admit(captured, parsed.Parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
 	repository := map[string]MetadataResult{
 		"./docker": DockerfileOnlyMetadata(),
-		"./nested": InvalidRepositoryManifest(captured, parsed),
+		"./nested": InvalidRepositoryManifest(snapshot, parsed),
 	}
 	resolver.SetRepositorySource(func(spec string) MetadataResult { return repository[spec] })
 
@@ -456,7 +464,7 @@ func TestRepositoryMetadataLookupRecordsOnlyCapturedManifests(t *testing.T) {
 	}
 
 	invalid, _ := resolver.LookupMetadata("$/nested")
-	if invalid.Status() != MetadataParseFailed {
+	if invalid.Status() != MetadataParseFailed || invalid.RepositorySnapshot() != snapshot {
 		t.Fatalf("invalid manifest lookup returned %v", invalid.Status())
 	}
 	document, found := resolver.SourceDocument(invalid)

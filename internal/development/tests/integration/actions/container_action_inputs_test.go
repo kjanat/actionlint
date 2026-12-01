@@ -63,7 +63,7 @@ func TestContainerActionInputContracts(t *testing.T) {
 					fixturefiles.Write(t, root, "container/"+test.file, test.content)
 				}
 				step := "- uses: " + test.spec + "\n  with:\n    args: hello\n    EnTrYpOiNt: sh\n    extra: value"
-				source := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n"
+				source := "on: push\njobs:\n  test:\n    runs-on: windows-latest\n    steps:\n      - uses: actions/checkout@v6\n"
 				expectedSource := ".github/workflows/test.yml"
 				indent := "      "
 				firstLine := 7
@@ -81,9 +81,14 @@ func TestContainerActionInputContracts(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				unknown, required := 0, 0
+				unknown, required, runner := 0, 0, 0
 				for _, d := range result.Diagnostics {
 					switch d.Rule {
+					case "container-runner":
+						runner++
+						if !strings.HasSuffix(filepath.ToSlash(d.Path), expectedSource) || d.Start.Line != firstLine || !strings.Contains(d.Message, test.spec) || !strings.Contains(d.Message, "requires a Linux runner") {
+							t.Fatalf("incorrect runner diagnostic: %+v", d)
+						}
 					case "unknown-input":
 						unknown++
 						if !strings.HasSuffix(filepath.ToSlash(d.Path), expectedSource) || d.Start.Line != firstLine+4 || d.Start.Column != len(indent)+5 || !strings.Contains(d.Message, `input "extra"`) || !strings.Contains(d.Message, `"args"`) || !strings.Contains(d.Message, `"entrypoint"`) || strings.Contains(d.Message, `"token"`) != test.required {
@@ -95,6 +100,9 @@ func TestContainerActionInputContracts(t *testing.T) {
 							t.Fatalf("incorrect required input: %+v", d)
 						}
 					}
+				}
+				if wantRunner := test.unknown || test.spec == "docker://alpine:3"; (runner == 1) != wantRunner || runner > 1 {
+					t.Fatalf("container-runner count = %d: %+v", runner, result.Diagnostics)
 				}
 				if (unknown == 1) != test.unknown || (required == 1) != test.required || unknown > 1 || required > 1 {
 					t.Fatalf("unknown=%d required=%d: %+v", unknown, required, result.Diagnostics)

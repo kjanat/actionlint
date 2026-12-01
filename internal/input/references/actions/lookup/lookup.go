@@ -14,12 +14,12 @@ import (
 
 type Resolver struct {
 	ctx    context.Context
-	local  localactions.ActionMetadataLookup
+	local  localactions.ActionDefinitionLookup
 	remote *remote.ResolvedActions
 }
 
 // New leaves references unresolved for a nil metadata source.
-func New(ctx context.Context, local localactions.ActionMetadataLookup, remote *remote.ResolvedActions) *Resolver {
+func New(ctx context.Context, local localactions.ActionDefinitionLookup, remote *remote.ResolvedActions) *Resolver {
 	return &Resolver{ctx: ctx, local: local, remote: remote}
 }
 
@@ -38,7 +38,7 @@ func (r *Resolver) Lookup(spec string) (actionmeta.Definition, error) {
 	if r.local == nil {
 		return actionmeta.Definition{}, nil
 	}
-	metadata, _, err := r.local.FindMetadata(spec)
+	definition, err := r.local.FindDefinition(spec)
 	if _, unresolved := errors.AsType[localactions.UnresolvedError](err); unresolved {
 		return actionmeta.Definition{}, nil
 	}
@@ -48,5 +48,5 @@ func (r *Resolver) Lookup(spec string) (actionmeta.Definition, error) {
 	if err != nil {
 		return actionmeta.Definition{}, err
 	}
-	return actionmeta.NewDefinition(metadata), nil
+	return definition, nil
 }

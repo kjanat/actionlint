@@ -69,6 +69,11 @@ func (r *PreparedActions) lookup(spec string) preparedAction {
 	return prepared
 }
 
+func (r *PreparedActions) FindDefinition(spec string) (actionmeta.Definition, error) {
+	result, _, _, err := r.FindMetadataDocument(spec)
+	return result.Definition(), err
+}
+
 func (r *PreparedActions) FindMetadata(spec string) (*actionmeta.Metadata, bool, error) {
 	result, cached, _, err := r.FindMetadataDocument(spec)
 	return result.Metadata(), cached, err

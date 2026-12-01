@@ -175,8 +175,11 @@ func (r *sharedCompositeObserver) VisitInvocationStep(step workflows.BoundStep) 
 	*r.steps = append(*r.steps, step)
 	return nil
 }
-func (*sharedCompositeObserver) VisitOpaqueAction(workflows.BoundStep) error { return nil }
-func (*sharedCompositeObserver) LeaveInvocation(invocation.Context) error    { return nil }
+
+func (*sharedCompositeObserver) VisitActionInvocation(workflowvisit.ActionInvocation) error {
+	return nil
+}
+func (*sharedCompositeObserver) LeaveInvocation(invocation.Context) error { return nil }
 
 func TestDefaultRulesAndScriptToolsShareCompositeCapturedAST(t *testing.T) {
 	t.Parallel()

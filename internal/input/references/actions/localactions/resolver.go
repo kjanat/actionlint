@@ -24,8 +24,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/workflows/mappings"
 )
 
-type ActionMetadataLookup interface {
-	FindMetadata(string) (*actionmeta.Metadata, bool, error)
+type ActionDefinitionLookup interface {
+	FindDefinition(string) (actionmeta.Definition, error)
 }
 
 type ActionMetadataDocumentLookup interface {
@@ -93,6 +93,11 @@ func (c *Resolver) sharedDocuments() *resolverDocuments {
 		c.documents = &resolverDocuments{used: make(map[string]SourceDocument)}
 	}
 	return c.documents
+}
+
+func (c *Resolver) FindDefinition(spec string) (actionmeta.Definition, error) {
+	result, _, _, err := c.FindMetadataDocument(spec)
+	return result.Definition(), err
 }
 
 func (c *Resolver) FindMetadata(spec string) (*actionmeta.Metadata, bool, error) {

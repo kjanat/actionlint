@@ -220,9 +220,15 @@ func TestRemoteCompositeCycleAndUnavailableBody(t *testing.T) {
 			}}
 			root := t.TempDir()
 			workflow := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@v1}]}}\n"
-			_, err := Analyze(t.Context(), Options{WorkingDir: root, RemoteActions: provider, Analyzers: []results.AnalyzerRegistration{{Analyzer: checker}}}, []workspace.InputFile{{Path: "ci.yml", Project: workspace.Identity(root), Content: []byte(workflow)}})
+			result, err := Analyze(t.Context(), Options{WorkingDir: root, RemoteActions: provider, Analyzers: []results.AnalyzerRegistration{{Analyzer: checker}}}, []workspace.InputFile{{Path: "ci.yml", Project: workspace.Identity(root), Content: []byte(workflow)}})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.name == "invalid self reference" {
+				address := "https://github.com/example/action/blob/" + strings.Repeat("a", 40) + "/nested/action.yml"
+				if got := string(result.CapturedSources[address].Content); got != manifests["example/action/nested"] {
+					t.Fatalf("captured invalid manifest = %q", got)
+				}
 			}
 			if !checked || requests()["example/action"] != 1 {
 				t.Fatalf("graph checked=%t, requests=%v", checked, requests())
@@ -264,23 +270,28 @@ func TestRemoteCompositeDepthLimit(t *testing.T) {
 
 func TestRemoteCompositeCancellation(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	provider, _ := remoteCompositeProvider(t, map[string]string{
-		"example/outer": "name: outer\ndescription: outer\nruns: {using: composite, steps: [{uses: example/inner@v1}]}\n",
-	})
-	canceling := manifestProvider(func(ctx context.Context, ref actions.Reference) (actions.Manifest, error) {
-		if ref.Repository() == "example/inner" {
-			cancel()
-			return actions.Manifest{}, ctx.Err()
-		}
-		return provider.Lookup(ctx, ref)
-	})
-	root := t.TempDir()
-	workflow := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/outer@v1}]}}\n"
-	_, err := Analyze(ctx, Options{WorkingDir: root, RemoteActions: canceling}, []workspace.InputFile{{Path: "ci.yml", Project: workspace.Identity(root), Content: []byte(workflow)}})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("nested lookup cancellation returned %v", err)
+	for _, spec := range []string{"example/inner@v1", "$/inner"} {
+		t.Run(spec, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			provider, _ := remoteCompositeProvider(t, map[string]string{
+				"example/outer": "name: outer\ndescription: outer\nruns: {using: composite, steps: [{uses: '" + spec + "'}]}\n",
+			})
+			canceling := manifestProvider(func(ctx context.Context, ref actions.Reference) (actions.Manifest, error) {
+				if ref.Repository() == "example/inner" || ref.Directory() == "inner" {
+					cancel()
+					return actions.Manifest{}, ctx.Err()
+				}
+				return provider.Lookup(ctx, ref)
+			})
+			root := t.TempDir()
+			workflow := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/outer@v1}]}}\n"
+			_, err := Analyze(ctx, Options{WorkingDir: root, RemoteActions: canceling}, []workspace.InputFile{{Path: "ci.yml", Project: workspace.Identity(root), Content: []byte(workflow)}})
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("nested lookup cancellation returned %v", err)
+			}
+		})
 	}
 }
 
@@ -397,7 +408,8 @@ func TestRemoteCompositeRepositoryLookupFailures(t *testing.T) {
 		reason invocation.Reason
 		detail string
 	}{
-		{"unfetched manifest", invocation.ReasonNotFetched, ""},
+		{"unfetched manifest", invocation.ReasonNotFetched, string(availability.NotFetchedReason)},
+		{"disabled lookup", invocation.ReasonLookupDisabled, string(availability.LookupDisabledReason)},
 		{"provider returned foreign manifest", invocation.ReasonReadFailed, "foreign manifest identity"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -406,6 +418,14 @@ func TestRemoteCompositeRepositoryLookupFailures(t *testing.T) {
 				"example/action": "name: outer\ndescription: outer\nruns: {using: composite, steps: [{uses: '$/nested'}]}\n",
 			})
 			lookup := manifestProvider(func(ctx context.Context, ref actions.Reference) (actions.Manifest, error) {
+				if ref.Directory() == "nested" {
+					if ref.Repository() != "example/action" || ref.Ref() != strings.Repeat("a", 40) {
+						t.Fatalf("repository action resolved outside its pinned parent: %+v", ref)
+					}
+					if tc.reason == invocation.ReasonLookupDisabled {
+						return actions.UnavailableManifest(availability.LookupDisabled()), nil
+					}
+				}
 				if ref.Directory() == "nested" && tc.reason == invocation.ReasonReadFailed {
 					outer, err := actions.ParseReference(ref.Host(), "example/action@v1")
 					if err != nil {

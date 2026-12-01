@@ -107,7 +107,7 @@ func (s *Service) fetch(ctx context.Context, reference actions.Reference) (Actio
 		if !s.store.ConfirmAbsent(location) {
 			return ActionInspection{}, errors.New("remote action provider changed content for one immutable identity")
 		}
-		return ActionInspection{manifest: manifest, availability: actions.MissingMetadata(availability.Inaccessible())}, nil
+		return ActionInspection{manifest: manifest, definition: actionmeta.DockerfileOnlyDefinition(), availability: actions.MissingMetadata(availability.Inaccessible())}, nil
 	}
 	inspection, unchanged := s.store.Parse(remotecontent.Content{Location: location, Name: manifest.Filename(), Bytes: manifest.Content()})
 	if !unchanged {

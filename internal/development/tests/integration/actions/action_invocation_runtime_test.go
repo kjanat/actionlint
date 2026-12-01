@@ -121,6 +121,46 @@ func TestLocalActionPreHookInvocation(t *testing.T) {
 	}
 }
 
+func TestLocalActionPreHookSourceAndSuppressions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, level, workflowComment, compositeComment, config string
+		wantWorkflow, wantComposite                            int
+	}{
+		{"enabled", "warn", "", "", "", 1, 1},
+		{"ignore workflow call", "warn", " # ignore[local-action-pre-hook]", "", "", 0, 1},
+		{"ignore composite call", "warn", "", " # ignore[local-action-pre-hook]", "", 1, 0},
+		{"ignore composite step by ID", "warn", "", "", "ignores: [{rule: local-action-pre-hook, file: wrapper/action.yml, job: test, step: init}]\n", 1, 0},
+		{"disabled", "off", "", "", "", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, _ := testutil.ExecutableFixture(t, "shellcheck", "ruff")
+			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\nlint: {rules: {preset: none, correctness: {local-action-pre-hook: "+tc.level+"}}}\n"+tc.config)
+			fixturefiles.Write(t, root, "native/action.yml", "name: native\ndescription: native\nruns: {using: node24, main: index.js, pre: start.js}\n")
+			fixturefiles.Write(t, root, "wrapper/action.yml", "name: wrapper\ndescription: wrapper\nruns:\n  using: composite\n  steps:\n    - uses: ./native"+tc.compositeComment+"\n      id: init\n")
+			result := testutil.Composite(t, root, "- uses: ./native"+tc.workflowComment+"\n- uses: ./wrapper", checking.Options{})
+			var workflow, composite int
+			for _, d := range result.Diagnostics {
+				if d.Rule != "local-action-pre-hook" {
+					continue
+				}
+				switch {
+				case strings.HasSuffix(d.Path, ".github/workflows/composite.yml") && d.Start.Line == 10 && d.Start.Column == 15:
+					workflow++
+				case strings.HasSuffix(d.Path, "wrapper/action.yml") && d.Start.Line == 6 && d.Start.Column == 13:
+					composite++
+				default:
+					t.Errorf("unexpected call site %s:%d:%d", d.Path, d.Start.Line, d.Start.Column)
+				}
+			}
+			if workflow != tc.wantWorkflow || composite != tc.wantComposite {
+				t.Fatalf("got workflow=%d composite=%d, want workflow=%d composite=%d: %+v", workflow, composite, tc.wantWorkflow, tc.wantComposite, result.Diagnostics)
+			}
+		})
+	}
+}
+
 func TestDeprecatedRequiredActionInput(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, declaration, with, want string }{

@@ -76,8 +76,11 @@ func (rule *ruleExecutableBit) VisitInvocationStep(step workflows.BoundStep) err
 	return rule.ExecutableChecker.VisitStep(step)
 }
 
-func (rule *ruleExecutableBit) VisitOpaqueAction(step workflows.BoundStep) error {
-	return rule.VisitInvocationStep(step)
+func (rule *ruleExecutableBit) VisitActionInvocation(call workflowvisit.ActionInvocation) error {
+	if call.Expanded {
+		return nil
+	}
+	return rule.VisitInvocationStep(call.Step)
 }
 
 func (rule *ruleExecutableBit) EnterInvocation(scope workflowvisit.Invocation) error {

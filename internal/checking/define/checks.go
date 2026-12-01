@@ -19,6 +19,7 @@ type Checks struct {
 	WorkflowStepsOnly bool
 	Workflow          func(workflows.BoundWorkflow) []reporting.StepFinding
 	Job               func(workflows.BoundJob) []reporting.StepFinding
+	ActionInvocation  func(workflowvisit.ActionInvocation) []reporting.StepFinding
 	Step              func(workflows.BoundStep) []reporting.StepFinding
 }
 
@@ -54,17 +55,20 @@ func (r *invocationChecksVisitor) VisitInvocationStep(step workflows.BoundStep) 
 	return r.VisitStep(step)
 }
 
-func (r *invocationChecksVisitor) VisitOpaqueAction(step workflows.BoundStep) error {
-	if len(r.contexts) == 0 {
+func (r *invocationChecksVisitor) VisitActionInvocation(call workflowvisit.ActionInvocation) error {
+	if r.checks.ActionInvocation != nil {
+		r.collect(r.checks.ActionInvocation(call), call.Step.DeclaringJob())
+	}
+	if call.Expanded || len(r.contexts) == 0 {
 		return nil
 	}
-	return r.VisitStep(step)
+	return r.VisitStep(call.Step)
 }
 
-// NewChecksVisitor invokes only the workflow, job and step checks supplied by
+// NewChecksVisitor invokes the declaration and action invocation checks supplied by
 // the named rule. The rule must be known to rules.
 func NewChecksVisitor(rules configuration.RuleSet, name string, checks Checks) workflowvisit.Rule {
-	if checks.Workflow == nil && checks.Job == nil && checks.Step == nil {
+	if checks.Workflow == nil && checks.Job == nil && checks.Step == nil && checks.ActionInvocation == nil {
 		panic("rule " + name + " supplies no declaration check")
 	}
 	metadata, found := rules.FindRule(name)

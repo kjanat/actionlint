@@ -26,8 +26,11 @@ func (p *frameObserver) VisitInvocationStep(step workflows.BoundStep) error {
 	return p.VisitStep(step)
 }
 
-func (p *frameObserver) VisitOpaqueAction(step workflows.BoundStep) error {
-	return p.VisitStep(step)
+func (p *frameObserver) VisitActionInvocation(call workflowvisit.ActionInvocation) error {
+	if call.Expanded {
+		return nil
+	}
+	return p.VisitStep(call.Step)
 }
 
 func TestCompositeTraversalDoesNotReplaceCallerFrame(t *testing.T) {
@@ -79,7 +82,7 @@ func TestCompositeTraversalDoesNotReplaceCallerFrame(t *testing.T) {
 					visited++
 					return childError
 				}}
-				err := parent.visitActionScripts(workflowStepViews(t, workflow, "test")[0], []workflowvisit.InvocationParticipant{probe}, nil)
+				_, err := parent.visitActionScripts(workflowStepViews(t, workflow, "test")[0], []workflowvisit.InvocationParticipant{probe}, nil)
 				assertCaller()
 				return err
 			})

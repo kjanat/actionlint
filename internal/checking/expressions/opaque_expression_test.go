@@ -39,7 +39,7 @@ func TestOpaqueActionExpressionsUseInvocationFrameWithoutWorkflowDuplicates(t *t
 				if err := rule.EnterInvocation(workflowvisit.Invocation{Context: context, Source: snapshot, Path: path}); err != nil {
 					t.Fatal(err)
 				}
-				if err := rule.VisitOpaqueAction(steps[0]); err != nil {
+				if err := rule.VisitActionInvocation(workflowvisit.ActionInvocation{Step: steps[0]}); err != nil {
 					t.Fatal(err)
 				}
 				if err := rule.LeaveInvocation(context); err != nil {
@@ -49,7 +49,7 @@ func TestOpaqueActionExpressionsUseInvocationFrameWithoutWorkflowDuplicates(t *t
 				if err := rule.VisitStep(steps[0]); err != nil {
 					t.Fatal(err)
 				}
-				if err := rule.VisitOpaqueAction(steps[0]); err != nil {
+				if err := rule.VisitActionInvocation(workflowvisit.ActionInvocation{Step: steps[0]}); err != nil {
 					t.Fatal(err)
 				}
 			}

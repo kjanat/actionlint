@@ -79,15 +79,12 @@ func Standalone(meta *actionmeta.Metadata, files actionmeta.ReferencedFiles) []*
 	return rule.errs
 }
 
-func Inputs(meta *actionmeta.Metadata, exec *definition.ExecAction, describe func(*actionmeta.Metadata) string) []*finding.Finding {
+func Inputs(metadata actionmeta.Definition, exec *definition.ExecAction, description string) []*finding.Finding {
+	if !metadata.Present() {
+		return nil
+	}
 	rule := validator{}
-	rule.checkAction(actionmeta.NewDefinition(meta), exec, describe(meta))
-	return rule.errs
-}
-
-func DockerfileOnlyInputs(exec *definition.ExecAction, spec string) []*finding.Finding {
-	rule := validator{}
-	rule.checkAction(actionmeta.DockerfileOnlyDefinition(), exec, fmt.Sprintf("%q", spec))
+	rule.checkAction(metadata, exec, description)
 	return rule.errs
 }
 

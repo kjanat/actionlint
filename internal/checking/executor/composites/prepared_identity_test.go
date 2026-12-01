@@ -259,8 +259,10 @@ func (rule *standaloneEntryFailure) EnterInvocation(workflowvisit.Invocation) er
 }
 
 func (*standaloneEntryFailure) VisitInvocationStep(workflows.BoundStep) error { return nil }
-func (*standaloneEntryFailure) VisitOpaqueAction(workflows.BoundStep) error   { return nil }
-func (*standaloneEntryFailure) LeaveInvocation(invocation.Context) error      { return nil }
+func (*standaloneEntryFailure) VisitActionInvocation(workflowvisit.ActionInvocation) error {
+	return nil
+}
+func (*standaloneEntryFailure) LeaveInvocation(invocation.Context) error { return nil }
 
 func TestStandaloneInvocationEntryFailureKeepsValidDeployment(t *testing.T) {
 	t.Parallel()
