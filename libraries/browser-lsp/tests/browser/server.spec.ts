@@ -1,6 +1,8 @@
+import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 import { expect, type Page, test } from '@playwright/test';
 
@@ -28,12 +30,18 @@ declare global {
 let server: Server;
 let origin: string;
 const assets = resolve(import.meta.dirname, '../../dist');
+const postgresArchive = process.env.ACTIONLINT_TEST_POSTGRES_OCI;
 const types: Record<string, string> = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html' };
 
 test.beforeAll(async () => {
 	server = createServer((request, response) => {
 		void (async () => {
 			const url = new URL(request.url ?? '/', 'http://localhost');
+			if (url.pathname === '/fixtures/postgres.oci' && postgresArchive) {
+				response.setHeader('Content-Type', 'application/octet-stream');
+				await pipeline(createReadStream(postgresArchive), response);
+				return;
+			}
 			if (url.pathname === '/') {
 				response.setHeader('Content-Type', 'text/html');
 				response.end('<!doctype html><title>Browser language server test</title>');
@@ -485,6 +493,42 @@ jobs:
 		'built',
 		'from-built-image',
 	]);
+});
+
+test('queries PostgreSQL by service name from a job container', async ({ page }) => {
+	test.skip(!postgresArchive, 'Requires a Linux ARM64 postgres:17-alpine OCI layout tar');
+	test.setTimeout(360_000);
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    container: postgres:17-alpine
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: local-test
+          POSTGRES_INITDB_ARGS: --no-sync --locale=C -c shared_buffers=8MB -c max_connections=12
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1"
+          --health-interval 1s --health-retries 300
+    steps:
+      - run: PGPASSWORD=local-test psql -h db -U postgres -Atc 'SELECT 42'
+`,
+	);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		const response = await fetch('/fixtures/postgres.oci');
+		if (!response.ok) throw new Error(`Cannot read PostgreSQL OCI archive (${response.status})`);
+		const images = { 'postgres:17-alpine': new Uint8Array(await response.arrayBuffer()) };
+		return s.client.runJob(s.uri, s.version, 'sql', {}, undefined, images);
+	});
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps[0]?.Stdout).toBe('42\n');
 });
 
 test('resolves and executes a public GitHub JavaScript action', async ({ page }) => {
