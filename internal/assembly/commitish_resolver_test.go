@@ -109,17 +109,37 @@ func TestBundledCommitishResolvesMetadataWithoutExternalExecutable(t *testing.T)
 					t.Fatalf("found=%t requests=%v", found, transport.requests)
 				}
 			case transport.tag:
-				want := []string{
+				const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+				before := []string{
 					"raw.githubusercontent.com/example/action/" + transport.tag + "/action.yml",
 					"raw.githubusercontent.com/example/action/" + transport.tag + "/action.yaml",
+				}
+				rest := []string{
 					"api.github.com/rate_limit",
 					"api.github.com/repos/example/action",
 					"api.github.com/repos/example/action/git/commits/" + transport.tag,
-					"github.com/example/action.git/info/refs?service=git-upload-pack",
-					manifest,
 				}
-				if !found || !slices.Equal(transport.requests, want) || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Availability.State() != actions.MetadataAvailable {
-					t.Fatalf("tag object=%t requests=%v, want %v; coverage=%+v", found, transport.requests, want, result.ActionMetadata)
+				requests := transport.requests
+				if !found || len(requests) < len(before)+2 || !slices.Equal(requests[:len(before)], before) ||
+					requests[len(requests)-1] != manifest || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Availability.State() != actions.MetadataAvailable {
+					t.Fatalf("tag object=%t requests=%v coverage=%+v", found, requests, result.ActionMetadata)
+				}
+				middle := requests[len(before) : len(requests)-1]
+				listed := 0
+				var restRequests []string
+				for _, request := range middle {
+					if request == git {
+						listed++
+					} else {
+						restRequests = append(restRequests, request)
+					}
+				}
+				if listed != 1 || len(restRequests) > len(rest) || !slices.Equal(restRequests, rest[:len(restRequests)]) {
+					t.Fatalf("wanted one listing and an ordered REST prefix, got %v", middle)
+				}
+				selection := result.ActionMetadata[0].Availability.Selection()
+				if selection.Object() != transport.tag || selection.Identity().Commit() != transport.commit || !selection.Route().Object() {
+					t.Fatalf("unexpected tag selection: %+v", selection)
 				}
 			}
 		})

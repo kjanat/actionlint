@@ -572,16 +572,12 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 		}
 	}
 	tagManifest := "raw.githubusercontent.com/example/action/" + tagObject
-	want := []string{
-		tagManifest + "/action.yml",
-		tagManifest + "/action.yaml",
-		"api.github.com/repos/example/action",
-		"api.github.com/repos/example/action/git/commits/" + tagObject,
-		"github.com/example/action.git/info/refs?service=git-upload-pack",
-		"raw.githubusercontent.com/example/action/" + sha + "/action.yml",
-	}
-	if !slices.Equal(hosts.recorded(), want) || resolver.resolutions() != 1 {
-		t.Fatalf("requests=%v resolutions=%d", hosts.recorded(), resolver.resolutions())
+	before := []string{tagManifest + "/action.yml", tagManifest + "/action.yaml"}
+	rest := []string{"api.github.com/repos/example/action", "api.github.com/repos/example/action/git/commits/" + tagObject}
+	after := []string{"raw.githubusercontent.com/example/action/" + sha + "/action.yml"}
+	requests := hosts.recorded()
+	if !matchesPinnedProbeRequests(requests, before, rest, after, true, true) || resolver.resolutions() != 1 {
+		t.Fatalf("requests=%v resolutions=%d", requests, resolver.resolutions())
 	}
 	offline, err := New(Options{Mode: Offline, CacheDir: cache, Transport: hosts})
 	if err != nil {
@@ -593,7 +589,7 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 			t.Fatalf("cached tag object=%v,%v", manifest, err)
 		}
 	}
-	if !slices.Equal(hosts.recorded(), want) || resolver.resolutions() != 1 {
+	if !slices.Equal(hosts.recorded(), requests) || resolver.resolutions() != 1 {
 		t.Fatalf("cached tag object made requests=%v resolutions=%d", hosts.recorded(), resolver.resolutions())
 	}
 	commit, err := offline.Lookup(t.Context(), ref(t, "example/action@"+sha))

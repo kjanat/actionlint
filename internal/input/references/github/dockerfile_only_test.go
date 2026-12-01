@@ -170,21 +170,18 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			options := Options{Mode: Online, Transport: hosts, CacheDir: t.TempDir()}
 			resolver := &listingResolver{}
 			client := newListingClient(t, options, resolver)
-			wantRequests := []string{rawDir + "action.yml", rawDir + "action.yaml", repoURL, commitURL}
-			wantObject := sha
-			switch tc.revision {
-			case "v1":
-				wantRequests = append([]string{gitRefs}, wantRequests...)
-				wantObject = tagObject
-			case tagObject:
-				wantRequests = append([]string{tagRawDir + "action.yml", tagRawDir + "action.yaml", repoURL, repoURL + "/git/commits/" + tagObject, gitRefs}, wantRequests...)
-				wantObject = tagObject
-			}
+			commitRaw := []string{rawDir + "action.yml", rawDir + "action.yaml"}
+			exactProbe := []string{repoURL, commitURL}
+			var directoryRequests []string
 			if !tc.wrongCommit {
-				wantRequests = append(wantRequests, treeURL, subTreeURL)
+				directoryRequests = append(directoryRequests, treeURL, subTreeURL)
 				if !tc.missingDockerfile {
-					wantRequests = append(wantRequests, repoURL)
+					directoryRequests = append(directoryRequests, repoURL)
 				}
+			}
+			wantObject := sha
+			if tc.revision != sha {
+				wantObject = tagObject
 			}
 			ctx := t.Context()
 			if tc.legacyCache {
@@ -192,9 +189,23 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 				ctx, _ = network.WithSession(ctx, network.Options{WarmCache: true})
 			}
 			result, err := client.Lookup(ctx, reference)
+			requests := hosts.recorded()
+			var requestsMatch bool
+			switch tc.revision {
+			case "v1":
+				want := append([]string{gitRefs}, commitRaw...)
+				want = append(want, exactProbe...)
+				requestsMatch = slices.Equal(requests, append(want, directoryRequests...))
+			case tagObject:
+				before := []string{tagRawDir + "action.yml", tagRawDir + "action.yaml"}
+				after := slices.Concat(commitRaw, exactProbe, directoryRequests)
+				requestsMatch = matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL + "/git/commits/" + tagObject}, after, true, true)
+			default:
+				requestsMatch = matchesPinnedProbeRequests(requests, commitRaw, exactProbe, directoryRequests, false, false)
+			}
 			confirmed := !tc.wrongCommit && !tc.changedRepository && !tc.missingDockerfile
-			if err != nil || result.IsDockerfileOnly() != confirmed || result.Available() || !slices.Equal(hosts.recorded(), wantRequests) {
-				t.Fatalf("result=%+v err=%v requests=%v", result, err, hosts.recorded())
+			if err != nil || result.IsDockerfileOnly() != confirmed || result.Available() || !requestsMatch {
+				t.Fatalf("result=%+v err=%v requests=%v", result, err, requests)
 			}
 			if tc.missingDockerfile && result.Reason() != availability.InaccessibleReason {
 				t.Fatalf("missing action reason = %s", result.Reason())
@@ -214,7 +225,7 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 				t.Fatal(err)
 			}
 			cached, err := offline.Lookup(t.Context(), reference)
-			if err != nil || cached.IsDockerfileOnly() != confirmed || !slices.Equal(hosts.recorded(), wantRequests) {
+			if err != nil || cached.IsDockerfileOnly() != confirmed || !slices.Equal(hosts.recorded(), requests) {
 				t.Fatalf("offline result=%+v err=%v requests=%v", cached, err, hosts.recorded())
 			}
 			if confirmed {
@@ -222,7 +233,7 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 					t.Fatalf("cached selection = %+v, want %+v", cached.Selection(), result.Selection())
 				}
 				pinned, err := offline.Lookup(t.Context(), ref(t, "example/action/sub@"+sha))
-				if err != nil || !pinned.IsDockerfileOnly() || pinned.Identity() != result.Identity() || pinned.Selection().Object() != sha || !pinned.Selection().Route().Object() || !slices.Equal(hosts.recorded(), wantRequests) {
+				if err != nil || !pinned.IsDockerfileOnly() || pinned.Identity() != result.Identity() || pinned.Selection().Object() != sha || !pinned.Selection().Route().Object() || !slices.Equal(hosts.recorded(), requests) {
 					t.Fatalf("offline commit lookup = %+v, %v; requests=%v", pinned, err, hosts.recorded())
 				}
 			}
@@ -457,6 +468,8 @@ func TestRawManifestMissesAdmitEntireNestedDirectoryWalk(t *testing.T) {
 			return respond(r, 200, "", fmt.Sprintf(`{"resources":{"core":{"remaining":5,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())), nil
 		case repo:
 			return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
+		case "github.com/example/action.git/info/refs?service=git-upload-pack":
+			return respond(r, http.StatusNotFound, "", ""), nil
 		case commit:
 			return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, sha, strings.Repeat("d", 40))), nil
 		default:
@@ -466,9 +479,10 @@ func TestRawManifestMissesAdmitEntireNestedDirectoryWalk(t *testing.T) {
 	}}
 	client := newListingClient(t, Options{Mode: Online, Transport: hosts}, &listingResolver{})
 	result, err := client.Lookup(ctx, ref(t, "example/action/parent/child@"+sha))
-	want := []string{raw + "action.yml", raw + "action.yaml", rateLimit, repo, commit}
-	if err != nil || result.Reason() != availability.LimitReason || !slices.Equal(hosts.recorded(), want) {
-		t.Fatalf("result=%+v err=%v requests=%v, want %v", result, err, hosts.recorded(), want)
+	before := []string{raw + "action.yml", raw + "action.yaml"}
+	rest := []string{rateLimit, repo, commit}
+	if err != nil || result.Reason() != availability.LimitReason || !matchesPinnedProbeRequests(hosts.recorded(), before, rest, nil, false, false) {
+		t.Fatalf("result=%+v err=%v requests=%v", result, err, hosts.recorded())
 	}
 }
 
@@ -501,20 +515,30 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 			if tc.quota {
 				ctx, _ = accounting.TrackRequests(ctx)
 			}
+			restProbeStarted := make(chan struct{})
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Host + r.URL.RequestURI() {
 				case tagRaw + "action.yml", tagRaw + "action.yaml":
 					return respond(r, 404, rawText, ""), nil
 				case rateLimit:
+					close(restProbeStarted)
 					return respond(r, 200, "", fmt.Sprintf(`{"resources":{"core":{"remaining":1,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())), nil
 				case repo:
 					if tc.repositoryStatus != 0 {
+						close(restProbeStarted)
 						return respond(r, tc.repositoryStatus, "", ""), nil
 					}
 					return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
 				case commit:
+					close(restProbeStarted)
 					return respond(r, tc.rest, "", ""), nil
 				case git:
+					// Observe the REST endpoint under test before letting Git win.
+					select {
+					case <-restProbeStarted:
+					case <-r.Context().Done():
+						return nil, r.Context().Err()
+					}
 					body := actionListing()
 					if tc.want == availability.FailedReason {
 						body = listing(sha)
@@ -529,24 +553,24 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 			}}
 			client := newListingClient(t, Options{Mode: Online, Transport: hosts}, &listingResolver{})
 			result, err := client.Lookup(ctx, ref(t, "example/action/sub@"+tagObject))
-			want := []string{tagRaw + "action.yml", tagRaw + "action.yaml"}
+			before := []string{tagRaw + "action.yml", tagRaw + "action.yaml"}
+			var rest, after []string
 			if tc.quota {
-				want = append(want, rateLimit)
+				rest = append(rest, rateLimit)
 			} else {
-				want = append(want, repo)
+				rest = append(rest, repo)
 				if tc.repositoryStatus == 0 {
-					want = append(want, commit)
+					rest = append(rest, commit)
 				}
 			}
-			want = append(want, git)
 			if tc.want == "" {
-				want = append(want, manifest)
+				after = []string{manifest}
 				if !result.Available() || result.Identity().Commit() != sha || result.Selection().Object() != tagObject || result.Content() != actionSource {
 					t.Fatalf("tag selection = %+v, requests = %v", result, hosts.recorded())
 				}
 			}
-			if err != nil || result.Reason() != tc.want || !slices.Equal(hosts.recorded(), want) {
-				t.Fatalf("reason=%v err=%v requests=%v, want reason=%v requests=%v", result.Reason(), err, hosts.recorded(), tc.want, want)
+			if err != nil || result.Reason() != tc.want || !matchesPinnedProbeRequests(hosts.recorded(), before, rest, after, true, false) {
+				t.Fatalf("reason=%v err=%v requests=%v, want reason=%v", result.Reason(), err, hosts.recorded(), tc.want)
 			}
 		})
 	}

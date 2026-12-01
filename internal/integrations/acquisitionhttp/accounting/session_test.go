@@ -450,3 +450,38 @@ func TestPreflightRetriesAfterCanceledInitiator(t *testing.T) {
 		})
 	}
 }
+
+func TestPreflightSharesHTTPTimeoutWithLiveWaiters(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, tracker := TrackRequests(t.Context())
+		started := make(chan struct{})
+		var calls atomic.Int32
+		client := &http.Client{Timeout: time.Second, Transport: TrackHTTPRequests(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if calls.Add(1) == 1 {
+				close(started)
+			}
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}))}
+		req := request(t, ctx, "/repos/example/action", "token")
+		var users sync.WaitGroup
+		acquire := func() {
+			if err := tracker.LoadGitHubRateLimits(ctx, client, req); err != nil {
+				t.Errorf("live lookup got preflight error %v", err)
+			}
+		}
+		users.Go(acquire)
+		<-started
+		for range 8 {
+			users.Go(acquire)
+		}
+		synctest.Wait()
+		time.Sleep(2 * time.Second)
+		users.Wait()
+		acquire()
+		if ctx.Err() != nil || calls.Load() != 1 || len(tracker.Statistics().Quotas) != 0 {
+			t.Fatalf("shared timeout = %d requests, caller error=%v, quotas=%v", calls.Load(), ctx.Err(), tracker.Statistics().Quotas)
+		}
+	})
+}

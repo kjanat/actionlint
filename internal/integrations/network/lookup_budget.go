@@ -10,15 +10,15 @@ import (
 var ErrLookupBudgetExhausted = errors.New("reference lookup exceeded its time budget")
 
 type lookupBudget struct {
-	mu         sync.Mutex
-	timer      *time.Timer
-	remaining  time.Duration
-	resumed    time.Time
-	waiting    int
-	concurrent int
-	generation uint64
-	stopped    bool
-	cancel     context.CancelCauseFunc
+	mu          sync.Mutex
+	timer       *time.Timer
+	remaining   time.Duration
+	resumed     time.Time
+	waiting     int
+	activeForks int
+	generation  uint64
+	stopped     bool
+	cancel      context.CancelCauseFunc
 }
 
 type lookupBudgetKey struct{}
@@ -33,24 +33,6 @@ func StartLookupBudget(parent context.Context, limit time.Duration) (context.Con
 	return context.WithValue(ctx, lookupBudgetKey{}, budget), func() {
 		budget.stop(context.Canceled)
 	}
-}
-
-// RemainingLookupBudget reports the remaining active time in a lookup budget.
-func RemainingLookupBudget(ctx context.Context) (time.Duration, bool) {
-	budget, _ := ctx.Value(lookupBudgetKey{}).(*lookupBudget)
-	if budget == nil {
-		return 0, false
-	}
-	budget.mu.Lock()
-	defer budget.mu.Unlock()
-	if budget.stopped {
-		return 0, true
-	}
-	remaining := budget.remaining
-	if !budget.paused() {
-		remaining -= time.Since(budget.resumed)
-	}
-	return max(remaining, 0), true
 }
 
 func (b *lookupBudget) stop(cause error) {
@@ -87,35 +69,62 @@ func WaitOutsideLookupBudget(ctx context.Context, wait func() error) error {
 	if budget == nil {
 		return wait()
 	}
-	budget.pause()
-	defer budget.resume()
+	if fork, _ := ctx.Value(lookupBudgetForkKey{}).(*lookupBudgetFork); fork != nil && fork.budget == budget {
+		fork.updateWaits(1)
+		defer fork.updateWaits(-1)
+	} else {
+		budget.pause()
+		defer budget.resume()
+	}
 	return wait()
 }
 
-// KeepLookupBudgetRunning charges the overlap of concurrent requests. A
-// wait in either request cannot suspend the budget for the other request.
-func KeepLookupBudgetRunning(ctx context.Context) func() {
+type lookupBudgetForkKey struct{}
+
+type lookupBudgetFork struct {
+	budget *lookupBudget
+	waits  int
+}
+
+// ForkLookupBudget tracks a concurrent operation independently of its parent.
+// The operation must call finish when it returns. A parent waiting for its
+// forks should wait outside the budget, so their active time controls the timer.
+func ForkLookupBudget(ctx context.Context) (context.Context, func()) {
 	budget, _ := ctx.Value(lookupBudgetKey{}).(*lookupBudget)
 	if budget == nil {
-		return func() {}
+		return ctx, func() {}
 	}
-	budget.mu.Lock()
-	wasPaused := budget.paused()
-	budget.concurrent++
-	budget.updateTimer(wasPaused)
-	budget.mu.Unlock()
-	return func() {
-		budget.mu.Lock()
-		defer budget.mu.Unlock()
-		wasPaused := budget.paused()
-		budget.concurrent--
-		budget.updateTimer(wasPaused)
+	fork := &lookupBudgetFork{budget: budget}
+	budget.updateActiveForks(1)
+	return context.WithValue(ctx, lookupBudgetForkKey{}, fork), func() { budget.updateActiveForks(-1) }
+}
+
+func (b *lookupBudget) updateActiveForks(delta int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	wasPaused := b.paused()
+	b.activeForks += delta
+	b.updateTimer(wasPaused)
+}
+
+func (f *lookupBudgetFork) updateWaits(delta int) {
+	b := f.budget
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	wasPaused := b.paused()
+	if f.waits == 0 {
+		b.activeForks--
 	}
+	f.waits += delta
+	if f.waits == 0 {
+		b.activeForks++
+	}
+	b.updateTimer(wasPaused)
 }
 
 // paused and updateTimer require the caller to hold mu.
 func (b *lookupBudget) paused() bool {
-	return b.waiting != 0 && b.concurrent == 0
+	return b.waiting != 0 && b.activeForks == 0
 }
 
 func (b *lookupBudget) updateTimer(wasPaused bool) {

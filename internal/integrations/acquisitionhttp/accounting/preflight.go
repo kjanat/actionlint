@@ -3,7 +3,6 @@ package accounting
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -26,10 +25,9 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 	if load == nil {
 		return err
 	}
-	interrupted := false
 	defer func() {
 		s.mu.Lock()
-		if interrupted || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			delete(s.rateLimitLoads, key.credentialKey)
 		}
 		close(load.done)
@@ -45,7 +43,6 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 	probeRequest.Header.Set("Authorization", request.Header.Get("Authorization"))
 	response, err := client.Do(probeRequest)
 	if err != nil {
-		interrupted = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 		return ctx.Err()
 	}
 	defer response.Body.Close()
@@ -54,7 +51,6 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
 	if err != nil || len(body) > 64<<10 {
-		interrupted = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 		return ctx.Err()
 	}
 	var result struct {

@@ -259,6 +259,9 @@ func newRefListings() *refListings {
 func (l *refListings) get(ctx context.Context, g *GitHub, name string) (*refListing, *availability.Unavailability, error) {
 	key := strings.ToLower(name)
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		l.mu.Lock()
 		entry, exists := l.entries[key]
 		if !exists {
@@ -267,6 +270,9 @@ func (l *refListings) get(ctx context.Context, g *GitHub, name string) (*refList
 			l.mu.Unlock()
 			listing, missing, err := g.fetchRefListing(ctx, name)
 			l.mu.Lock()
+			if canceled := ctx.Err(); canceled != nil {
+				listing, missing, err = nil, nil, canceled
+			}
 			if err != nil && !errors.Is(err, errEnvironment) {
 				entry.abandoned = true
 				delete(l.entries, key)

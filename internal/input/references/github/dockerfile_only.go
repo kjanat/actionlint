@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"time"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
@@ -92,81 +91,59 @@ func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, c
 		listing, missing, err := g.listings.get(ctx, g, ref.Repository())
 		return tagListingResult{listing, missing, err}
 	}
-	remaining, budgeted := network.RemainingLookupBudget(ctx)
-	var rest commitProbeResult
-	if tagEligible && budgeted {
-		if deadline, ok := ctx.Deadline(); ok {
-			remaining = min(remaining, time.Until(deadline))
-		}
-		var git *tagListingResult
-		rest, git = probeCommitAndTag(ctx, commit, remaining/2, verify, list)
-		if git != nil {
-			return rest, *git
-		}
-	} else {
-		rest = verify(ctx)
+	if !tagEligible {
+		return verify(ctx), tagListingResult{}
 	}
-	if tagEligible && rest.allowsTagProbe() {
-		return rest, list(ctx)
-	}
-	return rest, tagListingResult{}
+	return probeCommitAndTag(ctx, commit, verify, list)
 }
 
-func probeCommitAndTag(ctx context.Context, commit string, delay time.Duration, verify func(context.Context) commitProbeResult,
+func probeCommitAndTag(ctx context.Context, commit string, verify func(context.Context) commitProbeResult,
 	list func(context.Context) tagListingResult,
-) (commitProbeResult, *tagListingResult) {
+) (commitProbeResult, tagListingResult) {
 	restCtx, stopREST := context.WithCancel(ctx)
+	restCtx, finishREST := network.ForkLookupBudget(restCtx)
 	gitCtx, stopGit := context.WithCancel(ctx)
+	gitCtx, finishGit := network.ForkLookupBudget(gitCtx)
 	var workers sync.WaitGroup
-	defer func() {
-		stopREST()
-		stopGit()
-		workers.Wait()
-	}()
 	restDone := make(chan commitProbeResult, 1)
-	workers.Go(func() { restDone <- verify(restCtx) })
-	midpoint := time.NewTimer(delay)
-	defer midpoint.Stop()
-	select {
-	case rest := <-restDone:
-		return rest, nil
-	case <-ctx.Done():
-		return commitProbeResult{err: ctx.Err()}, nil
-	case <-midpoint.C:
-		// Prefer a completed REST result when it races the midpoint.
-		select {
-		case rest := <-restDone:
-			return rest, nil
-		default:
-		}
-	}
-
-	endOverlap := network.KeepLookupBudgetRunning(ctx)
 	gitDone := make(chan tagListingResult, 1)
-	workers.Go(func() { gitDone <- list(gitCtx) })
-	select {
-	case rest := <-restDone:
-		endOverlap()
-		if !rest.allowsTagProbe() {
-			return rest, nil
-		}
-		git := <-gitDone
-		return rest, &git
-	case git := <-gitDone:
-		endOverlap()
-		if git.matches(commit) {
+	workers.Go(func() {
+		defer finishREST()
+		restDone <- verify(restCtx)
+	})
+	workers.Go(func() {
+		defer finishGit()
+		gitDone <- list(gitCtx)
+	})
+
+	var rest commitProbeResult
+	var git tagListingResult
+	_ = network.WaitOutsideLookupBudget(ctx, func() error {
+		defer func() {
 			stopREST()
+			stopGit()
+			workers.Wait()
+		}()
+		select {
+		case rest = <-restDone:
+			if rest.allowsTagProbe() {
+				git = <-gitDone
+			}
+		case git = <-gitDone:
+			if git.matches(commit) {
+				stopREST()
+			}
+			rest = <-restDone
+			// A definitive REST result takes precedence if it arrived before cancellation.
+			if rest.err == nil && !rest.allowsTagProbe() {
+				git = tagListingResult{}
+			}
+		case <-ctx.Done():
+			rest.err = ctx.Err()
 		}
-		rest := <-restDone
-		// A definitive REST result takes precedence if it arrived before cancellation.
-		if rest.err == nil && !rest.allowsTagProbe() {
-			return rest, nil
-		}
-		return rest, &git
-	case <-ctx.Done():
-		endOverlap()
-		return commitProbeResult{err: ctx.Err()}, nil
-	}
+		return nil
+	})
+	return rest, git
 }
 
 type verifiedActionCommit struct {

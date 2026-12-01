@@ -15,7 +15,7 @@ Each workflow or action allows 10 nested calls and 10,000 call occurrences. Acqu
 
 Online mode sends `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset. Without either it makes unauthenticated requests.
 
-Online mode reads each repository's Git reference list from `github.com` once per analysis when it resolves a named ref. It fetches `action.yml`, or `action.yaml` after a `404`, from `raw.githubusercontent.com` at the selected commit. A cached full SHA-1 reference makes no request. If both raw filenames return 404 for a full SHA-1, actionlint starts by checking the exact commit. With a resolver configured, it looks for an annotated tag when REST cannot verify the commit or the check uses half the remaining lookup time. If the raw host fails, actionlint tries jsDelivr for public repositories and then the GitHub REST API. `--network-stats` lists the requests by host and kind.
+Online mode reads each repository's Git reference list from `github.com` once per analysis when it resolves a named ref. It fetches `action.yml`, or `action.yaml` after a `404`, from `raw.githubusercontent.com` at the selected commit. A cached full SHA-1 reference makes no request. If both raw filenames return 404 for a full SHA-1, actionlint checks the exact commit. With a resolver configured, it also looks for an annotated tag in parallel. If the raw host fails, actionlint tries jsDelivr for public repositories and then the GitHub REST API. `--network-stats` lists the requests by host and kind.
 
 actionlint refuses redirects. It limits each manifest to 1 MiB, each reference list to 16 MiB, each HTTP request to 15 seconds and each lookup to 30 seconds.
 
