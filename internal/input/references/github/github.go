@@ -377,13 +377,17 @@ func admitBatch(ctx context.Context, session *accounting.RequestTracker, request
 	return unavailableBatch(ctx, session.CheckBatchQuota(request, units))
 }
 
+func isQuotaRejection(err error) bool {
+	return errors.Is(err, accounting.ErrBudget) || errors.Is(err, accounting.ErrRateLimited)
+}
+
 func unavailableBatch(ctx context.Context, err error) (*availability.Unavailability, error) {
 	switch {
 	case err == nil:
 		return nil, nil
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
-	case errors.Is(err, accounting.ErrBudget) || errors.Is(err, accounting.ErrRateLimited):
+	case isQuotaRejection(err):
 		reason := availability.Limit()
 		return &reason, nil
 	}
@@ -485,7 +489,16 @@ func (g *GitHub) request(ctx context.Context, address string, raw bool) (*http.R
 }
 
 func (g *GitHub) get(ctx context.Context, address string, raw bool) ([]byte, *availability.Unavailability, error) {
-	return g.getWithTransferReady(ctx, address, raw, nil)
+	data, missing, err := g.getWithTransferReady(ctx, address, raw, nil)
+	missing, err = restReadUnavailability(ctx, missing, err)
+	return data, missing, err
+}
+
+func restReadUnavailability(ctx context.Context, missing *availability.Unavailability, err error) (*availability.Unavailability, error) {
+	if isQuotaRejection(err) && !errors.Is(err, accounting.ErrQuotaHeadroom) {
+		return unavailableBatch(ctx, err)
+	}
+	return missing, err
 }
 
 func (g *GitHub) getWithTransferReady(ctx context.Context, address string, raw bool, transferReady chan<- struct{}) ([]byte, *availability.Unavailability, error) {
@@ -498,13 +511,10 @@ func (g *GitHub) getWithTransferReady(ctx context.Context, address string, raw b
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
-		if errors.Is(err, accounting.ErrQuotaHeadroom) {
+		if isQuotaRejection(err) {
 			return nil, nil, err
 		}
 		reason := availability.Failed()
-		if errors.Is(err, accounting.ErrRateLimited) || errors.Is(err, accounting.ErrBudget) {
-			reason = availability.Limit()
-		}
 		return nil, &reason, nil
 	}
 	if response.status != http.StatusOK {

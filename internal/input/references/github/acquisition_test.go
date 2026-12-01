@@ -1032,7 +1032,7 @@ func TestEnvironmentListingFailureIsSharedPerAnalysis(t *testing.T) {
 	}
 }
 
-func blackholedRawHost(r *http.Request) (*http.Response, error) {
+func blackholedRawHost(r *http.Request, repositoryID uint64) (*http.Response, error) {
 	switch {
 	case r.URL.Host == "raw.githubusercontent.com":
 		<-r.Context().Done()
@@ -1042,25 +1042,33 @@ func blackholedRawHost(r *http.Request) (*http.Response, error) {
 	case strings.HasSuffix(r.URL.Path, "/contents/action.yml"):
 		return respond(r, http.StatusOK, "", actionSource), nil
 	}
-	return respond(r, http.StatusOK, "", `{"id":42,"full_name":"`+strings.TrimPrefix(r.URL.Path, "/repos/")+`"}`), nil
+	return respond(r, http.StatusOK, "", fmt.Sprintf(`{"id":%d,"full_name":%q}`, repositoryID, strings.TrimPrefix(r.URL.Path, "/repos/"))), nil
 }
 
 func TestQueuedLookupsKeepTheirBudgetForAPIFallback(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		hosts := &recorder{handle: blackholedRawHost}
+		lookups := 5*concurrentTransfers/2 + 1
+		repositoryIDs := make(map[string]uint64, lookups)
+		for i := range lookups {
+			repositoryIDs[fmt.Sprintf("example/action%d", i)] = uint64(i + 1)
+		}
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			return blackholedRawHost(r, repositoryIDs[strings.TrimPrefix(r.URL.Path, "/repos/")])
+		}}
 		client, err := New(Options{Transport: hosts})
 		if err != nil {
 			t.Fatal(err)
 		}
-		lookups := 5*concurrentTransfers/2 + 1
 		var group sync.WaitGroup
-		for i := range lookups {
+		for repository, id := range repositoryIDs {
 			group.Go(func() {
-				spec := fmt.Sprintf("example/action%d@%s", i, sha)
+				spec := repository + "@" + sha
 				manifest, err := client.Lookup(t.Context(), ref(t, spec))
-				if err != nil || !manifest.Available() || manifest.Identity().RepositoryID() != knownRepositoryID(t, 42) {
-					t.Errorf("%s=%v,%v", spec, manifest, err)
+				identity := manifest.Identity()
+				if err != nil || !manifest.Available() || identity.RepositoryID() != knownRepositoryID(t, id) ||
+					identity.Repository() != repository || identity.Commit() != sha {
+					t.Errorf("%s=%v,%v, want repository ID %d at %s", spec, manifest, err, id, sha)
 				}
 			})
 		}
@@ -1083,7 +1091,7 @@ func TestExhaustedLookupBudgetIsUnavailability(t *testing.T) {
 			if r.URL.Host == "raw.githubusercontent.com" {
 				return respond(r, http.StatusServiceUnavailable, "", ""), nil
 			}
-			return blackholedRawHost(r)
+			return blackholedRawHost(r, 42)
 		})})
 		if err != nil {
 			t.Fatal(err)

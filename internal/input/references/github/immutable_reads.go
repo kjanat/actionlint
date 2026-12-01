@@ -87,11 +87,11 @@ func (r *immutableReads[T]) read(ctx context.Context, key gitObjectKey, fetch fu
 			return entry.result, lease
 		}
 		lease.release()
-		if !joined {
+		if !joined || !isQuotaRejection(entry.result.err) {
 			return entry.result, nil
 		}
-		// In particular, a quota or admission failure belongs to the starter.
-		// Retry with this caller's accounting and remaining work.
+		// Accounting rejected the request before it was sent. Retry with
+		// this caller's quota and remaining work.
 	}
 }
 
@@ -183,7 +183,11 @@ func (g *GitHub) admitMetadataReads(ctx context.Context, ref actions.Reference, 
 	if err != nil {
 		return nil, err
 	}
-	return admitBatch(ctx, session, request, count)
+	err = session.CheckBatchQuota(request, count)
+	if isQuotaRejection(err) {
+		return nil, err
+	}
+	return unavailableBatch(ctx, err)
 }
 
 func (g *GitHub) readCommitTree(ctx context.Context, ref actions.Reference, id repository.ID, commit string, followingReads uint64, objects *verifiedGitObjects) (string, commitProbeOutcome, *availability.Unavailability, error) {
@@ -203,10 +207,12 @@ func (g *GitHub) readCommitTree(ctx context.Context, ref actions.Reference, id r
 	if result.verified && followingReads != 0 {
 		// A remembered commit costs no request. Its remaining reads still need quota.
 		if missing, err := g.admitMetadataReads(ctx, ref, followingReads); missing != nil || err != nil {
+			missing, err = restReadUnavailability(ctx, missing, err)
 			return "", commitUnverified, missing, err
 		}
 	}
-	return result.value.tree, result.value.outcome, result.missing, result.err
+	missing, err := restReadUnavailability(ctx, result.missing, result.err)
+	return result.value.tree, result.value.outcome, missing, err
 }
 
 func (g *GitHub) readDirectory(ctx context.Context, ref actions.Reference, id repository.ID, treeSHA string, remainingReads uint64, objects *verifiedGitObjects) (map[string]directoryEntry, *availability.Unavailability, error) {
@@ -225,7 +231,13 @@ func (g *GitHub) readDirectory(ctx context.Context, ref actions.Reference, id re
 		return immutableReadResult[map[string]directoryEntry]{value: entries, verified: entries != nil}
 	})
 	if lease != nil {
-		objects.trees = append(objects.trees, lease)
+		if len(objects.trees) < maxRememberedGitObjects {
+			objects.trees = append(objects.trees, lease)
+		} else {
+			// Retain the shared prefix. Beyond it the walk only needs the current map.
+			lease.release()
+		}
 	}
-	return result.value, result.missing, result.err
+	missing, err := restReadUnavailability(ctx, result.missing, result.err)
+	return result.value, missing, err
 }

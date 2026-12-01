@@ -63,6 +63,7 @@ func (g *GitHub) exchangeWithTransferReady(ctx context.Context, request *http.Re
 	}
 	defer g.requests.Release(1)
 	if transferReady != nil {
+		// The transfer slot is ready. HTTP accounting can still reject the request.
 		close(transferReady)
 	}
 	return g.readResponse(request, limit)
