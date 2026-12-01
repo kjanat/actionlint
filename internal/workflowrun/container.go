@@ -89,10 +89,11 @@ func (r *run) pull(name, user, password string) (rootImage, error) {
 		var cmd strings.Builder
 		helper := "chroot " + root + " /.actionlint-unpack/busybox "
 		for _, w := range a.Remove {
+			cmd.WriteString(helper)
 			if w.Opaque {
-				cmd.WriteString(helper + "find " + quote("/"+w.Path) + " -mindepth 1 -maxdepth 1 ! -name .actionlint-unpack -exec /.actionlint-unpack/busybox rm -rf '{}' ';' 2>/dev/null || :\n")
+				fmt.Fprintf(&cmd, "find %s -mindepth 1 -maxdepth 1 ! -name .actionlint-unpack -exec /.actionlint-unpack/busybox rm -rf '{}' ';' 2>/dev/null || :\n", quote("/"+w.Path))
 			} else {
-				cmd.WriteString(helper + "rm -rf " + quote("/"+w.Path) + "\n")
+				fmt.Fprintf(&cmd, "rm -rf %s\n", quote("/"+w.Path))
 			}
 		}
 		if cmd.Len() > 0 {
@@ -251,7 +252,7 @@ func (r *run) bootstrapHosts(services []string) error {
 		if err != nil {
 			return err
 		}
-		hosts.WriteString(ep.address + " " + name + "\n")
+		fmt.Fprintf(&hosts, "%s %s\n", ep.address, name)
 	}
 	return r.system("printf '%s' " + quote(hosts.String()) + " > " + engine + "/hosts; cat " + engine + "/hosts >> /etc/hosts")
 }
@@ -508,9 +509,10 @@ func (r *run) inContainer(cmd Command) Command {
 		args = append(args, "--env", k+"="+cmd.Env[k])
 	}
 	var script strings.Builder
-	script.WriteString(crun + " " + words(args...))
+	script.WriteString(crun + " ")
+	script.WriteString(words(args...))
 	for _, k := range []string{"GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH", "GITHUB_STATE", "GITHUB_WORKSPACE"} {
-		script.WriteString(" --env \"" + k + "=$" + k + "\"")
+		fmt.Fprintf(&script, " --env \"%[1]s=$%[1]s\"", k)
 	}
 	shell := []string{cmd.Shell, "-ec"}
 	if cmd.Shell == "bash" {

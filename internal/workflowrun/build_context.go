@@ -2,6 +2,7 @@ package workflowrun
 
 import (
 	"errors"
+	"fmt"
 	"path"
 	"strconv"
 	"strings"
@@ -39,7 +40,7 @@ func (r *run) buildContext(dir, file string) (string, error) {
 	}
 	dest := engine + "/contexts/" + strconv.Itoa(r.containerCount)
 	var script strings.Builder
-	script.WriteString("mkdir -p " + dest + "; cd " + quote(dir) + "\n")
+	fmt.Fprintf(&script, "mkdir -p %s; cd %s\n", dest, quote(dir))
 	for p := range strings.SplitSeq(paths, "\x00") {
 		if p == "" || p == "." {
 			continue
@@ -53,7 +54,8 @@ func (r *run) buildContext(dir, file string) (string, error) {
 			continue
 		}
 		target := path.Join(dest, p)
-		script.WriteString("if [ -d " + quote(p) + " ] && [ ! -L " + quote(p) + " ]; then mkdir -p " + quote(target) + "; else mkdir -p " + quote(path.Dir(target)) + " && cp -a " + quote("./"+p) + " " + quote(target) + "; fi\n")
+		fmt.Fprintf(&script, "if [ -d %[1]s ] && [ ! -L %[1]s ]; then mkdir -p %[2]s; else mkdir -p %[3]s && cp -a %[4]s %[2]s; fi\n",
+			quote(p), quote(target), quote(path.Dir(target)), quote("./"+p))
 	}
 	if err = r.system(script.String()); err != nil {
 		return "", err

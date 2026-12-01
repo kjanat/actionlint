@@ -142,7 +142,8 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 		if key == "" || strings.ContainsAny(key, "=\x00") {
 			return Output{}, fmt.Errorf("invalid env key %q", key)
 		}
-		command.WriteString(quote(key+"="+step.Env[key]) + " ")
+		command.WriteString(quote(key + "=" + step.Env[key]))
+		command.WriteByte(' ')
 	}
 	command.WriteString("GITHUB_ENV=/run/actionlint-files/env GITHUB_OUTPUT=/run/actionlint-files/output GITHUB_PATH=/run/actionlint-files/path GITHUB_STATE=/run/actionlint-files/state GITHUB_WORKSPACE=/workspace ")
 	switch shell {
