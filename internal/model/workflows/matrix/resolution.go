@@ -359,6 +359,24 @@ func resolveSemanticMatrix(matrix value.Value) Resolution {
 	return r
 }
 
+// RuntimeCombinations enumerates rows in declared axis order for the runner.
+func (r Resolution) RuntimeCombinations(limit int) ([]Combination, bool) {
+	r.axes = slices.Clone(r.axes)
+	slices.SortStableFunc(r.axes, func(a, b matrixAxis) int {
+		if a.Origin.Span.Start.IsBefore(b.Origin.Span.Start) {
+			return -1
+		}
+		if b.Origin.Span.Start.IsBefore(a.Origin.Span.Start) {
+			return 1
+		}
+		return 0
+	})
+	return r.combinations(limit, false)
+}
+
+// ResolveRuntime expands a matrix computed from job outputs.
+func ResolveRuntime(v value.Value) Resolution { return resolveSemanticMatrix(v) }
+
 func (r Resolution) Combinations(limit int) ([]Combination, bool) {
 	return r.combinations(limit, false)
 }

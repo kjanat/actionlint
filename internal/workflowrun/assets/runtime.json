@@ -1,0 +1,32 @@
+{
+  "debian.erofs": {
+    "url": "https://api.github.com/repos/pithings/unkernel/releases/assets/812922591",
+    "sha256": "3287d779063081d036e1e616ef0b41c601736ad46ad778ad048644a26eaa7450",
+    "limit": 77791232
+  },
+  "crun-arm64": {
+    "url": "https://api.github.com/repos/containers/crun/releases/assets/738849474",
+    "sha256": "2fd023c8a110edd31a2eb2617a3d7633d2615364938250c89cb13fffd9f0ed38",
+    "limit": 3145728
+  },
+  "node12.tgz": {
+    "url": "https://registry.npmjs.org/node-linux-arm64/-/node-linux-arm64-12.22.12.tgz",
+    "sha512": "5HghmfPVAidp1nvtjBQV3XEoF7PhVpHkWhJh+J96BzhqAqp3Y8D4cF4zED+ORKpuTvtezyk6cbh1gIrPuiuedg==",
+    "limit": 100663296
+  },
+  "node16.tgz": {
+    "url": "https://registry.npmjs.org/node-linux-arm64/-/node-linux-arm64-16.20.2.tgz",
+    "sha512": "MyXYLwR55kL8fh4+T/pnLFltiys/aQ0QYtT5PZuiiQBksWRCP28LWRACZhFHGPG+jlSxzZDKwRFAjdNY3DaB0Q==",
+    "limit": 100663296
+  },
+  "node20.tgz": {
+    "url": "https://registry.npmjs.org/node-linux-arm64/-/node-linux-arm64-20.20.2.tgz",
+    "sha512": "LCXJnNTFiyGuYBw2gZSI5OBFMbkjAPt8sqD/NKrWoE2QmDgSubTqFng6GaNJ9EJ8HpxBMGcWWpbbcs4Vo+CnGg==",
+    "limit": 100663296
+  },
+  "node24.tgz": {
+    "url": "https://registry.npmjs.org/node-linux-arm64/-/node-linux-arm64-24.13.0.tgz",
+    "sha512": "b4XV161VOuo8+CCl6gFCYmMIqk9ct/ySU9TvjULK1BjnInAYFeUl5djaBpF5IhhLpzrSabXyRo9lU+8JOF4dnA==",
+    "limit": 100663296
+  }
+}

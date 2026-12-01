@@ -12,10 +12,12 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/sandbox/unkernel"
 	"actionlint.kjanat.dev/v2/internal/workflowrun"
+	"actionlint.kjanat.dev/v2/internal/workflowrun/assets"
 )
 
 type workflowRequest struct {
@@ -110,30 +112,81 @@ func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) 
 			}
 		}
 	}
-	var session *unkernel.Session
+	for name := range files {
+		if path.Base(name) == "Dockerfile" {
+			key := "./" + path.Dir(name)
+			if _, ok := actions[key]; !ok {
+				actions[key] = assets.DockerfileAction
+			}
+		}
+	}
+	cache, err := streams.Acquisition.Directory()
+	if err != nil {
+		return 0, err
+	}
 	guestCtx, stopGuest := context.WithCancel(ctx)
 	defer stopGuest()
-	defer func() {
-		if session != nil {
-			session.Close()
+	sessions := map[string]*unkernel.Session{}
+	cancels := map[string]context.CancelFunc{}
+	var mu, outputMu sync.Mutex
+	var bundle []byte
+	open := func(stepCtx context.Context, id string, rich bool) (*unkernel.Session, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if vm := sessions[id]; vm != nil {
+			return vm, nil
 		}
-	}()
-	report, err := workflowrun.Run(ctx, string(source), workflowrun.Request{Job: r.Job, Actions: actions}, func(stepCtx context.Context, cmd workflowrun.Command) (workflowrun.Result, error) {
-		if session == nil {
-			cache, err := streams.Acquisition.Directory()
-			if err != nil {
-				return workflowrun.Result{}, err
-			}
+		if err := stepCtx.Err(); err != nil {
+			return nil, err
+		}
+		if bundle == nil {
 			b, err := unkernel.Bundle(stepCtx, r.Kernel, cache, r.Offline, streams.Acquisition.Connections)
 			if err != nil {
-				return workflowrun.Result{}, err
+				return nil, err
 			}
-			stopBootTimeout := context.AfterFunc(stepCtx, stopGuest)
-			session, err = unkernel.Open(guestCtx, b, files)
-			stopBootTimeout()
-			if err != nil {
-				return workflowrun.Result{}, err
-			}
+			bundle = b
+		}
+		memory := uint32(128)
+		if rich {
+			memory = 384
+		}
+		life, cancel := context.WithCancel(guestCtx)
+		stop := context.AfterFunc(stepCtx, cancel)
+		vm, err := unkernel.OpenJob(life, bundle, files, memory)
+		stop()
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		sessions[id] = vm
+		cancels[id] = cancel
+		return vm, nil
+	}
+	end := func(id string) {
+		mu.Lock()
+		vm := sessions[id]
+		if cancel := cancels[id]; cancel != nil {
+			cancel()
+			delete(cancels, id)
+		}
+		delete(sessions, id)
+		mu.Unlock()
+		if vm != nil {
+			vm.Close()
+		}
+	}
+	req := workflowrun.Request{Job: r.Job, Actions: actions, Assets: &assets.Store{Dir: cache, Offline: r.Offline}, End: end}
+	req.Put = func(ctx context.Context, id, name string, data []byte) error {
+		vm, err := open(ctx, id, true)
+		if err != nil {
+			return err
+		}
+		return vm.Put(ctx, name, data)
+	}
+	report, err := workflowrun.Run(ctx, string(source), req, func(stepCtx context.Context, cmd workflowrun.Command) (workflowrun.Result, error) {
+		session, err := open(stepCtx, cmd.Session, cmd.Rich)
+		if err != nil {
+			return workflowrun.Result{}, err
 		}
 		out, err := session.Exec(stepCtx, unkernel.Step{Script: cmd.Script, Directory: cmd.Directory, Env: cmd.Env, Shell: cmd.Shell})
 		if err != nil {
@@ -147,12 +200,18 @@ func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) 
 		if err != nil {
 			return workflowrun.Result{}, err
 		}
-		if !r.JSON {
+		if !r.JSON && cmd.ID != "" {
+			outputMu.Lock()
+			defer outputMu.Unlock()
 			fmt.Fprintf(streams.Stderr, "[%s] exit %d\n", cmd.ID, out.Code)
 			fmt.Fprint(streams.Stdout, out.Stdout)
 			fmt.Fprint(streams.Stderr, out.Stderr)
 		}
-		return workflowrun.Result{Code: out.Code, Stdout: out.Stdout, Stderr: out.Stderr, Outputs: outputs, Environment: env}, nil
+		state, err := workflowrun.Records(out.State)
+		if err != nil {
+			return workflowrun.Result{}, err
+		}
+		return workflowrun.Result{Path: out.Path, State: state, Code: out.Code, Stdout: out.Stdout, Stderr: out.Stderr, Outputs: outputs, Environment: env}, nil
 	})
 	if err != nil {
 		return 0, err

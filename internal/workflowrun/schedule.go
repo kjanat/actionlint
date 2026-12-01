@@ -1,0 +1,259 @@
+package workflowrun
+
+import (
+	"context"
+
+	"fmt"
+	"maps"
+	"strings"
+	"sync"
+
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
+	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/matrix"
+)
+
+type JobResult struct {
+	ID      string
+	Index   int
+	Matrix  map[string]any
+	Status  string
+	Code    int
+	Outputs map[string]string
+	Steps   []Result
+}
+
+func (v variables) expression(s string) (any, error) {
+	n, issue, _ := syntax.ParseConditionExpression(s)
+	if issue != nil {
+		return nil, fmt.Errorf("expression %q: %v", s, issue)
+	}
+	return v.evaluate(n)
+}
+
+func plain(v value.Value) any {
+	switch v.Kind() {
+	case value.String:
+		x, _ := v.Text()
+		return x
+	case value.Number:
+		x, _ := v.Number()
+		return x
+	case value.Bool:
+		x, _ := v.Bool()
+		return x
+	case value.Array:
+		a := []any{}
+		for item := range v.Items() {
+			a = append(a, plain(item))
+		}
+		return a
+	case value.Object:
+		m := map[string]any{}
+		for k, x := range v.Props() {
+			m[k] = plain(x)
+		}
+		return m
+	default:
+		return nil
+	}
+}
+
+func (vars variables) flag(v *definition.Bool, fallback bool) (bool, error) {
+	if v == nil {
+		return fallback, nil
+	}
+	if v.Expression == nil {
+		return v.Value, nil
+	}
+	x, err := vars.expression(v.Expression.Value)
+	if err != nil {
+		return false, err
+	}
+	b, ok := x.(bool)
+	if !ok {
+		return false, fmt.Errorf("expected a boolean, got %v", x)
+	}
+	return b, nil
+}
+
+func schedule(ctx context.Context, wf *definition.Workflow, target string, req Request, invoke Executor) (Report, error) {
+	report := Report{Steps: []Result{}}
+	done := map[string]map[string]any{}
+	visiting := map[string]bool{}
+	var visit func(string) error
+	visit = func(id string) error {
+		if _, ok := done[id]; ok {
+			return nil
+		}
+		if visiting[id] {
+			return fmt.Errorf("cyclic job dependency at %s", id)
+		}
+		job := wf.Jobs[id]
+		if job == nil {
+			return fmt.Errorf("unknown job %q", id)
+		}
+		visiting[id] = true
+		needs := map[string]any{}
+		failed := false
+		for _, dep := range job.Needs {
+			key := strings.ToLower(dep.Value)
+			if err := visit(key); err != nil {
+				return err
+			}
+			needs[key] = done[key]
+			failed = failed || done[key]["result"] != "success"
+		}
+		delete(visiting, id)
+		vars := variables{"needs": needs, "github.workspace": "/workspace", "github.job": id, "runner.os": "Linux", "runner.arch": "ARM64"}
+		allowed, err := condition(job.If, failed, vars)
+		if err != nil {
+			return err
+		}
+		outputs := map[string]any{}
+		status := "success"
+		if !allowed {
+			status = "skipped"
+			report.Jobs = append(report.Jobs, JobResult{ID: id, Status: status})
+		} else {
+			rows, err := matrixJobs(ctx, wf, job, vars, req, invoke)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows {
+				report.Jobs = append(report.Jobs, row)
+				report.Steps = append(report.Steps, row.Steps...)
+				if row.Status == "failure" {
+					status = "failure"
+					if report.Code == 0 {
+						report.Code = row.Code
+					}
+				}
+				for k, v := range row.Outputs {
+					if v != "" {
+						outputs[k] = v
+					}
+				}
+			}
+		}
+		done[id] = map[string]any{"result": status, "outputs": outputs}
+		return nil
+	}
+	err := visit(target)
+	return report, err
+}
+
+func matrixJobs(ctx context.Context, wf *definition.Workflow, job *definition.Job, vars variables, req Request, invoke Executor) ([]JobResult, error) {
+	resolution := workflows.MatrixResolution(job.Strategy)
+	parallel, failFast := 2, true
+	if st := job.Strategy; st != nil {
+		if st.Expression != nil {
+			return nil, fmt.Errorf("computed strategy mapping on %s", job.ID.Value)
+		}
+		if st.Matrix != nil && st.Matrix.Expression != nil {
+			x, err := vars.expression(st.Matrix.Expression.Value)
+			if err != nil {
+				return nil, err
+			}
+			resolution = matrix.ResolveRuntime(value.FromJSON(x, value.Origin{}))
+		}
+		var err error
+		failFast, err = vars.flag(st.FailFast, true)
+		if err != nil {
+			return nil, err
+		}
+		if st.MaxParallel != nil {
+			n := st.MaxParallel.Value
+			if st.MaxParallel.Expression != nil {
+				x, err := vars.expression(st.MaxParallel.Expression.Value)
+				if err != nil {
+					return nil, err
+				}
+				f, ok := x.(float64)
+				if !ok || f != float64(int(f)) {
+					return nil, fmt.Errorf("invalid max-parallel")
+				}
+				n = int(f)
+			}
+			if n < 1 {
+				return nil, fmt.Errorf("max-parallel must be positive")
+			}
+			parallel = min(parallel, n)
+		}
+	}
+	rows, ok := resolution.RuntimeCombinations(256)
+	if !ok && job.Strategy != nil && job.Strategy.Matrix != nil && job.Strategy.Matrix.Expression == nil {
+		computed, err := vars.computedMatrix(job.Strategy.Matrix)
+		if err != nil {
+			return nil, err
+		}
+		rows, ok = computed.RuntimeCombinations(256)
+	}
+	if !ok {
+		return nil, fmt.Errorf("cannot expand matrix for %s within 256 jobs", job.ID.Value)
+	}
+	results := make([]JobResult, len(rows))
+	errs := make([]error, len(rows))
+	parent := ctx
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	queue := make(chan int, len(rows))
+	for i := range rows {
+		queue <- i
+	}
+	close(queue)
+	var workers sync.WaitGroup
+	for range min(parallel, len(rows)) {
+		workers.Go(func() {
+			for i := range queue {
+				m := map[string]any{}
+				for name, v := range rows[i].Values() {
+					m[name] = plain(v)
+				}
+				base := JobResult{ID: job.ID.Value, Index: i, Matrix: m, Status: "cancelled"}
+				results[i] = base
+				if ctx.Err() != nil {
+					continue
+				}
+				v := maps.Clone(vars)
+				v["matrix"] = m
+				v["strategy"] = map[string]any{"job-index": float64(i), "job-total": float64(len(rows)), "fail-fast": failFast, "max-parallel": float64(parallel)}
+				tolerated, err := v.flag(job.ContinueOnError, false)
+				if err != nil {
+					errs[i] = err
+					cancel()
+					continue
+				}
+				key := fmt.Sprintf("%s/%d", job.ID.Value, i)
+				got, outputs, err := runRow(ctx, wf, job, key, v, req, invoke)
+				if req.End != nil {
+					req.End(key)
+				}
+				if err != nil {
+					if ctx.Err() == nil {
+						errs[i] = err
+						cancel()
+					}
+					continue
+				}
+				base.Code, base.Steps, base.Outputs, base.Status = got.Code, got.Steps, outputs, "success"
+				if got.Code != 0 && !tolerated {
+					base.Status = "failure"
+					if failFast {
+						cancel()
+					}
+				}
+				results[i] = base
+			}
+		})
+	}
+	workers.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return results, parent.Err()
+}

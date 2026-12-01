@@ -53,7 +53,7 @@ Other bundlers must copy `worker.js`, its JavaScript imports, `wasm_exec.js` and
 
 ## Run a job in the browser
 
-After opening a document, pass its URI and current version to `runJob`. The worker loads the Linux guest on the first executable step. Each job gets its own filesystem. Supply workspace text files by repository-relative path, including any local composite action manifests.
+After opening a document, pass its URI and current version to `runJob`. The worker loads the Linux guest on the first executable step. Each matrix row gets its own filesystem and container network. Supply workspace text files by repository-relative path, including local action manifests and entry scripts.
 
 ```ts
 const report = await client.runJob(uri, version, 'test', {
@@ -63,7 +63,15 @@ const report = await client.runJob(uri, version, 'test', {
 console.log(report.Code, report.Steps);
 ```
 
-Serve the full `dist` directory, including the lazy-loaded JavaScript chunks, `unkernel.wasm` and `server.wasm`. The guest requires a browser with WebAssembly JSPI. The native CLI and browser share the job and expression evaluator.
+Serve the full `dist` directory, including the lazy-loaded JavaScript chunks, `unkernel.wasm` and `server.wasm`. The guest requires a browser with WebAssembly JSPI. The native CLI and browser share the scheduler, action loader and OCI runner. Node and Debian sidecars load on demand. Public GitHub actions use the GitHub API and verified repository blobs. Browser registry requests require CORS support. For registries such as Docker Hub, supply an OCI image-layout tar in the sixth argument. The keys are the image references used by the workflow.
+
+```ts
+const archive = new Uint8Array(await file.arrayBuffer());
+const report = await client.runJob(uri, version, 'test', files, signal, {
+  'busybox:1.36': archive,
+});
+console.log(report.Jobs);
+```
 
 ## Connect a VS Code web extension
 

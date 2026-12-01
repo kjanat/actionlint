@@ -1,5 +1,4 @@
 import './wasm_exec.js';
-import type { openGuest, StepCommand } from '#guest';
 
 import {
 	BrowserMessageReader,
@@ -11,11 +10,14 @@ import {
 	ResponseError,
 } from 'vscode-jsonrpc/browser';
 
+import type { openGuest, StepCommand } from '#guest';
+
 type Guest = Awaited<ReturnType<typeof openGuest>>;
 interface RunningJob {
 	controller: AbortController;
 	files: Record<string, string>;
-	guest?: Promise<Guest>;
+	images: Record<string, Uint8Array>;
+	guests: Map<string, Promise<Guest>>;
 }
 let job: RunningJob | undefined;
 
@@ -26,14 +28,20 @@ declare class Go {
 }
 
 declare global {
+	var actionlintGuestAssets: Record<string, string>;
 	var actionlintReceiveMessage: ((text: string) => boolean) | undefined;
-	var actionlintHostRequest: (id: string, method: string, params: string) => Promise<unknown>;
+	var actionlintHostRequest: (id: string, method: string, params: string, data?: Uint8Array) => Promise<unknown>;
 	var actionlintCancelHostRequest: (id: string) => void;
 	var actionlintSendMessage: (text: string) => void;
 	var actionlintReady: () => void;
 	var actionlintServerError: (message: string) => void;
 }
 
+globalThis.actionlintGuestAssets = Object.fromEntries(
+	['debian.erofs', 'crun-arm64', 'node12.tgz', 'node16.tgz', 'node20.tgz', 'node24.tgz'].map(
+		name => [name, new URL(name, self.location.href).href],
+	),
+);
 const connection = createMessageConnection(new BrowserMessageReader(self), new BrowserMessageWriter(self));
 const requests = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
 const hostRequests = new Map<string, CancellationTokenSource>();
@@ -72,18 +80,47 @@ globalThis.actionlintSendMessage = text => {
 		void connection.sendNotification(message.method, message.params);
 	}
 };
-globalThis.actionlintHostRequest = async (id, method, params) => {
+globalThis.actionlintHostRequest = async (id, method, params, data) => {
 	const cancellation = new CancellationTokenSource();
 	hostRequests.set(id, cancellation);
 	try {
-		if (method === 'actionlint/execStep') {
+		if (method === 'actionlint/localImage') {
+			const ref = JSON.parse(params) as string;
+			return job && Object.hasOwn(job.images, ref) ? job.images[ref] : null;
+		}
+		if (
+			['actionlint/execStep', 'actionlint/putFile', 'actionlint/putRuntime', 'actionlint/endGuest'].includes(method)
+		) {
 			const active = job;
 			if (!active) throw new Error('No active workflow run');
+			const req = JSON.parse(params) as StepCommand & { Name: string; Integrity: string; Asset: string };
+			let pending = active.guests.get(req.Session);
+			if (method === 'actionlint/endGuest') {
+				active.guests.delete(req.Session);
+				if (pending) await (await pending).stop();
+				return null;
+			}
 			const abort = new AbortController();
 			cancellation.token.onCancellationRequested(() => abort.abort());
-			active.guest ??= import('#guest').then(({ openGuest }) => openGuest(active.controller.signal, active.files));
-			const guest = await active.guest;
-			return await guest.exec(JSON.parse(params) as StepCommand, abort.signal);
+			if (!pending) {
+				pending = import('#guest').then(({ openGuest }) =>
+					openGuest(active.controller.signal, active.files, req.Rich || method !== 'actionlint/execStep')
+				);
+				active.guests.set(req.Session, pending);
+			}
+			const guest = await pending;
+			if (method === 'actionlint/putRuntime') {
+				const uri = globalThis.actionlintGuestAssets[req.Asset];
+				if (!uri) throw new Error(`Unknown runtime ${req.Asset}`);
+				await guest.putRuntime(req.Name, req.Asset, uri, req.Integrity, abort.signal);
+				return null;
+			}
+			if (method === 'actionlint/putFile') {
+				if (!data) throw new Error('Missing guest artifact');
+				await guest.put(req.Name, data);
+				return null;
+			}
+			return await guest.exec(req, abort.signal);
 		}
 		const cancelled = new Promise<never>((_resolve, reject) => {
 			cancellation.token.onCancellationRequested(() => reject(new Error('Host request cancelled')));
@@ -103,9 +140,12 @@ connection.onRequest(async (method: string, params: unknown, cancellation: Cance
 	let active: RunningJob | undefined;
 	if (method === 'actionlint/runJob') {
 		if (job) throw new Error('A workflow is already running in this worker');
-		const { files = {}, ...request } = params as { files?: Record<string, string> };
+		const { files = {}, images = {}, ...request } = params as {
+			files?: Record<string, string>;
+			images?: Record<string, Uint8Array>;
+		};
 		params = request;
-		active = { controller: new AbortController(), files };
+		active = { controller: new AbortController(), files, images, guests: new Map() };
 		job = active;
 	}
 	const timer = active ? setTimeout(() => active?.controller.abort(), 300000) : undefined;
@@ -124,8 +164,7 @@ connection.onRequest(async (method: string, params: unknown, cancellation: Cance
 		if (active) {
 			active.controller.abort();
 			try {
-				const guest = await active.guest;
-				await guest?.stop();
+				await Promise.allSettled([...active.guests.values()].map(async g => (await g).stop()));
 			} catch { /* Boot errors already reach the request. */ }
 			job = undefined;
 		}

@@ -2,7 +2,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, realpath } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { defaultClientConditions, defineConfig, searchForWorkspaceRoot } from 'vite';
@@ -45,6 +45,14 @@ function sitePages(): import('vite').Plugin {
 			await copyFile(resolve(outDir, 'index.html'), resolve(outDir, '404.html'));
 			for (const name of ['unkernel-LICENSE', 'unkernel-LICENSE-MIT', 'unkernel-THIRD-PARTY.md']) {
 				await copyFile(resolve(repositoryRoot, 'libraries/browser-lsp/dist', name), resolve(outDir, name));
+			}
+			const manifest: Record<string, unknown> = JSON.parse(
+				await readFile(resolve(repositoryRoot, 'internal/workflowrun/assets/runtime.json'), 'utf8'),
+			);
+			// Copy Linux runtime data directly; the worker downloads individual files on demand.
+			await mkdir(resolve(outDir, 'assets'), { recursive: true });
+			for (const name of Object.keys(manifest)) {
+				await copyFile(resolve(repositoryRoot, 'libraries/browser-lsp/dist', name), resolve(outDir, 'assets', name));
 			}
 			await writeGoImportPage(outDir, metadata);
 

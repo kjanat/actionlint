@@ -375,3 +375,117 @@ test('cancels a running guest and starts a fresh job in the same worker', async 
 	expect(next.Code).toBe(0);
 	expect(next.Steps[0]?.Stdout).toBe('fresh\n');
 });
+
+test('runs a generated matrix in separate guests', async ({ page }) => {
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      rows: \${{ steps.data.outputs.rows }}
+    steps:
+      - id: data
+        run: echo 'rows={"include":[{"name":"one"},{"name":"two"}]}' >> "$GITHUB_OUTPUT"
+  test:
+    runs-on: ubuntu-latest
+    needs: plan
+    strategy:
+      max-parallel: 1
+      matrix: \${{ fromJSON(needs.plan.outputs.rows) }}
+    steps:
+      - run: test ! -e marker && touch marker && echo \${{ matrix.name }}
+`,
+	);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version, 'test');
+	});
+	expect(report.Code).toBe(0);
+	expect(report.Jobs.map(job => job.Steps?.[0]?.Stdout)).toEqual(['', 'one\n', 'two\n']);
+});
+
+test('runs an ARM64 Node action with state and outputs', async ({ page }) => {
+	test.setTimeout(180000);
+	await start(page);
+	await check(
+		page,
+		'on: push\njobs:\n  js:\n    runs-on: ubuntu-latest\n    steps:\n      - id: node\n        uses: ./action\n      - run: echo "${{ steps.node.outputs.value }}"\n',
+	);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version, 'js', {
+			'action/action.yml':
+				'name: node\ndescription: guest Node\nruns:\n  using: node24\n  pre: pre.js\n  main: main.js\n  post: post.js\n',
+			'action/pre.js': "require('node:fs').appendFileSync(process.env.GITHUB_STATE,'key=from-pre\\n')",
+			'action/main.js':
+				"require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT,'value='+process.env.STATE_key+'\\n');console.log(process.platform,process.arch,process.versions.node)",
+			'action/post.js': 'console.log(process.env.STATE_key)',
+		});
+	});
+	expect(report.Code).toBe(0);
+	expect(report.Steps.map(s => s.Stdout.trim())).toEqual(['', 'linux arm64 24.13.0', 'from-pre', 'from-pre']);
+});
+
+test('runs job, service and action containers from an OCI layout', async ({ page }) => {
+	test.setTimeout(120000);
+	const { serviceImage } = await import('./image');
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: fixture:latest
+    services:
+      web:
+        image: fixture:latest
+        ports: ['18080:8080']
+    steps:
+      - run: |
+          echo service-ok > message
+          /run/actionlint/busybox wget -qO- http://web:8080/message
+      - uses: docker://fixture:latest
+        with:
+          entrypoint: /run/actionlint/busybox
+          args: echo docker-action-ok
+`,
+	);
+	const report = await page.evaluate(async bytes => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version, 'test', {}, undefined, { 'fixture:latest': Uint8Array.from(bytes) });
+	}, Array.from(await serviceImage()));
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps.map(s => s.Stdout.trim())).toEqual(['service-ok', 'docker-action-ok']);
+});
+
+test('resolves and executes a public GitHub JavaScript action', async ({ page }) => {
+	test.skip(!process.env.ACTIONLINT_LIVE_REMOTE, 'Requires access to GitHub');
+	test.setTimeout(180_000);
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/hello-world-javascript-action@main
+        with:
+          who-to-greet: Kaj
+`,
+	);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version);
+	});
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps[0]?.Stdout).toContain('Hello, Kaj!');
+});

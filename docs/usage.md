@@ -58,18 +58,20 @@ cat path/to/workflow.yaml | actionlint -
 
 ### Run a job locally
 
-`actionlint run` executes a job in an ARM64 Linux guest with BusyBox. It accepts shell steps and repository-local composite actions. Steps in one job share a guest workspace, environment-file updates and step outputs.
+`actionlint run` executes the selected job and its `needs` dependencies. Each matrix row gets a fresh ARM64 Linux guest. Steps in a row share its workspace, `GITHUB_ENV`, `GITHUB_PATH` and step outputs. Job outputs can generate downstream matrices with `fromJSON`.
 
 ```sh
 actionlint run .github/workflows/ci.yml --job test
-actionlint run .github/workflows/ci.yml --job test --timeout 90s --json
+actionlint run .github/workflows/ci.yml --job test --offline --json
 ```
 
-A single-job workflow needs no `--job`. The native CLI uses Git to collect tracked and non-ignored untracked regular files, up to 32 MiB and 32,768 files. It copies those files into the guest. Changes disappear when the job ends. The guest starts with no host environment, credentials or network interface beyond loopback.
+A single-job workflow needs no `--job`. The CLI uses Git to collect tracked and non-ignored untracked regular files, up to 32 MiB and 32,768 files. Guest writes disappear when the row ends. The default shell is BusyBox `sh`. A job container supplies its own userland.
 
-The first run downloads a pinned, SHA-256-verified kernel. Use `--offline` for a cached run or `--kernel PATH` to supply the same release yourself. The CLI returns the first failing step's exit code and supports a five-minute default deadline. `--json` includes each executed shell step's stdout, stderr, exit code, environment-file writes and outputs.
+Local and GitHub-hosted actions can use composite steps, Node 12/16/20/24, a registry image, or a Dockerfile. The host resolves Git refs to commits and verifies runtime and OCI content before execution. Node and container processes execute inside the guest. The first native run downloads the assets it needs. `--offline` reuses the local cache. `--kernel PATH` supplies the pinned kernel from disk.
 
-The bundled shell is `sh`. Runner images named in `runs-on` do not supply tools to the guest. Matrix expansion, job dependencies, remote actions, JavaScript actions, Docker actions and service containers are currently unsupported.
+Job and service containers use Linux namespaces, separate writable image layers and a private network inside the guest. Job containers can reach a service by its workflow ID. Published TCP ports are reachable from shell jobs at guest loopback. OCI images must supply a Linux ARM64 variant. Dockerfile actions support multi-stage builds, build arguments, local `COPY`, `COPY --from`, `.dockerignore`, `RUN`, environment variables, entrypoints and commands. Unsupported Dockerfile instructions and container options produce a diagnostic. Reusable workflow jobs, snapshots, public network access from guest processes and hosted runner images remain outside this runtime.
+
+The default workflow deadline is five minutes. Use `--timeout` for longer jobs. `--json` includes a `Jobs` array with matrix values, status, outputs and per-step results. `Steps` provides the ordered, flattened view. A failed run preserves the first failing exit code in report order.
 
 ### Commands and compatibility
 

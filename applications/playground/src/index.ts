@@ -416,15 +416,39 @@ jobs:
 	const runButton = getElementById('run-job') as HTMLButtonElement;
 	const jobID = getElementById('run-job-id') as HTMLInputElement;
 	const runOutput = getElementById('run-output');
+	const images = new Map<string, File>();
+	const imageFile = document.querySelector<HTMLInputElement>('#run-image-file');
+	imageFile?.addEventListener('change', () => {
+		const ref = document.querySelector<HTMLInputElement>('#run-image-ref')?.value.trim();
+		const file = imageFile.files?.[0];
+		if (!file) return;
+		if (!ref) {
+			imageFile.setCustomValidity('Enter the image reference used by the workflow.');
+			imageFile.reportValidity();
+			imageFile.value = '';
+			return;
+		}
+		imageFile.setCustomValidity('');
+		images.set(ref, file);
+		getElementById('run-images').textContent = [...images.keys()].join(', ');
+		imageFile.value = '';
+	});
 	runButton.addEventListener('click', async () => {
 		if (!session.client || runButton.disabled) return;
 		runButton.disabled = true;
 		runOutput.hidden = false;
 		runOutput.textContent = 'Running in a local Linux guest…';
 		try {
-			const report = await session.client.runJob(documentURI, version, jobID.value.trim());
+			const archives: Record<string, Uint8Array> = Object.create(null);
+			for (const [ref, file] of images) archives[ref] = new Uint8Array(await file.arrayBuffer());
+			const report = await session.client.runJob(documentURI, version, jobID.value.trim(), {}, undefined, archives);
 			runOutput.textContent = [
-				...(report.Steps ?? []).map(step => `[${step.Status}] ${step.ID}\n${step.Stdout}${step.Stderr}`),
+				...report.Jobs.flatMap(job => [
+					`[${job.Status}] ${job.ID}${
+						job.Matrix && Object.keys(job.Matrix).length ? ` ${JSON.stringify(job.Matrix)}` : ''
+					}`,
+					...(job.Steps ?? []).map(step => `[${step.Status}] ${step.ID}\n${step.Stdout}${step.Stderr}`),
+				]),
 				`Exit ${report.Code}`,
 			].join('\n');
 		} catch (error) {

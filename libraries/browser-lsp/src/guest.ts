@@ -1,6 +1,8 @@
 import { createKernel } from 'unkernel/web';
 
 export interface StepCommand {
+	Session: string;
+	Rich: boolean;
 	Script: string;
 	Shell: string;
 	Directory: string;
@@ -8,8 +10,22 @@ export interface StepCommand {
 	TimeoutMillis: number;
 }
 
-export async function openGuest(signal: AbortSignal, files: Record<string, string>) {
-	const vm = await createKernel({ memoryMiB: 128, signal });
+export async function openGuest(signal: AbortSignal, files: Record<string, string>, rich = false) {
+	const vm = await createKernel({
+		memoryMiB: rich ? 384 : 128,
+		signal,
+		...(rich
+			? {
+				disks: [{
+					kind: 'data',
+					template: 'bundled',
+					mode: 'snapshot',
+					name: 'actionlint-job',
+					snapshotLimit: 1024 * 1024 * 1024,
+				}],
+			}
+			: {}),
+	});
 	const exec = (file: string, args: string[], input?: string) =>
 		vm.exec(file, args, { signal, maxBuffer: 1024 * 1024, input });
 	const checked = async (file: string, args: string[], input?: string) => {
@@ -19,7 +35,13 @@ export async function openGuest(signal: AbortSignal, files: Record<string, strin
 	};
 	let sequence = 0;
 	try {
-		await checked('/bin/mkdir', ['-p', '/workspace', '/tmp/actionlint']);
+		await checked('/bin/mkdir', ['-p', '/workspace', '/run/actionlint-files']);
+		if (rich) {
+			await checked('/bin/sh', [
+				'-ec',
+				'mkdir -p /data /opt/actionlint; mountpoint -q /data || mount -t ext4 /dev/wda /data; mkdir -p /data/runtime; mount --bind /data/runtime /opt/actionlint',
+			]);
+		}
 		for (const [path, contents] of Object.entries(files)) {
 			if (
 				path.split('/').some(part => !part || part === '.' || part === '..') || path.includes('\\')
@@ -35,17 +57,58 @@ export async function openGuest(signal: AbortSignal, files: Record<string, strin
 	}
 	return {
 		stop: () => vm.stop(),
+		async put(name: string, bytes: Uint8Array) {
+			await checked('/bin/mkdir', ['-p', name.slice(0, name.lastIndexOf('/'))]);
+			const child = await vm.spawn('/bin/sh', ['-ec', 'cat > "$1"', 'stage', name], { pty: false });
+			const done = Promise.all([new Response(child.stderr).text(), child.ended]);
+			await new Blob([Uint8Array.from(bytes)]).stream().pipeTo(child.stdin, { signal });
+			const [err, status] = await done;
+			if (status.type !== 'exit' || status.code !== 0) throw new Error(err || 'Guest file transfer failed');
+		},
+		async putRuntime(name: string, asset: string, uri: string, integrity: string, cancellation: AbortSignal) {
+			const transferSignal = AbortSignal.any([signal, cancellation]);
+			const response = await fetch(uri, { signal: transferSignal, integrity });
+			if (!response.ok || !response.body) throw new Error(`Cannot read guest asset ${asset}`);
+			await checked('/bin/mkdir', ['-p', name.slice(0, name.lastIndexOf('/'))]);
+			const tgz = asset.endsWith('.tgz');
+			const input = tgz ? response.body.pipeThrough(new DecompressionStream('gzip')) : response.body;
+			const child = await vm.spawn('/bin/sh', [
+				'-ec',
+				tgz ? 'tar -xOf - package/bin/node > "$1"; chmod 755 "$1"' : 'cat > "$1"',
+				'stage',
+				name,
+			], { pty: false });
+			const done = Promise.all([new Response(child.stderr).text(), child.ended]);
+			await input.pipeTo(child.stdin, { signal: transferSignal });
+			const [err, status] = await done;
+			if (status.type !== 'exit' || status.code !== 0) throw new Error(err || 'Guest runtime transfer failed');
+		},
 		async exec(cmd: StepCommand, cancellation: AbortSignal) {
 			const stepSignal = AbortSignal.any([
 				signal,
 				cancellation,
 				...(cmd.TimeoutMillis > 0 ? [AbortSignal.timeout(cmd.TimeoutMillis)] : []),
 			]);
-			const prefix = `/tmp/actionlint/${++sequence}`;
-			const [script, env, output] = [`${prefix}.sh`, `${prefix}.env`, `${prefix}.out`];
+			const prefix = `/run/actionlint-files/${++sequence}`;
+			const [script, env, output, state, path] = [
+				`${prefix}.sh`,
+				`${prefix}.env`,
+				`${prefix}.out`,
+				`${prefix}.state`,
+				`${prefix}.path`,
+			];
 			await checked(
 				'/bin/sh',
-				['-ec', 'cat > "$1" && : > "$2" && : > "$3"', 'prepare', script, env, output],
+				[
+					'-ec',
+					'cat > "$1" && : > "$2" && : > "$3" && : > "$4" && : > "$5"',
+					'prepare',
+					script,
+					env,
+					output,
+					state,
+					path,
+				],
 				cmd.Script,
 			);
 			const res = await vm.exec(
@@ -53,7 +116,14 @@ export async function openGuest(signal: AbortSignal, files: Record<string, strin
 				cmd.Shell === 'bash' ? ['--noprofile', '--norc', '-eo', 'pipefail', script] : ['-e', script],
 				{
 					cwd: cmd.Directory,
-					env: { ...cmd.Env, GITHUB_ENV: env, GITHUB_OUTPUT: output, GITHUB_WORKSPACE: '/workspace' },
+					env: {
+						...cmd.Env,
+						GITHUB_ENV: env,
+						GITHUB_OUTPUT: output,
+						GITHUB_STATE: state,
+						GITHUB_PATH: path,
+						GITHUB_WORKSPACE: '/workspace',
+					},
 					maxBuffer: 1024 * 1024,
 					signal: stepSignal,
 				},
@@ -65,6 +135,8 @@ export async function openGuest(signal: AbortSignal, files: Record<string, strin
 				Stderr: res.stderr,
 				Environment: await checked('/bin/cat', [env]),
 				Outputs: await checked('/bin/cat', [output]),
+				State: await checked('/bin/cat', [state]),
+				Path: await checked('/bin/cat', [path]),
 			});
 		},
 	};

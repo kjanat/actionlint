@@ -52,16 +52,26 @@ export {
 	RunToolRequest,
 } from '#host';
 
+export interface WorkflowStepResult {
+	ID: string;
+	Status: string;
+	Code: number;
+	Stdout: string;
+	Stderr: string;
+	Environment: Record<string, string>;
+	Outputs: Record<string, string>;
+}
 export interface WorkflowReport {
 	Code: number;
-	Steps: {
+	Steps: WorkflowStepResult[];
+	Jobs: {
 		ID: string;
+		Index: number;
+		Matrix: Record<string, unknown> | null;
 		Status: string;
 		Code: number;
-		Stdout: string;
-		Stderr: string;
-		Environment: Record<string, string>;
-		Outputs: Record<string, string>;
+		Outputs: Record<string, string> | null;
+		Steps: WorkflowStepResult[] | null;
 	}[];
 }
 export interface BrowserLanguageClient {
@@ -71,6 +81,7 @@ export interface BrowserLanguageClient {
 		job?: string,
 		files?: Record<string, string>,
 		signal?: AbortSignal,
+		images?: Record<string, Uint8Array>,
 	): Promise<WorkflowReport>;
 	discover(paths: string[], noIgnore?: boolean): Promise<string[]>;
 	connection: ProtocolConnection;
@@ -149,7 +160,7 @@ export function createBrowserLanguageClient(
 				throw error;
 			}
 		},
-		async runJob(uri, version, job = '', files = {}, signal) {
+		async runJob(uri, version, job = '', files = {}, signal, images = {}) {
 			signal?.throwIfAborted();
 			const cancellation = new CancellationTokenSource();
 			const abort = () => cancellation.cancel();
@@ -162,9 +173,16 @@ export function createBrowserLanguageClient(
 						if (!Object.hasOwn(actions, key) || name.endsWith('/action.yml')) actions[key] = text;
 					}
 				}
+				for (const name of Object.keys(files)) {
+					if (name.endsWith('/Dockerfile')) {
+						const key = `./${name.slice(0, name.lastIndexOf('/'))}`;
+						actions[key] ??=
+							'name: Dockerfile action\ndescription: Run the action Dockerfile\nruns:\n  using: docker\n  image: Dockerfile\n';
+					}
+				}
 				return await connection.sendRequest<WorkflowReport>(
 					'actionlint/runJob',
-					{ uri, version, job, actions, files },
+					{ uri, version, job, actions, files, images },
 					cancellation.token,
 				);
 			} finally {

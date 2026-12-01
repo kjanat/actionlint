@@ -4,6 +4,7 @@ package unkernel
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -16,11 +17,12 @@ import (
 	"github.com/kjanat/wazero/sys"
 )
 
-// envModule exports a 128 MiB memory with a fixed maximum, imported as env.memory.
-var envModule = []byte{
-	0, 97, 115, 109, 1, 0, 0, 0,
-	5, 6, 1, 1, 0x80, 0x10, 0x80, 0x10,
-	7, 10, 1, 6, 'm', 'e', 'm', 'o', 'r', 'y', 2, 0,
+// The guest imports memory from env rather than defining its own.
+func envModule(pages uint32) []byte {
+	limits := binary.AppendUvarint([]byte{1, 1}, uint64(pages))
+	limits = binary.AppendUvarint(limits, uint64(pages))
+	module := append([]byte{0, 97, 115, 109, 1, 0, 0, 0, 5, byte(len(limits))}, limits...)
+	return append(module, 7, 10, 1, 6, 'm', 'e', 'm', 'o', 'r', 'y', 2, 0)
 }
 
 type (
@@ -95,10 +97,10 @@ func (s *scheduler) switchTask(ctx context.Context, module api.Module, args []ui
 	panic("kernel task retired")
 }
 
-func runKernel(ctx context.Context, kernel []byte, bootFS func([]byte) (fs.FS, error), stdin io.Reader, stdout io.Writer, cmdline string) error {
+func runKernel(ctx context.Context, kernel []byte, bootFS func([]byte) (fs.FS, error), stdin *consoleInput, stdout io.Writer, cmdline string, media disks, pages uint32) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	runtime := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithCloseOnContextDone(true).WithCustomSections(true).WithMemoryLimitPages(2048))
+	runtime := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithCloseOnContextDone(true).WithCustomSections(true).WithMemoryLimitPages(pages))
 	defer runtime.Close(context.Background())
 	compiled, err := runtime.CompileModule(ctx, kernel)
 	if err != nil {
@@ -106,9 +108,15 @@ func runKernel(ctx context.Context, kernel []byte, bootFS func([]byte) (fs.FS, e
 	}
 	var initrd []byte
 	for _, section := range compiled.CustomSections() {
-		if section.Name() == "unkernel.initrd" {
+		switch section.Name() {
+		case "unkernel.initrd":
 			initrd = section.Data()
-			break
+		case "unkernel.datadisk":
+			if pages > 128*16 {
+				if err := media[1].restore(section.Data()); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if len(initrd) == 0 {
@@ -118,10 +126,14 @@ func runKernel(ctx context.Context, kernel []byte, bootFS func([]byte) (fs.FS, e
 	if err != nil {
 		return err
 	}
-	if _, err = runtime.InstantiateWithConfig(ctx, envModule, wazero.NewModuleConfig().WithName("env")); err != nil {
+	if _, err = runtime.InstantiateWithConfig(ctx, envModule(pages), wazero.NewModuleConfig().WithName("env")); err != nil {
 		return err
 	}
-	if _, err = wasi_snapshot_preview1.Instantiate(ctx, runtime); err != nil {
+	wasi := runtime.NewHostModuleBuilder(wasi_snapshot_preview1.ModuleName)
+	wasi_snapshot_preview1.NewFunctionExporter().ExportFunctions(wasi)
+	i32 := api.ValueTypeI32
+	wasi.NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(stdin.poll), []api.ValueType{i32, i32, i32, i32}, []api.ValueType{i32}).Export("poll_oneoff")
+	if _, err = wasi.Instantiate(ctx); err != nil {
 		return err
 	}
 	s := scheduler{ctx: ctx, cancel: cancel, done: make(chan error, 1), parked: map[uint64]chan switchResult{}}
@@ -134,6 +146,8 @@ func runKernel(ctx context.Context, kernel []byte, bootFS func([]byte) (fs.FS, e
 		var fn api.GoModuleFunc
 		if name == "wasm_switch_to" {
 			fn = s.switchTask
+		} else if block := media.device(name); block != nil {
+			fn = block
 		} else {
 			val, ok := headlessImport(name)
 			if !ok {
@@ -150,10 +164,11 @@ func runKernel(ctx context.Context, kernel []byte, bootFS func([]byte) (fs.FS, e
 	if _, err = b.Instantiate(ctx); err != nil {
 		return err
 	}
+	var mod api.Module
 	cfg := wazero.NewModuleConfig().WithName("linux").WithStartFunctions().WithArgs("vmlinux", cmdline).
 		WithFSConfig(wazero.NewFSConfig().WithFSMount(boot, "/")).WithStdin(stdin).WithStdout(stdout).WithStderr(stdout).
 		WithRandSource(rand.Reader).WithSysWalltime().WithSysNanotime().WithSysNanosleep()
-	mod, err := runtime.InstantiateModule(ctx, compiled, cfg)
+	mod, err = runtime.InstantiateModule(ctx, compiled, cfg)
 	if err != nil {
 		return fmt.Errorf("instantiate unkernel: %w", err)
 	}

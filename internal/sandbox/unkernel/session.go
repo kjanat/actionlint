@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,52 +17,76 @@ import (
 )
 
 type Session struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	stdin   *os.File
-	console *io.PipeReader
-	lines   *bufio.Scanner
-	done    chan struct{}
-	err     error
-	mu      sync.Mutex
-	once    sync.Once
+	spool      *os.File
+	nextOffset int64
+	spoolMu    sync.Mutex
+	ctx        context.Context
+	cancel     context.CancelFunc
+	stdin      *consoleInput
+	console    *io.PipeReader
+	lines      *bufio.Scanner
+	done       chan struct{}
+	err        error
+	mu         sync.Mutex
+	once       sync.Once
 }
 type Step struct {
 	Script, Shell, Directory string
 	Env                      map[string]string
 }
 type Output struct {
-	Code                                 int
-	Stdout, Stderr, Environment, Outputs string
+	Code                                              int
+	Stdout, Stderr, Environment, Outputs, Path, State string
 }
 
 func Open(ctx context.Context, bundle []byte, files map[string]File) (*Session, error) {
+	return OpenJob(ctx, bundle, files, 128)
+}
+
+func OpenJob(ctx context.Context, bundle []byte, files map[string]File, memoryMiB uint32) (*Session, error) {
 	dir, err := os.MkdirTemp("", "actionlint-boot-")
 	if err != nil {
 		return nil, err
 	}
-	r, w, err := os.Pipe()
+	spool, err := os.Create(filepath.Join(dir, "payload"))
 	if err != nil {
 		os.RemoveAll(dir)
 		return nil, err
 	}
+	scratch, err := os.Create(filepath.Join(dir, "scratch"))
+	if err != nil {
+		spool.Close()
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	media := disks{{spool, 8 << 30, false}, {scratch, 4 << 30, true}}
+	input := &consoleInput{wake: make(chan struct{}, 1)}
 	stdout, out := io.Pipe()
 	ctx, cancel := context.WithCancel(ctx)
-	s := &Session{ctx: ctx, cancel: cancel, stdin: w, console: stdout, lines: bufio.NewScanner(stdout), done: make(chan struct{})}
+	s := &Session{spool: spool, ctx: ctx, cancel: cancel, stdin: input, console: stdout, lines: bufio.NewScanner(stdout), done: make(chan struct{})}
 	s.lines.Buffer(make([]byte, 4096), 3<<20)
 	// Closing both host pipe ends wakes a blocked host import or console writer.
-	stopIO := context.AfterFunc(ctx, func() { w.Close(); r.Close(); stdout.CloseWithError(ctx.Err()) })
+	stopIO := context.AfterFunc(ctx, func() { input.Close(); stdout.CloseWithError(ctx.Err()) })
 	go func() {
 		defer close(s.done)
 		defer os.RemoveAll(dir)
-		defer w.Close()
-		defer r.Close()
+		defer spool.Close()
+		defer scratch.Close()
+		defer input.Close()
+
 		defer stopIO()
-		s.err = runKernel(ctx, bundle, writeBootFiles(dir, files), r, out, "console=hvc0 quiet loglevel=0 rdinit=/actionlint-init")
+		s.err = runKernel(ctx, bundle, writeBootFiles(dir, files), input, out, "console=hvc0 quiet loglevel=0 rdinit=/actionlint-init", media, memoryMiB*16)
 		out.CloseWithError(s.err)
 	}()
 	for s.lines.Scan() {
 		if s.lines.Text() == "actionlint-ready" {
+			if memoryMiB > 128 {
+				out, err := s.Exec(ctx, Step{Directory: "/", Script: "mkdir -p /data /opt/actionlint; mount -t ext4 /dev/wdb /data; mkdir -p /data/runtime; mount --bind /data/runtime /opt/actionlint"})
+				if err != nil || out.Code != 0 {
+					s.Close()
+					return nil, fmt.Errorf("mount job disk: %s: %v", out.Stderr, err)
+				}
+			}
 			return s, nil
 		}
 	}
@@ -116,7 +141,7 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 		}
 		command.WriteString(quote(key+"="+step.Env[key]) + " ")
 	}
-	command.WriteString("GITHUB_ENV=/tmp/al-env GITHUB_OUTPUT=/tmp/al-output GITHUB_WORKSPACE=/workspace ")
+	command.WriteString("GITHUB_ENV=/run/actionlint-files/env GITHUB_OUTPUT=/run/actionlint-files/output GITHUB_PATH=/run/actionlint-files/path GITHUB_STATE=/run/actionlint-files/state GITHUB_WORKSPACE=/workspace ")
 	switch shell {
 	case "sh":
 		command.WriteString("/bin/sh -e -c ")
@@ -135,6 +160,7 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 		if _, err := fmt.Fprintf(s.stdin, "data %s\n", data[:n]); err != nil {
 			return Output{}, err
 		}
+
 		line, err := s.line()
 		if err != nil {
 			return Output{}, err
@@ -147,6 +173,7 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 	if _, err := io.WriteString(s.stdin, "exec\n"); err != nil {
 		return Output{}, err
 	}
+
 	line, err := s.line()
 	if err != nil {
 		return Output{}, err
@@ -160,7 +187,7 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 		return Output{}, fmt.Errorf("invalid guest exit status")
 	}
 	result := Output{Code: code}
-	for _, dst := range []*string{&result.Stdout, &result.Stderr, &result.Environment, &result.Outputs} {
+	for _, dst := range []*string{&result.Stdout, &result.Stderr, &result.Environment, &result.Outputs, &result.Path, &result.State} {
 		line, err = s.line()
 		if err != nil {
 			return Output{}, err
@@ -172,4 +199,30 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 		*dst = string(raw)
 	}
 	return result, nil
+}
+
+// Put transfers an artifact through a private block device, keeping large
+// binary payloads off the framed console used for step results.
+func (s *Session) Put(ctx context.Context, name string, data []byte) error {
+	s.spoolMu.Lock()
+	defer s.spoolMu.Unlock()
+	const block = 65536
+	off := s.nextOffset
+	if off+int64(len(data)) > 8<<30 {
+		return fmt.Errorf("job artifact transfer exceeds 8 GiB")
+	}
+	if _, err := s.spool.WriteAt(data, off); err != nil {
+		return err
+	}
+	count := (len(data) + block - 1) / block
+	s.nextOffset += int64(count) * block
+	script := fmt.Sprintf("mkdir -p %s; blockdev --flushbufs /dev/wda; dd if=/dev/wda of=%s bs=%d skip=%d count=%d 2>/dev/null; truncate -s %d %s", quote(filepath.ToSlash(filepath.Dir(name))), quote(name), block, off/block, count, len(data), quote(name))
+	out, err := s.Exec(ctx, Step{Directory: "/", Script: script})
+	if err != nil {
+		return err
+	}
+	if out.Code != 0 {
+		return fmt.Errorf("stage guest artifact: %s", out.Stderr)
+	}
+	return nil
 }

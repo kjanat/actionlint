@@ -44,3 +44,42 @@ func TestEnvironmentRecords(t *testing.T) {
 		t.Fatal("accepted unterminated value")
 	}
 }
+
+func TestMatrixFromDependencyAxis(t *testing.T) {
+	source := `on: push
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.plan.outputs.list }}
+    steps:
+      - id: plan
+        run: generate
+  test:
+    runs-on: ubuntu-latest
+    needs: plan
+    strategy:
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.versions) }}
+        include: [{version: 2, extra: second}]
+    steps:
+      - run: echo "${{ matrix.version }}"
+`
+	report, err := Run(t.Context(), source, Request{Job: "test"}, func(_ context.Context, c Command) (Result, error) {
+		if c.ID == "plan" {
+			return Result{Outputs: map[string]string{"list": "[1,2]"}}, nil
+		}
+		return Result{Stdout: c.Script}, nil
+	})
+	if err != nil || len(report.Jobs) != 3 || report.Jobs[1].Steps[0].Stdout != `echo "1"` || report.Jobs[2].Matrix["extra"] != "second" {
+		t.Fatalf("jobs %+v, err %v", report.Jobs, err)
+	}
+}
+func TestParentCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := Run(ctx, "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps: [{run: echo}]\n", Request{}, func(context.Context, Command) (Result, error) { t.Fatal("cancelled row started"); return Result{}, nil })
+	if err != context.Canceled {
+		t.Fatalf("got %v", err)
+	}
+}

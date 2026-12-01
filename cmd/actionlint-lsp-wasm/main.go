@@ -22,11 +22,13 @@ import (
 	"actionlint.kjanat.dev/v2/internal/lsp"
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
 	"actionlint.kjanat.dev/v2/internal/workflowrun"
+	"actionlint.kjanat.dev/v2/internal/workflowrun/assets"
+	"time"
 )
 
 var requestSequence atomic.Uint64
 
-func hostRequest(ctx context.Context, method string, params any) (js.Value, error) {
+func hostRequest(ctx context.Context, method string, params any, binary ...[]byte) (js.Value, error) {
 	if err := ctx.Err(); err != nil {
 		return js.Undefined(), err
 	}
@@ -47,7 +49,12 @@ func hostRequest(ctx context.Context, method string, params any) (js.Value, erro
 	})
 	defer resolve.Release()
 	defer reject.Release()
-	js.Global().Call("actionlintHostRequest", id, method, string(encoded)).Call("then", resolve, reject)
+	payload := js.Undefined()
+	if len(binary) > 0 {
+		payload = js.Global().Get("Uint8Array").New(len(binary[0]))
+		js.CopyBytesToJS(payload, binary[0])
+	}
+	js.Global().Call("actionlintHostRequest", id, method, string(encoded), payload).Call("then", resolve, reject)
 	select {
 	case result := <-responses:
 		return result.value, result.err
@@ -70,6 +77,38 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 			if err := json.Unmarshal(params, &req); err != nil {
 				return nil, err
 			}
+			store := &assets.Store{FixedURL: func(name string) string { return js.Global().Get("actionlintGuestAssets").Get(name).String() }}
+			store.LocalImage = func(ctx context.Context, name string) ([]byte, error) {
+				v, err := hostRequest(ctx, "actionlint/localImage", name)
+				if err != nil || v.IsNull() || v.IsUndefined() {
+					return nil, err
+				}
+				n := v.Get("byteLength").Int()
+				if n < 0 || n > 512<<20 {
+					return nil, errors.New("oversized OCI image archive")
+				}
+				b := make([]byte, n)
+				js.CopyBytesToGo(b, v)
+				return b, nil
+			}
+			req.Assets = store
+			req.PutRuntime = func(ctx context.Context, id, asset, name string) error {
+				integrity, err := assets.RuntimeIntegrity(asset)
+				if err != nil {
+					return err
+				}
+				_, err = hostRequest(ctx, "actionlint/putRuntime", map[string]string{"Session": id, "Asset": asset, "Name": name, "Integrity": integrity})
+				return err
+			}
+			req.Put = func(ctx context.Context, id, name string, data []byte) error {
+				_, err := hostRequest(ctx, "actionlint/putFile", map[string]string{"Session": id, "Name": name}, data)
+				return err
+			}
+			req.End = func(id string) {
+				closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				_, _ = hostRequest(closing, "actionlint/endGuest", map[string]string{"Session": id})
+			}
 			return workflowrun.Run(ctx, doc.Text, req, func(stepCtx context.Context, cmd workflowrun.Command) (workflowrun.Result, error) {
 				var res workflowrun.Result
 				value, err := hostRequest(stepCtx, "actionlint/execStep", cmd)
@@ -80,14 +119,19 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 					return res, errors.New("expected a JSON step result")
 				}
 				var raw struct {
-					Code                                 int
-					Stdout, Stderr, Environment, Outputs string
+					Code                                              int
+					Stdout, Stderr, Environment, Outputs, State, Path string
 				}
 				if err := json.Unmarshal([]byte(value.String()), &raw); err != nil {
 					return res, err
 				}
 				res.Code, res.Stdout, res.Stderr = raw.Code, raw.Stdout, raw.Stderr
 				res.Environment, err = workflowrun.Records(raw.Environment)
+				if err != nil {
+					return res, err
+				}
+				res.Path = raw.Path
+				res.State, err = workflowrun.Records(raw.State)
 				if err != nil {
 					return res, err
 				}

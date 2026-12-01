@@ -16,7 +16,7 @@ import (
 func TestRunLocalLinuxWorkflow(t *testing.T) {
 	kernel := os.Getenv("ACTIONLINT_TEST_KERNEL")
 	if kernel == "" {
-		kernel = "../../../../../libraries/browser-lsp/node_modules/unkernel/dist/unkernel.wasm"
+		kernel = "libraries/browser-lsp/node_modules/unkernel/dist/unkernel.wasm"
 		if _, err := os.Stat(kernel); os.IsNotExist(err) {
 			t.Skip("install browser workspace dependencies or set ACTIONLINT_TEST_KERNEL")
 		}
@@ -31,7 +31,7 @@ func TestRunLocalLinuxWorkflow(t *testing.T) {
 		t.Fatalf("git init: %s: %v", output, err)
 	}
 	for src, dst := range map[string]string{"job.yml": ".github/workflows/test.yml", "action.yml": ".github/actions/emit/action.yml"} {
-		data, err := os.ReadFile(filepath.Join("../../../../workflowrun/testdata", src))
+		data, err := os.ReadFile(filepath.Join("internal/workflowrun/testdata", src))
 		if err != nil {
 			t.Fatal(err)
 		}
