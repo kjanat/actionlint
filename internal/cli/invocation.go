@@ -17,6 +17,7 @@ import (
 )
 
 type invocation struct {
+	Workflow       workflowRequest
 	Operation      operation
 	Check          checkInvocation
 	Plugin         plugincommand.RegistryOptions
@@ -218,6 +219,10 @@ func (a *commandApp) prepareInvocation() error {
 
 func (inv invocation) request() (commandRequest, error) {
 	switch inv.Operation {
+	case "run":
+		r := inv.Workflow
+		r.Path, r.Offline, r.JSON = inv.Check.Paths[0], inv.Check.Offline, inv.JSON
+		return r, nil
 	case operationCacheDir, operationCacheList, operationCachePrune, operationCacheClean:
 		if inv.Operation == operationCachePrune && inv.Cache.OlderThan <= 0 {
 			return nil, exitcode.UsageError{Cause: errors.New("cache prune --older-than must be positive")}

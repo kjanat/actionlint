@@ -123,6 +123,7 @@
       "name": "@kjanat-actionlint/language-server",
       "version": "0.1.0",
       "dependencies": {
+        "unkernel": "0.3.0-261130-3ef745b",
         "vscode-jsonrpc": "^10.0.0",
         "vscode-languageserver-protocol": "^3.18.5",
       },
@@ -1222,6 +1223,8 @@
     "unist-util-visit-parents": ["unist-util-visit-parents@6.1.0", "", { "dependencies": { "@types/unist": "^3.0.0", "unist-util-is": "^6.0.0" } }, "sha512-vKXxz6O38sKDj1mtx/k2cWvkkFBuYGx6uGrlzBkVeWCRF/F8sdI0j3Wbkz/5rVNRRuVc8UrgRdbCxNhmYXgP3w=="],
 
     "universal-user-agent": ["universal-user-agent@7.0.3", "", {}, "sha512-TmnEAEAsBJVZM/AADELsK76llnwcf9vMKuPz8JflO1frO8Lchitr0fNaN9d+Ap0BjKtqWqd/J17qeDnXh8CL2A=="],
+
+    "unkernel": ["unkernel@0.3.0-261130-3ef745b", "", { "bin": { "unkernel": "dist/cli.mjs" } }, "sha512-ukgZqrvkXCq6Z1vEx1c6lbxme8D87pvbTHEXZ9eAPqklg2GkoA6joi2IBydoV/2Z4MgYwPIJV8uOQY3FwDLIPA=="],
 
     "uri-js": ["uri-js@4.4.1", "", { "dependencies": { "punycode": "^2.1.0" } }, "sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg=="],
 

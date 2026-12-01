@@ -237,7 +237,7 @@ func TestCommandJSONHelpAndVersion(t *testing.T) {
 		if got.Status != 0 || got.Stderr != "" || help.Name != "actionlint" {
 			t.Fatalf("%+v", got)
 		}
-		if want := []string{"cache", "check", "completion", "config", "doctor", "fix", "lsp", "plugin", "rules", "version"}; !slices.Equal(commands, want) {
+		if want := []string{"cache", "check", "completion", "config", "doctor", "fix", "lsp", "plugin", "rules", "run", "version"}; !slices.Equal(commands, want) {
 			t.Fatalf("help commands=%q, want %q", commands, want)
 		}
 		for _, flag := range help.Flags {

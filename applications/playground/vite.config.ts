@@ -43,6 +43,9 @@ function sitePages(): import('vite').Plugin {
 		apply: 'build',
 		async writeBundle() {
 			await copyFile(resolve(outDir, 'index.html'), resolve(outDir, '404.html'));
+			for (const name of ['unkernel-LICENSE', 'unkernel-LICENSE-MIT', 'unkernel-THIRD-PARTY.md']) {
+				await copyFile(resolve(repositoryRoot, 'libraries/browser-lsp/dist', name), resolve(outDir, name));
+			}
 			await writeGoImportPage(outDir, metadata);
 
 			if (!existsSync(manual)) {

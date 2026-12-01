@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"github.com/spf13/cobra"
@@ -230,7 +231,17 @@ func newCommandApp(ctx context.Context, streams *Command) *commandApp {
 	lsp.Flags().StringArrayVar(&a.inv.Check.Plugins, "plugin", nil, "Load a WebAssembly plugin from a path or URI")
 	annotateFlag(lsp.Flags(), "plugin", "Rule selection")
 	cache := a.cacheCommand()
-	a.root.AddCommand(plugins, lsp, check, fix, preCommit, config, rules, doctor, completion, version, init, cache)
+	runWorkflow := &cobra.Command{Use: "run WORKFLOW", Short: "Execute a workflow job in a local Linux guest", Args: cobra.ExactArgs(1), RunE: a.capture("run")}
+	runWorkflow.Flags().StringVarP(&a.inv.Workflow.Job, "job", "j", "", "Job ID (optional for a single-job workflow)")
+	runWorkflow.Flags().StringVar(&a.inv.Workflow.Kernel, "kernel", "", "Read the pinned kernel from this file")
+	runWorkflow.Flags().DurationVar(&a.inv.Workflow.Timeout, "timeout", 5*time.Minute, "Maximum total time for the local run")
+	runWorkflow.Flags().BoolVar(&a.inv.JSON, "json", false, "Write the step results as JSON")
+	annotateFlag(runWorkflow.Flags(), "job", "Input")
+	annotateFlag(runWorkflow.Flags(), "kernel", "Input")
+	annotateFlag(runWorkflow.Flags(), "timeout", "Configuration")
+	annotateFlag(runWorkflow.Flags(), "json", "Output")
+
+	a.root.AddCommand(runWorkflow, plugins, lsp, check, fix, preCommit, config, rules, doctor, completion, version, init, cache)
 	return a
 }
 

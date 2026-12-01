@@ -42,6 +42,16 @@ func EvaluateWithLookup(expr syntax.Node, lookup func(string) (any, bool)) exprv
 	return expressionResult(expr, lookup, lookup, nil)
 }
 
+// EvaluateWithNodeValues evaluates an expression with caller-supplied runtime values
+// for individual nodes, such as a runner's status-check functions.
+func EvaluateWithNodeValues(expr syntax.Node, lookup func(string) (any, bool), values map[syntax.Node]any) exprvalues.EvaluationResult {
+	cache := make(map[syntax.Node]exprvalues.EvaluationResult, len(values))
+	for node, value := range values {
+		cache[node] = knownResult(value)
+	}
+	return expressionResult(expr, lookup, lookup, cache)
+}
+
 func knownResult(value any) exprvalues.EvaluationResult {
 	return exprvalues.EvaluationResult{State: exprvalues.EvaluationKnown, Value: value}
 }

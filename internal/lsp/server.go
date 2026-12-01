@@ -35,6 +35,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, analyze Analyze, co
 // Options with nil URI converters use local file URIs. Initialize runs before
 // any document request.
 type Options struct {
+	RunJob      func(context.Context, Document, json.RawMessage) (any, error)
 	Discover    func(context.Context, []string, bool) ([]string, error)
 	Analyze     Analyze
 	Complete    Complete
@@ -78,13 +79,13 @@ func ServeWithOptions(ctx context.Context, in io.Reader, out io.Writer, options 
 	published := map[string]Document{}
 	publishedSources := map[string]Document{}
 	completedAnalyses := make(chan analysisResult, 1)
-	type discoveryResult struct {
+	type requestResult struct {
 		id    json.RawMessage
-		paths []string
+		value any
 		err   error
 	}
-	completedDiscoveries := make(chan discoveryResult)
-	discoveries := make(map[string]context.CancelFunc)
+	completedRequests := make(chan requestResult)
+	requests := make(map[string]context.CancelFunc)
 	generation := 0
 	stop := func() {}
 	var workers sync.WaitGroup
@@ -127,17 +128,17 @@ serve:
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case result := <-completedDiscoveries:
+		case result := <-completedRequests:
 			key := string(result.id)
-			discoveries[key]()
-			delete(discoveries, key)
+			requests[key]()
+			delete(requests, key)
 			var rpcErr any
 			if errors.Is(result.err, context.Canceled) || shutdown {
-				rpcErr = map[string]any{"code": -32800, "message": "discovery cancelled"}
+				rpcErr = map[string]any{"code": -32800, "message": "request cancelled"}
 			} else if result.err != nil {
 				rpcErr = map[string]any{"code": -32602, "message": result.err.Error()}
 			}
-			if err := respond(result.id, result.paths, rpcErr); err != nil {
+			if err := respond(result.id, result.value, rpcErr); err != nil {
 				return err
 			}
 		case result := <-completedAnalyses:
@@ -278,6 +279,46 @@ serve:
 				continue
 			}
 			switch m.Method {
+			case "actionlint/runJob":
+				if len(m.ID) == 0 {
+					continue serve
+				}
+				var p struct {
+					URI     string
+					Version int
+				}
+				err := json.Unmarshal(m.Params, &p)
+				var doc Document
+				if err == nil {
+					var path string
+					path, err = pathFromURI(p.URI)
+					doc = documents[path]
+				}
+				if err == nil && (options.RunJob == nil || doc.URI == "" || doc.Version != p.Version) {
+					err = errors.New("workflow execution requires an open document at the requested version")
+				}
+				key := string(m.ID)
+				if _, pending := requests[key]; pending {
+					err = errors.New("request ID is already in use")
+				}
+				if err != nil {
+					if err := reject(err); err != nil {
+						return err
+					}
+					continue serve
+				}
+				work, stopJob := context.WithCancel(ctx)
+				requests[key] = stopJob
+				workers.Go(func() {
+					reply, err := options.RunJob(work, doc, m.Params)
+					if work.Err() != nil {
+						err = work.Err()
+					}
+					select {
+					case completedRequests <- requestResult{m.ID, reply, err}:
+					case <-ctx.Done():
+					}
+				})
 			case "actionlint/discover":
 				if len(m.ID) == 0 {
 					continue serve
@@ -299,28 +340,28 @@ serve:
 					continue serve
 				}
 				key := string(m.ID)
-				if _, pending := discoveries[key]; pending {
+				if _, pending := requests[key]; pending {
 					if err := reject(errors.New("discovery request ID is already in use")); err != nil {
 						return err
 					}
 					continue serve
 				}
 				work, cancelDiscovery := context.WithCancel(ctx)
-				discoveries[key] = cancelDiscovery
+				requests[key] = cancelDiscovery
 				workers.Go(func() {
 					paths, err := options.Discover(work, params.Paths, params.NoIgnore)
 					if work.Err() != nil {
 						err = work.Err()
 					}
 					select {
-					case completedDiscoveries <- discoveryResult{m.ID, paths, err}:
+					case completedRequests <- requestResult{m.ID, paths, err}:
 					case <-ctx.Done():
 					}
 				})
 			case "shutdown":
 				shutdown = true
 				stop()
-				for _, cancelDiscovery := range discoveries {
+				for _, cancelDiscovery := range requests {
 					cancelDiscovery()
 				}
 				if err := respond(m.ID, nil, nil); err != nil {
@@ -331,7 +372,7 @@ serve:
 					ID json.RawMessage `json:"id"`
 				}
 				if jsonv2.Unmarshal(m.Params, &params) == nil {
-					if cancelDiscovery := discoveries[string(params.ID)]; cancelDiscovery != nil {
+					if cancelDiscovery := requests[string(params.ID)]; cancelDiscovery != nil {
 						cancelDiscovery()
 					}
 				}

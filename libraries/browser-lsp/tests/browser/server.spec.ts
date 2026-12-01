@@ -327,3 +327,51 @@ test('virtual workspace URIs survive diagnostics, completion and versioned quick
 		completions && !Array.isArray(completions) ? completions.items.some(item => item.label === 'repository') : false,
 	).toBe(true);
 });
+
+test('runs a composite and shell steps in the Linux guest', async ({ page }) => {
+	const workflow = await readFile(
+		new URL('../../../../internal/workflowrun/testdata/job.yml', import.meta.url),
+		'utf8',
+	);
+	const action = await readFile(
+		new URL('../../../../internal/workflowrun/testdata/action.yml', import.meta.url),
+		'utf8',
+	);
+	await start(page);
+	await check(page, workflow);
+	const report = await page.evaluate(async action => {
+		const session = window.browserSession;
+		if (!session) throw new Error('No browser session');
+		return session.client.runJob(session.uri, session.version, 'test', { '.github/actions/emit/action.yml': action });
+	}, action);
+	expect(report.Code).toBe(7);
+	expect(report.Steps.map(step => step.Status)).toEqual(['success', 'skipped', 'success', 'failure', 'skipped']);
+	expect(report.Steps[2]?.Stdout).toBe('dist:shared:built:aarch64\n');
+	expect(report.Steps[3]?.Stderr).toBe('deliberate-failure\n');
+});
+
+test('cancels a running guest and starts a fresh job in the same worker', async ({ page }) => {
+	await start(page);
+	const source =
+		'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: while true; do :; done\n';
+	await check(page, source);
+	const failure = await page.evaluate(async () => {
+		const session = window.browserSession;
+		if (!session) throw new Error('No session');
+		try {
+			await session.client.runJob(session.uri, session.version, 'test', {}, AbortSignal.timeout(1500));
+		} catch (error) {
+			return String(error);
+		}
+		return '';
+	});
+	expect(failure).toMatch(/cancel|abort/i);
+	await check(page, source.replace('while true; do :; done', 'echo fresh'));
+	const next = await page.evaluate(async () => {
+		const session = window.browserSession;
+		if (!session) throw new Error('No session');
+		return session.client.runJob(session.uri, session.version);
+	});
+	expect(next.Code).toBe(0);
+	expect(next.Steps[0]?.Stdout).toBe('fresh\n');
+});

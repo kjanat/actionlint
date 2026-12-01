@@ -21,3 +21,10 @@ const goroot = spawnSync('go', ['env', 'GOROOT'], { cwd: root, encoding: 'utf8' 
 if (goroot.error) throw goroot.error;
 if (goroot.status !== 0) throw new Error('Could not locate the Go WebAssembly runtime');
 await copyFile(join(goroot.stdout.trim(), 'lib/wasm/wasm_exec.js'), join(output, 'wasm_exec.js'));
+const kernel = new URL(import.meta.resolve('unkernel/unkernel.wasm'));
+for (const name of ['unkernel.wasm', 'virgl.mjs', 'virgl.wasm', 'kwvk-naga.wasm']) {
+	await copyFile(new URL(name, kernel), join(output, name));
+}
+for (const name of ['LICENSE', 'LICENSE-MIT', 'THIRD-PARTY.md']) {
+	await copyFile(new URL(`../${name}`, kernel), join(output, `unkernel-${name}`));
+}

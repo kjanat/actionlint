@@ -1,4 +1,5 @@
 import {
+	CancellationTokenSource,
 	type CodeAction,
 	type CodeActionParams,
 	type Command,
@@ -51,7 +52,26 @@ export {
 	RunToolRequest,
 } from '#host';
 
+export interface WorkflowReport {
+	Code: number;
+	Steps: {
+		ID: string;
+		Status: string;
+		Code: number;
+		Stdout: string;
+		Stderr: string;
+		Environment: Record<string, string>;
+		Outputs: Record<string, string>;
+	}[];
+}
 export interface BrowserLanguageClient {
+	runJob(
+		uri: string,
+		version: number,
+		job?: string,
+		files?: Record<string, string>,
+		signal?: AbortSignal,
+	): Promise<WorkflowReport>;
 	discover(paths: string[], noIgnore?: boolean): Promise<string[]>;
 	connection: ProtocolConnection;
 	initialize(): Promise<InitializeResult>;
@@ -127,6 +147,29 @@ export function createBrowserLanguageClient(
 			} catch (error) {
 				dispose();
 				throw error;
+			}
+		},
+		async runJob(uri, version, job = '', files = {}, signal) {
+			signal?.throwIfAborted();
+			const cancellation = new CancellationTokenSource();
+			const abort = () => cancellation.cancel();
+			signal?.addEventListener('abort', abort, { once: true });
+			try {
+				const actions: Record<string, string> = Object.create(null);
+				for (const [name, text] of Object.entries(files)) {
+					if (name.endsWith('/action.yml') || name.endsWith('/action.yaml')) {
+						const key = `./${name.slice(0, name.lastIndexOf('/'))}`;
+						if (!Object.hasOwn(actions, key) || name.endsWith('/action.yml')) actions[key] = text;
+					}
+				}
+				return await connection.sendRequest<WorkflowReport>(
+					'actionlint/runJob',
+					{ uri, version, job, actions, files },
+					cancellation.token,
+				);
+			} finally {
+				signal?.removeEventListener('abort', abort);
+				cancellation.dispose();
 			}
 		},
 		discover(paths: string[], noIgnore = false): Promise<string[]> {

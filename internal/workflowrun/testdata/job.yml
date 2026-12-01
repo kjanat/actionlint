@@ -1,0 +1,35 @@
+name: Sandbox probe
+on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 2
+    steps:
+      - id: build
+        uses: ./.github/actions/emit
+      - id: deliberately_skipped
+        if: steps.build.outputs.artifact == 'missing'
+        shell: sh
+        run: exit 91
+      - id: consume
+        if: steps.build.outputs.artifact == 'dist'
+        env:
+          ARTIFACT: ${{ steps.build.outputs.artifact }}
+        working-directory: product
+        shell: sh
+        run: |
+          test "$ARTIFACT" = dist
+          test "$FROM_ACTION" = shared
+          test "$(cat marker.txt)" = built
+          test -z "${ACTIONLINT_PROBE_HOST_SECRET+x}"
+          test ! -e /tmp/actionlint-probe-host-only.txt
+          printf '%s:%s:%s:%s\n' "$ARTIFACT" "$FROM_ACTION" "$(cat marker.txt)" "$(uname -m)"
+      - id: verdict
+        shell: sh
+        run: |
+          echo deliberate-failure >&2
+          exit 7
+      - id: after
+        shell: sh
+        run: exit 93

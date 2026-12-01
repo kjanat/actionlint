@@ -51,6 +51,20 @@ Other bundlers must copy `worker.js`, its JavaScript imports, `wasm_exec.js` and
 
 `filesystem` supplies directory entries, metadata and canonical paths. `gitQuery` runs read-only Git queries. Set the client's `platform` to `windows`, `darwin` or `linux`. The host must enforce its own filesystem scope and Git permissions.
 
+## Run a job in the browser
+
+After opening a document, pass its URI and current version to `runJob`. The worker loads the Linux guest on the first executable step. Each job gets its own filesystem. Supply workspace text files by repository-relative path, including any local composite action manifests.
+
+```ts
+const report = await client.runJob(uri, version, 'test', {
+  'message.txt': 'hello',
+  '.github/actions/emit/action.yml': actionSource,
+});
+console.log(report.Code, report.Steps);
+```
+
+Serve the full `dist` directory, including the lazy-loaded JavaScript chunks, `unkernel.wasm` and `server.wasm`. The guest requires a browser with WebAssembly JSPI. The native CLI and browser share the job and expression evaluator.
+
 ## Connect a VS Code web extension
 
 Pass the worker to [`vscode-languageclient/browser`](https://github.com/microsoft/vscode-languageserver-node/tree/main/client) directly:

@@ -413,6 +413,26 @@ jobs:
 		})().catch(showFailure);
 	});
 
+	const runButton = getElementById('run-job') as HTMLButtonElement;
+	const jobID = getElementById('run-job-id') as HTMLInputElement;
+	const runOutput = getElementById('run-output');
+	runButton.addEventListener('click', async () => {
+		if (!session.client || runButton.disabled) return;
+		runButton.disabled = true;
+		runOutput.hidden = false;
+		runOutput.textContent = 'Running in a local Linux guest…';
+		try {
+			const report = await session.client.runJob(documentURI, version, jobID.value.trim());
+			runOutput.textContent = [
+				...(report.Steps ?? []).map(step => `[${step.Status}] ${step.ID}\n${step.Stdout}${step.Stderr}`),
+				`Exit ${report.Code}`,
+			].join('\n');
+		} catch (error) {
+			runOutput.textContent = String(error);
+		} finally {
+			runButton.disabled = false;
+		}
+	});
 	permalinkButton.addEventListener('click', () => {
 		void (async () => {
 			const label = permalinkButton.textContent;
@@ -449,6 +469,7 @@ jobs:
 		onError: showError,
 	});
 	await session.client.open(documentURI, getSource(), version);
+	runButton.disabled = false;
 	dismissLoading();
 })().catch((err: unknown) => {
 	console.error('ERROR!:', err);

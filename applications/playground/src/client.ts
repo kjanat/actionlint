@@ -5,7 +5,10 @@ import { loadShellcheck } from '#shellcheck';
 
 export const workspaceURI = 'file:///workspace';
 export const documentURI = `${workspaceURI}/.github/workflows/playground.yml`;
-export type PlaygroundClient = Pick<BrowserLanguageClient, 'open' | 'change' | 'complete' | 'codeActions' | 'stop'>;
+export type PlaygroundClient = Pick<
+	BrowserLanguageClient,
+	'open' | 'change' | 'runJob' | 'complete' | 'codeActions' | 'stop'
+>;
 
 export async function startPlaygroundClient(
 	options: Pick<BrowserClientOptions, 'onDiagnostics' | 'onError'>,

@@ -1,4 +1,5 @@
 import './wasm_exec.js';
+import type { openGuest, StepCommand } from '#guest';
 
 import {
 	BrowserMessageReader,
@@ -9,6 +10,14 @@ import {
 	Message,
 	ResponseError,
 } from 'vscode-jsonrpc/browser';
+
+type Guest = Awaited<ReturnType<typeof openGuest>>;
+interface RunningJob {
+	controller: AbortController;
+	files: Record<string, string>;
+	guest?: Promise<Guest>;
+}
+let job: RunningJob | undefined;
 
 declare const self: DedicatedWorkerGlobalScope;
 declare class Go {
@@ -67,6 +76,15 @@ globalThis.actionlintHostRequest = async (id, method, params) => {
 	const cancellation = new CancellationTokenSource();
 	hostRequests.set(id, cancellation);
 	try {
+		if (method === 'actionlint/execStep') {
+			const active = job;
+			if (!active) throw new Error('No active workflow run');
+			const abort = new AbortController();
+			cancellation.token.onCancellationRequested(() => abort.abort());
+			active.guest ??= import('#guest').then(({ openGuest }) => openGuest(active.controller.signal, active.files));
+			const guest = await active.guest;
+			return await guest.exec(JSON.parse(params) as StepCommand, abort.signal);
+		}
 		const cancelled = new Promise<never>((_resolve, reject) => {
 			cancellation.token.onCancellationRequested(() => reject(new Error('Host request cancelled')));
 		});
@@ -82,14 +100,35 @@ globalThis.actionlintCancelHostRequest = id => hostRequests.get(id)?.cancel();
 connection.onRequest(async (method: string, params: unknown, cancellation: CancellationToken) => {
 	const startup = await ready.promise;
 	if (!startup.ok) throw startup.error;
+	let active: RunningJob | undefined;
+	if (method === 'actionlint/runJob') {
+		if (job) throw new Error('A workflow is already running in this worker');
+		const { files = {}, ...request } = params as { files?: Record<string, string> };
+		params = request;
+		active = { controller: new AbortController(), files };
+		job = active;
+	}
+	const timer = active ? setTimeout(() => active?.controller.abort(), 300000) : undefined;
 	const id = ++sequence;
 	const reply = new Promise<unknown>((resolve, reject) => requests.set(id, { resolve, reject }));
-	const listener = cancellation.onCancellationRequested(() => send('$/cancelRequest', { id }));
+	const listener = cancellation.onCancellationRequested(() => {
+		active?.controller.abort();
+		send('$/cancelRequest', { id });
+	});
 	try {
 		send(method, params, id);
 		return await reply;
 	} finally {
 		listener.dispose();
+		clearTimeout(timer);
+		if (active) {
+			active.controller.abort();
+			try {
+				const guest = await active.guest;
+				await guest?.stop();
+			} catch { /* Boot errors already reach the request. */ }
+			job = undefined;
+		}
 		requests.delete(id);
 	}
 });

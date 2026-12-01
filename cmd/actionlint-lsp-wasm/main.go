@@ -21,6 +21,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/registry"
 	"actionlint.kjanat.dev/v2/internal/lsp"
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
+	"actionlint.kjanat.dev/v2/internal/workflowrun"
 )
 
 var requestSequence atomic.Uint64
@@ -64,6 +65,36 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	var tools []string
 	var platform string
 	return lsp.ServeWithOptions(ctx, in, out, lsp.Options{
+		RunJob: func(ctx context.Context, doc lsp.Document, params json.RawMessage) (any, error) {
+			var req workflowrun.Request
+			if err := json.Unmarshal(params, &req); err != nil {
+				return nil, err
+			}
+			return workflowrun.Run(ctx, doc.Text, req, func(stepCtx context.Context, cmd workflowrun.Command) (workflowrun.Result, error) {
+				var res workflowrun.Result
+				value, err := hostRequest(stepCtx, "actionlint/execStep", cmd)
+				if err != nil {
+					return res, err
+				}
+				if value.Type() != js.TypeString {
+					return res, errors.New("expected a JSON step result")
+				}
+				var raw struct {
+					Code                                 int
+					Stdout, Stderr, Environment, Outputs string
+				}
+				if err := json.Unmarshal([]byte(value.String()), &raw); err != nil {
+					return res, err
+				}
+				res.Code, res.Stdout, res.Stderr = raw.Code, raw.Stdout, raw.Stderr
+				res.Environment, err = workflowrun.Records(raw.Environment)
+				if err != nil {
+					return res, err
+				}
+				res.Outputs, err = workflowrun.Records(raw.Outputs)
+				return res, err
+			})
+		},
 		Initialize: func(raw json.RawMessage) error {
 			var params struct {
 				RootURI          string `json:"rootUri"`

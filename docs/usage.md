@@ -56,6 +56,21 @@ cat path/to/workflow.yaml | actionlint -
 `actionlint --help` lists common options. `actionlint check --help` lists all checking options. See
 [the online command manual][cmd-manual] for the full reference.
 
+### Run a job locally
+
+`actionlint run` executes a job in an ARM64 Linux guest with BusyBox. It accepts shell steps and repository-local composite actions. Steps in one job share a guest workspace, environment-file updates and step outputs.
+
+```sh
+actionlint run .github/workflows/ci.yml --job test
+actionlint run .github/workflows/ci.yml --job test --timeout 90s --json
+```
+
+A single-job workflow needs no `--job`. The native CLI uses Git to collect tracked and non-ignored untracked regular files, up to 32 MiB and 32,768 files. It copies those files into the guest. Changes disappear when the job ends. The guest starts with no host environment, credentials or network interface beyond loopback.
+
+The first run downloads a pinned, SHA-256-verified kernel. Use `--offline` for a cached run or `--kernel PATH` to supply the same release yourself. The CLI returns the first failing step's exit code and supports a five-minute default deadline. `--json` includes each executed shell step's stdout, stderr, exit code, environment-file writes and outputs.
+
+The bundled shell is `sh`. Runner images named in `runs-on` do not supply tools to the guest. Matrix expansion, job dependencies, remote actions, JavaScript actions, Docker actions and service containers are currently unsupported.
+
 ### Commands and compatibility
 
 Options may come before or after filenames. Legacy single-dash names such as `-format` still work.
