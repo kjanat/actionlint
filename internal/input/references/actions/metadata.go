@@ -80,6 +80,7 @@ type MetadataReport struct {
 	Reference      string                       `json:"reference"`
 	State          MetadataState                `json:"state"`
 	Reason         availability.Reason          `json:"reason,omitempty"`
+	DockerfileOnly bool                         `json:"dockerfile_only,omitempty"`
 	Host           string                       `json:"host,omitempty"`
 	Repository     string                       `json:"repository,omitempty"`
 	RepositoryID   repository.ID                `json:"repository_id,omitzero"`
@@ -96,5 +97,10 @@ func (c Coverage) Report() MetadataReport {
 	a := c.Availability
 	s := a.Selection()
 	i := s.Identity()
-	return MetadataReport{Reference: c.Reference, State: a.State(), Reason: a.Reason(), Host: i.Host(), Repository: i.Repository(), RepositoryID: i.RepositoryID(), Commit: i.Commit(), Directory: i.Directory(), ObservedAt: s.ObservedAt(), Manifest: a.ManifestPath(), SelectedObject: s.Object(), SelectedRef: s.Route().Reference(), Problems: a.Problems()}
+	reason := a.Reason()
+	dockerfileOnly := reason == availability.DockerfileOnlyReason && i.Commit() != ""
+	if reason == availability.DockerfileOnlyReason {
+		reason = availability.NotFoundReason
+	}
+	return MetadataReport{Reference: c.Reference, State: a.State(), Reason: reason, DockerfileOnly: dockerfileOnly, Host: i.Host(), Repository: i.Repository(), RepositoryID: i.RepositoryID(), Commit: i.Commit(), Directory: i.Directory(), ObservedAt: s.ObservedAt(), Manifest: a.ManifestPath(), SelectedObject: s.Object(), SelectedRef: s.Route().Reference(), Problems: a.Problems()}
 }

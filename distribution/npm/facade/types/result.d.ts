@@ -163,6 +163,7 @@ export type ActionMetadata =
 	& (
 		| {
 			state: 'unavailable';
+			dockerfile_only?: never;
 			reason:
 				| 'not-fetched'
 				| 'offline'
@@ -177,7 +178,8 @@ export type ActionMetadata =
 		}
 		| (Omit<ActionMetadataSelection, 'manifest'> & {
 			state: 'unavailable';
-			reason: 'dockerfile-only';
+			reason: 'not-found';
+			dockerfile_only: true;
 			manifest?: never;
 			problems?: never;
 		})

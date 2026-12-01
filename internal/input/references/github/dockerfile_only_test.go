@@ -1,17 +1,24 @@
 package github
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"actionlint.kjanat.dev/v2/internal/base/sha256hex"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
+	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
+	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
 func TestDockerfileOnlyRequiresCompleteTreeAtResolvedCommit(t *testing.T) {
@@ -98,10 +105,12 @@ func TestDockerfileOnlyRequiresCompleteTreeAtResolvedCommit(t *testing.T) {
 func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, revision                 string
-		wrongCommit, changedRepository bool
+		name, revision                                    string
+		wrongCommit, changedRepository, missingDockerfile bool
 	}{
-		{name: "pinned", revision: sha},
+		{name: "pinned with unavailable listing", revision: sha},
+		{name: "pinned without manifest or Dockerfile", revision: sha, missingDockerfile: true},
+		{name: "pinned annotated tag", revision: tagObject},
 		{name: "named annotated tag", revision: "v1"},
 		{name: "unverified commit", revision: sha, wrongCommit: true},
 		{name: "repository changed", revision: sha, changedRepository: true},
@@ -114,6 +123,7 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			const repoURL = "api.github.com/repos/example/action"
 			const gitRefs = "github.com/example/action.git/info/refs?service=git-upload-pack"
 			rawDir := "raw.githubusercontent.com/example/action/" + sha + "/sub/"
+			tagRawDir := "raw.githubusercontent.com/example/action/" + tagObject + "/sub/"
 			commitURL := repoURL + "/git/commits/" + sha
 			treeURL := repoURL + "/git/trees/" + treeSHA
 			subTreeURL := repoURL + "/git/trees/" + subTreeSHA
@@ -121,8 +131,11 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Host + r.URL.RequestURI() {
 				case gitRefs:
+					if tc.revision == sha {
+						return respond(r, 404, "", ""), nil
+					}
 					return respond(r, 200, gitwire.ContentType, actionListing()), nil
-				case rawDir + "action.yml", rawDir + "action.yaml":
+				case rawDir + "action.yml", rawDir + "action.yaml", tagRawDir + "action.yml", tagRawDir + "action.yaml", repoURL + "/git/commits/" + tagObject:
 					return respond(r, 404, rawText, ""), nil
 				case repoURL:
 					repoReads++
@@ -140,33 +153,49 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 				case treeURL:
 					return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"sub","type":"tree","mode":"040000","sha":%q}]}`, treeSHA, subTreeSHA)), nil
 				case subTreeURL:
+					if tc.missingDockerfile {
+						return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[]}`, subTreeSHA)), nil
+					}
 					return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, subTreeSHA)), nil
 				}
 				t.Fatalf("unexpected request %s", r.URL)
 				return nil, nil
 			}}
 			options := Options{Mode: Online, Transport: hosts, CacheDir: t.TempDir()}
-			client, err := New(options)
-			if err != nil {
-				t.Fatal(err)
-			}
+			resolver := &listingResolver{}
+			client := newListingClient(t, options, resolver)
 			wantRequests := []string{rawDir + "action.yml", rawDir + "action.yaml", repoURL, commitURL}
 			wantObject := sha
-			if tc.revision == "v1" {
-				client = newListingClient(t, options, &listingResolver{})
+			switch tc.revision {
+			case "v1":
 				wantRequests = append([]string{gitRefs}, wantRequests...)
+				wantObject = tagObject
+			case tagObject:
+				wantRequests = append([]string{tagRawDir + "action.yml", tagRawDir + "action.yaml", repoURL, repoURL + "/git/commits/" + tagObject, gitRefs}, wantRequests...)
 				wantObject = tagObject
 			}
 			if !tc.wrongCommit {
-				wantRequests = append(wantRequests, treeURL, subTreeURL, repoURL)
+				wantRequests = append(wantRequests, treeURL, subTreeURL)
+				if !tc.missingDockerfile {
+					wantRequests = append(wantRequests, repoURL)
+				}
 			}
 			result, err := client.Lookup(t.Context(), reference)
-			confirmed := !tc.wrongCommit && !tc.changedRepository
+			confirmed := !tc.wrongCommit && !tc.changedRepository && !tc.missingDockerfile
 			if err != nil || result.IsDockerfileOnly() != confirmed || result.Available() || !slices.Equal(hosts.recorded(), wantRequests) {
 				t.Fatalf("result=%+v err=%v requests=%v", result, err, hosts.recorded())
 			}
+			if tc.missingDockerfile && result.Reason() != availability.InaccessibleReason {
+				t.Fatalf("missing action reason = %s", result.Reason())
+			}
+			if tc.revision == sha && resolver.resolutions() != 0 {
+				t.Fatal("exact commit lookup called the resolver")
+			}
 			if confirmed && (result.Identity().Commit() != sha || result.Selection().Object() != wantObject || result.Identity().RepositoryID() != knownRepositoryID(t, 42)) {
 				t.Fatalf("incorrect selection: %+v", result.Selection())
+			}
+			if confirmed {
+				assertDockerfileEvidenceCache(t, client, reference, wantObject)
 			}
 			options.Mode = Offline
 			offline, err := New(options)
@@ -177,7 +206,48 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			if err != nil || cached.IsDockerfileOnly() != confirmed || !slices.Equal(hosts.recorded(), wantRequests) {
 				t.Fatalf("offline result=%+v err=%v requests=%v", cached, err, hosts.recorded())
 			}
+			if confirmed {
+				if cached.Selection() != result.Selection() {
+					t.Fatalf("cached selection = %+v, want %+v", cached.Selection(), result.Selection())
+				}
+				pinned, err := offline.Lookup(t.Context(), ref(t, "example/action/sub@"+sha))
+				if err != nil || !pinned.IsDockerfileOnly() || pinned.Identity() != result.Identity() || pinned.Selection().Object() != sha || !pinned.Selection().Route().Object() || !slices.Equal(hosts.recorded(), wantRequests) {
+					t.Fatalf("offline commit lookup = %+v, %v; requests=%v", pinned, err, hosts.recorded())
+				}
+			}
 		})
+	}
+}
+
+func assertDockerfileEvidenceCache(t *testing.T, client *GitHub, request actions.Reference, object string) {
+	t.Helper()
+	ctx := t.Context()
+	objects := []string{sha}
+	if fullSHA1(request.Ref()) && object != sha {
+		objects = append(objects, object)
+	}
+	for _, key := range objects {
+		yamlPath := filepath.Join(client.bucket(request, key), cacheFilename)
+		if _, err := os.Stat(yamlPath); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("legacy reader must miss %s: %v", yamlPath, err)
+		}
+		record, found, err := client.readCacheRecord(ctx, request, knownRepositoryID(t, 42), key, []string{"Dockerfile"}, dockerfileEvidenceFilename)
+		if err != nil || !found || record.Commit != sha || !record.selectedBy(key) {
+			t.Fatalf("cached proof for %s: %+v, %t, %v", key, record, found, err)
+		}
+	}
+	if !fullSHA1(request.Ref()) {
+		data, err := os.ReadFile(client.namedCachePath(request))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var selection cachedRef
+		if err := json.Unmarshal(data, &selection); err != nil || selection.Commit != sha || selection.Object != object || selection.Ref != "refs/tags/v1" || selection.Name != "v1" {
+			t.Fatalf("shared name record must point to the pinned commit: %s (%v)", data, err)
+		}
+		if _, found, err := client.readCacheRecord(ctx, request, selection.RepositoryID, selection.Commit, []string{"action.yml", "action.yaml"}, cacheFilename); err != nil || found {
+			t.Fatalf("legacy named lookup must miss YAML: found=%t error=%v", found, err)
+		}
 	}
 }
 
@@ -343,5 +413,67 @@ func TestRawManifestMissesAdmitEntireNestedDirectoryWalk(t *testing.T) {
 	result, err := client.Lookup(ctx, ref(t, "example/action/parent/child@"+sha))
 	if err != nil || result.Reason() != availability.LimitReason || hosts.count("raw.githubusercontent.com") != 2 || hosts.count("api.github.com") != 1 {
 		t.Fatalf("result=%+v err=%v requests=%v", result, err, hosts.recorded())
+	}
+}
+
+func TestOfflineRejectsInvalidDockerfileEvidence(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		change func(*cacheRecord)
+	}{
+		{"wrong version", func(r *cacheRecord) { r.Version = cacheVersion }},
+		{"wrong host", func(r *cacheRecord) { r.Host = "example.com" }},
+		{"wrong repository", func(r *cacheRecord) { r.Repository = "example/other" }},
+		{"missing repository ID", func(r *cacheRecord) { r.RepositoryID = repository.ID{} }},
+		{"wrong directory", func(r *cacheRecord) { r.Directory = "other" }},
+		{"wrong commit", func(r *cacheRecord) { r.Commit = branchTip }},
+		{"wrong observation", func(r *cacheRecord) { r.ObservedAt = "" }},
+		{"YAML filename", func(r *cacheRecord) { r.Filename = "action.yml" }},
+		{"unexpected contents", func(r *cacheRecord) {
+			r.Content = "FROM scratch"
+			r.SHA256 = sha256hex.Digest([]byte(r.Content))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client, err := New(Options{Mode: Offline, CacheDir: t.TempDir(), Transport: transport(func(r *http.Request) (*http.Response, error) {
+				t.Fatalf("unexpected network request %s", r.URL)
+				return nil, nil
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reference := ref(t, "example/action/sub@"+sha)
+			file, valid := selectedFile(reference, reference.Repository(), "action", knownRepositoryID(t, 42), sha, sha, actions.ObjectRoute(), time.Now().UTC().Format(time.RFC3339Nano))
+			if !valid {
+				t.Fatal("invalid fixture selection")
+			}
+			file.filename = "Dockerfile"
+			if err := client.store(t.Context(), file); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(client.bucket(reference, sha), dockerfileEvidenceFilename)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record cacheRecord
+			if err := json.Unmarshal(data, &record); err != nil {
+				t.Fatal(err)
+			}
+			tc.change(&record)
+			data, err = json.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			result, err := client.Lookup(t.Context(), reference)
+			if err != nil || result.IsDockerfileOnly() || result.Reason() != availability.FailedReason {
+				t.Fatalf("invalid proof became available: %+v, %v", result, err)
+			}
+		})
 	}
 }

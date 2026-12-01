@@ -78,7 +78,7 @@ func TestDockerfileOnlyActionMetadataPolicyAndCoverage(t *testing.T) {
 		t.Fatalf("coverage = %+v", result.ActionMetadata)
 	}
 	report := result.ActionMetadata[0].Report()
-	if report.State != actions.MetadataUnavailable || report.Reason != availability.DockerfileOnlyReason || report.Manifest != "" || report.Host != "github.com" || report.Repository != "example/action" || report.Directory != "nested" || report.Commit != commit || report.SelectedObject != commit || report.SelectedRef != "refs/tags/v1" {
+	if report.State != actions.MetadataUnavailable || result.ActionMetadata[0].Availability.Reason() != availability.DockerfileOnlyReason || report.Reason != availability.NotFoundReason || !report.DockerfileOnly || report.Manifest != "" || report.Host != "github.com" || report.Repository != "example/action" || report.Directory != "nested" || report.Commit != commit || report.SelectedObject != commit || report.SelectedRef != "refs/tags/v1" {
 		t.Fatalf("Dockerfile-only coverage = %+v", report)
 	}
 	count := 0

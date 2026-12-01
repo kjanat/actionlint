@@ -54,6 +54,19 @@ func (r *resolverMetadataTransport) RoundTrip(request *http.Request) (*http.Resp
 		}
 		body := "name: test\ndescription: test\ninputs:\n  token: {description: token}\nruns: {using: composite, steps: []}\n"
 		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+	case "api.github.com":
+		status, body := http.StatusOK, ""
+		switch request.URL.Path {
+		case "/rate_limit":
+			body = fmt.Sprintf(`{"resources":{"core":{"remaining":100,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())
+		case "/repos/example/action":
+			body = `{"id":42,"full_name":"example/action"}`
+		case "/repos/example/action/git/commits/" + r.tag:
+			status = http.StatusNotFound
+		default:
+			return nil, fmt.Errorf("unexpected API request %s", request.URL.Path)
+		}
+		return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
 	}
 	return nil, fmt.Errorf("unexpected request authority %s", request.URL.Host)
 }
@@ -96,9 +109,17 @@ func TestBundledCommitishResolvesMetadataWithoutExternalExecutable(t *testing.T)
 					t.Fatalf("found=%t requests=%v", found, transport.requests)
 				}
 			case transport.tag:
-				want := []string{"raw.githubusercontent.com/example/action/" + transport.tag + "/action.yml", "raw.githubusercontent.com/example/action/" + transport.tag + "/action.yaml", "github.com/example/action.git/info/refs?service=git-upload-pack", manifest}
+				want := []string{
+					"raw.githubusercontent.com/example/action/" + transport.tag + "/action.yml",
+					"raw.githubusercontent.com/example/action/" + transport.tag + "/action.yaml",
+					"api.github.com/rate_limit",
+					"api.github.com/repos/example/action",
+					"api.github.com/repos/example/action/git/commits/" + transport.tag,
+					"github.com/example/action.git/info/refs?service=git-upload-pack",
+					manifest,
+				}
 				if !found || !slices.Equal(transport.requests, want) || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Availability.State() != actions.MetadataAvailable {
-					t.Fatalf("tag object=%t requests=%v coverage=%+v", found, transport.requests, result.ActionMetadata)
+					t.Fatalf("tag object=%t requests=%v, want %v; coverage=%+v", found, transport.requests, want, result.ActionMetadata)
 				}
 			}
 		})

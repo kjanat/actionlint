@@ -15,7 +15,7 @@ Each workflow or action allows 10 nested calls and 10,000 call occurrences. Acqu
 
 Online mode sends `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset. Without either it makes unauthenticated requests.
 
-Online mode reads each repository's Git reference list once per analysis from `github.com`. It then fetches `action.yml`, or `action.yaml` after a `404`, from `raw.githubusercontent.com` at the selected commit. A cached full SHA-1 reference makes no request. If the raw host fails, actionlint tries jsDelivr for public repositories and then the GitHub REST API. `--network-stats` lists the requests by host and kind.
+Online mode reads each repository's Git reference list from `github.com` once per analysis when it resolves a named ref. It fetches `action.yml`, or `action.yaml` after a `404`, from `raw.githubusercontent.com` at the selected commit. A cached full SHA-1 reference makes no request. If both raw filenames return 404 for a full SHA-1, actionlint checks the exact commit before looking for an annotated tag. If the raw host fails, actionlint tries jsDelivr for public repositories and then the GitHub REST API. `--network-stats` lists the requests by host and kind.
 
 actionlint refuses redirects. It limits each manifest to 1 MiB, each reference list to 16 MiB, each HTTP request to 15 seconds and each lookup to 30 seconds.
 
@@ -33,7 +33,7 @@ allow-unknown-repositories = false
 
 ## Cache and offline checks
 
-The cache lives in `actionlint/action-metadata/v2` under the user cache directory. Run `actionlint cache warm .github/workflows` before you disconnect. The command also caches remote configuration and plugins for those workflows.
+The cache lives in `actionlint/action-metadata/v2` under the user cache directory. Run `actionlint cache warm .github/workflows` before you disconnect. The command also caches remote configuration and plugins for those workflows. Verified Dockerfile-only directories use a separate evidence record. Older binaries sharing the cache see a YAML cache miss for those directories.
 
 ## Reference resolution
 
@@ -50,7 +50,7 @@ To replace the bundled resolver, load a component that implements `kjanat:action
 Version-1 JSON results list each distinct static remote reference that an active check requested in `action_metadata`:
 
 - `available` means actionlint parsed the manifest and its structural checks passed.
-- `unavailable` gives a reason and supplies no YAML metadata. The `dockerfile-only` reason records the pinned repository selection when actionlint verifies a Dockerfile and the absence of both manifest filenames.
+- `unavailable` gives a reason and supplies no YAML metadata. When actionlint verifies a Dockerfile and the absence of both manifest filenames, it reports `reason: "not-found"`, `dockerfile_only: true`, and the pinned repository selection.
 - `invalid` includes the manifest's parse or schema diagnostics. actionlint also reports them at the calling `uses`.
 
 The list excludes local actions, Docker references, dynamic references, reusable workflows and transitive dependencies. An omitted `outputs` declaration leaves output names unknown.

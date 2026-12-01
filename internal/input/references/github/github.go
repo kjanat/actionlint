@@ -107,7 +107,7 @@ func (g *GitHub) Lookup(ctx context.Context, ref actions.Reference) (actions.Man
 	if !file.Available() {
 		return actions.UnavailableManifest(file.missing), nil
 	}
-	if file.filename == "Dockerfile" || file.filename == "dockerfile" {
+	if file.dockerfileOnly() {
 		return actions.DockerfileOnly(file.selection)
 	}
 	return actions.NewManifestFile(file.selection, file.filename, []byte(file.content))
@@ -247,9 +247,12 @@ func selectedFile(ref actions.Reference, repository, kind string, id repository.
 func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, id repository.ID, commit, object string, route actions.Route, observed string) (repositoryFile, error) {
 	filename, content, missing, err := g.fetchRawFile(ctx, ref, commit, kind, filenames)
 	if err == nil && missing != nil && missing.Reason() == availability.InaccessibleReason {
-		// A pinned object may be an annotated tag. Try its peeled commit before
-		// asking for Dockerfile evidence or treating the object as a commit.
-		if fullSHA1(ref.Ref()) && strings.EqualFold(commit, ref.Ref()) && g.resolver != nil && ctx.Value(rawNotFoundKey{}) == nil {
+		probeTag := true
+		if kind == "action" && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
+			filename, id, probeTag, missing, err = g.confirmDockerfileAfterRawManifestMisses(ctx, ref, commit, id)
+		}
+		// Workflows probe after the raw miss. Actions probe only after the exact commit endpoint returns 404.
+		if probeTag && err == nil && fullSHA1(ref.Ref()) && strings.EqualFold(commit, ref.Ref()) && g.resolver != nil && ctx.Value(rawNotFoundKey{}) == nil {
 			listing, unavailableListing, err := g.listings.get(ctx, g, ref.Repository())
 			if err != nil || unavailableListing != nil {
 				return unavailable(unavailableListing, err)
@@ -257,9 +260,6 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 			if _, tag := listing.peeled[commit]; tag {
 				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing)
 			}
-		}
-		if kind == "action" && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
-			filename, id, missing, err = g.confirmDockerfileAfterRawManifestMisses(ctx, ref, commit, id)
 		}
 	}
 	if err != nil || missing != nil {
@@ -315,7 +315,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	}
 	if cached, exists, cacheErr := g.cached(ctx, ref, repoID, commit, filenames); cacheErr == nil && exists {
 		file.filename, file.content = cached.Filename, cached.Content
-		if err := errors.Join(g.storeTagObject(ctx, file), g.storeNamed(ctx, file)); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
+		if err := g.storeSelection(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
 			return repositoryFile{}, err
 		}
 		return file, nil
@@ -531,8 +531,10 @@ type cacheRecord struct {
 }
 
 const (
-	cacheVersion  = 2
-	cacheFilename = "metadata.json"
+	cacheVersion               = 2
+	cacheFilename              = "metadata.json"
+	dockerfileEvidenceVersion  = 1
+	dockerfileEvidenceFilename = "dockerfile-evidence-v1.json"
 )
 
 func (g *GitHub) bucket(ref actions.Reference, commit string) string {
@@ -546,19 +548,19 @@ func (g *GitHub) cached(ctx context.Context, ref actions.Reference, learned repo
 	if err := ctx.Err(); err != nil {
 		return cacheRecord{}, false, err
 	}
-	if slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
-		filenames = []string{"action.yml", "action.yaml", "Dockerfile", "dockerfile"}
+	record, exists, err := g.readCacheRecord(ctx, ref, learned, object, filenames, cacheFilename)
+	if err == nil && !exists && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
+		record, exists, err = g.readCacheRecord(ctx, ref, learned, object, []string{"Dockerfile", "dockerfile"}, dockerfileEvidenceFilename)
 	}
-	record, exists, err := g.readCacheRecord(ctx, ref, learned, object, filenames)
 	if ctx.Err() == nil {
 		accounting.RecordCacheLookup(ctx, "repository-metadata", exists && err == nil)
 	}
 	return record, exists, err
 }
 
-func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, learned repository.ID, object string, filenames []string) (cacheRecord, bool, error) {
+func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, learned repository.ID, object string, filenames []string, cacheFile string) (cacheRecord, bool, error) {
 	reader := files.New(ctx, nil, nil)
-	file, err := reader.Open(filepath.Join(g.bucket(ref, object), cacheFilename))
+	file, err := reader.Open(filepath.Join(g.bucket(ref, object), cacheFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return cacheRecord{}, false, nil
 	}
@@ -570,9 +572,16 @@ func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, lea
 	if err != nil {
 		return cacheRecord{}, false, err
 	}
+	version := cacheVersion
+	if cacheFile == dockerfileEvidenceFilename {
+		version = dockerfileEvidenceVersion
+	}
 	var record cacheRecord
-	if len(content) > maxCache || json.Unmarshal(content, &record) != nil || record.Version != cacheVersion || record.Host != ref.Host() || !strings.EqualFold(record.Repository, ref.Repository()) || record.RepositoryID.Conflicts(learned) || !record.selectedBy(object) || record.Directory != ref.Directory() || record.SHA256 != sha256hex.Digest([]byte(record.Content)) || len(record.Content) > maxBody || !slices.Contains(filenames, record.Filename) {
+	if len(content) > maxCache || json.Unmarshal(content, &record) != nil || record.Version != version || record.Host != ref.Host() || !strings.EqualFold(record.Repository, ref.Repository()) || record.RepositoryID.Conflicts(learned) || !record.selectedBy(object) || record.Directory != ref.Directory() || record.SHA256 != sha256hex.Digest([]byte(record.Content)) || len(record.Content) > maxBody || !slices.Contains(filenames, record.Filename) {
 		return cacheRecord{}, false, errors.New("invalid repository metadata cache record")
+	}
+	if cacheFile == dockerfileEvidenceFilename && (record.Content != "" || record.RepositoryID.IsZero() || !fullSHA1(record.Commit) || (record.TagObject != "" && !fullSHA1(record.TagObject))) {
+		return cacheRecord{}, false, errors.New("invalid Dockerfile evidence cache record")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, record.ObservedAt); err != nil {
 		return cacheRecord{}, false, errors.New("invalid repository metadata cache observation")
@@ -626,8 +635,17 @@ func cachedRepositoryFile(ref actions.Reference, record cacheRecord) (repository
 }
 
 func (g *GitHub) store(ctx context.Context, manifest repositoryFile) error {
-	err := g.storeAt(ctx, manifest, "")
-	return errors.Join(err, g.storeTagObject(ctx, manifest), g.storeNamed(ctx, manifest))
+	if err := g.storeAt(ctx, manifest, ""); err != nil {
+		return err
+	}
+	return g.storeSelection(ctx, manifest)
+}
+
+func (g *GitHub) storeSelection(ctx context.Context, manifest repositoryFile) error {
+	if err := g.storeTagObject(ctx, manifest); err != nil {
+		return err
+	}
+	return g.storeNamed(ctx, manifest)
 }
 
 func (g *GitHub) storeTagObject(ctx context.Context, manifest repositoryFile) error {
@@ -646,7 +664,11 @@ func (g *GitHub) storeAt(ctx context.Context, manifest repositoryFile, tagObject
 		return err
 	}
 	i := manifest.Identity()
-	record := cacheRecord{Version: cacheVersion, Host: i.Host(), Repository: i.Repository(), RepositoryID: i.RepositoryID(), Commit: i.Commit(), TagObject: tagObject, Directory: i.Directory(), ObservedAt: manifest.observedAt, Filename: manifest.Filename(), Content: manifest.Content(), SHA256: sha256hex.Digest([]byte(manifest.Content()))}
+	version, cacheFile := cacheVersion, cacheFilename
+	if manifest.dockerfileOnly() {
+		version, cacheFile = dockerfileEvidenceVersion, dockerfileEvidenceFilename
+	}
+	record := cacheRecord{Version: version, Host: i.Host(), Repository: i.Repository(), RepositoryID: i.RepositoryID(), Commit: i.Commit(), TagObject: tagObject, Directory: i.Directory(), ObservedAt: manifest.observedAt, Filename: manifest.Filename(), Content: manifest.Content(), SHA256: sha256hex.Digest([]byte(manifest.Content()))}
 	content, err := json.Marshal(record)
 	if err != nil {
 		return err
@@ -671,5 +693,5 @@ func (g *GitHub) storeAt(ctx context.Context, manifest repositoryFile, tagObject
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(bucket, cacheFilename))
+	return os.Rename(file.Name(), filepath.Join(bucket, cacheFile))
 }

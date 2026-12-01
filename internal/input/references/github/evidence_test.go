@@ -141,6 +141,9 @@ func TestMissingObjectNeverFallsBackToNamedTag(t *testing.T) {
 	}
 	listed := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() == "https://api.github.com/repos/example/action" {
+			return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
+		}
+		if r.URL.Path == "/repos/example/action/git/commits/"+sha {
 			return respond(r, 404, "", ""), nil
 		}
 		switch r.URL.Host {
@@ -155,7 +158,7 @@ func TestMissingObjectNeverFallsBackToNamedTag(t *testing.T) {
 	resolver := &listingResolver{}
 	withResolver := newListingClient(t, Options{Transport: listed}, resolver)
 	m, err = withResolver.Lookup(t.Context(), ref(t, "example/action@"+sha))
-	if err != nil || m.Reason() != availability.InaccessibleReason || len(listed.recorded()) != 4 || resolver.resolutions() != 0 {
+	if err != nil || m.Reason() != availability.InaccessibleReason || len(listed.recorded()) != 5 || resolver.resolutions() != 0 {
 		t.Fatalf("missing object with resolver=%v,%v requests=%v resolutions=%d", m, err, listed.recorded(), resolver.resolutions())
 	}
 }

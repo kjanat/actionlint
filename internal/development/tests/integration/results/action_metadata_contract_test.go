@@ -122,7 +122,8 @@ func TestActionMetadataReportContract(t *testing.T) {
 	for _, malformedRecord := range []string{
 		`{"reference":"owner/repository@v1","state":"unknown"}`,
 		`{"reference":"owner/repository@v1","state":"unavailable","reason":"invented"}`,
-		`{"reference":"owner/repository@v1","state":"unavailable","reason":"dockerfile-only"}`,
+		`{"reference":"owner/repository@v1","state":"unavailable","reason":"not-found","dockerfile_only":true}`,
+		`{"reference":"owner/repository@v1","state":"unavailable","reason":"denied","dockerfile_only":true,"host":"github.com","repository":"owner/repository","commit":"0123456789abcdef0123456789abcdef01234567","selected_object":"0123456789abcdef0123456789abcdef01234567"}`,
 		`{"reference":"owner/repository@v1","state":"available","host":"github.com","repository":"owner/repository","repository_id":42,"commit":"0123456789abcdef0123456789abcdef01234567","manifest":"action.yml","selected_object":"0123456789abcdef0123456789abcdef01234567","reason":"offline"}`,
 		`{"reference":"owner/repository@v1","state":"invalid","host":"github.com","repository":"owner/repository","repository_id":42,"commit":"0123456789abcdef0123456789abcdef01234567","manifest":"action.yml","selected_object":"0123456789abcdef0123456789abcdef01234567","problems":[]}`,
 		`{"reference":"owner/repository@v1","state":"invalid","host":"github.com","repository":"owner/repository","repository_id":42,"commit":"0123456789abcdef0123456789abcdef01234567","manifest":"action.yml","selected_object":"0123456789abcdef0123456789abcdef01234567","problems":[{"message":"bad","path":"action.yml","start":{"line":-1,"column":0},"end":{"line":0,"column":0}}]}`,

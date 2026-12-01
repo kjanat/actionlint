@@ -13,49 +13,51 @@ import (
 
 // Two raw 404s identify a candidate. Only the complete action directory at the selected
 // commit can prove that neither manifest exists and the Dockerfile is regular.
-func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID) (string, repository.ID, *availability.Unavailability, error) {
+// The boolean identifies a 404 from the exact commit endpoint, which can mean
+// the requested object is an annotated tag.
+func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID) (string, repository.ID, bool, *availability.Unavailability, error) {
 	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "action-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
 	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
 		request, err := g.request(ctx, repositoryURL(ref), false)
 		if err != nil {
-			return "", expectedID, nil, err
+			return "", expectedID, false, nil, err
 		}
 		// Two repository identity checks bracket the commit and tree reads.
 		cost := 3 + directoryTreeReads(ref.Directory())
 		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
-			return "", expectedID, missing, err
+			return "", expectedID, false, missing, err
 		}
 		if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
-			return "", expectedID, nil, err
+			return "", expectedID, false, nil, err
 		}
 		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
-			return "", expectedID, missing, err
+			return "", expectedID, false, missing, err
 		}
 	}
 	id, name, missing, err := g.repository(ctx, ref)
 	if err != nil || missing != nil {
-		return "", expectedID, missing, err
+		return "", expectedID, false, missing, err
 	}
 	failed := availability.Failed()
 	if expectedID.Conflicts(id) {
-		return "", expectedID, &failed, nil
+		return "", expectedID, false, &failed, nil
 	}
 	treeSHA, missing, err := g.verifiedCommitTree(ctx, ref, commit)
 	if err != nil || missing != nil {
-		return "", id, missing, err
+		return "", id, missing != nil && missing.Reason() == availability.InaccessibleReason, missing, err
 	}
 	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, treeSHA)
 	if err != nil || missing != nil {
-		return "", id, missing, err
+		return "", id, false, missing, err
 	}
 	afterID, afterName, missing, err := g.repository(ctx, ref)
 	if err != nil || missing != nil {
-		return "", id, missing, err
+		return "", id, false, missing, err
 	}
 	if id != afterID || !strings.EqualFold(name, afterName) {
-		return "", id, &failed, nil
+		return "", id, false, &failed, nil
 	}
-	return filename, id, nil, nil
+	return filename, id, false, nil, nil
 }
 
 func directoryTreeReads(directory string) uint64 {

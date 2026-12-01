@@ -513,15 +513,14 @@ func TestDockerfileConfirmationRequiresBothRawManifestMisses(t *testing.T) {
 		{"git 302", "example/action@v1", http.StatusFound, 0, availability.FailedReason, 1, false},
 		{"git 410", "example/action@v1", http.StatusGone, 0, availability.FailedReason, 1, false},
 		{"absent ref", "example/action@v9", http.StatusOK, 0, availability.FailedReason, 1, true},
-		{"raw 404", "example/action@" + sha, http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 4, true},
-		{"raw 404 and git 404", "example/action@" + sha, http.StatusNotFound, http.StatusNotFound, availability.InaccessibleReason, 3, false},
+		{"raw 404", "example/action@" + sha, http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 3, true},
 		{"raw 302", "example/action@" + sha, 0, http.StatusFound, availability.FailedReason, 1, false},
 		{"named raw 404", "example/action@v1", http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 4, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-				if tc.git == http.StatusOK && tc.raw == http.StatusNotFound && r.URL.String() == "https://api.github.com/repos/example/action" {
+				if tc.raw == http.StatusNotFound && r.URL.String() == "https://api.github.com/repos/example/action" {
 					return respond(r, 404, "", ""), nil
 				}
 				switch r.URL.Host {
@@ -545,10 +544,25 @@ func TestDockerfileConfirmationRequiresBothRawManifestMisses(t *testing.T) {
 	}
 }
 
+func verifyTagIsNotCommit(t *testing.T, r *http.Request) (*http.Response, error) {
+	t.Helper()
+	if r.URL.Path == "/repos/example/action/git/commits/"+tagObject {
+		return respond(r, http.StatusNotFound, "", ""), nil
+	}
+	return restFallback(t, r)
+}
+
 func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 	t.Parallel()
 	cache := t.TempDir()
 	hosts := gitAndRawHosts(t, map[string]string{"/example/action/" + sha + "/action.yml": actionSource})
+	serveRawOrListing := hosts.handle
+	hosts.handle = func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "api.github.com" {
+			return verifyTagIsNotCommit(t, r)
+		}
+		return serveRawOrListing(r)
+	}
 	resolver := &listingResolver{}
 	client := newListingClient(t, Options{CacheDir: cache, Transport: hosts}, resolver)
 	for _, spec := range []string{"example/action@" + tagObject, "example/action@" + strings.ToUpper(tagObject)} {
@@ -561,6 +575,8 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 	want := []string{
 		tagManifest + "/action.yml",
 		tagManifest + "/action.yaml",
+		"api.github.com/repos/example/action",
+		"api.github.com/repos/example/action/git/commits/" + tagObject,
 		"github.com/example/action.git/info/refs?service=git-upload-pack",
 		"raw.githubusercontent.com/example/action/" + sha + "/action.yml",
 	}
@@ -586,7 +602,7 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 	}
 }
 
-func TestMissingSHAWithUnavailableListingFallsBackToAPI(t *testing.T) {
+func TestMissingCommitForTagWithUnavailableListingFallsBackToAPI(t *testing.T) {
 	t.Parallel()
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Host {
@@ -595,6 +611,9 @@ func TestMissingSHAWithUnavailableListingFallsBackToAPI(t *testing.T) {
 		case "github.com":
 			return respond(r, http.StatusServiceUnavailable, "", ""), nil
 		}
+		if r.URL.Path == "/repos/example/action/git/commits/"+tagObject {
+			return verifyTagIsNotCommit(t, r)
+		}
 		return restFallback(t, r)
 	}}
 	client, err := New(Options{Transport: hosts, Resolver: func() references.Resolver {
@@ -602,14 +621,14 @@ func TestMissingSHAWithUnavailableListingFallsBackToAPI(t *testing.T) {
 			if refListingFromContext(ctx) != nil || r.ExpectedRepositoryID != knownRepositoryID(t, 42) {
 				t.Fatalf("fallback resolution used the listing or lost the learned ID: %+v", r)
 			}
-			return references.ResolutionRecord{Version: 1, Repository: "example/action", Commit: sha, SelectedObject: sha, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
+			return references.ResolutionRecord{Version: 1, Repository: "example/action", Commit: sha, SelectedObject: tagObject, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
 		})
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha))
-	if err != nil || !manifest.Available() || manifest.Identity().RepositoryID() != knownRepositoryID(t, 42) || hosts.count("raw.githubusercontent.com") != 2 || hosts.count("github.com") != 1 || hosts.count("api.github.com") != 4 {
+	manifest, err := client.Lookup(t.Context(), ref(t, "example/action@"+tagObject))
+	if err != nil || !manifest.Available() || manifest.Identity().RepositoryID() != knownRepositoryID(t, 42) || hosts.count("raw.githubusercontent.com") != 2 || hosts.count("github.com") != 1 || hosts.count("api.github.com") != 6 {
 		t.Fatalf("manifest=%v,%v requests=%v", manifest, err, hosts.recorded())
 	}
 }
@@ -623,9 +642,15 @@ func TestRESTTagObjectCacheSupportsBothObjectAndCommit(t *testing.T) {
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Host {
 				case "raw.githubusercontent.com":
+					if strings.Contains(r.URL.Path, "/"+sha+"/") {
+						return respond(r, http.StatusServiceUnavailable, "", ""), nil
+					}
 					return respond(r, http.StatusNotFound, rawText, ""), nil
 				case "github.com":
 					return respond(r, http.StatusServiceUnavailable, "", ""), nil
+				}
+				if r.URL.Path == "/repos/example/action/git/commits/"+tagObject {
+					return verifyTagIsNotCommit(t, r)
 				}
 				return restFallback(t, r)
 			}}

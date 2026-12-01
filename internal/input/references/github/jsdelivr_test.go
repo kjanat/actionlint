@@ -140,6 +140,13 @@ func TestTagObjectNotFoundPreventsCDNFallbackAtItsCommit(t *testing.T) {
 		}
 		return respond(r, http.StatusServiceUnavailable, rawText, ""), nil
 	}, reply(http.StatusOK, jsDelivrYAML, actionSource))
+	serveMirrorOrListing := hosts.handle
+	hosts.handle = func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "api.github.com" {
+			return verifyTagIsNotCommit(t, r)
+		}
+		return serveMirrorOrListing(r)
+	}
 	client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
 	file, err := client.lookupCommitFile(t.Context(), ref(t, "example/action@"+tagObject), "action", []string{"action.yml", "action.yaml"})
 	if file.Available() || !errors.Is(err, errEnvironment) || hosts.count("cdn.jsdelivr.net") != 0 || hosts.count("raw.githubusercontent.com") != 3 {

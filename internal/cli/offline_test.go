@@ -169,7 +169,7 @@ func TestCacheWarmThenOfflineDockerfileOnlyAction(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &result); err != nil {
 		t.Fatalf("offline status=%d stdout=%s stderr=%s: %v", status, out, log, err)
 	}
-	if status != 0 || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Commit != commit || result.ActionMetadata[0].Reason != "dockerfile-only" || !strings.Contains(log, "remote metadata: 0 available, 1 unavailable (dockerfile-only 1)") {
+	if status != 0 || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Commit != commit || result.ActionMetadata[0].Reason != "not-found" || !result.ActionMetadata[0].DockerfileOnly || !strings.Contains(log, "remote metadata: 0 available, 1 unavailable (dockerfile-only 1)") {
 		t.Fatalf("offline status=%d stdout=%s stderr=%s", status, out, log)
 	}
 }
