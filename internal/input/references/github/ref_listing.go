@@ -20,10 +20,12 @@ import (
 )
 
 const (
-	maxListing          = 16 << 20
-	advertisementType   = "application/x-git-upload-pack-advertisement"
-	serviceAnnouncement = "# service=git-upload-pack\n"
-	emptyRepositoryRef  = "0000000000000000000000000000000000000000 capabilities^{}"
+	maxListing               = 16 << 20
+	maxCachedRefListingBytes = 16 << 20
+	maxCachedRefListings     = 64
+	advertisementType        = "application/x-git-upload-pack-advertisement"
+	serviceAnnouncement      = "# service=git-upload-pack\n"
+	emptyRepositoryRef       = "0000000000000000000000000000000000000000 capabilities^{}"
 )
 
 var (
@@ -33,12 +35,13 @@ var (
 )
 
 type refListing struct {
-	repository string
-	observedAt string
-	digest     string
-	refs       map[string]string
-	objects    map[string]references.RepositoryObject
-	peeled     map[string]string
+	repository         string
+	observedAt         string
+	digest             string
+	advertisementBytes int
+	refs               map[string]string
+	objects            map[string]references.RepositoryObject
+	peeled             map[string]string
 }
 
 func splitRepository(name string) (string, string, bool) {
@@ -238,7 +241,7 @@ func parseRefAdvertisement(body []byte) (*refListing, error) {
 			objects[tag] = references.RepositoryPeeledTag{Commit: commit}
 		}
 	}
-	return &refListing{refs: refs, objects: objects, peeled: peeled, digest: sha256hex.Digest(body)}, nil
+	return &refListing{refs: refs, objects: objects, peeled: peeled, digest: sha256hex.Digest(body), advertisementBytes: len(body)}, nil
 }
 
 type refListingPurpose uint8
@@ -249,9 +252,12 @@ const (
 )
 
 type refListings struct {
-	mu      sync.Mutex
-	entries map[string]*refListingEntry
-	private map[string]bool
+	mu                sync.Mutex
+	entries           map[string]*refListingEntry
+	private           map[string]bool
+	completed         []string
+	completedBytes    int
+	maxCompletedBytes int
 }
 
 type refListingEntry struct {
@@ -266,7 +272,10 @@ type refListingEntry struct {
 }
 
 func newRefListings() *refListings {
-	return &refListings{entries: make(map[string]*refListingEntry), private: make(map[string]bool)}
+	return &refListings{
+		entries: make(map[string]*refListingEntry), private: make(map[string]bool),
+		maxCompletedBytes: maxCachedRefListingBytes,
+	}
 }
 
 func (l *refListings) get(ctx context.Context, g *GitHub, name string, purpose refListingPurpose) (*refListing, *availability.Unavailability, error) {
@@ -301,15 +310,47 @@ func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, pur
 	if canceled := ctx.Err(); canceled != nil {
 		listing, missing, err = nil, nil, canceled
 	}
-	// A speculative outage is shared with current waiters, and a later
-	// lookup can retry it. Required lookups keep their existing failure cache.
-	discard := listing == nil && err != nil && (purpose == optionalRefListing || !errors.Is(err, errEnvironment))
-	if discard && l.entries[key] == entry {
-		delete(l.entries, key)
-	}
+	// An optional probe only caches usable listings. Required lookups keep
+	// their existing failure policy within the same cache limits.
+	discard := listing == nil && (purpose == optionalRefListing || err != nil && !errors.Is(err, errEnvironment))
 	entry.listing, entry.missing, entry.err = listing, missing, err
 	entry.complete = true
+	entry.cancel = nil
+	if l.entries[key] == entry {
+		if discard {
+			delete(l.entries, key)
+		} else {
+			l.rememberCompleted(key, entry)
+		}
+	}
 	close(entry.ready)
+}
+
+// rememberCompleted runs with l.mu held. Advertisement bytes estimate
+// decoded memory, and the entry limit also counts negative results.
+func (l *refListings) rememberCompleted(key string, entry *refListingEntry) {
+	size := entry.advertisementSize()
+	if size > l.maxCompletedBytes {
+		delete(l.entries, key)
+		return
+	}
+	for len(l.completed) >= maxCachedRefListings || l.completedBytes+size > l.maxCompletedBytes {
+		oldest := l.completed[0]
+		l.completed[0] = ""
+		l.completed = l.completed[1:]
+		l.completedBytes -= l.entries[oldest].advertisementSize()
+		// Current waiters keep their entry. Only completed keys join this queue.
+		delete(l.entries, oldest)
+	}
+	l.completed = append(l.completed, key)
+	l.completedBytes += size
+}
+
+func (e *refListingEntry) advertisementSize() int {
+	if e.listing == nil {
+		return 0
+	}
+	return e.listing.advertisementBytes
 }
 
 func (l *refListings) release(key string, entry *refListingEntry) {
