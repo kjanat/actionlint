@@ -91,6 +91,7 @@ func (s *Store) commit(ctx context.Context, r actions.Reference) (string, error)
 	})
 	return string(data), err
 }
+
 func (s *Store) Action(ctx context.Context, spec string) (Action, error) {
 	r, err := actions.ParseReference("github.com", spec)
 	if err != nil {
@@ -171,6 +172,7 @@ func (s *Store) Action(ctx context.Context, spec string) (Action, error) {
 	}
 	return Action{}, fmt.Errorf("no action manifest in %s", spec)
 }
+
 func writeEntry(w *tar.Writer, name string, kind byte, mode int64, link string, size int64, r io.Reader) error {
 	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\\x00") || size < 0 || size > maxRepo {
 		return fmt.Errorf("invalid action archive entry %q", name)
@@ -185,7 +187,7 @@ func writeEntry(w *tar.Writer, name string, kind byte, mode int64, link string, 
 	default:
 		return fmt.Errorf("unsupported archive entry %s", name)
 	}
-	if err := w.WriteHeader(&tar.Header{Name: name, Typeflag: kind, Mode: mode & 0777, Linkname: link, Size: size}); err != nil {
+	if err := w.WriteHeader(&tar.Header{Name: name, Typeflag: kind, Mode: mode & 0o777, Linkname: link, Size: size}); err != nil {
 		return err
 	}
 	if kind == tar.TypeReg {
@@ -194,6 +196,7 @@ func writeEntry(w *tar.Writer, name string, kind byte, mode int64, link string, 
 	}
 	return nil
 }
+
 func (s *Store) browserTree(ctx context.Context, repo, id string) ([]byte, error) {
 	var tree struct {
 		Truncated bool
@@ -248,13 +251,13 @@ func (s *Store) browserTree(ctx context.Context, repo, id string) ([]byte, error
 	var out bytes.Buffer
 	w := tar.NewWriter(&out)
 	for i, v := range tree.Tree {
-		kind, mode, link := byte(tar.TypeReg), int64(0644), ""
+		kind, mode, link := byte(tar.TypeReg), int64(0o644), ""
 		data := contents[i]
 		switch v.Mode {
 		case "040000":
-			kind, mode = tar.TypeDir, 0755
+			kind, mode = tar.TypeDir, 0o755
 		case "100755":
-			mode = 0755
+			mode = 0o755
 		case "100644":
 		case "120000":
 			kind, link, data = tar.TypeSymlink, string(data), nil

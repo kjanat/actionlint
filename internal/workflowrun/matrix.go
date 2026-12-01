@@ -1,11 +1,12 @@
 package workflowrun
 
 import (
+	"fmt"
+	"strings"
+
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/matrix"
-	"fmt"
-	"strings"
 )
 
 func (v variables) matrixValue(raw definition.RawYAMLValue) (any, error) {
@@ -44,6 +45,7 @@ func (v variables) matrixValue(raw definition.RawYAMLValue) (any, error) {
 		return nil, fmt.Errorf("invalid matrix value")
 	}
 }
+
 func (v variables) computedMatrix(m *definition.Matrix) (matrix.Resolution, error) {
 	var props []value.Prop
 	for k, row := range m.Rows {

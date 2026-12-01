@@ -23,12 +23,14 @@ func (r *run) guestText(script string) (string, error) {
 	}
 	return out.Stdout, nil
 }
+
 func buildPath(cwd, s string) string {
 	if path.IsAbs(s) {
 		return path.Clean(s)
 	}
 	return path.Join("/", cwd, s)
 }
+
 func (r *run) build(dir, file string) (rootImage, error) {
 	var stage rootImage
 	if path.IsAbs(file) || strings.HasPrefix(path.Clean(file), "../") || path.Clean(file) == ".." {
@@ -46,7 +48,7 @@ func (r *run) build(dir, file string) (rootImage, error) {
 	stages := map[string]rootImage{}
 	var name string
 	count := 0
-	var globals = map[string]string{}
+	globals := map[string]string{}
 	args := map[string]string{}
 	shellCmd := []string{"/bin/sh", "-c"}
 	expand := func(v string) (string, error) {

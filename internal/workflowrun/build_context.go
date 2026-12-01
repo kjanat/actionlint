@@ -2,11 +2,12 @@ package workflowrun
 
 import (
 	"fmt"
-	"github.com/moby/patternmatcher"
-	"github.com/moby/patternmatcher/ignorefile"
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/moby/patternmatcher"
+	"github.com/moby/patternmatcher/ignorefile"
 )
 
 func (r *run) buildContext(dir, file string) (string, error) {

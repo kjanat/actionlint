@@ -6,11 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"strings"
+
 	ociv1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/oras-project/oras-go/v3/content"
 	"github.com/oras-project/oras-go/v3/registry"
-	"io"
-	"strings"
 )
 
 func (s *Store) importImage(ctx context.Context, name string, ref registry.Reference, archive []byte) (*Image, error) {

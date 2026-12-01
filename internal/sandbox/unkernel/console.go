@@ -33,6 +33,7 @@ func (c *consoleInput) Write(b []byte) (int, error) {
 	}
 	return n, nil
 }
+
 func (c *consoleInput) Read(b []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -40,6 +40,7 @@ func imageReference(name string) (registry.Reference, error) {
 	}
 	return registry.ParseReference(name)
 }
+
 func (s *Store) Image(ctx context.Context, name, user, password string) (*Image, error) {
 	ref, err := imageReference(name)
 	if err != nil {
@@ -84,6 +85,7 @@ func (s *Store) Image(ctx context.Context, name, user, password string) (*Image,
 	}
 	return s.readImage(ctx, name, repo, d)
 }
+
 func (s *Store) readImage(ctx context.Context, name string, repo content.Fetcher, d ociv1.Descriptor) (*Image, error) {
 	for range 4 {
 		b, err := s.blob(ctx, repo, d, 4<<20)
@@ -133,6 +135,7 @@ func (s *Store) readImage(ctx context.Context, name string, repo content.Fetcher
 	}
 	return nil, fmt.Errorf("image indexes nested too deeply")
 }
+
 func (s *Store) blob(ctx context.Context, repo content.Fetcher, d ociv1.Descriptor, limit int64) ([]byte, error) {
 	if d.Digest.Validate() != nil || !d.Digest.Algorithm().Available() || d.Size < 0 || d.Size > limit {
 		return nil, fmt.Errorf("invalid or oversized OCI descriptor %s", d.Digest)
@@ -146,6 +149,7 @@ func (s *Store) blob(ctx context.Context, repo content.Fetcher, d ociv1.Descript
 	}
 	return b, nil
 }
+
 func (s *Store) Layer(ctx context.Context, img *Image, d ociv1.Descriptor) ([]byte, error) {
 	return s.blob(ctx, img.repository, d, 256<<20)
 }

@@ -16,9 +16,11 @@ import (
 	"github.com/mattn/go-shellwords"
 )
 
-const engine = "/data/actionlint"
-const crun = engine + "/crun --root /run/actionlint-crun --cgroup-manager=disabled"
-const control = "/run/actionlint-files"
+const (
+	engine  = "/data/actionlint"
+	crun    = engine + "/crun --root /run/actionlint-crun --cgroup-manager=disabled"
+	control = "/run/actionlint-files"
+)
 
 func words(args ...string) string {
 	q := make([]string, len(args))
@@ -27,6 +29,7 @@ func words(args ...string) string {
 	}
 	return strings.Join(q, " ")
 }
+
 func (r *run) engine() error {
 	if r.installed[engine] {
 		return nil
@@ -139,6 +142,7 @@ func bind(src, dest string, ro bool) mount {
 	}
 	return mount{dest, "bind", src, o}
 }
+
 func (r *run) start(id string, img rootImage, c containerConfig, detach bool) (string, error) {
 	root := engine + "/containers/" + id
 	prepare := "mkdir -p " + root + "/upper " + root + "/work " + root + "/rootfs; mount -t overlay overlay -o lowerdir=" + img.root + ",upperdir=" + root + "/upper,workdir=" + root + "/work " + root + "/rootfs"
@@ -206,6 +210,7 @@ func (r *run) start(id string, img rootImage, c containerConfig, detach bool) (s
 	}
 	return cmd + "--bundle " + quote(root) + " " + quote(id), nil
 }
+
 func (r *run) userIDs(root, user string) (int, int, error) {
 	if user == "" || user == "root" || user == "0" {
 		return 0, 0, nil
@@ -223,6 +228,7 @@ func (r *run) userIDs(root, user string) (int, int, error) {
 	}
 	return u, g, nil
 }
+
 func (r *run) bootstrapHosts(services []string) error {
 	if err := r.engine(); err != nil {
 		return err
@@ -237,8 +243,8 @@ func (r *run) bootstrapHosts(services []string) error {
 		hosts.WriteString(ep.address + " " + name + "\n")
 	}
 	return r.system("printf '%s' " + quote(hosts.String()) + " > " + engine + "/hosts; cat " + engine + "/hosts >> /etc/hosts")
-
 }
+
 func (r *run) containers(job *definition.Job, v variables) error {
 	if job.Container == nil && job.Services == nil {
 		return nil
@@ -266,6 +272,7 @@ func (r *run) containers(job *definition.Job, v variables) error {
 	}
 	return nil
 }
+
 func (r *run) declaredContainer(id string, d *definition.Container, job bool, v variables) error {
 	if d == nil || d.Image == nil || d.Expression != nil {
 		return fmt.Errorf("missing container image for %s", id)
@@ -399,6 +406,7 @@ func (r *run) declaredContainer(id string, d *definition.Container, job bool, v 
 	}
 	return nil
 }
+
 func (c *containerConfig) options(opts string) error {
 	a, err := shellwords.Parse(opts)
 	if err != nil {
@@ -450,6 +458,7 @@ func (c *containerConfig) options(opts string) error {
 	}
 	return nil
 }
+
 func (r *run) publishPort(id, s string, v variables) error {
 	host, guest, ok := strings.Cut(s, ":")
 	if !ok {
@@ -480,6 +489,7 @@ func (r *run) publishPort(id, s string, v variables) error {
 	v["job.services."+strings.TrimPrefix(id, "service-")+".ports."+guest] = float64(p)
 	return nil
 }
+
 func (r *run) inContainer(cmd Command) Command {
 	args := []string{"exec", "--cwd", cmd.Directory}
 	for _, k := range slices.Sorted(maps.Keys(cmd.Env)) {
@@ -503,6 +513,7 @@ func (r *run) inContainer(cmd Command) Command {
 	cmd.Shell = "sh"
 	return cmd
 }
+
 func (r *run) dockerAction(meta actionmeta.Runs, step *definition.Step, label, dir string, inner, v variables, e *definition.ExecAction) (Result, error) {
 	if !r.installed[engine] {
 		if err := r.bootstrapHosts(nil); err != nil {

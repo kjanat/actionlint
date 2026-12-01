@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"syscall/js"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/assembly"
 	"actionlint.kjanat.dev/v2/internal/checking"
@@ -23,7 +24,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
 	"actionlint.kjanat.dev/v2/internal/workflowrun"
 	"actionlint.kjanat.dev/v2/internal/workflowrun/assets"
-	"time"
 )
 
 var requestSequence atomic.Uint64

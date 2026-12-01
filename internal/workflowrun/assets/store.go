@@ -7,12 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"golang.org/x/sync/singleflight"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"golang.org/x/sync/singleflight"
 )
 
 type Store struct {
@@ -64,7 +65,7 @@ func (s *Store) cached(ctx context.Context, key string, updated bool, load func(
 			s.mu.Unlock()
 			return data, nil
 		}
-		if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		if err = os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			return nil, err
 		}
 		f, err := os.CreateTemp(filepath.Dir(file), "part-")
@@ -95,6 +96,7 @@ func (s *Store) cached(ctx context.Context, key string, updated bool, load func(
 		return result.Val.([]byte), nil
 	}
 }
+
 func (s *Store) get(ctx context.Context, uri, accept string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", uri, nil)
 	if err != nil {

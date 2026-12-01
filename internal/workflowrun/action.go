@@ -1,12 +1,13 @@
 package workflowrun
 
 import (
-	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
-	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"fmt"
 	"maps"
 	"path"
 	"strings"
+
+	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 )
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
@@ -21,6 +22,7 @@ func jobNeedsTools(job *definition.Job) bool {
 	}
 	return false
 }
+
 func (r *run) system(script string) error {
 	out, err := r.invoke(r.ctx, Command{Session: r.session, Rich: r.rich, Directory: "/", Shell: "sh", Script: script})
 	if err != nil {
@@ -31,12 +33,14 @@ func (r *run) system(script string) error {
 	}
 	return nil
 }
+
 func (r *run) put(name string, b []byte) error {
 	if r.req.Put == nil {
 		return fmt.Errorf("guest file transfer unavailable")
 	}
 	return r.req.Put(r.ctx, r.session, name, b)
 }
+
 func (r *run) action(name string) (string, string, error) {
 	if strings.HasPrefix(name, "./") {
 		s, ok := r.actions[name]
@@ -94,6 +98,7 @@ func (r *run) base() error {
 	r.installed[guestBase] = true
 	return nil
 }
+
 func (r *run) node(using string) (string, error) {
 	node := "/opt/actionlint/" + using + "/bin/node"
 	if r.installed[node] {
@@ -122,6 +127,7 @@ func (r *run) node(using string) (string, error) {
 	r.installed[node] = true
 	return node, nil
 }
+
 func (r *run) javascript(meta actionmeta.Runs, step *definition.Step, label, dir string, inputs, vars variables) (Result, error) {
 	node, err := r.node(meta.Using)
 	if err != nil {

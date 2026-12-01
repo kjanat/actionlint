@@ -15,12 +15,13 @@ func TestImageReferences(t *testing.T) {
 		}
 	}
 }
+
 func TestLayerWhiteouts(t *testing.T) {
 	pack := func(names ...string) []byte {
 		var b bytes.Buffer
 		w := tar.NewWriter(&b)
 		for _, name := range names {
-			if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0644}); err != nil {
+			if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644}); err != nil {
 				t.Fatal(err)
 			}
 		}
