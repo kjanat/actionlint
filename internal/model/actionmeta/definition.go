@@ -174,12 +174,3 @@ func (d Definition) OutputIDs() []string { return slices.Sorted(maps.Keys(d.outp
 
 // OutputNames returns the declared spelling of every output, sorted.
 func (d Definition) OutputNames() []string { return d.outputs.Names() }
-
-func (runs Runs) HasDeclaredPreHook() bool {
-	using := strings.ToLower(runs.Using)
-	if using == "docker" {
-		return runs.PreEntrypoint != ""
-	}
-	_, node := Runtimes[using]
-	return node && runs.Pre != ""
-}

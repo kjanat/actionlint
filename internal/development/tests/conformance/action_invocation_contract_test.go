@@ -13,6 +13,7 @@ import (
 // each derive HasPre from their own nonempty pre field:
 // https://github.com/actions/runner/blob/a5af204a857807848fd3e6c2a52da83ede3095d9/src/Runner.Worker/ActionManager.cs
 func TestPinnedRunnerActionManifestCommandAndPreStage(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, runs                               string
 		manifestEntrypoint, manifestArgs, hasPre bool
@@ -25,6 +26,7 @@ func TestPinnedRunnerActionManifestCommandAndPreStage(t *testing.T) {
 		{"node post only", "{using: node24, main: main.js, post: cleanup.js}", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			source := []byte("name: fixture\ndescription: fixture\nruns: " + tc.runs + "\n")
 			meta, err := actionmeta.ParseActionMetadata("action.yml", source)
 			if err != nil {

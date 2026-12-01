@@ -29,6 +29,7 @@ func TestNewDefinitionCopiesMetadataAndNameSlices(t *testing.T) {
 }
 
 func TestDockerBuiltinInputsPreserveDeclarations(t *testing.T) {
+	t.Parallel()
 	definition := actionmeta.ParseDefinition([]byte("name: test\nruns: {using: docker, image: Dockerfile}\ninputs:\n  Args: {description: args, required: true}\n  EntryPoint: {description: command, deprecationMessage: use args}\n"))
 	args, declared := definition.Input("args")
 	if !declared || !args.Required || args.Name != "Args" {

@@ -87,6 +87,15 @@ type Runs struct {
 	Env            map[string]any       `yaml:"env" json:"env"`
 }
 
+func (r Runs) HasDeclaredPreHook() bool {
+	using := strings.ToLower(r.Using)
+	if using == "docker" {
+		return r.PreEntrypoint != ""
+	}
+	_, node := Runtimes[using]
+	return node && r.Pre != ""
+}
+
 type Branding struct {
 	Icon  string `yaml:"icon"`
 	Color string `yaml:"color"`

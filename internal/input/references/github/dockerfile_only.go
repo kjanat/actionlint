@@ -82,32 +82,36 @@ func (g *GitHub) confirmDockerfileOnly(ctx context.Context, ref actions.Referenc
 	if missing != nil || err != nil {
 		return "", missing, err
 	}
+	if filename := dockerfileOnlyFromTree(data, treeSHA, ref.Directory()); filename != "" {
+		return filename, nil, nil
+	}
+	return "", &unresolved, nil
+}
+
+func dockerfileOnlyFromTree(data []byte, treeSHA, directory string) string {
 	var tree struct {
 		SHA       string
 		Truncated *bool
 		Tree      []struct{ Path, Mode, Type string }
 	}
 	if json.Unmarshal(data, &tree) != nil || tree.SHA != treeSHA || tree.Truncated == nil || *tree.Truncated {
-		return "", &unresolved, nil
+		return ""
 	}
 	var filename string
 	for _, entry := range tree.Tree {
-		if entry.Path == path.Join(ref.Directory(), "action.yml") || entry.Path == path.Join(ref.Directory(), "action.yaml") {
-			return "", &unresolved, nil
+		if entry.Path == path.Join(directory, "action.yml") || entry.Path == path.Join(directory, "action.yaml") {
+			return ""
 		}
 		if entry.Type == "blob" && (entry.Mode == "100644" || entry.Mode == "100755") {
 			switch entry.Path {
-			case path.Join(ref.Directory(), "Dockerfile"):
+			case path.Join(directory, "Dockerfile"):
 				filename = "Dockerfile"
-			case path.Join(ref.Directory(), "dockerfile"):
+			case path.Join(directory, "dockerfile"):
 				if filename == "" {
 					filename = "dockerfile"
 				}
 			}
 		}
 	}
-	if filename == "" {
-		return "", &unresolved, nil
-	}
-	return filename, nil, nil
+	return filename
 }

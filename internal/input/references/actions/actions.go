@@ -161,7 +161,7 @@ func NewManifestFile(selection ReferenceSelection, filename string, content []by
 // regular Dockerfile and neither manifest. It carries no YAML source.
 func DockerfileOnly(selection ReferenceSelection) (Manifest, error) {
 	if selection.identity.commit == "" {
-		return Manifest{}, errors.New("Dockerfile-only action has no provider selection")
+		return Manifest{}, errors.New("action with only a Dockerfile has no provider selection")
 	}
 	return Manifest{selection: selection, missing: availability.Inaccessible()}, nil
 }

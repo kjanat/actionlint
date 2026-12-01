@@ -141,6 +141,8 @@ func (analysis *compositeAnalyzer) visitActionScripts(call workflows.BoundStep, 
 // other than the workspace (SelfAlias). A workspace call starts a new boundary.
 func (analysis *compositeAnalyzer) recordActionPreStep(call workflows.BoundStep, spec string) error {
 	switch callreferences.FormOf(spec) {
+	case callreferences.FormContainer, callreferences.FormBuiltin:
+		return nil
 	case callreferences.FormRepository, callreferences.FormSelfRepository:
 		analysis.hasEmbeddedPreStep = true
 	case callreferences.FormWorkspace:

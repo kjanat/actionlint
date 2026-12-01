@@ -40,6 +40,7 @@ func runtimeManifestProvider(t *testing.T, body string) pinnedMetadataFixture {
 }
 
 func TestActionInvocationInputDiagnostics(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, inputs, runs, with, rule string
 		count                          int
@@ -55,6 +56,7 @@ func TestActionInvocationInputDiagnostics(t *testing.T) {
 	} {
 		for _, local := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/local=%t", tc.name, local), func(t *testing.T) {
+				t.Parallel()
 				root, _ := testutil.ExecutableFixture(t, "shellcheck", "ruff")
 				manifest := "name: fixture\ndescription: fixture\n" + tc.inputs + "runs: " + tc.runs + "\n"
 				spec := runtimeFixtureReference
@@ -81,6 +83,7 @@ func TestActionInvocationInputDiagnostics(t *testing.T) {
 }
 
 func TestLocalActionPreHookInvocation(t *testing.T) {
+	t.Parallel()
 	root, _ := testutil.ExecutableFixture(t, "shellcheck", "ruff")
 	for name, runs := range map[string]string{
 		"node":            "{using: node24, main: index.js, pre: start.js, pre-if: 'false'}",
@@ -119,12 +122,14 @@ func TestLocalActionPreHookInvocation(t *testing.T) {
 }
 
 func TestDeprecatedRequiredActionInput(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, declaration, with, want string }{
 		{"supplied", "required: true", "  with: {old: value}", "deprecated-input"},
 		{"omitted", "required: true", "", "required-input"},
 		{"uses default", "required: true, default: fallback", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			meta := "name: fixture\ndescription: fixture\ninputs: {old: {description: old, " + tc.declaration + ", deprecationMessage: use replacement}}\nruns: {using: node24, main: index.js}\n"
 			root, _ := testutil.ExecutableFixture(t, "shellcheck", "ruff")
 			result := testutil.Composite(t, root, "- uses: "+runtimeFixtureReference+"\n"+tc.with, checking.Options{RemoteActions: runtimeManifestProvider(t, meta)})
@@ -145,6 +150,7 @@ func TestDeprecatedRequiredActionInput(t *testing.T) {
 }
 
 func TestActionInvocationAdvisorySelection(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, level, comment string
 		want                 int
@@ -154,6 +160,7 @@ func TestActionInvocationAdvisorySelection(t *testing.T) {
 		{"suppressed", "on", " # ignore[container-action-override-precedence]", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			source := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: " + runtimeFixtureReference + "\n        with:\n          args: override" + tc.comment + "\n"
 			cfg := "lint: {rules: {preset: none, correctness: {container-action-override-precedence: " + tc.level + "}}}"
 			findings := testutil.WorkflowDiagnosticsWithOptions(t, source, cfg, checking.Options{RemoteActions: runtimeManifestProvider(t, "name: fixture\ndescription: fixture\nruns: {using: docker, image: 'docker://alpine', args: []}\n")})

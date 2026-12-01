@@ -392,11 +392,11 @@ func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, 
 		SHA  string
 		Tree struct{ SHA string }
 	}
-	if json.Unmarshal(content, &object) != nil || !strings.EqualFold(object.SHA, commit) {
-		reason := availability.Failed()
-		return "", &reason, nil
+	if json.Unmarshal(content, &object) == nil && strings.EqualFold(object.SHA, commit) {
+		return object.Tree.SHA, nil, nil
 	}
-	return object.Tree.SHA, nil, nil
+	reason := availability.Failed()
+	return "", &reason, nil
 }
 
 func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (repository.ID, string, *availability.Unavailability, error) {
