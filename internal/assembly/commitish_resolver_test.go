@@ -19,15 +19,18 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/input/references/github"
+	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
 )
 
 type resolverMetadataTransport struct {
-	mu       sync.Mutex
-	requests []string
-	commit   string
-	tag      string
-	missing  bool
+	mu                    sync.Mutex
+	requests              []string
+	commit                string
+	tag                   string
+	missing               bool
+	unadvertisedTagTarget bool
+	awaitQuotaDecision    func(context.Context) error
 }
 
 func (r *resolverMetadataTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -40,9 +43,18 @@ func (r *resolverMetadataTransport) RoundTrip(request *http.Request) (*http.Resp
 		if r.missing || request.URL.Path != "/example/action.git/info/refs" {
 			return &http.Response{StatusCode: http.StatusNotFound, Header: header, Body: io.NopCloser(strings.NewReader("")), Request: request}, nil
 		}
+		if r.awaitQuotaDecision != nil {
+			if err := r.awaitQuotaDecision(request.Context()); err != nil {
+				return nil, err
+			}
+		}
+		head := r.commit
+		if r.unadvertisedTagTarget {
+			head = strings.Repeat("c", 40)
+		}
 		header.Set("Content-Type", gitwire.ContentType)
-		body := gitwire.RefAdvertisement(r.commit, "refs/heads/master",
-			gitwire.Ref{Name: "refs/heads/master", Object: r.commit},
+		body := gitwire.RefAdvertisement(head, "refs/heads/master",
+			gitwire.Ref{Name: "refs/heads/master", Object: head},
 			gitwire.Ref{Name: "refs/heads/v1", Object: strings.Repeat("c", 40)},
 			gitwire.Ref{Name: "refs/tags/v1", Object: r.tag, Peeled: r.commit},
 		)
@@ -58,11 +70,30 @@ func (r *resolverMetadataTransport) RoundTrip(request *http.Request) (*http.Resp
 		status, body := http.StatusOK, ""
 		switch request.URL.Path {
 		case "/rate_limit":
-			body = fmt.Sprintf(`{"resources":{"core":{"remaining":100,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())
+			remaining := 100
+			if r.unadvertisedTagTarget {
+				remaining = unadvertisedTagRESTCost
+			}
+			body = fmt.Sprintf(`{"resources":{"core":{"remaining":%d,"reset":%d}}}`, remaining, time.Now().Add(time.Hour).Unix())
 		case "/repos/example/action":
-			body = `{"id":42,"full_name":"example/action"}`
+			body = `{"id":42,"full_name":"example/action","default_branch":"master"}`
+		case "/repos/example/action/contents":
+			if !r.unadvertisedTagTarget || request.URL.RawQuery != "ref=master" {
+				return nil, fmt.Errorf("unexpected API request %s", request.URL)
+			}
+			body = `[]`
 		case "/repos/example/action/git/commits/" + r.tag:
 			status = http.StatusNotFound
+		case "/repos/example/action/git/tags/" + r.tag:
+			if !r.unadvertisedTagTarget {
+				return nil, fmt.Errorf("unexpected API request %s", request.URL)
+			}
+			body = fmt.Sprintf(`{"sha":%q,"object":{"sha":%q,"type":"commit"}}`, r.tag, r.commit)
+		case "/repos/example/action/git/commits/" + r.commit:
+			if !r.unadvertisedTagTarget {
+				return nil, fmt.Errorf("unexpected API request %s", request.URL)
+			}
+			body = fmt.Sprintf(`{"sha":%q}`, r.commit)
 		default:
 			return nil, fmt.Errorf("unexpected API request %s", request.URL.Path)
 		}
@@ -143,6 +174,91 @@ func TestBundledCommitishResolvesMetadataWithoutExternalExecutable(t *testing.T)
 				}
 			}
 		})
+	}
+}
+
+// Opening costs two requests. Resolving the tag costs three, checking its
+// peeled commit costs one, and closing with an identity check costs one.
+const unadvertisedTagRESTCost = 7
+
+func TestBundledPinnedTagKeepsQuotaForUnadvertisedCommit(t *testing.T) {
+	t.Parallel()
+	ctx, tracker := accounting.TrackRequests(t.Context())
+	transport := &resolverMetadataTransport{
+		commit: strings.Repeat("a", 40), tag: strings.Repeat("b", 40), unadvertisedTagTarget: true,
+		awaitQuotaDecision: func(ctx context.Context) error {
+			ctx, stop := context.WithTimeout(ctx, 2*time.Second)
+			defer stop()
+			ticker := time.NewTicker(time.Millisecond)
+			defer ticker.Stop()
+			// Let the speculative branch reach admission before Git reveals the tag.
+			for {
+				for _, count := range tracker.Statistics().Requests {
+					if count.RequestKind == accounting.REST && count.Purpose == "action-metadata" &&
+						(count.QuotaRejections != 0 || count.Attempts != 0) {
+						return nil
+					}
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-ticker.C:
+				}
+			}
+		},
+	}
+	provider, err := github.New(github.Options{Mode: github.Online, CacheDir: t.TempDir(), Transport: transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := fmt.Sprintf("on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: example/action@%s\n        with: {unlisted-input: true}\n", transport.tag)
+	result, err := CheckWithPlugins(ctx, checking.Options{WorkingDir: t.TempDir(), SkipProjectConfig: true, RemoteActions: provider}, checkrequest.Request{Kind: checkrequest.Stdin, Name: "workflow.yml", Reader: strings.NewReader(workflow)}, pluginselection.Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, diagnostic := range result.Diagnostics {
+		if diagnostic.Rule == "unknown-input" && strings.Contains(diagnostic.Message, "unlisted-input") {
+			found = true
+		}
+	}
+	if !found || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Availability.State() != actions.MetadataAvailable {
+		t.Fatalf("diagnostics=%+v metadata=%+v", result.Diagnostics, result.ActionMetadata)
+	}
+	selection := result.ActionMetadata[0].Availability.Selection()
+	if selection.Object() != transport.tag || selection.Identity().Commit() != transport.commit || !selection.Route().Object() {
+		t.Fatalf("tag selection=%+v", selection)
+	}
+	const repo = "api.github.com/repos/example/action"
+	const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+	const quota = "api.github.com/rate_limit"
+	raw := "raw.githubusercontent.com/example/action/"
+	before := []string{raw + transport.tag + "/action.yml", raw + transport.tag + "/action.yaml"}
+	after := []string{
+		repo, repo + "/contents?ref=master", repo + "/git/commits/" + transport.tag, repo + "/git/tags/" + transport.tag,
+		repo + "/git/commits/" + transport.commit, repo + "/git/commits/" + transport.commit, repo,
+		raw + transport.commit + "/action.yml",
+	}
+	transport.mu.Lock()
+	requests := slices.Clone(transport.requests)
+	transport.mu.Unlock()
+	if len(requests) != len(before)+2+len(after) || !slices.Equal(requests[:len(before)], before) ||
+		!slices.Equal(requests[len(before)+2:], after) {
+		t.Fatalf("requests=%v, want %v, Git and quota preflight, then %v", requests, before, after)
+	}
+	probes := requests[len(before) : len(before)+2]
+	if !slices.Equal(probes, []string{git, quota}) && !slices.Equal(probes, []string{quota, git}) {
+		t.Fatalf("probe requests=%v", probes)
+	}
+	report := tracker.Statistics()
+	if len(report.Quotas) != 1 || report.Quotas[0].Pool != "core" || report.Quotas[0].Remaining == nil ||
+		*report.Quotas[0].Remaining != 0 || report.Quotas[0].Reserved != 0 {
+		t.Fatalf("quota after tag resolution=%+v", report.Quotas)
+	}
+	for _, count := range report.Requests {
+		if count.RequestKind == accounting.REST && count.Purpose == "action-metadata" && count.Attempts != 0 {
+			t.Fatalf("speculative verification spent quota: %+v", count)
+		}
 	}
 }
 

@@ -11,7 +11,10 @@ import (
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
+	"actionlint.kjanat.dev/v2/internal/input/references/actions"
+	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
+	"actionlint.kjanat.dev/v2/internal/model/availability"
 )
 
 func TestDockerfileCommitProbeLeavesTimeForAnnotatedTag(t *testing.T) {
@@ -159,6 +162,50 @@ func TestSlowDockerfileProbeCompletesWithoutGitTagEvidence(t *testing.T) {
 	}
 }
 
+func TestPinnedCommitStillVerifiedWhenQuotaUnknownAndListingTimesOut(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const repo = "api.github.com/repos/example/action"
+		const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+		const rateLimit = "api.github.com/rate_limit"
+		raw := "raw.githubusercontent.com/example/action/" + sha + "/"
+		commit := repo + "/git/commits/" + sha
+		treeSHA := strings.Repeat("d", 40)
+		tree := repo + "/git/trees/" + treeSHA
+		start := time.Now()
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Host + r.URL.RequestURI() {
+			case raw + "action.yml", raw + "action.yaml":
+				return respond(r, 404, rawText, ""), nil
+			case rateLimit:
+				return respond(r, 200, "", "{}"), nil
+			case git:
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			case repo:
+				return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
+			case commit:
+				return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, sha, treeSHA)), nil
+			case tree:
+				return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, treeSHA)), nil
+			default:
+				t.Errorf("unexpected request %s", r.URL)
+				return nil, errors.New("unexpected request")
+			}
+		}}
+		client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+		ctx, _ := accounting.TrackRequests(t.Context())
+		result, err := client.Lookup(ctx, ref(t, "example/action@"+sha))
+		if err != nil || !result.IsDockerfileOnly() || result.Identity().Commit() != sha || time.Since(start) != client.client.Timeout {
+			t.Errorf("verified commit after listing timeout = %+v, %v, elapsed %v", result, err, time.Since(start))
+		}
+		before := []string{raw + "action.yml", raw + "action.yaml"}
+		if !matchesPinnedProbeRequests(hosts.recorded(), before, []string{rateLimit, repo, commit}, []string{tree, repo}, true, false) {
+			t.Errorf("unexpected requests: %v", hosts.recorded())
+		}
+	})
+}
+
 func TestPinnedProbesPauseWhileTransfersAreQueued(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -209,53 +256,176 @@ func TestPinnedProbesPauseWhileTransfersAreQueued(t *testing.T) {
 	})
 }
 
-func TestCanceledSpeculativeListingCanBeRetried(t *testing.T) {
+func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		const repo = "api.github.com/repos/example/action"
-		const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
-		raw := "raw.githubusercontent.com/example/action/" + sha + "/"
-		treeSHA := strings.Repeat("d", 40)
-		listingStarted := make(chan struct{})
-		listings, manifests := 0, 0
-		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-			switch r.URL.Host + r.URL.RequestURI() {
-			case git:
-				listings++
-				if listings == 1 {
-					close(listingStarted)
-					<-r.Context().Done()
-					return nil, r.Context().Err()
-				}
-				return respond(r, 200, gitwire.ContentType, actionListing()), nil
-			case repo:
-				return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
-			case repo + "/git/commits/" + sha:
+	for _, name := range []string{"later named lookup retries", "waiting named lookup shares"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				const repo = "api.github.com/repos/example/action"
+				const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+				raw := "raw.githubusercontent.com/example/action/" + sha + "/"
+				treeSHA := strings.Repeat("d", 40)
+				listingStarted := make(chan struct{})
+				allowCommit := make(chan struct{})
+				allowListing := make(chan struct{})
+				listings, manifests := 0, 0
+				listingCanceled := false
+				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Host + r.URL.RequestURI() {
+					case git:
+						listings++
+						if listings == 1 {
+							close(listingStarted)
+							select {
+							case <-allowListing:
+							case <-r.Context().Done():
+								listingCanceled = true
+								return nil, r.Context().Err()
+							}
+						}
+						return respond(r, 200, gitwire.ContentType, actionListing()), nil
+					case repo:
+						return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
+					case repo + "/git/commits/" + sha:
+						<-allowCommit
+						return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, sha, treeSHA)), nil
+					case repo + "/git/trees/" + treeSHA:
+						return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, treeSHA)), nil
+					case raw + "action.yml":
+						manifests++
+						if manifests == 2 {
+							return respond(r, 200, rawText, actionSource), nil
+						}
+						fallthrough
+					case raw + "action.yaml":
+						return respond(r, 404, rawText, ""), nil
+					default:
+						t.Errorf("unexpected request %s", r.URL)
+						return nil, errors.New("unexpected request")
+					}
+				}}
+				client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+				pinned := ref(t, "example/action@"+sha)
+				named := ref(t, "example/action@v1")
+				pinnedDone, namedDone := make(chan error, 1), make(chan error, 1)
+				go func() {
+					result, err := client.Lookup(t.Context(), pinned)
+					if err != nil || !result.IsDockerfileOnly() {
+						err = fmt.Errorf("pinned lookup = %+v, %w", result, err)
+					}
+					pinnedDone <- err
+				}()
 				<-listingStarted
-				return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, sha, treeSHA)), nil
-			case repo + "/git/trees/" + treeSHA:
-				return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, treeSHA)), nil
-			case raw + "action.yml":
-				manifests++
-				if manifests == 2 {
-					return respond(r, 200, rawText, actionSource), nil
+				lookupNamed := func() {
+					result, err := client.Lookup(t.Context(), named)
+					if err != nil || !result.Available() || result.Identity().Commit() != sha || result.Selection().Object() != tagObject {
+						err = fmt.Errorf("named lookup = %+v, %w", result, err)
+					}
+					namedDone <- err
 				}
-				fallthrough
-			case raw + "action.yaml":
-				return respond(r, 404, rawText, ""), nil
-			default:
-				t.Errorf("unexpected request %s", r.URL)
-				return nil, errors.New("unexpected request")
-			}
-		}}
-		client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
-		first, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha))
-		if err != nil || !first.IsDockerfileOnly() {
-			t.Fatalf("pinned lookup = %+v, %v", first, err)
-		}
-		second, err := client.Lookup(t.Context(), ref(t, "example/action@v1"))
-		if err != nil || !second.Available() || second.Identity().Commit() != sha || listings != 2 {
-			t.Fatalf("named lookup = %+v, %v after %d listings", second, err, listings)
-		}
-	})
+				joined := name == "waiting named lookup shares"
+				if joined {
+					go lookupNamed()
+					synctest.Wait()
+				}
+				close(allowCommit)
+				if err := <-pinnedDone; err != nil {
+					t.Error(err)
+				}
+				synctest.Wait()
+				if listings != 1 || listingCanceled == joined {
+					t.Errorf("pinned lookup left %d listings, canceled=%t, named consumer joined=%t", listings, listingCanceled, joined)
+				}
+				if joined {
+					close(allowListing)
+				} else {
+					lookupNamed()
+				}
+				if err := <-namedDone; err != nil {
+					t.Error(err)
+				}
+				wantListings := 2
+				if joined {
+					wantListings = 1
+				}
+				if _, missing, err := client.listings.get(t.Context(), client, "Example/Action"); err != nil || missing != nil || listings != wantListings {
+					t.Fatalf("completed observation: missing=%v err=%v listings=%d, want %d", missing, err, listings, wantListings)
+				}
+			})
+		})
+	}
+}
+
+func TestMalformedRESTCommitDoesNotOverridePinnedTag(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, body       string
+		gitStatus        int
+		identityConflict bool
+	}{
+		{name: "bad JSON", body: "{", gitStatus: http.StatusOK},
+		{name: "wrong commit", body: fmt.Sprintf(`{"sha":%q}`, sha), gitStatus: http.StatusOK},
+		{name: "wrong commit with no listing", body: fmt.Sprintf(`{"sha":%q}`, sha), gitStatus: http.StatusNotFound},
+		{name: "repository identity conflict", gitStatus: http.StatusOK, identityConflict: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				const repo = "api.github.com/repos/example/action"
+				const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+				raw := "raw.githubusercontent.com/example/action/" + tagObject + "/"
+				manifest := "raw.githubusercontent.com/example/action/" + sha + "/action.yml"
+				commit := repo + "/git/commits/" + tagObject
+				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Host + r.URL.RequestURI() {
+					case raw + "action.yml", raw + "action.yaml":
+						return respond(r, 404, rawText, ""), nil
+					case repo:
+						return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
+					case commit:
+						return respond(r, 200, "", tc.body), nil
+					case git:
+						select {
+						case <-time.After(time.Second):
+							return respond(r, tc.gitStatus, gitwire.ContentType, actionListing()), nil
+						case <-r.Context().Done():
+							return nil, r.Context().Err()
+						}
+					case manifest:
+						return respond(r, 200, rawText, actionSource), nil
+					default:
+						t.Errorf("unexpected request %s", r.URL)
+						return nil, errors.New("unexpected request")
+					}
+				}}
+				client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+				reference := ref(t, "example/action@"+tagObject)
+				ctx, stop := network.StartLookupBudget(t.Context(), lookupBudget)
+				defer stop()
+				id := knownRepositoryID(t, 42)
+				if tc.identityConflict {
+					id = knownRepositoryID(t, 99)
+				}
+				result, err := client.fetchSelectedFile(ctx, reference, "action", []string{"action.yml", "action.yaml"}, id, tagObject, tagObject, actions.ObjectRoute(), time.Now().UTC().Format(time.RFC3339Nano))
+				var after []string
+				rest := []string{repo, commit}
+				if tc.gitStatus == http.StatusOK && !tc.identityConflict {
+					after = []string{manifest}
+					if err != nil || !result.Available() || result.identity.Commit() != sha || result.selection.Object() != tagObject || result.content != actionSource {
+						t.Errorf("tagged manifest = %+v, %v", result, err)
+					}
+				} else if err != nil || result.Available() || result.missing.Reason() != availability.FailedReason {
+					t.Errorf("failure = %+v, %v", result, err)
+				}
+				if tc.identityConflict {
+					rest = []string{repo}
+				}
+				before := []string{raw + "action.yml", raw + "action.yaml"}
+				if !matchesPinnedProbeRequests(hosts.recorded(), before, rest, after, !tc.identityConflict, false) {
+					t.Errorf("requests = %v, want probes between %v and %v", hosts.recorded(), before, after)
+				}
+			})
+		})
+	}
 }

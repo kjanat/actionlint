@@ -51,6 +51,10 @@ func splitRepository(name string) (string, string, bool) {
 }
 
 func (g *GitHub) fetchRefListing(ctx context.Context, name string) (*refListing, *availability.Unavailability, error) {
+	return g.readRefListing(ctx, name, nil)
+}
+
+func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady chan<- struct{}) (*refListing, *availability.Unavailability, error) {
 	owner, repo, ok := splitRepository(name)
 	if !ok {
 		reason := availability.Failed()
@@ -66,7 +70,7 @@ func (g *GitHub) fetchRefListing(ctx context.Context, name string) (*refListing,
 		request.SetBasicAuth("x-access-token", g.token)
 	}
 	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	response, err := g.exchange(ctx, request, maxListing)
+	response, err := g.readListingResponse(ctx, request, transferReady)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
@@ -92,6 +96,19 @@ func (g *GitHub) fetchRefListing(ctx context.Context, name string) (*refListing,
 		g.listings.observeVisibility(name, new(false))
 	}
 	return listing, nil, nil
+}
+
+func (g *GitHub) readListingResponse(ctx context.Context, request *http.Request, transferReady chan<- struct{}) (exchanged, error) {
+	if transferReady == nil {
+		return g.exchange(ctx, request, maxListing)
+	}
+	// The initiating consumer tracks this wait against its own budget.
+	if err := g.requests.Acquire(ctx, 1); err != nil {
+		return exchanged{}, err
+	}
+	defer g.requests.Release(1)
+	close(transferReady)
+	return g.readResponse(request, maxListing)
 }
 
 func mediaType(header http.Header) string {
@@ -245,11 +262,14 @@ type refListings struct {
 }
 
 type refListingEntry struct {
-	ready     chan struct{}
-	abandoned bool
-	listing   *refListing
-	missing   *availability.Unavailability
-	err       error
+	ready         chan struct{}
+	transferReady chan struct{}
+	cancel        context.CancelFunc
+	consumers     int
+	complete      bool
+	listing       *refListing
+	missing       *availability.Unavailability
+	err           error
 }
 
 func newRefListings() *refListings {
@@ -257,45 +277,78 @@ func newRefListings() *refListings {
 }
 
 func (l *refListings) get(ctx context.Context, g *GitHub, name string) (*refListing, *availability.Unavailability, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	key := strings.ToLower(name)
-	for {
+	l.mu.Lock()
+	entry, exists := l.entries[key]
+	if !exists {
+		// Keep request attribution from the starter. Consumers control cancellation.
+		shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		entry = &refListingEntry{ready: make(chan struct{}), transferReady: make(chan struct{}), cancel: cancel}
+		l.entries[key] = entry
+		go l.load(shared, g, key, name, entry)
+	}
+	entry.consumers++
+	l.mu.Unlock()
+	defer l.release(key, entry)
+
+	err := network.WaitOutsideLookupBudget(ctx, func() error {
+		var transferReady <-chan struct{}
+		if !exists {
+			transferReady = entry.transferReady
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-entry.ready:
+			return nil
+		case <-transferReady:
+			return nil
+		}
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	case <-entry.ready:
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		l.mu.Lock()
-		entry, exists := l.entries[key]
-		if !exists {
-			entry = &refListingEntry{ready: make(chan struct{})}
-			l.entries[key] = entry
-			l.mu.Unlock()
-			listing, missing, err := g.fetchRefListing(ctx, name)
-			l.mu.Lock()
-			if canceled := ctx.Err(); canceled != nil {
-				listing, missing, err = nil, nil, canceled
-			}
-			if err != nil && !errors.Is(err, errEnvironment) {
-				entry.abandoned = true
-				delete(l.entries, key)
-			}
-			entry.listing, entry.missing, entry.err = listing, missing, err
-			close(entry.ready)
-			l.mu.Unlock()
-			return listing, missing, err
-		}
-		l.mu.Unlock()
-		if err := network.WaitOutsideLookupBudget(ctx, func() error {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-entry.ready:
-				return nil
-			}
-		}); err != nil {
-			return nil, nil, err
-		}
-		if !entry.abandoned {
-			return entry.listing, entry.missing, entry.err
-		}
+		return entry.listing, entry.missing, entry.err
+	}
+}
+
+func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, entry *refListingEntry) {
+	defer entry.cancel()
+	listing, missing, err := g.readRefListing(ctx, name, entry.transferReady)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if canceled := ctx.Err(); canceled != nil {
+		listing, missing, err = nil, nil, canceled
+	}
+	if err != nil && !errors.Is(err, errEnvironment) && l.entries[key] == entry {
+		delete(l.entries, key)
+	}
+	entry.listing, entry.missing, entry.err = listing, missing, err
+	entry.complete = true
+	close(entry.ready)
+}
+
+func (l *refListings) release(key string, entry *refListingEntry) {
+	l.mu.Lock()
+	entry.consumers--
+	last := entry.consumers == 0 && !entry.complete
+	if last {
+		delete(l.entries, key)
+		entry.cancel()
+	}
+	l.mu.Unlock()
+	if last {
+		<-entry.ready
 	}
 }
 

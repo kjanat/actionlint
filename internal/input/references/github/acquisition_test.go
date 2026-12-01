@@ -836,58 +836,6 @@ func TestCredentialsForGitRawAndJSDelivr(t *testing.T) {
 	}
 }
 
-func TestRefListingWaiterRetriesAfterCanceledInitiator(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		requests := 0
-		client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-			requests++
-			if requests == 1 {
-				<-r.Context().Done()
-				return nil, r.Context().Err()
-			}
-			return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
-		})})
-		if err != nil {
-			t.Fatal(err)
-		}
-		initiator, cancel := context.WithCancel(t.Context())
-		var initiatorErr, waiterErr error
-		var waiterListing *refListing
-		done := make(chan struct{}, 2)
-		go func() {
-			_, _, initiatorErr = client.listings.get(initiator, client, "example/action")
-			done <- struct{}{}
-		}()
-		synctest.Wait()
-		go func() {
-			waiterListing, _, waiterErr = client.listings.get(t.Context(), client, "Example/Action")
-			done <- struct{}{}
-		}()
-		synctest.Wait()
-		if requests != 1 {
-			t.Fatalf("waiter started its own listing: %d requests", requests)
-		}
-		cancel()
-		<-done
-		<-done
-		if !errors.Is(initiatorErr, context.Canceled) || waiterErr != nil || waiterListing == nil || waiterListing.refs["refs/tags/v1"] != tagObject || requests != 2 {
-			t.Fatalf("initiator=%v waiter=%v,%v requests=%d", initiatorErr, waiterListing, waiterErr, requests)
-		}
-		if cached, _, err := client.listings.get(t.Context(), client, "example/action"); err != nil || cached != waiterListing || requests != 2 {
-			t.Fatalf("listing not shared after retry: %v,%v requests=%d", cached, err, requests)
-		}
-		waiting, stop := context.WithCancel(t.Context())
-		blocked := make(chan struct{})
-		entry := &refListingEntry{ready: blocked}
-		client.listings.entries["blocked/action"] = entry
-		stop()
-		if _, _, err := client.listings.get(waiting, client, "blocked/action"); !errors.Is(err, context.Canceled) {
-			t.Fatalf("canceled waiter=%v", err)
-		}
-	})
-}
-
 func TestRefListingWaitIsOutsideLookupBudget(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

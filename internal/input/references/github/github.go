@@ -177,15 +177,15 @@ func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kin
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
-	return g.resolveListedFile(ctx, ref, kind, filenames, listing)
+	return g.resolveListedFile(ctx, ref, kind, filenames, listing, repository.ID{})
 }
 
-func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, listing *refListing) (repositoryFile, error) {
-	resolved, err := g.resolver().Resolve(withRefListing(ctx, listing), references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind})
+func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, listing *refListing, expectedID repository.ID) (repositoryFile, error) {
+	resolved, err := g.resolver().Resolve(withRefListing(ctx, listing), references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: expectedID})
 	if err != nil {
 		return unavailableError(err)
 	}
-	commit, object, route, missing := selectResolution(ref, kind, resolved, repository.ID{})
+	commit, object, route, missing := selectResolution(ref, kind, resolved, expectedID)
 	if missing != nil {
 		return unavailableFile(*missing), nil
 	}
@@ -252,7 +252,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 			var listing *refListing
 			filename, id, listing, missing, err = g.confirmDockerfileAfterRawManifestMisses(ctx, ref, commit, id, tagEligible)
 			if listing != nil {
-				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing)
+				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
 			}
 		} else if tagEligible {
 			listing, unavailableListing, listingErr := g.listings.get(ctx, g, ref.Repository())
@@ -260,7 +260,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 				return unavailable(unavailableListing, listingErr)
 			}
 			if _, tag := listing.peeled[commit]; tag {
-				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing)
+				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
 			}
 		}
 	}
@@ -369,7 +369,10 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 }
 
 func admitBatch(ctx context.Context, session *accounting.RequestTracker, request *http.Request, units uint64) (*availability.Unavailability, error) {
-	err := session.CheckBatchQuota(request, units)
+	return unavailableBatch(ctx, session.CheckBatchQuota(request, units))
+}
+
+func unavailableBatch(ctx context.Context, err error) (*availability.Unavailability, error) {
 	switch {
 	case err == nil:
 		return nil, nil
@@ -385,20 +388,24 @@ func admitBatch(ctx context.Context, session *accounting.RequestTracker, request
 
 // A manifest lookup needs the commit identity. Dockerfile-only confirmation
 // also needs its root tree to verify file modes and manifest absence.
-func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, commit string) (treeSHA string, probeTag bool, missing *availability.Unavailability, err error) {
+func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, commit string) (treeSHA string, outcome commitProbeOutcome, missing *availability.Unavailability, err error) {
 	content, missing, err := g.get(ctx, repositoryURL(ref)+"/git/commits/"+commit, false)
 	if err != nil || missing != nil {
-		return "", missing != nil, missing, err
+		outcome := commitUnverified
+		if missing != nil && missing.Reason() == availability.InaccessibleReason {
+			outcome = commitObjectNotFound
+		}
+		return "", outcome, missing, err
 	}
 	var object struct {
 		SHA  string
 		Tree struct{ SHA string }
 	}
 	if json.Unmarshal(content, &object) == nil && strings.EqualFold(object.SHA, commit) {
-		return object.Tree.SHA, false, nil, nil
+		return object.Tree.SHA, commitVerified, nil, nil
 	}
 	reason := availability.Failed()
-	return "", false, &reason, nil
+	return "", commitEvidenceInvalid, &reason, nil
 }
 
 func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (repository.ID, string, *availability.Unavailability, error) {

@@ -17,6 +17,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
+const resolverRepositoryRequestLimit = 64
+
 type resolverRepository struct {
 	g             *GitHub
 	base          string
@@ -69,7 +71,7 @@ func (g *GitHub) Open(ctx context.Context, request references.Request) (referenc
 }
 func (s *resolverRepository) Repository() references.RepositoryIdentity { return s.identity }
 func (s *resolverRepository) get(ctx context.Context, suffix string) ([]byte, bool, error) {
-	if s.requests >= 64 {
+	if s.requests >= resolverRepositoryRequestLimit {
 		return nil, false, errors.New("GitHub repository request limit exceeded")
 	}
 	s.requests++

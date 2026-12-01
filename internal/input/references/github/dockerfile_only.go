@@ -14,12 +14,15 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
-type annotatedTagProbe uint8
+type commitProbeOutcome uint8
 
 const (
-	skipTagProbe annotatedTagProbe = iota
-	probeGitTag
-	probeGitTagWithRESTFallback
+	commitUnverified commitProbeOutcome = iota
+	commitVerified
+	commitRepositoryConflict
+	commitEvidenceInvalid
+	commitObjectNotFound
+	commitDeferredForTagQuota
 )
 
 // Two raw 404s identify a candidate. Only the complete action directory at the selected
@@ -30,11 +33,10 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 	if err := ctx.Err(); err != nil {
 		return "", expectedID, nil, nil, err
 	}
-	if git.matches(commit) {
+	if !rest.authoritative() && git.matches(commit) {
 		return "", expectedID, git.listing, nil, nil
 	}
-	if errors.Is(git.err, context.Canceled) || errors.Is(git.err, context.DeadlineExceeded) ||
-		(rest.tagProbe == probeGitTagWithRESTFallback && errors.Is(git.err, errEnvironment)) {
+	if rest.outcome == commitObjectNotFound && errors.Is(git.err, errEnvironment) {
 		return "", expectedID, nil, git.missing, git.err
 	}
 	if rest.err != nil || rest.missing != nil {
@@ -58,14 +60,15 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 }
 
 type commitProbeResult struct {
-	commit   verifiedActionCommit
-	tagProbe annotatedTagProbe
-	missing  *availability.Unavailability
-	err      error
+	commit  verifiedActionCommit
+	outcome commitProbeOutcome
+	missing *availability.Unavailability
+	err     error
 }
 
-func (r commitProbeResult) allowsTagProbe() bool {
-	return r.err == nil && r.tagProbe != skipTagProbe
+// Only a proved commit or repository conflict can rule out a matching Git tag.
+func (r commitProbeResult) authoritative() bool {
+	return r.outcome == commitVerified || r.outcome == commitRepositoryConflict
 }
 
 type tagListingResult struct {
@@ -83,18 +86,21 @@ func (r tagListingResult) matches(object string) bool {
 }
 
 func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (commitProbeResult, tagListingResult) {
+	if !tagEligible {
+		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false), tagListingResult{}
+	}
 	verify := func(ctx context.Context) commitProbeResult {
-		verified, probe, missing, err := g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID)
-		return commitProbeResult{verified, probe, missing, err}
+		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, true)
 	}
 	list := func(ctx context.Context) tagListingResult {
 		listing, missing, err := g.listings.get(ctx, g, ref.Repository())
 		return tagListingResult{listing, missing, err}
 	}
-	if !tagEligible {
-		return verify(ctx), tagListingResult{}
+	rest, git := probeCommitAndTag(ctx, commit, verify, list)
+	if rest.outcome == commitDeferredForTagQuota && !git.matches(commit) && ctx.Err() == nil {
+		rest = g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false)
 	}
-	return probeCommitAndTag(ctx, commit, verify, list)
+	return rest, git
 }
 
 func probeCommitAndTag(ctx context.Context, commit string, verify func(context.Context) commitProbeResult,
@@ -126,7 +132,7 @@ func probeCommitAndTag(ctx context.Context, commit string, verify func(context.C
 		}()
 		select {
 		case rest = <-restDone:
-			if rest.allowsTagProbe() {
+			if !rest.authoritative() {
 				git = <-gitDone
 			}
 		case git = <-gitDone:
@@ -134,10 +140,6 @@ func probeCommitAndTag(ctx context.Context, commit string, verify func(context.C
 				stopREST()
 			}
 			rest = <-restDone
-			// A definitive REST result takes precedence if it arrived before cancellation.
-			if rest.err == nil && !rest.allowsTagProbe() {
-				git = tagListingResult{}
-			}
 		case <-ctx.Done():
 			rest.err = ctx.Err()
 		}
@@ -151,44 +153,44 @@ type verifiedActionCommit struct {
 	name, tree string
 }
 
-func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID) (verifiedActionCommit, annotatedTagProbe, *availability.Unavailability, error) {
+func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, speculative bool) commitProbeResult {
 	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
 		request, err := g.request(ctx, repositoryURL(ref), false)
 		if err != nil {
-			return verifiedActionCommit{}, skipTagProbe, nil, err
+			return commitProbeResult{err: err}
 		}
 		// Admit the initial repository and commit checks. The tree walk has its own gate.
 		const cost = 2
 		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
-			return verifiedActionCommit{}, probeGitTag, missing, err
+			return commitProbeResult{missing: missing, err: err}
 		}
 		if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
-			return verifiedActionCommit{}, skipTagProbe, nil, err
+			return commitProbeResult{err: err}
 		}
-		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
-			return verifiedActionCommit{}, probeGitTag, missing, err
+		if speculative {
+			// A listed tag can still need a full REST object walk, including the
+			// repository guard, nested tag peeling, and the final identity check.
+			ctx = accounting.WithQuotaHeadroom(ctx, resolverRepositoryRequestLimit)
+			request = request.WithContext(ctx)
+		}
+		err = session.CheckBatchQuota(request, cost)
+		if speculative && errors.Is(err, accounting.ErrQuotaHeadroom) {
+			return commitProbeResult{outcome: commitDeferredForTagQuota}
+		}
+		if missing, err := unavailableBatch(ctx, err); missing != nil || err != nil {
+			return commitProbeResult{missing: missing, err: err}
 		}
 	}
 	id, name, missing, err := g.repository(ctx, ref)
 	if err != nil || missing != nil {
-		return verifiedActionCommit{}, probeGitTag, missing, err
+		return commitProbeResult{missing: missing, err: err}
 	}
 	if expectedID.Conflicts(id) {
 		failed := availability.Failed()
-		return verifiedActionCommit{}, skipTagProbe, &failed, nil
+		return commitProbeResult{outcome: commitRepositoryConflict, missing: &failed}
 	}
-	tree, probeTag, missing, err := g.verifiedCommitTree(ctx, ref, commit)
-	if err != nil || missing != nil {
-		tagProbe := skipTagProbe
-		if probeTag {
-			tagProbe = probeGitTag
-			if missing.Reason() == availability.InaccessibleReason {
-				tagProbe = probeGitTagWithRESTFallback
-			}
-		}
-		return verifiedActionCommit{}, tagProbe, missing, err
-	}
-	return verifiedActionCommit{id: id, name: name, tree: tree}, skipTagProbe, nil, nil
+	tree, outcome, missing, err := g.verifiedCommitTree(ctx, ref, commit)
+	return commitProbeResult{commit: verifiedActionCommit{id: id, name: name, tree: tree}, outcome: outcome, missing: missing, err: err}
 }
 
 func directoryTreeReads(directory string) uint64 {

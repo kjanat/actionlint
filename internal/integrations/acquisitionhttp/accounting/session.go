@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ type (
 	requestTrackerKey   struct{}
 	requestOptionsKey   struct{}
 	quotaReservationKey struct{}
+	quotaHeadroomKey    struct{}
 )
 
 type (
@@ -80,6 +82,12 @@ func WithRequestOptions(ctx context.Context, operation RequestOptions) context.C
 	return context.WithValue(ctx, requestOptionsKey{}, operation)
 }
 
+// WithQuotaHeadroom admits requests only when known quota can cover the
+// request while leaving units available in addition to existing reservations.
+func WithQuotaHeadroom(ctx context.Context, units uint64) context.Context {
+	return context.WithValue(ctx, quotaHeadroomKey{}, units)
+}
+
 func requestKeys(request *http.Request) (groupKey, quotaKey, uint64) {
 	operation, _ := request.Context().Value(requestOptionsKey{}).(RequestOptions)
 	if operation.Priority == "" {
@@ -136,8 +144,9 @@ func requestKeys(request *http.Request) (groupKey, quotaKey, uint64) {
 }
 
 var (
-	ErrBudget      = errors.New("network request exceeds available or unreserved quota")
-	ErrRateLimited = errors.New("network request blocked by an observed rate limit")
+	ErrBudget        = errors.New("network request exceeds available or unreserved quota")
+	ErrQuotaHeadroom = fmt.Errorf("%w: insufficient known quota headroom", ErrBudget)
+	ErrRateLimited   = errors.New("network request blocked by an observed rate limit")
 )
 
 func (s *RequestTracker) admit(request *http.Request) (groupKey, quotaKey, error) {
@@ -153,7 +162,8 @@ func (s *RequestTracker) admit(request *http.Request) (groupKey, quotaKey, error
 		fromReservation = min(cost, reservation.remaining)
 		protected -= reservation.remaining
 	}
-	err := s.checkBudget(group, key, b, cost, protected, now)
+	headroom, _ := request.Context().Value(quotaHeadroomKey{}).(uint64)
+	err := s.checkBudget(group, key, b, cost, protected, headroom, now)
 	stats := s.groups[group]
 	if err != nil {
 		stats.QuotaRejections++
@@ -174,7 +184,7 @@ func (s *RequestTracker) admit(request *http.Request) (groupKey, quotaKey, error
 }
 
 // checkBudget runs under the session lock.
-func (s *RequestTracker) checkBudget(group groupKey, key quotaKey, b budget, cost, protected uint64, now time.Time) error {
+func (s *RequestTracker) checkBudget(group groupKey, key quotaKey, b budget, cost, protected, headroom uint64, now time.Time) error {
 	switch {
 	case s.backoffs[key.credentialKey].After(now):
 		return ErrRateLimited
@@ -186,6 +196,8 @@ func (s *RequestTracker) checkBudget(group groupKey, key quotaKey, b budget, cos
 		return ErrBudget
 	case b.known && b.reset.After(now) && (cost > b.remaining || b.remaining-cost < protected || cost == 0 && b.reserved != 0):
 		return ErrBudget
+	case headroom != 0 && cost != 0 && (!b.known || !b.reset.After(now) || b.remaining-cost-protected < headroom):
+		return ErrQuotaHeadroom
 	default:
 		return nil
 	}

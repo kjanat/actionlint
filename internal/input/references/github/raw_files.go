@@ -52,6 +52,10 @@ func (g *GitHub) exchange(ctx context.Context, request *http.Request, limit int)
 		return exchanged{}, err
 	}
 	defer g.requests.Release(1)
+	return g.readResponse(request, limit)
+}
+
+func (g *GitHub) readResponse(request *http.Request, limit int) (exchanged, error) {
 	response, err := g.client.Do(request)
 	if err != nil {
 		return exchanged{}, err
