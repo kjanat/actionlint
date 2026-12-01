@@ -8,6 +8,7 @@ import (
 )
 
 func TestImageReferences(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{"busybox:1": "registry-1.docker.io/library/busybox:1", "docker.io/busybox:1": "registry-1.docker.io/library/busybox:1", "user/image:tag": "registry-1.docker.io/user/image:tag", "ghcr.io/user/pkg:v1": "ghcr.io/user/pkg:v1"} {
 		r, err := imageReference(name)
 		if err != nil || r.String() != want {
@@ -17,6 +18,7 @@ func TestImageReferences(t *testing.T) {
 }
 
 func TestLayerWhiteouts(t *testing.T) {
+	t.Parallel()
 	pack := func(names ...string) []byte {
 		var b bytes.Buffer
 		w := tar.NewWriter(&b)
@@ -38,5 +40,24 @@ func TestLayerWhiteouts(t *testing.T) {
 		if _, err := InspectLayer(pack(p)); err == nil {
 			t.Errorf("accepted %q", p)
 		}
+	}
+}
+
+func TestMutableReferenceIsStableWithinRun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	calls := 0
+	resolve := func() ([]byte, error) { calls++; return []byte{byte(calls)}, nil }
+	for i := 1; i <= 2; i++ {
+		s := Store{Dir: dir}
+		for range 2 {
+			b, err := s.cached(t.Context(), "ref:sample", true, resolve)
+			if err != nil || int(b[0]) != i {
+				t.Fatalf("run %d: %v %v", i, b, err)
+			}
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("resolved mutable reference %d times", calls)
 	}
 }

@@ -9,6 +9,7 @@ import (
 )
 
 func TestGuestSession(t *testing.T) {
+	t.Parallel()
 	kernel := os.Getenv("ACTIONLINT_TEST_KERNEL")
 	if kernel == "" {
 		kernel = "../../../libraries/browser-lsp/node_modules/unkernel/dist/unkernel.wasm"
@@ -16,7 +17,7 @@ func TestGuestSession(t *testing.T) {
 			t.Skip("install the browser workspace dependencies or set ACTIONLINT_TEST_KERNEL")
 		}
 	}
-	bundle, err := bundleFile(kernel)
+	bundle, err := bundleFile(t.Context(), kernel)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,11 +49,12 @@ func TestGuestSession(t *testing.T) {
 }
 
 func TestBundleChecksLocalFile(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "kernel.wasm")
 	if err := os.WriteFile(path, []byte("invalid"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bundleFile(path); err == nil {
+	if _, err := bundleFile(t.Context(), path); err == nil {
 		t.Fatal("accepted invalid kernel")
 	}
 }

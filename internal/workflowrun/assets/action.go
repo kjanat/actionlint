@@ -8,6 +8,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -102,7 +103,7 @@ func (s *Store) Action(ctx context.Context, spec string) (Action, error) {
 		return Action{}, err
 	}
 	if !objectID.MatchString(id) {
-		return Action{}, fmt.Errorf("invalid cached commit")
+		return Action{}, errors.New("invalid cached commit")
 	}
 	root := path.Join("/opt/actionlint/actions", r.Repository(), id)
 	data, err := s.cached(ctx, "git-tree:"+r.Repository()+"@"+id, false, func() ([]byte, error) {
@@ -163,7 +164,7 @@ func (s *Store) Action(ctx context.Context, spec string) (Action, error) {
 					return Action{path.Join(root, r.Directory()), DockerfileAction, data, root}, nil
 				}
 				if h.Size > 1<<20 {
-					return Action{}, fmt.Errorf("action manifest too large")
+					return Action{}, errors.New("action manifest too large")
 				}
 				m, err := io.ReadAll(t)
 				return Action{path.Join(root, r.Directory()), string(m), data, root}, err
@@ -213,13 +214,13 @@ func (s *Store) browserTree(ctx context.Context, repo, id string) ([]byte, error
 		return nil, err
 	}
 	if tree.Truncated || len(tree.Tree) > 32768 {
-		return nil, fmt.Errorf("incomplete or oversized repository tree")
+		return nil, errors.New("incomplete or oversized repository tree")
 	}
 	contents := make([][]byte, len(tree.Tree))
 	var size int64
 	for _, v := range tree.Tree {
 		if v.Size < 0 || v.Size > maxRepo-size {
-			return nil, fmt.Errorf("repository exceeds size limit")
+			return nil, errors.New("repository exceeds size limit")
 		}
 		size += v.Size
 	}
@@ -239,7 +240,7 @@ func (s *Store) browserTree(ctx context.Context, repo, id string) ([]byte, error
 			fmt.Fprintf(hash, "blob %d%c", len(b), 0)
 			hash.Write(b)
 			if hex.EncodeToString(hash.Sum(nil)) != v.SHA {
-				return fmt.Errorf("Git blob mismatch for %s", v.Path)
+				return fmt.Errorf("git blob mismatch for %s", v.Path)
 			}
 			contents[i] = b
 			return nil

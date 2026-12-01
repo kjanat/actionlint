@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"actionlint.kjanat.dev/v2/internal/base/files"
+
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp"
 )
 
@@ -34,8 +36,8 @@ func readBundle(r io.Reader) ([]byte, error) {
 	return data, nil
 }
 
-func bundleFile(name string) ([]byte, error) {
-	f, err := os.Open(name)
+func bundleFile(ctx context.Context, name string) ([]byte, error) {
+	f, err := files.New(ctx, nil, nil).Open(name)
 	if err != nil {
 		return nil, err
 	}
@@ -47,11 +49,11 @@ func bundleFile(name string) ([]byte, error) {
 // A cache miss downloads the kernel unless the invocation is offline.
 func Bundle(ctx context.Context, local, cache string, offline bool, connections acquisitionhttp.Connections) ([]byte, error) {
 	if local != "" {
-		return bundleFile(local)
+		return bundleFile(ctx, local)
 	}
 	dir := filepath.Join(cache, "unkernel")
 	target := filepath.Join(dir, Digest+".wasm")
-	if data, err := bundleFile(target); err == nil {
+	if data, err := bundleFile(ctx, target); err == nil {
 		return data, nil
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("cached kernel %s: %w", target, err)
@@ -103,7 +105,7 @@ func Bundle(ctx context.Context, local, cache string, offline bool, connections 
 		return nil, closeErr
 	}
 	if err = os.Rename(tmp.Name(), target); err != nil {
-		if _, checkErr := bundleFile(target); checkErr != nil {
+		if _, checkErr := bundleFile(ctx, target); checkErr != nil {
 			return nil, err
 		}
 	}

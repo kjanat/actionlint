@@ -84,7 +84,10 @@ func OpenJob(ctx context.Context, bundle []byte, files map[string]File, memoryMi
 				out, err := s.Exec(ctx, Step{Directory: "/", Script: "mkdir -p /data /opt/actionlint; mount -t ext4 /dev/wdb /data; mkdir -p /data/runtime; mount --bind /data/runtime /opt/actionlint"})
 				if err != nil || out.Code != 0 {
 					s.Close()
-					return nil, fmt.Errorf("mount job disk: %s: %v", out.Stderr, err)
+					if err != nil {
+						return nil, fmt.Errorf("mount job disk: %w", err)
+					}
+					return nil, fmt.Errorf("mount job disk: %s (exit %d)", out.Stderr, out.Code)
 				}
 			}
 			return s, nil
@@ -184,7 +187,7 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 	}
 	code, err := strconv.Atoi(status)
 	if err != nil || code < 0 || code > 255 {
-		return Output{}, fmt.Errorf("invalid guest exit status")
+		return Output{}, errors.New("invalid guest exit status")
 	}
 	result := Output{Code: code}
 	for _, dst := range []*string{&result.Stdout, &result.Stderr, &result.Environment, &result.Outputs, &result.Path, &result.State} {
@@ -209,7 +212,7 @@ func (s *Session) Put(ctx context.Context, name string, data []byte) error {
 	const block = 65536
 	off := s.nextOffset
 	if off+int64(len(data)) > 8<<30 {
-		return fmt.Errorf("job artifact transfer exceeds 8 GiB")
+		return errors.New("job artifact transfer exceeds 8 GiB")
 	}
 	if _, err := s.spool.WriteAt(data, off); err != nil {
 		return err
@@ -223,6 +226,37 @@ func (s *Session) Put(ctx context.Context, name string, data []byte) error {
 	}
 	if out.Code != 0 {
 		return fmt.Errorf("stage guest artifact: %s", out.Stderr)
+	}
+	return nil
+}
+
+// Unpack streams a verified tar through the read-only input disk. Expanding
+// compression on the host avoids an extra guest disk copy and emulated gzip.
+func (s *Session) Unpack(ctx context.Context, root string, src io.Reader) error {
+	s.spoolMu.Lock()
+	defer s.spoolMu.Unlock()
+	const block = 65536
+	start := s.nextOffset
+	limit := min(int64(1<<30), (8<<30)-start)
+	if limit <= 0 {
+		return errors.New("guest image input disk full")
+	}
+	n, err := io.Copy(io.NewOffsetWriter(s.spool, start), io.LimitReader(src, limit+1))
+	if err != nil {
+		return err
+	}
+	if n > limit {
+		return fmt.Errorf("uncompressed image layer exceeds %d bytes", limit)
+	}
+	blocks := (n + block - 1) / block
+	s.nextOffset += blocks * block
+	script := fmt.Sprintf("blockdev --flushbufs /dev/wda; dd if=/dev/wda bs=%d skip=%d count=%d 2>/dev/null | chroot %s /.actionlint-unpack/busybox tar -xpf -", block, start/block, blocks, quote(root))
+	out, err := s.Exec(ctx, Step{Directory: "/", Script: script})
+	if err != nil {
+		return err
+	}
+	if out.Code != 0 {
+		return fmt.Errorf("extract guest image: %s", out.Stderr)
 	}
 	return nil
 }

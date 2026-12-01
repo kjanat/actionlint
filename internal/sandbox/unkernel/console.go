@@ -63,7 +63,7 @@ func (c *consoleInput) poll(ctx context.Context, mod api.Module, s []uint64) {
 		for i := range n {
 			entry := input[i*48:]
 			tag := entry[8]
-			ready := false
+			var ready bool
 			errno := uint16(0)
 			switch tag {
 			case 0:

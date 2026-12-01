@@ -3,6 +3,7 @@ package unkernel
 import (
 	"bytes"
 	_ "embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -49,7 +50,7 @@ func appendInitrd(base []byte, files map[string]File) ([]byte, error) {
 		}
 		total += len(file.Data)
 		if total > 32<<20 {
-			return nil, fmt.Errorf("workspace exceeds 32 MiB")
+			return nil, errors.New("workspace exceeds 32 MiB")
 		}
 		names = append(names, name)
 		for parent := path.Dir("workspace/" + name); !dirs[parent]; parent = path.Dir(parent) {

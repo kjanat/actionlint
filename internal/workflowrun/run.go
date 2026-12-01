@@ -3,6 +3,7 @@ package workflowrun
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -20,9 +21,10 @@ import (
 )
 
 type Request struct {
-	PutRuntime func(context.Context, string, string, string) error `json:"-"`
-	Assets     *assets.Store                                       `json:"-"`
-	Put        func(context.Context, string, string, []byte) error `json:"-"`
+	ExtractLayer func(context.Context, string, string, assets.LayerArchive) error `json:"-"`
+	PutRuntime   func(context.Context, string, string, string) error              `json:"-"`
+	Assets       *assets.Store                                                    `json:"-"`
+	Put          func(context.Context, string, string, []byte) error              `json:"-"`
 
 	Job     string
 	Actions map[string]string
@@ -77,7 +79,7 @@ type variables map[string]any
 
 func (v variables) evaluate(n syntax.Node) (any, error) {
 	if n == nil {
-		return nil, fmt.Errorf("unsupported expression")
+		return nil, errors.New("unsupported expression")
 	}
 	return v.value(n, nil)
 }
@@ -88,7 +90,7 @@ func (v variables) value(n syntax.Node, values map[syntax.Node]any) (any, error)
 		return value, found
 	}, values)
 	if result.State != exprvalues.EvaluationKnown {
-		return nil, fmt.Errorf("expression could not be resolved")
+		return nil, errors.New("expression could not be resolved")
 	}
 	return result.Value, nil
 }
@@ -104,7 +106,7 @@ func (v variables) text(s string) (string, error) {
 		lexer := syntax.NewLexer(rest)
 		expr, parseErr := syntax.NewParser().ParseExpression(lexer)
 		if parseErr != nil {
-			return "", fmt.Errorf("expression syntax: %v", parseErr)
+			return "", fmt.Errorf("expression syntax: %w", parseErr)
 		}
 		value, err := v.evaluate(expr)
 		if err != nil {
@@ -125,7 +127,7 @@ func condition(check *definition.String, failed bool, vars variables) (bool, err
 	}
 	expr, issue, _ := syntax.ParseConditionExpression(check.Value)
 	if issue != nil {
-		return false, fmt.Errorf("invalid condition: %v", issue)
+		return false, fmt.Errorf("invalid condition: %w", issue)
 	}
 	values := map[syntax.Node]any{}
 	syntax.Visit(expr, func(n, _ syntax.Node, entering bool) {
@@ -177,7 +179,7 @@ func runRow(ctx context.Context, wf *definition.Workflow, job *definition.Job, s
 			continue
 		}
 		if defaults.Run.Expression != nil {
-			return Report{}, nil, fmt.Errorf("computed run defaults are unsupported")
+			return Report{}, nil, errors.New("computed run defaults are unsupported")
 		}
 		if defaults.Run.Shell != nil {
 			r.defaults.Shell = defaults.Run.Shell
@@ -196,7 +198,7 @@ func runRow(ctx context.Context, wf *definition.Workflow, job *definition.Job, s
 	}
 	if job.TimeoutMinutes != nil {
 		if job.TimeoutMinutes.Expression != nil || job.TimeoutMinutes.Value <= 0 || job.TimeoutMinutes.Value > 35791 {
-			return Report{}, nil, fmt.Errorf("invalid or computed job timeout")
+			return Report{}, nil, errors.New("invalid or computed job timeout")
 		}
 		r.deadline = time.Now().Add(time.Duration(job.TimeoutMinutes.Value * float64(time.Minute)))
 	}
@@ -204,7 +206,7 @@ func runRow(ctx context.Context, wf *definition.Workflow, job *definition.Job, s
 	if err := r.containers(job, vars); err != nil {
 		return r.report, nil, err
 	}
-	err := r.steps(job.Steps, "", vars)
+	err := r.steps(ctx, job.Steps, "", vars)
 	for _, post := range slices.Backward(r.posts) {
 		if hookErr := post(); hookErr != nil && err == nil {
 			err = hookErr
@@ -225,7 +227,7 @@ func runRow(ctx context.Context, wf *definition.Workflow, job *definition.Job, s
 	return r.report, outputs, err
 }
 
-func (r *run) steps(steps []*definition.Step, prefix string, vars variables) error {
+func (r *run) steps(ctx context.Context, steps []*definition.Step, prefix string, vars variables) error {
 	for i, step := range steps {
 		id := fmt.Sprintf("step-%d", i+1)
 		if step.ID != nil {
@@ -264,7 +266,7 @@ func (r *run) steps(steps []*definition.Step, prefix string, vars variables) err
 				return fmt.Errorf("recursive action %s", name)
 			}
 			if strings.HasPrefix(name, "docker://") {
-				res, err := r.dockerAction(actionmeta.Runs{Image: name}, step, label, "/workspace", variables{}, vars, e)
+				res, err := r.dockerAction(ctx, actionmeta.Runs{Image: name}, step, label, "/workspace", variables{}, vars, e)
 				if err != nil {
 					return err
 				}
@@ -281,7 +283,7 @@ func (r *run) steps(steps []*definition.Step, prefix string, vars variables) err
 				return fmt.Errorf("invalid action %s", name)
 			}
 			if len(e.InputInsertions) > 0 || e.InputsExpression != nil {
-				return fmt.Errorf("computed action inputs are unsupported")
+				return errors.New("computed action inputs are unsupported")
 			}
 			inner := variables{"github.workspace": "/workspace", "github.action_path": dir, "runner.os": "Linux", "runner.arch": "ARM64"}
 			for _, input := range doc.Metadata.InputDefaults {
@@ -307,7 +309,7 @@ func (r *run) steps(steps []*definition.Step, prefix string, vars variables) err
 				}
 			}
 			if doc.Metadata.Runs.Using == "docker" {
-				res, err := r.dockerAction(doc.Metadata.Runs, step, label, dir, inner, vars, e)
+				res, err := r.dockerAction(ctx, doc.Metadata.Runs, step, label, dir, inner, vars, e)
 				if err != nil {
 					return err
 				}
@@ -316,7 +318,7 @@ func (r *run) steps(steps []*definition.Step, prefix string, vars variables) err
 				break
 			}
 			if strings.HasPrefix(doc.Metadata.Runs.Using, "node") {
-				res, err := r.javascript(doc.Metadata.Runs, step, label, dir, inner, vars)
+				res, err := r.javascript(ctx, doc.Metadata.Runs, step, label, dir, inner, vars)
 				if err != nil {
 					return err
 				}
@@ -340,7 +342,7 @@ func (r *run) steps(steps []*definition.Step, prefix string, vars variables) err
 			}
 			r.active[name] = true
 			body := doc.Facts.Jobs[""]
-			if err = r.steps(body.Steps, label+"/", inner); err != nil {
+			if err = r.steps(ctx, body.Steps, label+"/", inner); err != nil {
 				return err
 			}
 			delete(r.active, name)
@@ -423,7 +425,7 @@ func (r *run) steps(steps []*definition.Step, prefix string, vars variables) err
 			deadline := r.deadline
 			if step.TimeoutMinutes != nil {
 				if step.TimeoutMinutes.Expression != nil || step.TimeoutMinutes.Value <= 0 || step.TimeoutMinutes.Value > 35791 {
-					return fmt.Errorf("invalid or computed step timeout")
+					return errors.New("invalid or computed step timeout")
 				}
 				d := time.Now().Add(time.Duration(step.TimeoutMinutes.Value * float64(time.Minute)))
 				if deadline.IsZero() || d.Before(deadline) {
@@ -433,13 +435,13 @@ func (r *run) steps(steps []*definition.Step, prefix string, vars variables) err
 			if !deadline.IsZero() {
 				cmd.TimeoutMillis = time.Until(deadline).Milliseconds()
 				if cmd.TimeoutMillis < 1 {
-					return fmt.Errorf("job timed out")
+					return errors.New("job timed out")
 				}
 			}
 			if step.Background != nil {
-				return fmt.Errorf("background steps are unsupported")
+				return errors.New("background steps are unsupported")
 			}
-			res, err := r.execute(cmd)
+			res, err := r.execute(ctx, cmd)
 			if err != nil {
 				return err
 			}
@@ -460,11 +462,11 @@ func applyEnv(target map[string]string, env *definition.Env, vars variables) err
 		return nil
 	}
 	if env.Expression != nil || len(env.Insertions) != 0 {
-		return fmt.Errorf("computed environment mappings are unsupported")
+		return errors.New("computed environment mappings are unsupported")
 	}
 	for _, pair := range env.Vars {
 		if pair.Name == nil || pair.Value == nil {
-			return fmt.Errorf("invalid environment entry")
+			return errors.New("invalid environment entry")
 		}
 		v, err := vars.text(pair.Value.Value)
 		if err != nil {
@@ -475,7 +477,7 @@ func applyEnv(target map[string]string, env *definition.Env, vars variables) err
 	return nil
 }
 
-func (r *run) execute(cmd Command) (Result, error) {
+func (r *run) execute(ctx context.Context, cmd Command) (Result, error) {
 	cmd.Session = r.session
 	cmd.Rich = r.rich
 	if len(r.searchPath) > 0 {
@@ -491,7 +493,6 @@ func (r *run) execute(cmd Command) (Result, error) {
 	if r.jobContainer != "" {
 		cmd = r.inContainer(cmd)
 	}
-	ctx := r.ctx
 	if cmd.TimeoutMillis > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(cmd.TimeoutMillis)*time.Millisecond)

@@ -1,7 +1,9 @@
 package workflowrun
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -35,7 +37,7 @@ func (r *run) engine() error {
 		return nil
 	}
 	if r.req.Assets == nil {
-		return fmt.Errorf("container resolver unavailable")
+		return errors.New("container resolver unavailable")
 	}
 	if err := r.system("mkdir -p /data " + control + " /opt/actionlint; if ! mountpoint -q /data; then mount -t ext4 /dev/wdb /data 2>/dev/null || mount -t ext4 /dev/wda /data; fi; mkdir -p " + engine + " /run/actionlint-crun /sys/fs/cgroup; mountpoint -q /sys/fs/cgroup || mount -t cgroup2 none /sys/fs/cgroup; ip link set lo up"); err != nil {
 		return err
@@ -84,10 +86,6 @@ func (r *run) pull(name, user, password string) (rootImage, error) {
 		if err != nil {
 			return result, err
 		}
-		file := engine + "/layer"
-		if err = r.put(file, a.Data); err != nil {
-			return result, err
-		}
 		var cmd strings.Builder
 		helper := "chroot " + root + " /.actionlint-unpack/busybox "
 		for _, w := range a.Remove {
@@ -97,17 +95,30 @@ func (r *run) pull(name, user, password string) (rootImage, error) {
 				cmd.WriteString(helper + "rm -rf " + quote("/"+w.Path) + "\n")
 			}
 		}
-		flags := "-xpf"
-		if a.Gzip {
-			flags = "-xzpf"
+		if cmd.Len() > 0 {
+			if err := r.system(cmd.String()); err != nil {
+				return result, err
+			}
 		}
-		cmd.WriteString(helper + "tar " + flags + " - < " + file + "\n")
-		if len(a.Remove) > 0 {
-			cmd.WriteString(helper + "find / -name '.wh.*' -exec /.actionlint-unpack/busybox rm -f '{}' ';'\n")
+		if r.req.ExtractLayer != nil {
+			err = r.req.ExtractLayer(r.ctx, r.session, root, a)
+		} else {
+			file := engine + "/layer"
+			if err = r.put(file, a.Data); err == nil {
+				flags := "-xpf"
+				if a.Gzip {
+					flags = "-xzpf"
+				}
+				err = r.system(helper + "tar " + flags + " - < " + file + " && rm " + file)
+			}
 		}
-		cmd.WriteString("rm -f " + file)
-		if err = r.system(cmd.String()); err != nil {
+		if err != nil {
 			return result, fmt.Errorf("unpack %s: %w", desc.Digest, err)
+		}
+		if len(a.Remove) > 0 {
+			if err = r.system(helper + "find / -name '.wh.*' -exec /.actionlint-unpack/busybox rm -f '{}' ';'"); err != nil {
+				return result, err
+			}
 		}
 	}
 	if err = r.system("rm -r " + root + "/.actionlint-unpack"); err != nil {
@@ -145,7 +156,7 @@ func bind(src, dest string, ro bool) mount {
 
 func (r *run) start(id string, img rootImage, c containerConfig, detach bool) (string, error) {
 	root := engine + "/containers/" + id
-	prepare := "mkdir -p " + root + "/upper " + root + "/work " + root + "/rootfs; mount -t overlay overlay -o lowerdir=" + img.root + ",upperdir=" + root + "/upper,workdir=" + root + "/work " + root + "/rootfs"
+	prepare := "mkdir -p " + root + "/upper " + root + "/work " + root + "/rootfs; mount -t overlay jobroot -o lowerdir=" + img.root + ",upperdir=" + root + "/upper,workdir=" + root + "/work " + root + "/rootfs"
 	if c.build {
 		prepare = "mkdir -p " + root + "/rootfs; mount --bind " + img.root + " " + root + "/rootfs"
 	}
@@ -181,7 +192,7 @@ func (r *run) start(id string, img rootImage, c containerConfig, detach bool) (s
 		args = append(slices.Clone(img.Config.Entrypoint), img.Config.Cmd...)
 	}
 	if len(args) == 0 {
-		return "", fmt.Errorf("image has no command")
+		return "", errors.New("image has no command")
 	}
 	user := img.Config.User
 	if c.user != "" {
@@ -252,7 +263,7 @@ func (r *run) containers(job *definition.Job, v variables) error {
 	var names []string
 	if job.Services != nil {
 		if job.Services.Expression != nil {
-			return fmt.Errorf("computed services mapping unavailable")
+			return errors.New("computed services mapping unavailable")
 		}
 		names = slices.Sorted(maps.Keys(job.Services.Value))
 	}
@@ -287,7 +298,7 @@ func (r *run) declaredContainer(id string, d *definition.Container, job bool, v 
 	var username, password string
 	if cred := d.Credentials; cred != nil {
 		if cred.Username == nil || cred.Password == nil {
-			return fmt.Errorf("missing registry credentials")
+			return errors.New("missing registry credentials")
 		}
 		username, err = v.text(cred.Username.Value)
 		if err != nil {
@@ -316,7 +327,7 @@ func (r *run) declaredContainer(id string, d *definition.Container, job bool, v 
 		}
 	}
 	if d.PortsExpression != nil || d.VolumesExpression != nil {
-		return fmt.Errorf("computed container ports or volumes unavailable")
+		return errors.New("computed container ports or volumes unavailable")
 	}
 	for _, p := range d.Ports {
 		port, e := v.text(p.Value)
@@ -491,7 +502,8 @@ func (r *run) publishPort(id, s string, v variables) error {
 }
 
 func (r *run) inContainer(cmd Command) Command {
-	args := []string{"exec", "--cwd", cmd.Directory}
+	args := make([]string, 0, 3+2*len(cmd.Env))
+	args = append(args, "exec", "--cwd", cmd.Directory)
 	for _, k := range slices.Sorted(maps.Keys(cmd.Env)) {
 		args = append(args, "--env", k+"="+cmd.Env[k])
 	}
@@ -506,7 +518,8 @@ func (r *run) inContainer(cmd Command) Command {
 	}
 	argv := cmd.Argv
 	if len(argv) == 0 {
-		argv = append(shell, cmd.Script)
+		shell = append(shell, cmd.Script)
+		argv = shell
 	}
 	cmd.Script = "exec " + script.String() + " " + words(r.jobContainer) + " " + words(argv...)
 	cmd.Directory = "/"
@@ -514,7 +527,7 @@ func (r *run) inContainer(cmd Command) Command {
 	return cmd
 }
 
-func (r *run) dockerAction(meta actionmeta.Runs, step *definition.Step, label, dir string, inner, v variables, e *definition.ExecAction) (Result, error) {
+func (r *run) dockerAction(ctx context.Context, meta actionmeta.Runs, step *definition.Step, label, dir string, inner, v variables, e *definition.ExecAction) (Result, error) {
 	if !r.installed[engine] {
 		if err := r.bootstrapHosts(nil); err != nil {
 			return Result{}, err
@@ -591,12 +604,12 @@ func (r *run) dockerAction(meta actionmeta.Runs, step *definition.Step, label, d
 			command = append(command, img.Config.Cmd...)
 		}
 		if len(command) == 0 {
-			return Result{}, fmt.Errorf("empty action command")
+			return Result{}, errors.New("empty action command")
 		}
 		old := r.jobContainer
 		r.jobContainer = id
 		defer func() { r.jobContainer = old }()
-		return r.execute(Command{ID: label, Env: env, Directory: "/workspace", Shell: "sh", Argv: command, Script: "exec " + words(command...)})
+		return r.execute(ctx, Command{ID: label, Env: env, Directory: "/workspace", Shell: "sh", Argv: command, Script: "exec " + words(command...)})
 	}
 	if meta.PreEntrypoint != "" {
 		res, err := invoke(meta.PreEntrypoint)

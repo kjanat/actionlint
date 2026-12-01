@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -23,7 +24,7 @@ type LayerArchive struct {
 	Remove []Whiteout
 }
 
-// Inspect whiteouts separately: OCI removals apply to the lower layer even if
+// InspectLayer identifies whiteouts before extraction: OCI removals apply to the lower layer even if
 // an entry from the new layer precedes its whiteout in the archive.
 func InspectLayer(b []byte) (LayerArchive, error) {
 	a := LayerArchive{Data: b}
@@ -45,7 +46,7 @@ func InspectLayer(b []byte) (LayerArchive, error) {
 		defer z.Close()
 		a.Data, err = io.ReadAll(io.LimitReader(z, (256<<20)+1))
 		if err != nil || len(a.Data) > 256<<20 {
-			return a, fmt.Errorf("invalid or oversized zstd image layer")
+			return a, errors.New("invalid or oversized zstd image layer")
 		}
 		src = bytes.NewReader(a.Data)
 	}
@@ -79,5 +80,5 @@ func InspectLayer(b []byte) (LayerArchive, error) {
 			}
 		}
 	}
-	return a, fmt.Errorf("image layer contains too many entries")
+	return a, errors.New("image layer contains too many entries")
 }

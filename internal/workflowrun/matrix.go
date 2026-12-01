@@ -1,7 +1,7 @@
 package workflowrun
 
 import (
-	"fmt"
+	"errors"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
@@ -42,7 +42,7 @@ func (v variables) matrixValue(raw definition.RawYAMLValue) (any, error) {
 		}
 		return obj, nil
 	default:
-		return nil, fmt.Errorf("invalid matrix value")
+		return nil, errors.New("invalid matrix value")
 	}
 }
 
@@ -114,7 +114,7 @@ func (v variables) computedMatrix(m *definition.Matrix) (matrix.Resolution, erro
 		props = append(props, value.Prop{Name: field.name, Value: value.FromJSON(items, value.Origin{})})
 	}
 	if len(m.Insertions) > 0 {
-		return matrix.Resolution{}, fmt.Errorf("computed matrix insertions unavailable")
+		return matrix.Resolution{}, errors.New("computed matrix insertions unavailable")
 	}
 	return matrix.ResolveRuntime(value.Map(value.Origin{}, props...)), nil
 }

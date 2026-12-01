@@ -42,10 +42,10 @@ type scheduler struct {
 	workers sync.WaitGroup
 }
 
-func (s *scheduler) call(fn api.Function, args ...uint64) {
+func (s *scheduler) call(ctx context.Context, fn api.Function, args ...uint64) {
 	task := new(kernelTask)
 	s.workers.Go(func() {
-		_, err := fn.Call(context.WithValue(s.ctx, taskKey{}, task), args...)
+		_, err := fn.Call(context.WithValue(ctx, taskKey{}, task), args...)
 		if task.retired || s.ctx.Err() != nil {
 			return
 		}
@@ -76,7 +76,7 @@ func (s *scheduler) switchTask(ctx context.Context, module api.Module, args []ui
 		if resume != nil {
 			resume <- switchResult{retire: true}
 		}
-		s.call(module.ExportedFunction("ret_from_fork"), prev, next)
+		s.call(ctx, module.ExportedFunction("ret_from_fork"), prev, next)
 	} else {
 		if resume == nil {
 			panic(fmt.Sprintf("kernel switched to unknown task %#x", next))
@@ -93,7 +93,11 @@ func (s *scheduler) switchTask(ctx context.Context, module api.Module, args []ui
 		case <-ctx.Done():
 		}
 	}
-	ctx.Value(taskKey{}).(*kernelTask).retired = true
+	task, ok := ctx.Value(taskKey{}).(*kernelTask)
+	if !ok {
+		panic("kernel switched outside a scheduled task")
+	}
+	task.retired = true
 	panic("kernel task retired")
 }
 
@@ -101,7 +105,7 @@ func runKernel(ctx context.Context, kernel []byte, bootFS func([]byte) (fs.FS, e
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	runtime := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithCloseOnContextDone(true).WithCustomSections(true).WithMemoryLimitPages(pages))
-	defer runtime.Close(context.Background())
+	defer runtime.Close(context.WithoutCancel(ctx))
 	compiled, err := runtime.CompileModule(ctx, kernel)
 	if err != nil {
 		return fmt.Errorf("compile unkernel: %w", err)
@@ -176,7 +180,7 @@ func runKernel(ctx context.Context, kernel []byte, bootFS func([]byte) (fs.FS, e
 	if start == nil || mod.ExportedFunction("ret_from_fork") == nil {
 		return errors.New("missing kernel entry points")
 	}
-	s.call(start)
+	s.call(ctx, start)
 	select {
 	case err = <-s.done:
 	case <-ctx.Done():

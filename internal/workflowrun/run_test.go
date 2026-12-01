@@ -2,12 +2,14 @@ package workflowrun
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"testing"
 )
 
 func TestFailureConditions(t *testing.T) {
+	t.Parallel()
 	source := `on: push
 jobs:
   test:
@@ -36,6 +38,7 @@ jobs:
 }
 
 func TestEnvironmentRecords(t *testing.T) {
+	t.Parallel()
 	got, err := Records("A=x=y\r\nB<<END\r\none\r\n\r\nthree\r\nEND\r\n")
 	if err != nil || !maps.Equal(got, map[string]string{"A": "x=y", "B": "one\n\nthree"}) {
 		t.Fatalf("records: %v, %v", got, err)
@@ -46,6 +49,7 @@ func TestEnvironmentRecords(t *testing.T) {
 }
 
 func TestMatrixFromDependencyAxis(t *testing.T) {
+	t.Parallel()
 	source := `on: push
 jobs:
   plan:
@@ -77,10 +81,11 @@ jobs:
 }
 
 func TestParentCancellation(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err := Run(ctx, "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps: [{run: echo}]\n", Request{}, func(context.Context, Command) (Result, error) { t.Fatal("cancelled row started"); return Result{}, nil })
-	if err != context.Canceled {
+	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
 }

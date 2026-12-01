@@ -1,6 +1,8 @@
 package workflowrun
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -36,7 +38,7 @@ func (r *run) system(script string) error {
 
 func (r *run) put(name string, b []byte) error {
 	if r.req.Put == nil {
-		return fmt.Errorf("guest file transfer unavailable")
+		return errors.New("guest file transfer unavailable")
 	}
 	return r.req.Put(r.ctx, r.session, name, b)
 }
@@ -76,7 +78,7 @@ func (r *run) base() error {
 		return nil
 	}
 	if r.req.Assets == nil {
-		return fmt.Errorf("guest assets unavailable")
+		return errors.New("guest assets unavailable")
 	}
 	const img = "/opt/actionlint/debian.erofs"
 	var err error
@@ -128,7 +130,7 @@ func (r *run) node(using string) (string, error) {
 	return node, nil
 }
 
-func (r *run) javascript(meta actionmeta.Runs, step *definition.Step, label, dir string, inputs, vars variables) (Result, error) {
+func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *definition.Step, label, dir string, inputs, vars variables) (Result, error) {
 	node, err := r.node(meta.Using)
 	if err != nil {
 		return Result{}, err
@@ -154,7 +156,7 @@ func (r *run) javascript(meta actionmeta.Runs, step *definition.Step, label, dir
 		}
 		e["LD_LIBRARY_PATH"] = guestBase + "/usr/lib/aarch64-linux-gnu"
 		argv := []string{guestBase + "/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", node, path.Join(dir, entry)}
-		res, err := r.execute(Command{ID: id, Directory: "/workspace", Shell: "sh", Argv: argv, Script: "exec " + words(argv...), Env: e})
+		res, err := r.execute(ctx, Command{ID: id, Directory: "/workspace", Shell: "sh", Argv: argv, Script: "exec " + words(argv...), Env: e})
 		maps.Copy(state, res.State)
 		return res, err
 	}

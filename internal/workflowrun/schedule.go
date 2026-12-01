@@ -2,6 +2,7 @@ package workflowrun
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -27,7 +28,7 @@ type JobResult struct {
 func (v variables) expression(s string) (any, error) {
 	n, issue, _ := syntax.ParseConditionExpression(s)
 	if issue != nil {
-		return nil, fmt.Errorf("expression %q: %v", s, issue)
+		return nil, fmt.Errorf("expression %q: %w", s, issue)
 	}
 	return v.evaluate(n)
 }
@@ -60,14 +61,14 @@ func plain(v value.Value) any {
 	}
 }
 
-func (vars variables) flag(v *definition.Bool, fallback bool) (bool, error) {
-	if v == nil {
+func (v variables) flag(flag *definition.Bool, fallback bool) (bool, error) {
+	if flag == nil {
 		return fallback, nil
 	}
-	if v.Expression == nil {
-		return v.Value, nil
+	if flag.Expression == nil {
+		return flag.Value, nil
 	}
-	x, err := vars.expression(v.Expression.Value)
+	x, err := v.expression(flag.Expression.Value)
 	if err != nil {
 		return false, err
 	}
@@ -172,12 +173,12 @@ func matrixJobs(ctx context.Context, wf *definition.Workflow, job *definition.Jo
 				}
 				f, ok := x.(float64)
 				if !ok || f != float64(int(f)) {
-					return nil, fmt.Errorf("invalid max-parallel")
+					return nil, errors.New("invalid max-parallel")
 				}
 				n = int(f)
 			}
 			if n < 1 {
-				return nil, fmt.Errorf("max-parallel must be positive")
+				return nil, errors.New("max-parallel must be positive")
 			}
 			parallel = min(parallel, n)
 		}

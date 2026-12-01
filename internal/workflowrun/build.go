@@ -1,6 +1,7 @@
 package workflowrun
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -86,7 +87,7 @@ func (r *run) build(dir, file string) (rootImage, error) {
 			return rootImage{}, fmt.Errorf("%s:%d: %s: %w", file, line.StartLine, op, err)
 		}
 		if len(line.Heredocs) > 0 {
-			return fail(fmt.Errorf("heredocs unsupported"))
+			return fail(errors.New("heredocs unsupported"))
 		}
 		if len(line.Flags) > 0 && op != "COPY" && op != "FROM" {
 			return fail(fmt.Errorf("unsupported flags %v", line.Flags))
@@ -106,7 +107,7 @@ func (r *run) build(dir, file string) (rootImage, error) {
 		}
 		if op == "FROM" {
 			if len(values) != 1 && (len(values) != 3 || !strings.EqualFold(values[1], "AS")) {
-				return fail(fmt.Errorf("invalid FROM"))
+				return fail(errors.New("invalid FROM"))
 			}
 			if stage.Image != nil {
 				stages[strconv.Itoa(count-1)] = stage
@@ -157,7 +158,7 @@ func (r *run) build(dir, file string) (rootImage, error) {
 			continue
 		}
 		if stage.Image == nil {
-			return fail(fmt.Errorf("missing FROM"))
+			return fail(errors.New("missing FROM"))
 		}
 		commands := func() []string {
 			if line.Attributes["json"] {
@@ -172,7 +173,7 @@ func (r *run) build(dir, file string) (rootImage, error) {
 			}
 		case "SHELL":
 			if !line.Attributes["json"] || len(values) == 0 {
-				return fail(fmt.Errorf("expected nonempty JSON command"))
+				return fail(errors.New("expected nonempty JSON command"))
 			}
 			shellCmd = values
 		case "ENTRYPOINT":
@@ -206,7 +207,7 @@ func (r *run) build(dir, file string) (rootImage, error) {
 			}
 		case "COPY":
 			if len(values) < 2 {
-				return fail(fmt.Errorf("expected source and destination"))
+				return fail(errors.New("expected source and destination"))
 			}
 			src := dir
 			mode, owner := "", ""
@@ -252,14 +253,16 @@ func (r *run) build(dir, file string) (rootImage, error) {
 					return fail(e)
 				}
 				if strings.Contains(f, "://") {
-					return fail(fmt.Errorf("remote ADD source unsupported"))
+					return fail(errors.New("remote ADD source unsupported"))
 				}
 				clean := path.Clean("/" + f)
 				srcPath := "/run/actionlint/context" + clean
 				copyCmd := `bb=/run/actionlint/busybox; src=$1; dest=$2
 if [ -d "$src" ]; then "$bb" mkdir -p "$dest"; "$bb" cp -a "$src/." "$dest/"
-else if [ "$3" = true ]; then "$bb" mkdir -p "$dest"; else "$bb" mkdir -p "$("$bb" dirname "$dest")"; fi
-"$bb" cp -a "$src" "$dest"; if [ -d "$dest" ]; then dest="$dest/${src##*/}"; fi
+else
+if [ "$3" = true ]; then "$bb" mkdir -p "$dest"; else "$bb" mkdir -p "$("$bb" dirname "$dest")"; fi
+"$bb" cp -a "$src" "$dest"
+[ ! -d "$dest" ] || dest="$dest/${src##*/}"
 fi
 if [ -n "$4" ]; then "$bb" chmod -R "$4" "$dest"; fi
 if [ -n "$5" ]; then "$bb" chown -R "$5" "$dest"; fi`
@@ -269,11 +272,11 @@ if [ -n "$5" ]; then "$bb" chown -R "$5" "$dest"; fi`
 			}
 		case "LABEL", "MAINTAINER", "EXPOSE", "STOPSIGNAL": // These declarations do not alter an action's command or root filesystem.
 		default:
-			return fail(fmt.Errorf("unsupported Dockerfile instruction"))
+			return fail(errors.New("unsupported Dockerfile instruction"))
 		}
 	}
 	if stage.Image == nil {
-		return stage, fmt.Errorf("empty Dockerfile")
+		return stage, errors.New("empty Dockerfile")
 	}
 	return stage, nil
 }

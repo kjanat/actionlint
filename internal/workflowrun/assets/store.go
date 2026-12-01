@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sync"
 
+	"actionlint.kjanat.dev/v2/internal/base/files"
+
 	"golang.org/x/sync/singleflight"
 )
 
@@ -31,21 +33,23 @@ func (s *Store) cached(ctx context.Context, key string, updated bool, load func(
 	hash := sha256.Sum256([]byte(key))
 	file := filepath.Join(s.Dir, "job-assets", hex.EncodeToString(hash[:]))
 	r := s.group.DoChan(key, func() (any, error) {
+		// A tag or branch resolves once per workflow invocation.
+		if updated || s.Dir == "" {
+			s.mu.Lock()
+			data, ok := s.memory[key]
+			s.mu.Unlock()
+			if ok {
+				return data, nil
+			}
+		}
 		if !updated || s.Offline {
 			if s.Dir != "" {
-				data, err := os.ReadFile(file)
+				data, err := files.New(ctx, nil, nil).ReadFile(file)
 				if err == nil {
 					return data, nil
 				}
 				if !errors.Is(err, os.ErrNotExist) {
 					return nil, err
-				}
-			} else {
-				s.mu.Lock()
-				data, ok := s.memory[key]
-				s.mu.Unlock()
-				if ok {
-					return data, nil
 				}
 			}
 		}
@@ -56,14 +60,16 @@ func (s *Store) cached(ctx context.Context, key string, updated bool, load func(
 		if err != nil {
 			return nil, err
 		}
-		if s.Dir == "" {
+		if s.Dir == "" || updated {
 			s.mu.Lock()
 			if s.memory == nil {
 				s.memory = map[string][]byte{}
 			}
 			s.memory[key] = data
 			s.mu.Unlock()
-			return data, nil
+			if s.Dir == "" {
+				return data, nil
+			}
 		}
 		if err = os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			return nil, err
@@ -93,12 +99,16 @@ func (s *Store) cached(ctx context.Context, key string, updated bool, load func(
 		if result.Err != nil {
 			return nil, result.Err
 		}
-		return result.Val.([]byte), nil
+		data, ok := result.Val.([]byte)
+		if !ok {
+			return nil, errors.New("invalid cached asset type")
+		}
+		return data, nil
 	}
 }
 
 func (s *Store) get(ctx context.Context, uri, accept string, limit int64) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", uri, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +124,7 @@ func (s *Store) get(ctx context.Context, uri, accept string, limit int64) ([]byt
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("fetch %s: HTTP %d", req.URL.Host+req.URL.Path, resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))

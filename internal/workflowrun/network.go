@@ -1,7 +1,7 @@
 package workflowrun
 
 import (
-	"fmt"
+	"errors"
 	"strconv"
 )
 
@@ -21,7 +21,7 @@ func (r *run) endpoint(id string) (networkEndpoint, error) {
 	}
 	n := len(r.network) + 2
 	if n >= 255 {
-		return networkEndpoint{}, fmt.Errorf("job exceeds available container addresses")
+		return networkEndpoint{}, errors.New("job exceeds available container addresses")
 	}
 	addr := "172.29.0." + strconv.Itoa(n)
 	dev := "al" + strconv.Itoa(n)

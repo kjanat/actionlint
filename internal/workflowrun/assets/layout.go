@@ -5,18 +5,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 
+	"actionlint.kjanat.dev/v2/internal/plugins/artifacts/oci"
 	ociv1 "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/oras-project/oras-go/v3/content"
-	"github.com/oras-project/oras-go/v3/registry"
 )
 
-func (s *Store) importImage(ctx context.Context, name string, ref registry.Reference, archive []byte) (*Image, error) {
+func (s *Store) importImage(ctx context.Context, name string, ref oci.ImageReference, archive []byte) (*Image, error) {
 	if len(archive) > 512<<20 {
-		return nil, fmt.Errorf("OCI layout exceeds 512 MiB")
+		return nil, errors.New("OCI layout exceeds 512 MiB")
 	}
 	r := bytes.NewReader(archive)
 	t := tar.NewReader(r)
@@ -44,7 +44,7 @@ func (s *Store) importImage(ctx context.Context, name string, ref registry.Refer
 	}
 	var layout ociv1.ImageLayout
 	if err := json.Unmarshal(files["oci-layout"], &layout); err != nil || layout.Version != "1.0.0" {
-		return nil, fmt.Errorf("invalid OCI image layout")
+		return nil, errors.New("invalid OCI image layout")
 	}
 	var idx ociv1.Index
 	if err := json.Unmarshal(files["index.json"], &idx); err != nil {
@@ -54,8 +54,8 @@ func (s *Store) importImage(ctx context.Context, name string, ref registry.Refer
 		if p := d.Platform; p != nil && (p.OS != "linux" || p.Architecture != "arm64") {
 			continue
 		}
-		if strings.Contains(ref.Reference, ":") {
-			if ref.Reference != d.Digest.String() {
+		if ref.Digest != "" {
+			if ref.Digest != d.Digest.String() {
 				continue
 			}
 		} else if len(idx.Manifests) > 1 {
@@ -64,7 +64,7 @@ func (s *Store) importImage(ctx context.Context, name string, ref registry.Refer
 				continue
 			}
 		}
-		fetch := content.FetcherFunc(func(_ context.Context, d ociv1.Descriptor) (io.ReadCloser, error) {
+		fetch := oci.ImageFetchFunc(func(_ context.Context, d ociv1.Descriptor) (io.ReadCloser, error) {
 			b, ok := files["blobs/"+d.Digest.Algorithm().String()+"/"+d.Digest.Encoded()]
 			if !ok {
 				return nil, fmt.Errorf("missing OCI blob %s", d.Digest)

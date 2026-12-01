@@ -1,6 +1,7 @@
 package workflowrun
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -22,7 +23,7 @@ func Records(text string) (map[string]string, error) {
 			continue
 		}
 		if !heredoc || name == "" || delimiter == "" {
-			return nil, fmt.Errorf("invalid environment file record")
+			return nil, errors.New("invalid environment file record")
 		}
 		var lines []string
 		for {

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -94,7 +95,7 @@ func (d disks) device(name string) api.GoModuleFunc {
 				if op == 0 {
 					var count int
 					count, err = dev.file.ReadAt(data, off)
-					if err == io.EOF {
+					if errors.Is(err, io.EOF) {
 						clear(data[count:])
 						err = nil
 					}
@@ -129,7 +130,7 @@ func (d blockDisk) restore(compressed []byte) error {
 	le := binary.LittleEndian
 	count := le.Uint32(h[20:])
 	if string(h[:8]) != "KWSPARS1" || le.Uint64(h[8:]) != uint64(d.size) || le.Uint32(h[16:]) != 4096 || count > 16384 {
-		return fmt.Errorf("invalid unkernel data disk header")
+		return errors.New("invalid unkernel data disk header")
 	}
 	offsets := make([]uint64, count)
 	if err = binary.Read(z, le, offsets); err != nil {
@@ -138,7 +139,7 @@ func (d blockDisk) restore(compressed []byte) error {
 	var page [4096]byte
 	for i, idx := range offsets {
 		if idx >= uint64(d.size)/4096 || i > 0 && idx <= offsets[i-1] {
-			return fmt.Errorf("invalid unkernel data disk block")
+			return errors.New("invalid unkernel data disk block")
 		}
 		if _, err = io.ReadFull(z, page[:]); err != nil {
 			return err
@@ -147,8 +148,11 @@ func (d blockDisk) restore(compressed []byte) error {
 			return err
 		}
 	}
-	if _, err = z.Read(page[:1]); err != io.EOF {
-		return fmt.Errorf("invalid unkernel data disk trailer: %v", err)
+	if n, e := z.Read(page[:1]); n != 0 {
+		return errors.New("unexpected data after disk blocks")
+	} else if !errors.Is(e, io.EOF) {
+		err = e
+		return fmt.Errorf("invalid unkernel data disk trailer: %w", err)
 	}
 	return nil
 }

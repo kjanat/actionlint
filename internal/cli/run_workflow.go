@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -69,7 +71,7 @@ func workspaceFiles(ctx context.Context) (map[string]unkernel.File, error) {
 			continue
 		}
 		if len(files) >= 32768 || size+info.Size() > 32<<20 {
-			return nil, fmt.Errorf("workspace exceeds the 32 MiB or 32768 file limit")
+			return nil, errors.New("workspace exceeds the 32 MiB or 32768 file limit")
 		}
 		f, err := root.Open(fpath)
 		if err != nil {
@@ -82,7 +84,7 @@ func workspaceFiles(ctx context.Context) (map[string]unkernel.File, error) {
 		}
 		size += int64(len(data))
 		if size > 32<<20 {
-			return nil, fmt.Errorf("workspace exceeds 32 MiB")
+			return nil, errors.New("workspace exceeds 32 MiB")
 		}
 		files[name] = unkernel.File{Data: data, Mode: info.Mode()}
 	}
@@ -91,7 +93,7 @@ func workspaceFiles(ctx context.Context) (map[string]unkernel.File, error) {
 
 func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) {
 	if r.Timeout <= 0 {
-		return 0, fmt.Errorf("--timeout must be positive")
+		return 0, errors.New("--timeout must be positive")
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
@@ -182,6 +184,22 @@ func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) 
 			return err
 		}
 		return vm.Put(ctx, name, data)
+	}
+	req.ExtractLayer = func(ctx context.Context, id, root string, layer assets.LayerArchive) error {
+		vm, err := open(ctx, id, true)
+		if err != nil {
+			return err
+		}
+		var reader io.Reader = bytes.NewReader(layer.Data)
+		if layer.Gzip {
+			gz, err := gzip.NewReader(reader)
+			if err != nil {
+				return err
+			}
+			defer gz.Close()
+			reader = gz
+		}
+		return vm.Unpack(ctx, root, reader)
 	}
 	report, err := workflowrun.Run(ctx, string(source), req, func(stepCtx context.Context, cmd workflowrun.Command) (workflowrun.Result, error) {
 		session, err := open(stepCtx, cmd.Session, cmd.Rich)

@@ -1,7 +1,7 @@
 package workflowrun
 
 import (
-	"fmt"
+	"errors"
 	"path"
 	"strconv"
 	"strings"
@@ -35,7 +35,7 @@ func (r *run) buildContext(dir, file string) (string, error) {
 		return "", err
 	}
 	if !strings.HasSuffix(paths, "\x00") {
-		return "", fmt.Errorf("incomplete Docker build context")
+		return "", errors.New("incomplete Docker build context")
 	}
 	dest := engine + "/contexts/" + strconv.Itoa(r.containerCount)
 	var script strings.Builder
