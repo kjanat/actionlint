@@ -34,7 +34,7 @@ type ActionMetadataDocumentLookup interface {
 
 // Resolver shares metadata and consulted sources with composite children and keeps checkout state per frame.
 type Resolver struct {
-	repositorySource     func(string) (RepositoryDocument, error)
+	repositorySource     func(string) MetadataResult
 	runners              *runners.Knowledge
 	base                 *ManifestCache
 	prepared             preparedAction
@@ -168,40 +168,19 @@ func (c *Resolver) SourceDocument(result MetadataResult) (SourceDocument, bool) 
 }
 
 // SetRepositorySource selects the repository for $/ references, and ./ references keep the caller's checkout.
-func (c *Resolver) SetRepositorySource(load func(string) (RepositoryDocument, error)) {
+func (c *Resolver) SetRepositorySource(load func(string) MetadataResult) {
 	c.repositorySource = load
 }
 
-type RepositoryDocument struct {
-	DockerfileOnly bool
-	Parsed         parsing.Document
-	Captured       capture.CapturedDocument
-	Valid          bool
-}
-
 func (c *Resolver) lookupRepositorySource(spec string) MetadataResult {
-	loaded, err := c.repositorySource(spec)
-	if err != nil {
-		return MetadataResult{status: MetadataReadFailed, cause: err}
+	result := c.repositorySource(spec)
+	if document := result.document; document.captured.Valid() {
+		shared := c.sharedDocuments()
+		shared.mu.Lock()
+		shared.used[document.path] = document
+		shared.mu.Unlock()
 	}
-	if loaded.DockerfileOnly {
-		return MetadataResult{status: MetadataDockerfileOnly}
-	}
-	parsed, captured := loaded.Parsed, loaded.Captured
-	if !captured.Valid() {
-		return MetadataResult{status: MetadataNotFetched}
-	}
-	address := captured.Revision().Document()
-	document := SourceDocument{path: address, address: address, captured: captured, parsed: parsed.Parsed}
-	shared := c.sharedDocuments()
-	shared.mu.Lock()
-	shared.used[address] = document
-	shared.mu.Unlock()
-	status := MetadataResolved
-	if !loaded.Valid || !parsed.CanAnalyze() {
-		status = MetadataParseFailed
-	}
-	return MetadataResult{status: status, metadata: parsed.Metadata, cause: parsed.ParseError, document: document}
+	return result
 }
 
 func (c *Resolver) ApplyCheckout(paths execution.Paths) execution.Paths {

@@ -6,7 +6,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 )
 
-// Source-backed contract fixture, not a live runner trace.
 // ContainerActionHandler selects its main executable and arguments separately:
 // https://github.com/actions/runner/blob/a5af204a857807848fd3e6c2a52da83ede3095d9/src/Runner.Worker/Handlers/ContainerActionHandler.cs#L103-L158
 // ActionManager's NodeJSActionExecutionData and ContainerActionExecutionData

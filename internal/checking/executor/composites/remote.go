@@ -158,19 +158,23 @@ func (analysis *compositeAnalyzer) resolveRemoteAction(spec string) (*actionmeta
 	return metadata, address, outcome, err
 }
 
-func (analysis *compositeAnalyzer) repositorySource(identity actions.Identity) func(string) (localactions.RepositoryDocument, error) {
-	return func(local string) (localactions.RepositoryDocument, error) {
+func (analysis *compositeAnalyzer) repositorySource(identity actions.Identity) func(string) localactions.MetadataResult {
+	return func(local string) localactions.MetadataResult {
 		spec := identity.Repository() + "/" + strings.TrimPrefix(local, "./") + "@" + identity.Commit()
 		_, address, outcome, err := analysis.resolveRemoteAction(spec)
 		if err != nil {
-			return localactions.RepositoryDocument{}, err
+			return localactions.MetadataReadFailure(err)
 		}
 		if outcome.Reason() == invocation.ReasonDockerfileOnly {
-			return localactions.RepositoryDocument{DockerfileOnly: true}, nil
+			return localactions.DockerfileOnlyMetadata()
 		}
-		if document, found := analysis.remoteDocuments[address]; found {
-			return localactions.RepositoryDocument{Parsed: document.document, Captured: document.Capture(), Valid: document.valid}, nil
+		if outcome.Kind() == invocation.OutcomeUnavailable {
+			return localactions.UnfetchedMetadata()
 		}
-		return localactions.RepositoryDocument{}, nil
+		document := analysis.remoteDocuments[address]
+		if outcome.Reason() == invocation.ReasonParseFailed {
+			return localactions.InvalidRepositoryManifest(document.Capture(), document.document)
+		}
+		return localactions.CapturedRepositoryManifest(document.Capture(), document.document)
 	}
 }

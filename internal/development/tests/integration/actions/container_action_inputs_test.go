@@ -14,8 +14,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
-// ActionRunner.cs lines 198–235 at a5af204a857807848fd3e6c2a52da83ede3095d9
-// checks repository actions against their declared inputs and container built-ins.
+// ActionRunner checks repository actions against their declared inputs and container built-ins.
+// https://github.com/actions/runner/blob/a5af204a857807848fd3e6c2a52da83ede3095d9/src/Runner.Worker/ActionRunner.cs#L198-L235
 func TestContainerActionInputContracts(t *testing.T) {
 	t.Parallel()
 	const commit = "8bcd8e1af3c095561f1043123848fc8b2db0f189"

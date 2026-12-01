@@ -203,7 +203,11 @@ func TestRemoteCompositeCycleAndUnavailableBody(t *testing.T) {
 				if len(calls) == 0 {
 					return errors.New("missing remote call in graph")
 				}
-				last := calls[len(calls)-1].Outcome.Kind()
+				outcome := calls[len(calls)-1].Outcome
+				if tc.name == "invalid self reference" && outcome.Reason() != invocation.ReasonParseFailed {
+					return fmt.Errorf("invalid repository manifest produced reason %s, want %s", outcome.Reason(), invocation.ReasonParseFailed)
+				}
+				last := outcome.Kind()
 				want := map[string]invocation.OutcomeKind{
 					"cycle": invocation.OutcomeCycle, "missing": invocation.OutcomeUnavailable,
 					"invalid": invocation.OutcomeUnresolved, "invalid metadata": invocation.OutcomeUnresolved, "invalid self reference": invocation.OutcomeUnresolved,
@@ -381,6 +385,69 @@ func TestRemoteCompositeRelativeActions(t *testing.T) {
 			}
 			if tc.expected == "remote" && requests()["example/action/nested"] != 1 {
 				t.Fatalf("self reference was not acquired once: %v", requests())
+			}
+		})
+	}
+}
+
+func TestRemoteCompositeRepositoryLookupFailures(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		reason invocation.Reason
+		detail string
+	}{
+		{"unfetched manifest", invocation.ReasonNotFetched, ""},
+		{"provider returned foreign manifest", invocation.ReasonReadFailed, "foreign manifest identity"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			provider, _ := remoteCompositeProvider(t, map[string]string{
+				"example/action": "name: outer\ndescription: outer\nruns: {using: composite, steps: [{uses: '$/nested'}]}\n",
+			})
+			lookup := manifestProvider(func(ctx context.Context, ref actions.Reference) (actions.Manifest, error) {
+				if ref.Directory() == "nested" && tc.reason == invocation.ReasonReadFailed {
+					outer, err := actions.ParseReference(ref.Host(), "example/action@v1")
+					if err != nil {
+						return actions.Manifest{}, err
+					}
+					return provider.Lookup(ctx, outer)
+				}
+				return provider.Lookup(ctx, ref)
+			})
+			checked := false
+			checker := remoteGraphAnalyzer{inspect: func(input checkinputs.AnalyzerInput) error {
+				checked = true
+				calls := input.CallGraph.Calls()
+				if len(calls) != 2 {
+					return fmt.Errorf("expected outer and nested calls, got %+v", calls)
+				}
+				outcome := calls[1].Outcome
+				if outcome.Reason() != tc.reason || !strings.Contains(outcome.Detail(), tc.detail) {
+					return fmt.Errorf("nested call returned %s (%s), want %s (%s)", outcome.Reason(), outcome.Detail(), tc.reason, tc.detail)
+				}
+				return nil
+			}}
+			root := t.TempDir()
+			workflow := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@v1}]}}\n"
+			result, err := Analyze(t.Context(), Options{WorkingDir: root, RemoteActions: lookup, Analyzers: []results.AnalyzerRegistration{{Analyzer: checker}}}, []workspace.InputFile{{Path: "ci.yml", Project: workspace.Identity(root), Content: []byte(workflow)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reportedReadFailure := false
+			for _, diagnostic := range result.Diagnostics {
+				if diagnostic.Rule == "missing-local-action" {
+					t.Fatalf("repository lookup reported a missing workspace action: %+v", diagnostic)
+				}
+				if diagnostic.Rule == "action-metadata-read" && strings.Contains(diagnostic.Message, tc.detail) {
+					reportedReadFailure = true
+				}
+			}
+			if reportedReadFailure != (tc.reason == invocation.ReasonReadFailed) {
+				t.Fatalf("unexpected repository lookup diagnostics: %+v", result.Diagnostics)
+			}
+			if !checked {
+				t.Fatal("nested lookup was not checked")
 			}
 		})
 	}
