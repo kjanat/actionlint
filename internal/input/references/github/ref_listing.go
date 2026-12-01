@@ -20,12 +20,12 @@ import (
 )
 
 const (
-	maxListing               = 16 << 20
-	maxCachedRefListingBytes = 16 << 20
-	maxCachedRefListings     = 64
-	advertisementType        = "application/x-git-upload-pack-advertisement"
-	serviceAnnouncement      = "# service=git-upload-pack\n"
-	emptyRepositoryRef       = "0000000000000000000000000000000000000000 capabilities^{}"
+	maxListing                   = 16 << 20
+	maxCachedDecodedListingBytes = 16 << 20
+	maxCachedRefListings         = 64
+	advertisementType            = "application/x-git-upload-pack-advertisement"
+	serviceAnnouncement          = "# service=git-upload-pack\n"
+	emptyRepositoryRef           = "0000000000000000000000000000000000000000 capabilities^{}"
 )
 
 var (
@@ -72,7 +72,12 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 		request.SetBasicAuth("x-access-token", g.token)
 	}
 	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	response, err := g.exchangeWithTransferReady(ctx, request, maxListing, transferReady)
+	if err := g.acquireTransfer(ctx, transferReady); err != nil {
+		return nil, nil, err
+	}
+	// Keep the slot while both the downloaded body and decoded maps are live.
+	defer g.requests.Release(1)
+	response, err := g.readResponse(request, maxListing)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
@@ -261,6 +266,7 @@ type refListings struct {
 }
 
 type refListingEntry struct {
+	purpose       refListingPurpose
 	ready         chan struct{}
 	transferReady chan struct{}
 	cancel        context.CancelFunc
@@ -274,13 +280,27 @@ type refListingEntry struct {
 func newRefListings() *refListings {
 	return &refListings{
 		entries: make(map[string]*refListingEntry), private: make(map[string]bool),
-		maxCompletedBytes: maxCachedRefListingBytes,
+		maxCompletedBytes: maxCachedDecodedListingBytes,
 	}
 }
 
 func (l *refListings) get(ctx context.Context, g *GitHub, name string, purpose refListingPurpose) (*refListing, *availability.Unavailability, error) {
-	if err := ctx.Err(); err != nil {
+	entry, err := l.wait(ctx, g, name, purpose)
+	if err != nil {
 		return nil, nil, err
+	}
+	if purpose == requiredRefListing && entry.purpose == optionalRefListing && entry.listing == nil {
+		entry, err = l.wait(ctx, g, name, purpose)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return entry.listing, entry.missing, entry.err
+}
+
+func (l *refListings) wait(ctx context.Context, g *GitHub, name string, purpose refListingPurpose) (*refListingEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	key := strings.ToLower(name)
 	l.mu.Lock()
@@ -288,21 +308,21 @@ func (l *refListings) get(ctx context.Context, g *GitHub, name string, purpose r
 	if !exists {
 		// Keep request attribution from the starter. Consumers control cancellation.
 		shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		entry = &refListingEntry{ready: make(chan struct{}), transferReady: make(chan struct{}), cancel: cancel}
+		entry = &refListingEntry{purpose: purpose, ready: make(chan struct{}), transferReady: make(chan struct{}), cancel: cancel}
 		l.entries[key] = entry
-		go l.load(shared, g, key, name, purpose, entry)
+		go l.load(shared, g, key, name, entry)
 	}
 	entry.consumers++
 	l.mu.Unlock()
 	defer l.release(key, entry)
 
 	if err := waitForTransferResult(ctx, entry.transferReady, entry.ready); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return entry.listing, entry.missing, entry.err
+	return entry, nil
 }
 
-func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, purpose refListingPurpose, entry *refListingEntry) {
+func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, entry *refListingEntry) {
 	defer entry.cancel()
 	listing, missing, err := g.readRefListing(ctx, name, entry.transferReady)
 	l.mu.Lock()
@@ -312,7 +332,7 @@ func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, pur
 	}
 	// An optional probe only caches usable listings. Required lookups keep
 	// their existing failure policy within the same cache limits.
-	discard := listing == nil && (purpose == optionalRefListing || err != nil && !errors.Is(err, errEnvironment))
+	discard := listing == nil && (entry.purpose == optionalRefListing || err != nil && !errors.Is(err, errEnvironment))
 	entry.listing, entry.missing, entry.err = listing, missing, err
 	entry.complete = true
 	entry.cancel = nil
@@ -326,10 +346,10 @@ func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, pur
 	close(entry.ready)
 }
 
-// rememberCompleted runs with l.mu held. Advertisement bytes estimate
-// decoded memory, and the entry limit also counts negative results.
+// rememberCompleted runs with l.mu held. The entry limit also counts
+// negative results, which hold no advertisement.
 func (l *refListings) rememberCompleted(key string, entry *refListingEntry) {
-	size := entry.advertisementSize()
+	size := entry.decodedSize()
 	if size > l.maxCompletedBytes {
 		delete(l.entries, key)
 		return
@@ -338,7 +358,7 @@ func (l *refListings) rememberCompleted(key string, entry *refListingEntry) {
 		oldest := l.completed[0]
 		l.completed[0] = ""
 		l.completed = l.completed[1:]
-		l.completedBytes -= l.entries[oldest].advertisementSize()
+		l.completedBytes -= l.entries[oldest].decodedSize()
 		// Current waiters keep their entry. Only completed keys join this queue.
 		delete(l.entries, oldest)
 	}
@@ -346,11 +366,17 @@ func (l *refListings) rememberCompleted(key string, entry *refListingEntry) {
 	l.completedBytes += size
 }
 
-func (e *refListingEntry) advertisementSize() int {
+func (e *refListingEntry) decodedSize() int {
 	if e.listing == nil {
 		return 0
 	}
-	return e.listing.advertisementBytes
+	listing := e.listing
+	// Packet bytes cover retained strings. Allow separately for the maps,
+	// allocator overhead and boxed objects. The object map is allocated with
+	// room for every ref and peeled tag, even when some have no known type.
+	const listingOverhead, mapEntryOverhead = 512, 128
+	mapCapacity := 2 * (len(listing.refs) + len(listing.peeled))
+	return listing.advertisementBytes + listingOverhead + mapEntryOverhead*mapCapacity
 }
 
 func (l *refListings) release(key string, entry *refListingEntry) {

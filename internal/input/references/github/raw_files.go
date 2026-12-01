@@ -51,22 +51,26 @@ func (g *GitHub) exchange(ctx context.Context, request *http.Request, limit int)
 	return g.exchangeWithTransferReady(ctx, request, limit, nil)
 }
 
-// Callers of a shared transfer track their own queue wait with waitForTransferResult.
 func (g *GitHub) exchangeWithTransferReady(ctx context.Context, request *http.Request, limit int, transferReady chan<- struct{}) (exchanged, error) {
-	acquire := func() error { return g.requests.Acquire(ctx, 1) }
-	if transferReady == nil {
-		if err := network.WaitOutsideLookupBudget(ctx, acquire); err != nil {
-			return exchanged{}, err
-		}
-	} else if err := acquire(); err != nil {
+	if err := g.acquireTransfer(ctx, transferReady); err != nil {
 		return exchanged{}, err
 	}
 	defer g.requests.Release(1)
-	if transferReady != nil {
-		// The transfer slot is ready. HTTP accounting can still reject the request.
-		close(transferReady)
-	}
 	return g.readResponse(request, limit)
+}
+
+// Callers of a shared transfer track their own queue wait with waitForTransferResult.
+func (g *GitHub) acquireTransfer(ctx context.Context, transferReady chan<- struct{}) error {
+	acquire := func() error { return g.requests.Acquire(ctx, 1) }
+	if transferReady == nil {
+		return network.WaitOutsideLookupBudget(ctx, acquire)
+	}
+	if err := acquire(); err != nil {
+		return err
+	}
+	// The transfer slot is ready. HTTP accounting can still reject the request.
+	close(transferReady)
+	return nil
 }
 
 // Each caller excludes the transfer queue from its lookup budget.

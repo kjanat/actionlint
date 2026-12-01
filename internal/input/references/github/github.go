@@ -51,6 +51,7 @@ type GitHub struct {
 	resolver                   func() references.Resolver
 	client                     *http.Client
 	listings                   *refListings
+	selections                 *namedSelections
 	immutable                  *immutableGitObjects
 	requests                   *semaphore.Weighted
 	mirrors                    references.MirrorAccess
@@ -80,7 +81,7 @@ func New(options Options) (*GitHub, error) {
 	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: &http.Client{
 		Transport: accounting.TrackHTTPRequests(options.Transport), Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, listings: newRefListings(), immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors}, nil
+	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors}, nil
 }
 
 func fullSHA1(value string) bool {
@@ -175,6 +176,9 @@ func (g *GitHub) lookupCommitFile(ctx context.Context, ref actions.Reference, ki
 }
 
 func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string) (repositoryFile, error) {
+	if pinned, ok := g.selections.lookup(ref, kind); ok {
+		return g.fetchResolvedFile(ctx, ref, kind, filenames, pinned)
+	}
 	listing, missing, err := g.listings.get(ctx, g, ref.Repository(), requiredRefListing)
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
@@ -191,17 +195,30 @@ func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, k
 	if missing != nil {
 		return unavailableFile(*missing), nil
 	}
-	record, exists, err := g.cached(ctx, ref, resolved.RepositoryID, commit, filenames)
+	selection, compatible := g.selections.pin(ref, kind, namedSelection{
+		repositoryID: resolved.RepositoryID, commit: commit, object: object, observedAt: resolved.ObservedAt, route: route,
+	})
+	if !compatible {
+		return unavailableFile(availability.Failed()), nil
+	}
+	return g.fetchResolvedFile(ctx, ref, kind, filenames, selection)
+}
+
+func (g *GitHub) fetchResolvedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, selection namedSelection) (repositoryFile, error) {
+	if selection.rest {
+		return g.lookupFileREST(ctx, ref, kind, filenames, restFallbackAfterListingError{})
+	}
+	record, exists, err := g.cached(ctx, ref, selection.repositoryID, selection.commit, filenames)
 	if err != nil && ctx.Err() != nil {
 		return repositoryFile{}, ctx.Err()
 	}
 	if exists {
-		id := resolved.RepositoryID
+		id := selection.repositoryID
 		if id.IsZero() {
 			id = record.RepositoryID
 		}
-		file, valid := selectedFile(ref, ref.Repository(), kind, id, commit, object, route, resolved.ObservedAt)
-		if !valid {
+		file, valid := selectedFile(ref, ref.Repository(), kind, id, selection.commit, selection.object, selection.route, selection.observedAt)
+		if !valid || !g.selections.confirmRepository(ref, kind, id) {
 			return unavailableFile(availability.Failed()), nil
 		}
 		file.filename, file.content = record.Filename, record.Content
@@ -210,7 +227,7 @@ func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, k
 		}
 		return file, nil
 	}
-	return g.fetchSelectedFile(ctx, ref, kind, filenames, resolved.RepositoryID, commit, object, route, resolved.ObservedAt)
+	return g.fetchSelectedFile(ctx, ref, kind, filenames, selection.repositoryID, selection.commit, selection.object, selection.route, selection.observedAt)
 }
 
 func selectResolution(ref actions.Reference, kind string, resolved references.ResolutionRecord, learned repository.ID) (string, string, actions.Route, *availability.Unavailability) {
@@ -270,7 +287,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 		return unavailable(missing, err)
 	}
 	file, valid := selectedFile(ref, ref.Repository(), kind, id, commit, object, route, observed)
-	if !valid {
+	if !valid || !g.selections.confirmRepository(ref, kind, id) {
 		return unavailableFile(availability.Failed()), nil
 	}
 	file.filename, file.content = filename, content
@@ -306,22 +323,30 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	if fallback.expectedID.Conflicts(repoID) {
 		return unavailableFile(availability.Failed()), nil
 	}
-	commit := strings.ToLower(ref.Ref())
-	object := commit
-	route := actions.ObjectRoute()
-	observed := time.Now().UTC().Format(time.RFC3339Nano)
-	if g.resolver != nil {
-		resolved, resolveErr := g.resolver().Resolve(ctx, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
-		if resolveErr != nil {
-			return unavailableError(resolveErr)
+	selection, pinned := g.selections.lookup(ref, kind)
+	if !pinned {
+		commit := strings.ToLower(ref.Ref())
+		selection = namedSelection{commit: commit, object: commit, route: actions.ObjectRoute(), observedAt: time.Now().UTC().Format(time.RFC3339Nano), rest: true}
+		if g.resolver != nil {
+			resolved, resolveErr := g.resolver().Resolve(ctx, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
+			if resolveErr != nil {
+				return unavailableError(resolveErr)
+			}
+			var invalid *availability.Unavailability
+			selection.commit, selection.object, selection.route, invalid = selectResolution(ref, kind, resolved, repoID)
+			if invalid != nil {
+				return unavailableFile(*invalid), nil
+			}
+			selection.observedAt = resolved.ObservedAt
 		}
-		var invalid *availability.Unavailability
-		if commit, object, route, invalid = selectResolution(ref, kind, resolved, repoID); invalid != nil {
-			return unavailableFile(*invalid), nil
-		}
-		observed = resolved.ObservedAt
 	}
-	file, valid := selectedFile(ref, repoName, kind, repoID, commit, object, route, observed)
+	selection.repositoryID = repoID
+	selection, compatible := g.selections.pin(ref, kind, selection)
+	if !compatible {
+		return unavailableFile(availability.Failed()), nil
+	}
+	commit := selection.commit
+	file, valid := selectedFile(ref, repoName, kind, repoID, commit, selection.object, selection.route, selection.observedAt)
 	if !valid {
 		return unavailableFile(availability.Failed()), nil
 	}

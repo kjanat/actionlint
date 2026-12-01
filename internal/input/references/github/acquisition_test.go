@@ -1106,17 +1106,110 @@ func TestNamedLookupRetriesAfterSpeculativeListingOutage(t *testing.T) {
 	}
 }
 
+func TestNamedLookupRetriesJoinedOptionalListingFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		status    int
+		recovered bool
+	}{
+		{name: "404 recovers", status: http.StatusNotFound, recovered: true},
+		{name: "503 recovers", status: http.StatusServiceUnavailable, recovered: true},
+		{name: "404 on the required retry", status: http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				optional, optionalTracker := accounting.TrackRequests(t.Context())
+				required, requiredTracker := accounting.TrackRequests(t.Context())
+				started, release := make(chan struct{}), make(chan struct{})
+				listings := 0
+				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+					if r.URL.Host == "github.com" {
+						listings++
+						tracker := accounting.RequestTrackerFromContext(r.Context())
+						if listings == 1 {
+							if tracker != optionalTracker {
+								t.Error("initial listing lost its accounting")
+							}
+							close(started)
+							<-release
+							return respond(r, tc.status, "", ""), nil
+						}
+						if tracker != requiredTracker {
+							t.Error("retry did not use the required lookup's accounting")
+						}
+						if !tc.recovered {
+							return respond(r, http.StatusNotFound, "", ""), nil
+						}
+						return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
+					}
+					if r.URL.Host != "raw.githubusercontent.com" || r.URL.Path != "/example/action/"+sha+"/action.yml" {
+						t.Errorf("unexpected request %s", r.URL)
+					}
+					return respond(r, http.StatusOK, rawText, actionSource), nil
+				}}
+				client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+				optionalDone := make(chan struct{}, 2)
+				probe := func() {
+					listing, missing, err := client.listings.get(optional, client, "example/action", optionalRefListing)
+					if listing != nil || tc.status == http.StatusNotFound && (err != nil || missing == nil || missing.Reason() != availability.InaccessibleReason) ||
+						tc.status == http.StatusServiceUnavailable && !errors.Is(err, errEnvironment) {
+						t.Errorf("optional listing = %v, %v, %v", listing, missing, err)
+					}
+					optionalDone <- struct{}{}
+				}
+				go probe()
+				<-started
+				go probe()
+				namedDone := make(chan struct{})
+				namedRef := ref(t, "example/action@v1")
+				go func() {
+					defer close(namedDone)
+					manifest, err := client.Lookup(required, namedRef)
+					if !tc.recovered {
+						if err != nil || manifest.Reason() != availability.InaccessibleReason {
+							t.Errorf("named lookup after failed retry = %+v, %v", manifest, err)
+						}
+					} else if err != nil || !manifest.Available() || manifest.Content() != actionSource || manifest.Identity().Commit() != sha {
+						t.Errorf("named lookup = %+v, %v", manifest, err)
+					}
+				}()
+				synctest.Wait()
+				if got := hosts.count("github.com"); got != 1 {
+					t.Errorf("before releasing the first transfer: %d listings, want 1", got)
+				}
+				close(release)
+				<-optionalDone
+				<-optionalDone
+				<-namedDone
+				if got := hosts.count("github.com"); got != 2 {
+					t.Errorf("after the required retry: %d listings, want 2", got)
+				}
+			})
+		})
+	}
+}
+
 func TestRefListingCacheBoundsCompletedListings(t *testing.T) {
 	t.Parallel()
 	body := actionListing()
+	listing, err := parseRefAdvertisement([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	twoDecodedListings := 2 * (&refListingEntry{listing: listing}).decodedSize()
+	if twoDecodedListings < 3*len(body) {
+		t.Fatal("fixture must fit three advertisements by wire size and only two decoded listings")
+	}
 	for _, tc := range []struct {
 		name     string
 		prefill  int
 		bytes    int
 		negative bool
 	}{
-		{name: "entry limit includes required misses", prefill: maxCachedRefListings - 2, bytes: maxCachedRefListingBytes, negative: true},
-		{name: "advertisement byte limit", bytes: 2 * len(body)},
+		{name: "entry limit includes required misses", prefill: maxCachedRefListings - 2, bytes: maxCachedDecodedListingBytes, negative: true},
+		{name: "decoded byte limit", bytes: twoDecodedListings},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
