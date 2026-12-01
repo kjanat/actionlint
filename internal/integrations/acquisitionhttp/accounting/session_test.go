@@ -393,3 +393,60 @@ func TestRequestKeysUseCanonicalAuthority(t *testing.T) {
 		t.Fatalf("request hosts = %v, want 4 attempts for example.test and 1 for under_score.example", hosts)
 	}
 }
+
+func TestPreflightRetriesAfterCanceledInitiator(t *testing.T) {
+	t.Parallel()
+	for _, waiting := range []bool{false, true} {
+		t.Run(fmt.Sprintf("waiting=%t", waiting), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, tracker := TrackRequests(t.Context())
+				first, cancel := context.WithCancel(ctx)
+				defer cancel()
+				firstStarted := make(chan struct{})
+				var calls atomic.Int32
+				client := &http.Client{Transport: TrackHTTPRequests(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if calls.Add(1) == 1 {
+						close(firstStarted)
+						<-r.Context().Done()
+						return nil, r.Context().Err()
+					}
+					return response(http.StatusOK, quota(20, time.Now().Add(time.Hour), "core"), "{}"), nil
+				}))}
+				firstDone := make(chan error, 1)
+				go func() {
+					firstDone <- tracker.LoadGitHubRateLimits(first, client, request(t, first, "/repos/example/action", "token"))
+				}()
+				<-firstStarted
+
+				budgeted, stop := network.StartLookupBudget(ctx, time.Second)
+				defer stop()
+				secondRequest := request(t, budgeted, "/repos/example/other", "token")
+				secondDone := make(chan error, 1)
+				runSecond := func() { secondDone <- tracker.LoadGitHubRateLimits(budgeted, client, secondRequest) }
+				if waiting {
+					go runSecond()
+					synctest.Wait()
+					time.Sleep(10 * time.Second)
+					if calls.Load() != 1 || budgeted.Err() != nil {
+						t.Fatalf("waiting lookup started a duplicate probe or spent its budget: calls=%d err=%v", calls.Load(), budgeted.Err())
+					}
+				}
+
+				cancel()
+				if err := <-firstDone; !errors.Is(err, context.Canceled) {
+					t.Fatalf("first preflight returned %v", err)
+				}
+				if !waiting {
+					runSecond()
+				}
+				if err := <-secondDone; err != nil || calls.Load() != 2 {
+					t.Fatalf("second preflight returned %v with %d calls", err, calls.Load())
+				}
+				if err := tracker.CheckBatchQuota(secondRequest, 21); !errors.Is(err, ErrBudget) {
+					t.Fatalf("second preflight failed to establish quota: %v", err)
+				}
+			})
+		})
+	}
+}

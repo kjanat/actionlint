@@ -15,6 +15,7 @@ type lookupBudget struct {
 	remaining  time.Duration
 	resumed    time.Time
 	waiting    int
+	concurrent int
 	generation uint64
 	stopped    bool
 	cancel     context.CancelCauseFunc
@@ -46,7 +47,7 @@ func RemainingLookupBudget(ctx context.Context) (time.Duration, bool) {
 		return 0, true
 	}
 	remaining := budget.remaining
-	if budget.waiting == 0 {
+	if !budget.paused() {
 		remaining -= time.Since(budget.resumed)
 	}
 	return max(remaining, 0), true
@@ -74,7 +75,7 @@ func (b *lookupBudget) arm() {
 func (b *lookupBudget) expire(generation uint64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.stopped || b.waiting != 0 || generation != b.generation {
+	if b.stopped || b.paused() || generation != b.generation {
 		return
 	}
 	b.stopped = true
@@ -91,26 +92,61 @@ func WaitOutsideLookupBudget(ctx context.Context, wait func() error) error {
 	return wait()
 }
 
+// KeepLookupBudgetRunning charges the overlap of concurrent requests. A
+// wait in either request cannot suspend the budget for the other request.
+func KeepLookupBudgetRunning(ctx context.Context) func() {
+	budget, _ := ctx.Value(lookupBudgetKey{}).(*lookupBudget)
+	if budget == nil {
+		return func() {}
+	}
+	budget.mu.Lock()
+	wasPaused := budget.paused()
+	budget.concurrent++
+	budget.updateTimer(wasPaused)
+	budget.mu.Unlock()
+	return func() {
+		budget.mu.Lock()
+		defer budget.mu.Unlock()
+		wasPaused := budget.paused()
+		budget.concurrent--
+		budget.updateTimer(wasPaused)
+	}
+}
+
+// paused and updateTimer require the caller to hold mu.
+func (b *lookupBudget) paused() bool {
+	return b.waiting != 0 && b.concurrent == 0
+}
+
+func (b *lookupBudget) updateTimer(wasPaused bool) {
+	if b.stopped || b.paused() == wasPaused {
+		return
+	}
+	if wasPaused {
+		b.arm()
+		return
+	}
+	b.timer.Stop()
+	b.generation++
+	b.remaining -= time.Since(b.resumed)
+	if b.remaining <= 0 {
+		b.stopped = true
+		b.cancel(ErrLookupBudgetExhausted)
+	}
+}
+
 func (b *lookupBudget) pause() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.waiting == 0 {
-		b.timer.Stop()
-		b.generation++
-		b.remaining -= time.Since(b.resumed)
-		if b.remaining <= 0 && !b.stopped {
-			b.stopped = true
-			b.cancel(ErrLookupBudgetExhausted)
-		}
-	}
+	wasPaused := b.paused()
 	b.waiting++
+	b.updateTimer(wasPaused)
 }
 
 func (b *lookupBudget) resume() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	wasPaused := b.paused()
 	b.waiting--
-	if b.waiting == 0 && !b.stopped {
-		b.arm()
-	}
+	b.updateTimer(wasPaused)
 }

@@ -3,6 +3,7 @@ package accounting
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -21,32 +22,19 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 		return nil
 	}
 	_, key, _ := requestKeys(request)
-	s.mu.Lock()
-	prior := s.rateLimitLoads[key.credentialKey]
-	if prior != nil {
-		select {
-		case <-prior.done:
-			b := s.budgets[key]
-			if !b.known || b.reset.After(s.now()) {
-				s.mu.Unlock()
-				return ctx.Err()
-			}
-		default:
-			s.mu.Unlock()
-			return network.WaitOutsideLookupBudget(ctx, func() error {
-				select {
-				case <-prior.done:
-					return ctx.Err()
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			})
-		}
+	load, err := s.acquireRateLimitLoad(ctx, key)
+	if load == nil {
+		return err
 	}
-	current := &rateLimitLoad{done: make(chan struct{})}
-	s.rateLimitLoads[key.credentialKey] = current
-	s.mu.Unlock()
-	defer close(current.done)
+	interrupted := false
+	defer func() {
+		s.mu.Lock()
+		if interrupted || ctx.Err() != nil {
+			delete(s.rateLimitLoads, key.credentialKey)
+		}
+		close(load.done)
+		s.mu.Unlock()
+	}()
 	probeContext := WithRequestOptions(ctx, RequestOptions{Purpose: "quota-preflight", Priority: Control, RequestKind: REST, QuotaPool: "core"})
 	probeRequest, err := http.NewRequestWithContext(probeContext, http.MethodGet, "https://api.github.com/rate_limit", nil)
 	if err != nil {
@@ -57,6 +45,7 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 	probeRequest.Header.Set("Authorization", request.Header.Get("Authorization"))
 	response, err := client.Do(probeRequest)
 	if err != nil {
+		interrupted = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 		return ctx.Err()
 	}
 	defer response.Body.Close()
@@ -65,6 +54,7 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
 	if err != nil || len(body) > 64<<10 {
+		interrupted = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 		return ctx.Err()
 	}
 	var result struct {
@@ -78,6 +68,9 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	for resource, quota := range result.Resources {
 		if !quotaResource(resource) || quota.Remaining == nil || quota.Reset == nil {
 			continue
@@ -91,6 +84,45 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 		s.updateBudget(pool, *quota.Remaining, reset)
 	}
 	return ctx.Err()
+}
+
+func (s *RequestTracker) acquireRateLimitLoad(ctx context.Context, key quotaKey) (*rateLimitLoad, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		prior := s.rateLimitLoads[key.credentialKey]
+		if prior != nil {
+			select {
+			case <-prior.done:
+				b := s.budgets[key]
+				if !b.known || b.reset.After(s.now()) {
+					s.mu.Unlock()
+					return nil, ctx.Err()
+				}
+			default:
+				s.mu.Unlock()
+				err := network.WaitOutsideLookupBudget(ctx, func() error {
+					select {
+					case <-prior.done:
+						return ctx.Err()
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				})
+				if err != nil {
+					return nil, err
+				}
+				// A canceled initiator removes its load before waking waiters.
+				continue
+			}
+		}
+		load := &rateLimitLoad{done: make(chan struct{})}
+		s.rateLimitLoads[key.credentialKey] = load
+		s.mu.Unlock()
+		return load, nil
+	}
 }
 
 // CheckBatchQuota spends no quota, and another operation can spend it first.

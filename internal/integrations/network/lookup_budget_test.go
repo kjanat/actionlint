@@ -290,3 +290,31 @@ func TestRemainingLookupBudgetTracksActiveTime(t *testing.T) {
 		}
 	})
 }
+
+func TestConcurrentLookupKeepsBudgetRunningDuringWait(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := StartLookupBudget(t.Context(), 5*time.Second)
+		defer stop()
+		waiting := make(chan struct{})
+		go func() {
+			defer close(waiting)
+			_ = WaitOutsideLookupBudget(ctx, func() error {
+				<-ctx.Done()
+				return ctx.Err()
+			})
+		}()
+		synctest.Wait()
+		time.Sleep(time.Minute)
+		if ctx.Err() != nil {
+			t.Fatal("the sole request spent its budget while waiting")
+		}
+		endOverlap := KeepLookupBudgetRunning(ctx)
+		defer endOverlap()
+		time.Sleep(6 * time.Second)
+		<-waiting
+		if !errors.Is(context.Cause(ctx), ErrLookupBudgetExhausted) {
+			t.Fatalf("concurrent request did not spend the budget: %v", context.Cause(ctx))
+		}
+	})
+}

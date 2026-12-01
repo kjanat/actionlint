@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
@@ -24,44 +25,148 @@ const (
 
 // Two raw 404s identify a candidate. Only the complete action directory at the selected
 // commit can prove that neither manifest exists and the Dockerfile is regular.
-func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (string, repository.ID, annotatedTagProbe, *availability.Unavailability, error) {
+func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (string, repository.ID, *refListing, *availability.Unavailability, error) {
 	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "action-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
-	probeContext := ctx
-	stop := func() {}
-	if remaining, budgeted := network.RemainingLookupBudget(ctx); tagEligible && budgeted {
-		if deadline, ok := ctx.Deadline(); ok {
-			remaining = min(remaining, time.Until(deadline))
-		}
-		// Give Git and the peeled manifest lookup at least half the remaining time.
-		probeContext, stop = context.WithTimeout(ctx, remaining/2)
-	}
-	verified, tagProbe, missing, err := g.verifyCommitAfterRawManifestMisses(probeContext, ref, commit, expectedID)
-	probeErr := probeContext.Err()
-	stop()
+	rest, git := g.probePinnedAction(ctx, ref, commit, expectedID, tagEligible)
 	if err := ctx.Err(); err != nil {
-		return "", expectedID, skipTagProbe, nil, err
+		return "", expectedID, nil, nil, err
 	}
-	if err != nil && errors.Is(probeErr, context.DeadlineExceeded) {
-		failed := availability.Failed()
-		return "", expectedID, probeGitTag, &failed, nil
+	if git.matches(commit) {
+		return "", expectedID, git.listing, nil, nil
 	}
-	if err != nil || missing != nil {
-		return "", expectedID, tagProbe, missing, err
+	if errors.Is(git.err, context.Canceled) || errors.Is(git.err, context.DeadlineExceeded) ||
+		(rest.tagProbe == probeGitTagWithRESTFallback && errors.Is(git.err, errEnvironment)) {
+		return "", expectedID, nil, git.missing, git.err
+	}
+	if rest.err != nil || rest.missing != nil {
+		return "", expectedID, nil, rest.missing, rest.err
 	}
 
+	verified := rest.commit
 	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, verified.tree)
 	if err != nil || missing != nil {
-		return "", verified.id, skipTagProbe, missing, err
+		return "", verified.id, nil, missing, err
 	}
 	afterID, afterName, missing, err := g.repository(ctx, ref)
 	if err != nil || missing != nil {
-		return "", verified.id, skipTagProbe, missing, err
+		return "", verified.id, nil, missing, err
 	}
 	if verified.id != afterID || !strings.EqualFold(verified.name, afterName) {
 		failed := availability.Failed()
-		return "", verified.id, skipTagProbe, &failed, nil
+		return "", verified.id, nil, &failed, nil
 	}
-	return filename, verified.id, skipTagProbe, nil, nil
+	return filename, verified.id, nil, nil, nil
+}
+
+type commitProbeResult struct {
+	commit   verifiedActionCommit
+	tagProbe annotatedTagProbe
+	missing  *availability.Unavailability
+	err      error
+}
+
+func (r commitProbeResult) allowsTagProbe() bool {
+	return r.err == nil && r.tagProbe != skipTagProbe
+}
+
+type tagListingResult struct {
+	listing *refListing
+	missing *availability.Unavailability
+	err     error
+}
+
+func (r tagListingResult) matches(object string) bool {
+	if r.listing == nil || r.err != nil || r.missing != nil {
+		return false
+	}
+	_, tag := r.listing.peeled[object]
+	return tag
+}
+
+func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (commitProbeResult, tagListingResult) {
+	verify := func(ctx context.Context) commitProbeResult {
+		verified, probe, missing, err := g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID)
+		return commitProbeResult{verified, probe, missing, err}
+	}
+	list := func(ctx context.Context) tagListingResult {
+		listing, missing, err := g.listings.get(ctx, g, ref.Repository())
+		return tagListingResult{listing, missing, err}
+	}
+	remaining, budgeted := network.RemainingLookupBudget(ctx)
+	var rest commitProbeResult
+	if tagEligible && budgeted {
+		if deadline, ok := ctx.Deadline(); ok {
+			remaining = min(remaining, time.Until(deadline))
+		}
+		var git *tagListingResult
+		rest, git = probeCommitAndTag(ctx, commit, remaining/2, verify, list)
+		if git != nil {
+			return rest, *git
+		}
+	} else {
+		rest = verify(ctx)
+	}
+	if tagEligible && rest.allowsTagProbe() {
+		return rest, list(ctx)
+	}
+	return rest, tagListingResult{}
+}
+
+func probeCommitAndTag(ctx context.Context, commit string, delay time.Duration, verify func(context.Context) commitProbeResult,
+	list func(context.Context) tagListingResult,
+) (commitProbeResult, *tagListingResult) {
+	restCtx, stopREST := context.WithCancel(ctx)
+	gitCtx, stopGit := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	defer func() {
+		stopREST()
+		stopGit()
+		workers.Wait()
+	}()
+	restDone := make(chan commitProbeResult, 1)
+	workers.Go(func() { restDone <- verify(restCtx) })
+	midpoint := time.NewTimer(delay)
+	defer midpoint.Stop()
+	select {
+	case rest := <-restDone:
+		return rest, nil
+	case <-ctx.Done():
+		return commitProbeResult{err: ctx.Err()}, nil
+	case <-midpoint.C:
+		// Prefer a completed REST result when it races the midpoint.
+		select {
+		case rest := <-restDone:
+			return rest, nil
+		default:
+		}
+	}
+
+	endOverlap := network.KeepLookupBudgetRunning(ctx)
+	gitDone := make(chan tagListingResult, 1)
+	workers.Go(func() { gitDone <- list(gitCtx) })
+	select {
+	case rest := <-restDone:
+		endOverlap()
+		if !rest.allowsTagProbe() {
+			return rest, nil
+		}
+		git := <-gitDone
+		return rest, &git
+	case git := <-gitDone:
+		endOverlap()
+		if git.matches(commit) {
+			stopREST()
+		}
+		rest := <-restDone
+		// A definitive REST result takes precedence if it arrived before cancellation.
+		if rest.err == nil && !rest.allowsTagProbe() {
+			return rest, nil
+		}
+		return rest, &git
+	case <-ctx.Done():
+		endOverlap()
+		return commitProbeResult{err: ctx.Err()}, nil
+	}
 }
 
 type verifiedActionCommit struct {
