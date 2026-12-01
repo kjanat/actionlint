@@ -3,12 +3,14 @@ package composites
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/conventions"
+	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
 
@@ -54,6 +56,53 @@ func TestCancellationStopsPreparedMetadataCheckBeforeItsStep(t *testing.T) {
 	_, err = Workflow(f.options, f.root)
 	if !errors.Is(err, context.Canceled) || len(metadata.Errs()) != 0 {
 		t.Fatalf("canceled execution reached the metadata callback: error=%v findings=%+v", err, metadata.Errs())
+	}
+}
+
+func TestActionInvocationCallbacksRespectDeclaredScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                                                 string
+		supportsActions, workflowStepsOnly, subscribeToSteps bool
+		wantCalls, wantSteps                                 []string
+	}{
+		{"workflow calls only", false, false, false, []string{"outer", "direct"}, nil},
+		{"workflow calls and steps", false, false, true, []string{"outer", "direct"}, []string{"outer", "direct"}},
+		{"action support restricted to workflow steps", true, true, true, []string{"outer", "direct"}, []string{"outer", "direct"}},
+		{"workflow and composite", true, false, true, []string{"nested", "outer", "direct"}, []string{"outer", "script", "nested", "direct"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newInvocationFixture(t, t.Context(), "on: push\njobs: {test: {runs-on: ubuntu-latest, steps: [{id: outer, uses: $/outer}, {id: direct, uses: actions/opaque@v1}]}}\n", map[string]string{
+				"outer/action.yml": "name: outer\ndescription: outer\nruns: {using: composite, steps: [{id: script, shell: bash, run: echo ok}, {id: nested, uses: actions/opaque@v1}]}\n",
+			}, nil)
+			declaration := rule.Declaration{Name: "scope-probe", Category: "correctness", SupportsActions: tc.supportsActions}
+			rules, err := configuration.NewRuleSet([]rule.Declaration{declaration})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls, steps []string
+			checks := define.Checks{
+				WorkflowStepsOnly: tc.workflowStepsOnly,
+				ActionInvocation: func(call workflowvisit.ActionInvocation) []reporting.StepFinding {
+					calls = append(calls, call.Step.ID.Text())
+					return nil
+				},
+			}
+			if tc.subscribeToSteps {
+				checks.Step = func(step workflows.BoundStep) []reporting.StepFinding {
+					steps = append(steps, step.ID.Text())
+					return nil
+				}
+			}
+			f.options.Rules = []workflowvisit.Rule{define.NewChecksVisitor(rules, declaration.Name, checks)}
+			if _, err := Workflow(f.options, f.root); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(calls, tc.wantCalls) || !slices.Equal(steps, tc.wantSteps) {
+				t.Fatalf("invocations %v, want %v; steps %v, want %v", calls, tc.wantCalls, steps, tc.wantSteps)
+			}
+		})
 	}
 }
 

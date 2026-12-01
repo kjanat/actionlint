@@ -25,9 +25,9 @@ type MetadataAvailability struct {
 	problems  []actionmeta.MetadataProblem
 }
 
-func AvailableMetadata(manifest Manifest) MetadataAvailability {
+func ManifestMetadataAvailability(manifest Manifest) MetadataAvailability {
 	if !manifest.Available() {
-		return MissingMetadata(availability.NotFetched())
+		return MetadataAvailability{selection: manifest.Selection(), missing: manifest.missing}
 	}
 	return MetadataAvailability{state: MetadataAvailable, selection: manifest.Selection(), filename: manifest.Filename()}
 }

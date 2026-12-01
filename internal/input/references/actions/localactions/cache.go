@@ -145,6 +145,9 @@ func (c *ManifestCache) writeCache(key string, result MetadataResult, source met
 		c.mu.Unlock()
 		return previous.result, true
 	}
+	if result.status == MetadataResolved {
+		result.definition = actionmeta.NewDefinition(result.metadata)
+	}
 	c.cache[key] = metadataEntry{result: result}
 	if source.path != "" {
 		c.sources[key] = source
@@ -206,7 +209,7 @@ func (c *ManifestCache) LookupMetadata(spec string) (MetadataResult, bool) {
 		}
 		if docker {
 			// Dockerfile-only actions execute without declaring inputs or outputs.
-			return c.writeCache(spec, MetadataResult{status: MetadataDockerfileOnly}, metadataSource{})
+			return c.writeCache(spec, DockerfileOnlyMetadata(), metadataSource{})
 		}
 		c.debug("No action metadata found in %s", dir)
 		return c.writeCache(spec, MetadataResult{status: MetadataMissingManifest, cause: missingLocalActionMetadata(spec)}, metadataSource{})

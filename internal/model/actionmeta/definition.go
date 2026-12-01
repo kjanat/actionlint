@@ -47,7 +47,7 @@ func InspectDefinition(content []byte) DefinitionInspection {
 	if len(problems) != 0 {
 		return DefinitionInspection{problems: slices.Clone(problems)}
 	}
-	definition := NewDefinition(metadata)
+	definition := newDefinition(metadata, true)
 	return DefinitionInspection{definition: &definition}
 }
 
@@ -81,13 +81,17 @@ type Definition struct {
 }
 
 func NewDefinition(metadata *Metadata) Definition {
+	return newDefinition(metadata, false)
+}
+
+func newDefinition(metadata *Metadata, schemaValidated bool) Definition {
 	if metadata == nil {
 		return Definition{}
 	}
 	inputs := maps.Clone(metadata.Inputs)
 	outputs := maps.Clone(metadata.Outputs)
 	// Only a validated composite action publishes outputs through a fixed mapping.
-	complete := metadata.Runs.Using == "composite" && metadata.Runs.Steps != nil && !metadata.SkipOutputs && metadata.Root != nil && len(Validate(metadata).Problems) == 0
+	complete := metadata.Runs.Using == "composite" && metadata.Runs.Steps != nil && !metadata.SkipOutputs && metadata.Root != nil && (schemaValidated || len(Validate(metadata).Problems) == 0)
 	return Definition{
 		manifestEntrypoint: metadata.Runs.Entrypoint != "",
 		manifestArguments:  metadata.Runs.Args != nil,

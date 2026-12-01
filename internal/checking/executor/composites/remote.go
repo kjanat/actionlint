@@ -130,12 +130,7 @@ func (analysis *compositeAnalyzer) resolveRemoteMetadata(spec string) (localacti
 		if err != nil {
 			return localactions.MetadataResult{}, err
 		}
-		var metadata localactions.MetadataResult
-		if result.Availability().State() == actions.MetadataInvalid {
-			metadata = localactions.InvalidRepositoryManifest(snapshot, parsed)
-		} else {
-			metadata = localactions.CapturedRepositoryManifest(snapshot, parsed)
-		}
+		metadata := localactions.CapturedRepositoryManifest(snapshot, parsed, result.Definition())
 		document = remoteDocument{SourceSnapshot: snapshot, parsed: parsed.Parsed, result: metadata, identity: manifest.Identity()}
 		analysis.remoteDocuments[address] = document
 	}

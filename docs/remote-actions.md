@@ -50,12 +50,12 @@ To replace the bundled resolver, load a component that implements `kjanat:action
 Version-1 JSON results list each distinct static remote reference that an active check requested in `action_metadata`:
 
 - `available` means actionlint parsed the manifest and its structural checks passed.
-- `unavailable` gives a reason and supplies no metadata.
+- `unavailable` gives a reason and supplies no YAML metadata. The `dockerfile-only` reason records the pinned repository selection when actionlint verifies a Dockerfile and the absence of both manifest filenames.
 - `invalid` includes the manifest's parse or schema diagnostics. actionlint also reports them at the calling `uses`.
 
 The list excludes local actions, Docker references, dynamic references, reusable workflows and transitive dependencies. An omitted `outputs` declaration leaves output names unknown.
 
-Enable `missing-action-metadata` to turn lookup failures into findings. The recommended preset leaves it off. Offline cache misses and disabled lookups never produce findings.
+Enable `missing-action-metadata` to report lookup failures and confirmed Dockerfile-only actions that lack a YAML manifest. The recommended preset leaves it off. Offline cache misses and disabled lookups never produce findings.
 
 ```yaml
 lint:

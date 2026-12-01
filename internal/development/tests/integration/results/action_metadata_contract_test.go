@@ -63,8 +63,13 @@ func TestActionMetadataReportContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		dockerfile, err := actions.DockerfileOnly(selection)
+		if err != nil {
+			t.Fatal(err)
+		}
 		reports = append(reports,
-			(actions.Coverage{Reference: "owner/repository@v1", Availability: actions.AvailableMetadata(manifest)}).Report(),
+			(actions.Coverage{Reference: "owner/repository@v1", Availability: actions.ManifestMetadataAvailability(dockerfile)}).Report(),
+			(actions.Coverage{Reference: "owner/repository@v1", Availability: actions.ManifestMetadataAvailability(manifest)}).Report(),
 			(actions.Coverage{Reference: "owner/repository@v1", Availability: actions.InvalidMetadata(manifest, []actionmeta.MetadataProblem{problem})}).Report(),
 		)
 	}
@@ -96,8 +101,8 @@ func TestActionMetadataReportContract(t *testing.T) {
 			t.Fatalf("%s report violates the result schema: %v\n%s", report.State, err, data)
 		}
 	}
-	if withID != 2 {
-		t.Fatalf("%d reports carry the known repository ID, want 2", withID)
+	if withID != 3 {
+		t.Fatalf("%d reports carry the known repository ID, want 3", withID)
 	}
 
 	const resultPrefix = `{"schema_version":1,"completed":true,"status":"success","exit_code":0,"file_count":0,"diagnostics":[],"configurations":[],"hints":[],"action_metadata":[`
@@ -117,6 +122,7 @@ func TestActionMetadataReportContract(t *testing.T) {
 	for _, malformedRecord := range []string{
 		`{"reference":"owner/repository@v1","state":"unknown"}`,
 		`{"reference":"owner/repository@v1","state":"unavailable","reason":"invented"}`,
+		`{"reference":"owner/repository@v1","state":"unavailable","reason":"dockerfile-only"}`,
 		`{"reference":"owner/repository@v1","state":"available","host":"github.com","repository":"owner/repository","repository_id":42,"commit":"0123456789abcdef0123456789abcdef01234567","manifest":"action.yml","selected_object":"0123456789abcdef0123456789abcdef01234567","reason":"offline"}`,
 		`{"reference":"owner/repository@v1","state":"invalid","host":"github.com","repository":"owner/repository","repository_id":42,"commit":"0123456789abcdef0123456789abcdef01234567","manifest":"action.yml","selected_object":"0123456789abcdef0123456789abcdef01234567","problems":[]}`,
 		`{"reference":"owner/repository@v1","state":"invalid","host":"github.com","repository":"owner/repository","repository_id":42,"commit":"0123456789abcdef0123456789abcdef01234567","manifest":"action.yml","selected_object":"0123456789abcdef0123456789abcdef01234567","problems":[{"message":"bad","path":"action.yml","start":{"line":-1,"column":0},"end":{"line":0,"column":0}}]}`,

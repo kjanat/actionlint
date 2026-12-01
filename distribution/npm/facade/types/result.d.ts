@@ -175,6 +175,12 @@ export type ActionMetadata =
 				| 'not-found-or-inaccessible'
 				| 'limit-exceeded';
 		}
+		| (Omit<ActionMetadataSelection, 'manifest'> & {
+			state: 'unavailable';
+			reason: 'dockerfile-only';
+			manifest?: never;
+			problems?: never;
+		})
 		| (ActionMetadataSelection & { state: 'available'; reason?: never; problems?: never })
 		| (ActionMetadataSelection & { state: 'invalid'; reason?: never; problems: ActionMetadataProblem[] })
 	);

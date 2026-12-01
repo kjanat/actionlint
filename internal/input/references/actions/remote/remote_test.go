@@ -204,6 +204,16 @@ func TestRepositoryIDsAreComparedOnlyWhenBothAreKnown(t *testing.T) {
 	}
 }
 
+func TestDockerfileOnlyEvidenceRequiresProviderSelection(t *testing.T) {
+	t.Parallel()
+	service := remote.New(provider(func(context.Context, actions.Reference) (actions.Manifest, error) {
+		return actions.UnavailableManifest(availability.DockerfileOnly()), nil
+	}))
+	if _, err := service.Inspect(t.Context(), "example/action@v1"); err == nil {
+		t.Fatal("accepted a Dockerfile-only reason without a pinned selection")
+	}
+}
+
 func TestDockerfileOnlyEvidenceCannotConflictWithManifest(t *testing.T) {
 	t.Parallel()
 	for _, firstDockerfile := range []bool{false, true} {
@@ -223,7 +233,7 @@ func TestDockerfileOnlyEvidenceCannotConflictWithManifest(t *testing.T) {
 			if !definition.Present() || definition.Using() != "docker" || !definition.AcceptsUndeclaredInput("args") || definition.AcceptsUndeclaredInput("extra") {
 				t.Fatalf("incorrect Dockerfile definition: %+v", definition)
 			}
-			if _, available := inspection.Manifest(); available || inspection.Availability().State() != actions.MetadataUnavailable || inspection.Availability().Reason() != availability.InaccessibleReason {
+			if _, available := inspection.Manifest(); available || inspection.Availability().State() != actions.MetadataUnavailable || inspection.Availability().Reason() != availability.DockerfileOnlyReason {
 				t.Fatalf("incorrect manifest availability: %+v", inspection.Availability())
 			}
 		}

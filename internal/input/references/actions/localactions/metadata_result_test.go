@@ -451,7 +451,7 @@ func TestRepositoryMetadataLookupRecordsOnlyCapturedManifests(t *testing.T) {
 	}
 	repository := map[string]MetadataResult{
 		"./docker": DockerfileOnlyMetadata(),
-		"./nested": InvalidRepositoryManifest(snapshot, parsed),
+		"./nested": CapturedRepositoryManifest(snapshot, parsed, actionmeta.Definition{}),
 	}
 	resolver.SetRepositorySource(func(spec string) MetadataResult { return repository[spec] })
 

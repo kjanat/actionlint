@@ -150,7 +150,7 @@ func TestIdentityWithoutRepositoryID(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data, err := json.Marshal(actions.Coverage{Reference: "example/action@v1", Availability: actions.AvailableMetadata(manifest)}.Report())
+		data, err := json.Marshal(actions.Coverage{Reference: "example/action@v1", Availability: actions.ManifestMetadataAvailability(manifest)}.Report())
 		if err != nil || string(data) != test.want {
 			t.Fatalf("report = %s, %v\nwant %s", data, err, test.want)
 		}

@@ -630,3 +630,39 @@ func TestRemoteCompositeDockerfileOnlyInputSource(t *testing.T) {
 		t.Fatalf("incorrect nested Dockerfile finding: %+v", d)
 	}
 }
+
+func TestRejectedRemoteManifestWithholdsInputContract(t *testing.T) {
+	t.Parallel()
+	const invalid = "name: &label rejected\ndescription: rejected\ninputs: {token: {description: token, required: true}}\nruns: {using: node24, main: index.js}\n"
+	commit := strings.Repeat("a", 40)
+	full := "example/action/nested@" + commit
+	for _, spec := range []string{full, "$/nested"} {
+		t.Run(spec, func(t *testing.T) {
+			t.Parallel()
+			outer := "name: outer\ndescription: outer\nruns: {using: composite, steps: [{uses: '" + spec + "', with: {extra: unexpected}}]}\n"
+			provider, _ := remoteCompositeProvider(t, map[string]string{"example/action": outer, "example/action/nested": invalid})
+			root := t.TempDir()
+			workflow := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@v1}]}}\n"
+			result, err := Analyze(t.Context(), Options{WorkingDir: root, RemoteActions: provider}, []workspace.InputFile{{Path: "ci.yml", Project: workspace.Identity(root), Content: []byte(workflow)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			address := "https://github.com/example/action/blob/" + commit + "/nested/action.yml"
+			if got := string(result.CapturedSources[address].Content); got != invalid {
+				t.Fatalf("captured manifest = %q", got)
+			}
+			var schemaProblem bool
+			for _, diagnostic := range result.Diagnostics {
+				if diagnostic.Rule == "unknown-input" || diagnostic.Rule == "required-input" {
+					t.Errorf("rejected manifest supplied an input contract: %s", diagnostic.Message)
+				}
+				if strings.Contains(diagnostic.Message, "anchor") {
+					schemaProblem = true
+				}
+			}
+			if !schemaProblem {
+				t.Fatalf("missing anchor diagnostic: %+v", result.Diagnostics)
+			}
+		})
+	}
+}

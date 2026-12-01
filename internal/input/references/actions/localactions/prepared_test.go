@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/base/files"
+	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 )
 
 func TestPreparedActionsDoNotAcquireMetadata(t *testing.T) {
@@ -84,6 +86,37 @@ func TestActionPreparationAccountsForReportedParseFailures(t *testing.T) {
 		result, _ := prepared.LookupMetadata("$/broken")
 		if result.Status() != MetadataParseFailed || result.Err() == nil {
 			t.Fatal("reporting consumed the acquisition failure")
+		}
+	}
+}
+
+func TestPreparedAndCachedDefinitionsKeepAcceptedDeclarations(t *testing.T) {
+	t.Parallel()
+	cache := newCapturedActionCache(t, t.TempDir(), nil)
+	cache.Configure(Options{CustomReader: true, Reader: files.New(t.Context(), func(string) ([]byte, error) {
+		return []byte("name: test\ndescription: test\ninputs: {token: {description: token, required: true, deprecationMessage: obsolete}}\noutputs: {answer: {description: answer, value: ok}}\nruns: {using: composite, steps: []}\n"), nil
+	}, nil)})
+	resolver := NewResolver(cache, nil)
+	const spec = "$/action"
+	if err := resolver.PrepareMetadata(t.Context(), spec); err != nil {
+		t.Fatal(err)
+	}
+	result, cached := resolver.LookupMetadata(spec)
+	if !cached || result.Metadata() == nil {
+		t.Fatal("missing cached action")
+	}
+	// Consumers of the parsed document cannot change the published contract.
+	delete(result.Metadata().Inputs, "token")
+	delete(result.Metadata().Outputs, "answer")
+	result.Metadata().Runs.Using = "docker"
+	prepared, err := resolver.Prepared().FindDefinition(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, definition := range []actionmeta.Definition{prepared, result.Definition()} {
+		input, ok := definition.Input("token")
+		if !ok || !input.Required || !input.Deprecated || input.DeprecationMessage != "obsolete" || definition.Using() != "composite" || !definition.OutputsComplete() || !slices.Equal(definition.OutputIDs(), []string{"answer"}) {
+			t.Fatalf("cached definition changed: %+v", definition)
 		}
 	}
 }

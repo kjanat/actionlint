@@ -27,6 +27,7 @@ const (
 type MetadataResult struct {
 	status             MetadataStatus
 	metadata           *actionmeta.Metadata
+	definition         actionmeta.Definition
 	cause              error
 	detail             string
 	cacheSpec          string
@@ -38,14 +39,11 @@ func (r MetadataResult) Status() MetadataStatus         { return r.status }
 func (r MetadataResult) Metadata() *actionmeta.Metadata { return r.metadata }
 func (r MetadataResult) Err() error                     { return r.cause }
 
-func (r MetadataResult) Definition() actionmeta.Definition {
-	if r.status == MetadataDockerfileOnly {
-		return actionmeta.DockerfileOnlyDefinition()
-	}
-	return actionmeta.NewDefinition(r.metadata)
-}
+func (r MetadataResult) Definition() actionmeta.Definition { return r.definition }
 
-func DockerfileOnlyMetadata() MetadataResult { return MetadataResult{status: MetadataDockerfileOnly} }
+func DockerfileOnlyMetadata() MetadataResult {
+	return MetadataResult{status: MetadataDockerfileOnly, definition: actionmeta.DockerfileOnlyDefinition()}
+}
 
 func UnavailableRepositoryMetadata(reason availability.Reason) MetadataResult {
 	status := MetadataNotFetched
@@ -68,27 +66,21 @@ func MetadataReadFailure(err error) MetadataResult {
 
 func (r MetadataResult) RepositorySnapshot() parsing.SourceSnapshot { return r.repositorySnapshot }
 
-func CapturedRepositoryManifest(snapshot parsing.SourceSnapshot, parsed parsing.Document) MetadataResult {
+func CapturedRepositoryManifest(snapshot parsing.SourceSnapshot, parsed parsing.Document, accepted actionmeta.Definition) MetadataResult {
 	captured := snapshot.Capture()
 	if !captured.Valid() {
 		return MetadataResult{status: MetadataNotFetched}
 	}
 	address := captured.Revision().Document()
 	result := MetadataResult{
-		status: MetadataResolved, metadata: parsed.Metadata, cause: parsed.ParseError,
+		status: MetadataParseFailed, metadata: parsed.Metadata, cause: parsed.ParseError,
 		repositorySnapshot: snapshot, document: SourceDocument{path: address, address: address, captured: captured, parsed: parsed.Parsed},
 	}
-	if !parsed.CanAnalyze() {
-		result.status = MetadataParseFailed
-	}
-	return result
-}
-
-func InvalidRepositoryManifest(snapshot parsing.SourceSnapshot, parsed parsing.Document) MetadataResult {
-	result := CapturedRepositoryManifest(snapshot, parsed)
-	if result.document.captured.Valid() {
+	if parsed.CanAnalyze() && accepted.Present() {
+		result.status = MetadataResolved
+		result.definition = accepted
+	} else {
 		result.detail = "remote action manifest is invalid"
-		result.status = MetadataParseFailed
 	}
 	return result
 }
