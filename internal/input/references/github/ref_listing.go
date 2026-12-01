@@ -69,7 +69,7 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 		request.SetBasicAuth("x-access-token", g.token)
 	}
 	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	response, err := g.readListingResponse(ctx, request, transferReady)
+	response, err := g.exchangeWithTransferReady(ctx, request, maxListing, transferReady)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
@@ -95,19 +95,6 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 		g.listings.observeVisibility(name, new(false))
 	}
 	return listing, nil, nil
-}
-
-func (g *GitHub) readListingResponse(ctx context.Context, request *http.Request, transferReady chan<- struct{}) (exchanged, error) {
-	if transferReady == nil {
-		return g.exchange(ctx, request, maxListing)
-	}
-	// Each consumer excludes the wait for transfer admission from its lookup budget.
-	if err := g.requests.Acquire(ctx, 1); err != nil {
-		return exchanged{}, err
-	}
-	defer g.requests.Release(1)
-	close(transferReady)
-	return g.readResponse(request, maxListing)
 }
 
 func mediaType(header http.Header) string {

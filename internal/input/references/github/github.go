@@ -326,17 +326,23 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		return unavailableFile(availability.Failed()), nil
 	}
 	if cached, exists, cacheErr := g.cached(ctx, ref, repoID, commit, filenames); cacheErr == nil && exists {
+		if !fallback.repository.id.IsZero() {
+			if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
+				return unavailable(missing, err)
+			}
+		}
 		file.filename, file.content = cached.Filename, cached.Content
 		if err := g.storeSelection(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
 			return repositoryFile{}, err
 		}
 		return file, nil
 	}
-	treeSHA, _, missing, err := g.readCommitTree(ctx, ref, repoID, commit, uint64(1+len(filenames)))
+	var objects verifiedGitObjects
+	defer objects.release()
+	treeSHA, _, missing, err := g.readCommitTree(ctx, ref, repoID, commit, uint64(1+len(filenames)), &objects)
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
-	objects := verifiedGitObjects{repository: repoID, commit: commit, rootTree: treeSHA}
 	filename := filenames[0]
 	content, missing, err := g.get(ctx, manifestURL(ref, commit, filename), true)
 	if err != nil {
@@ -347,20 +353,16 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		content, missing, err = g.get(ctx, manifestURL(ref, commit, filename), true)
 	}
 	if err == nil && kind == "action" && missing != nil && missing.Reason() == availability.InaccessibleReason {
-		filename, missing, err = g.confirmDockerfileOnly(ctx, ref, &objects)
+		filename, missing, err = g.confirmDockerfileOnly(ctx, ref, repoID, treeSHA, &objects)
 		content = nil
 	}
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
-	afterID, afterName, missing, err := g.repository(ctx, ref)
-	if err != nil || missing != nil {
+	if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
 		return unavailable(missing, err)
 	}
-	if afterID != repoID || !strings.EqualFold(afterName, repoName) {
-		return unavailableFile(availability.Failed()), nil
-	}
-	g.rememberGitObjects(objects)
+	objects.remember()
 	file.filename, file.content = filename, string(content)
 	if err := g.store(ctx, file); err != nil {
 		if ctx.Err() != nil || network.Settings(ctx).WarmCache {
@@ -429,6 +431,18 @@ func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (reposit
 	}
 	failed := availability.Failed()
 	return repository.ID{}, "", &failed, nil
+}
+
+func (g *GitHub) recheckRepository(ctx context.Context, ref actions.Reference, observed verifiedActionRepository) (*availability.Unavailability, error) {
+	id, name, missing, err := g.repository(ctx, ref)
+	if err != nil || missing != nil {
+		return missing, err
+	}
+	if id != observed.id || !strings.EqualFold(name, observed.name) {
+		failed := availability.Failed()
+		return &failed, nil
+	}
+	return nil, nil
 }
 
 func repositoryURL(ref actions.Reference) string {

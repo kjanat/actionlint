@@ -51,8 +51,14 @@ func (g *GitHub) exchange(ctx context.Context, request *http.Request, limit int)
 	return g.exchangeWithTransferReady(ctx, request, limit, nil)
 }
 
+// Callers of a shared transfer track their own queue wait with waitForTransferResult.
 func (g *GitHub) exchangeWithTransferReady(ctx context.Context, request *http.Request, limit int, transferReady chan<- struct{}) (exchanged, error) {
-	if err := network.WaitOutsideLookupBudget(ctx, func() error { return g.requests.Acquire(ctx, 1) }); err != nil {
+	acquire := func() error { return g.requests.Acquire(ctx, 1) }
+	if transferReady == nil {
+		if err := network.WaitOutsideLookupBudget(ctx, acquire); err != nil {
+			return exchanged{}, err
+		}
+	} else if err := acquire(); err != nil {
 		return exchanged{}, err
 	}
 	defer g.requests.Release(1)

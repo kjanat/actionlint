@@ -1,11 +1,13 @@
 package github
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -17,8 +19,8 @@ import (
 
 func TestSiblingDockerfileActionsShareImmutableReads(t *testing.T) {
 	t.Parallel()
-	for _, concurrent := range []bool{false, true} {
-		t.Run(fmt.Sprintf("concurrent=%t", concurrent), func(t *testing.T) {
+	for _, overlap := range []string{"sequential", "object reads", "closing identity check"} {
+		t.Run(overlap, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				const repo = "api.github.com/repos/example/action"
@@ -27,6 +29,8 @@ func TestSiblingDockerfileActionsShareImmutableReads(t *testing.T) {
 				commit := repo + "/git/commits/" + sha
 				rootSHA, alphaSHA, betaSHA := strings.Repeat("d", 40), strings.Repeat("e", 40), strings.Repeat("f", 40)
 				root, alpha, beta := repo+"/git/trees/"+rootSHA, repo+"/git/trees/"+alphaSHA, repo+"/git/trees/"+betaSHA
+				finalStarted, finishIdentity := make(chan struct{}), make(chan struct{})
+				var repositoryReads atomic.Int32
 				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 					switch address := r.URL.Host + r.URL.RequestURI(); address {
 					case raw + "alpha/action.yml", raw + "alpha/action.yaml", raw + "beta/action.yml", raw + "beta/action.yaml":
@@ -34,14 +38,22 @@ func TestSiblingDockerfileActionsShareImmutableReads(t *testing.T) {
 					case rateLimit:
 						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"resources":{"core":{"remaining":8,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())), nil
 					case repo:
+						if overlap == "closing identity check" && repositoryReads.Add(1) == 2 {
+							close(finalStarted)
+							select {
+							case <-finishIdentity:
+							case <-r.Context().Done():
+								return nil, r.Context().Err()
+							}
+						}
 						return respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`), nil
 					case commit:
-						if concurrent {
+						if overlap == "object reads" {
 							time.Sleep(time.Second)
 						}
 						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, sha, rootSHA)), nil
 					case root:
-						if concurrent {
+						if overlap == "object reads" {
 							time.Sleep(time.Second)
 						}
 						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"alpha","type":"tree","mode":"040000","sha":%q},{"path":"beta","type":"tree","mode":"040000","sha":%q}]}`, rootSHA, alphaSHA, betaSHA)), nil
@@ -67,13 +79,21 @@ func TestSiblingDockerfileActionsShareImmutableReads(t *testing.T) {
 				}
 				first := ref(t, "example/action/alpha@"+sha)
 				second := ref(t, "example/action/beta@"+sha)
-				if concurrent {
+				if overlap != "sequential" {
 					done := make(chan struct{})
 					go func() {
 						defer close(done)
 						lookup(first)
 					}()
+					if overlap == "closing identity check" {
+						select {
+						case <-finalStarted:
+						case <-done:
+							t.Fatal("first lookup exited before the final identity check")
+						}
+					}
 					lookup(second)
+					close(finishIdentity)
 					<-done
 				} else {
 					lookup(first)
@@ -92,6 +112,120 @@ func TestSiblingDockerfileActionsShareImmutableReads(t *testing.T) {
 				quotas := tracker.Statistics().Quotas
 				if len(quotas) != 1 || quotas[0].Remaining == nil || *quotas[0].Remaining != 0 {
 					t.Errorf("quota = %+v, want exactly eight core requests", quotas)
+				}
+			})
+		})
+	}
+}
+
+func TestSharedCommitReadFollowsLiveLookups(t *testing.T) {
+	t.Parallel()
+	for _, lastLeaves := range []bool{false, true} {
+		t.Run(fmt.Sprintf("last_waiter_leaves=%t", lastLeaves), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				const repo = "api.github.com/repos/example/action"
+				const rateLimit = "api.github.com/rate_limit"
+				raw := "raw.githubusercontent.com/example/action/" + sha + "/"
+				commit := repo + "/git/commits/" + sha
+				root := strings.Repeat("d", 40)
+				firstCtx, firstTracker := accounting.TrackRequests(t.Context())
+				secondCtx, secondTracker := accounting.TrackRequests(t.Context())
+				started, finishRead := make(chan struct{}), make(chan struct{})
+				readCanceled := make(chan struct{})
+				var commitReads atomic.Int32
+				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Host + r.URL.RequestURI() {
+					case raw + "action.yml", raw + "action.yaml":
+						return respond(r, http.StatusNotFound, rawText, ""), nil
+					case rateLimit:
+						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"resources":{"core":{"remaining":100,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())), nil
+					case repo:
+						return respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`), nil
+					case commit:
+						tracker := accounting.RequestTrackerFromContext(r.Context())
+						if commitReads.Add(1) == 1 {
+							if tracker != firstTracker {
+								t.Error("initial commit read lost the initiating caller's tracker")
+							}
+							close(started)
+							select {
+							case <-finishRead:
+							case <-r.Context().Done():
+								close(readCanceled)
+								return nil, r.Context().Err()
+							}
+						} else if tracker != secondTracker {
+							t.Error("retried commit read lost the retrying caller's tracker")
+						}
+						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, sha, root)), nil
+					case repo + "/git/trees/" + root:
+						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, root)), nil
+					default:
+						t.Errorf("unexpected request %s", r.URL)
+						return nil, errors.New("unexpected request")
+					}
+				}}
+				client, err := New(Options{Transport: hosts})
+				if err != nil {
+					t.Fatal(err)
+				}
+				request := ref(t, "example/action@"+sha)
+				firstCtx, cancelFirst := context.WithCancel(firstCtx)
+				defer cancelFirst()
+				waitingCtx, cancelWaiter := context.WithCancel(secondCtx)
+				defer cancelWaiter()
+				firstDone, secondDone := make(chan error, 1), make(chan error, 1)
+				go func() {
+					_, err := client.Lookup(firstCtx, request)
+					firstDone <- err
+				}()
+				<-started
+				lookupSecond := func(ctx context.Context, wantCanceled bool) {
+					result, err := client.Lookup(ctx, request)
+					if wantCanceled {
+						if !errors.Is(err, context.Canceled) {
+							secondDone <- fmt.Errorf("last caller returned %w, want cancellation", err)
+							return
+						}
+					} else if err != nil || !result.IsDockerfileOnly() || result.Identity().RepositoryID() != knownRepositoryID(t, 42) {
+						secondDone <- fmt.Errorf("second lookup = %+v, %w", result, err)
+						return
+					}
+					secondDone <- nil
+				}
+				go lookupSecond(waitingCtx, lastLeaves)
+				synctest.Wait()
+				cancelFirst()
+				if err := <-firstDone; !errors.Is(err, context.Canceled) {
+					t.Errorf("first lookup = %v, want cancellation", err)
+				}
+				synctest.Wait()
+				select {
+				case <-readCanceled:
+					t.Error("first caller canceled a read still needed by the second caller")
+				default:
+				}
+				wantReads := int32(1)
+				if lastLeaves {
+					cancelWaiter()
+					if err := <-secondDone; err != nil {
+						t.Error(err)
+					}
+					select {
+					case <-readCanceled:
+					default:
+						t.Error("the last caller left an active commit read")
+					}
+					wantReads = 2
+					lookupSecond(secondCtx, false)
+				}
+				close(finishRead)
+				if err := <-secondDone; err != nil {
+					t.Error(err)
+				}
+				if reads := commitReads.Load(); reads != wantReads {
+					t.Errorf("commit reads = %d, want %d", reads, wantReads)
 				}
 			})
 		})

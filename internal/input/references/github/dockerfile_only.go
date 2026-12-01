@@ -38,7 +38,9 @@ func (f restFallbackAfterListingError) Unwrap() error { return f.cause }
 // commit can prove that neither manifest exists and the Dockerfile is regular.
 func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (string, repository.ID, *refListing, *availability.Unavailability, error) {
 	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "action-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
-	rest, git := g.probePinnedAction(ctx, ref, commit, expectedID, tagEligible)
+	var objects verifiedGitObjects
+	defer objects.release()
+	rest, git := g.probePinnedAction(ctx, ref, commit, expectedID, tagEligible, &objects)
 	if err := ctx.Err(); err != nil {
 		return "", expectedID, nil, nil, err
 	}
@@ -54,20 +56,14 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 	}
 
 	verified := rest.repository
-	objects := verifiedGitObjects{repository: verified.id, commit: commit, rootTree: rest.tree}
-	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, &objects)
+	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, verified.id, rest.tree, &objects)
 	if err != nil || missing != nil {
 		return "", verified.id, nil, missing, err
 	}
-	afterID, afterName, missing, err := g.repository(ctx, ref)
-	if err != nil || missing != nil {
+	if missing, err := g.recheckRepository(ctx, ref, verified); missing != nil || err != nil {
 		return "", verified.id, nil, missing, err
 	}
-	if verified.id != afterID || !strings.EqualFold(verified.name, afterName) {
-		failed := availability.Failed()
-		return "", verified.id, nil, &failed, nil
-	}
-	g.rememberGitObjects(objects)
+	objects.remember()
 	return filename, verified.id, nil, nil, nil
 }
 
@@ -98,12 +94,12 @@ func (r tagListingResult) matches(object string) bool {
 	return tag
 }
 
-func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (commitProbeResult, tagListingResult) {
+func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool, objects *verifiedGitObjects) (commitProbeResult, tagListingResult) {
 	if !tagEligible {
-		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false), tagListingResult{}
+		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false, objects), tagListingResult{}
 	}
 	verify := func(ctx context.Context) commitProbeResult {
-		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, true)
+		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, true, objects)
 	}
 	list := func(ctx context.Context) tagListingResult {
 		listing, missing, err := g.listings.get(ctx, g, ref.Repository())
@@ -112,9 +108,9 @@ func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, c
 	rest, git := probeCommitAndTag(ctx, commit, verify, list)
 	if rest.outcome == commitDeferredForTagQuota && !git.matches(commit) && !errors.Is(git.err, errEnvironment) && ctx.Err() == nil {
 		if rest.repository.id.IsZero() {
-			rest = g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false)
+			rest = g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false, objects)
 		} else {
-			rest = g.verifyActionCommit(ctx, ref, commit, rest.repository)
+			rest = g.verifyActionCommit(ctx, ref, commit, rest.repository, objects)
 		}
 	}
 	return rest, git
@@ -170,7 +166,7 @@ type verifiedActionRepository struct {
 	name string
 }
 
-func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, speculative bool) commitProbeResult {
+func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, speculative bool, objects *verifiedGitObjects) commitProbeResult {
 	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
 		request, err := g.request(ctx, repositoryURL(ref), false)
 		if err != nil {
@@ -209,11 +205,11 @@ func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref act
 		failed := availability.Failed()
 		return commitProbeResult{outcome: commitRepositoryConflict, missing: &failed}
 	}
-	return g.verifyActionCommit(ctx, ref, commit, verifiedActionRepository{id: id, name: name})
+	return g.verifyActionCommit(ctx, ref, commit, verifiedActionRepository{id: id, name: name}, objects)
 }
 
-func (g *GitHub) verifyActionCommit(ctx context.Context, ref actions.Reference, commit string, verified verifiedActionRepository) commitProbeResult {
-	tree, outcome, missing, err := g.readCommitTree(ctx, ref, verified.id, commit, 0)
+func (g *GitHub) verifyActionCommit(ctx context.Context, ref actions.Reference, commit string, verified verifiedActionRepository, objects *verifiedGitObjects) commitProbeResult {
+	tree, outcome, missing, err := g.readCommitTree(ctx, ref, verified.id, commit, 0, objects)
 	if errors.Is(err, accounting.ErrQuotaHeadroom) {
 		return commitProbeResult{repository: verified, outcome: commitDeferredForTagQuota}
 	}
@@ -227,26 +223,21 @@ func directoryTreeReads(directory string) uint64 {
 	return uint64(strings.Count(directory, "/")) + 2
 }
 
-func (g *GitHub) confirmDockerfileOnly(ctx context.Context, ref actions.Reference, objects *verifiedGitObjects) (string, *availability.Unavailability, error) {
+func (g *GitHub) confirmDockerfileOnly(ctx context.Context, ref actions.Reference, id repository.ID, treeSHA string, objects *verifiedGitObjects) (string, *availability.Unavailability, error) {
 	unresolved := availability.Inaccessible()
-	if !fullSHA1(objects.rootTree) {
+	if !fullSHA1(treeSHA) {
 		return "", &unresolved, nil
 	}
-	treeSHA, directory := objects.rootTree, ref.Directory()
+	directory := ref.Directory()
 	for {
-		entries, missing, err := g.readDirectory(ctx, ref, objects.repository, treeSHA, directoryTreeReads(directory)+1)
+		entries, missing, err := g.readDirectory(ctx, ref, id, treeSHA, directoryTreeReads(directory)+1, objects)
 		if missing != nil || err != nil {
 			return "", missing, err
 		}
 		if entries == nil {
 			return "", &unresolved, nil
 		}
-		if len(objects.trees) < maxRememberedGitObjects {
-			if objects.trees == nil {
-				objects.trees = make(map[string]map[string]directoryEntry)
-			}
-			objects.trees[treeSHA] = entries
-		}
+
 		if directory == "" {
 			if _, exists := entries["action.yml"]; exists {
 				return "", &unresolved, nil

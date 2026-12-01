@@ -752,6 +752,63 @@ func TestRESTTagObjectCacheSupportsBothObjectAndCommit(t *testing.T) {
 	}
 }
 
+func TestRESTFallbackRechecksReusedIdentityBeforePublishingCachedTag(t *testing.T) {
+	t.Parallel()
+	cache := t.TempDir()
+	const repo = "api.github.com/repos/example/action"
+	const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+	raw := "raw.githubusercontent.com/example/action/" + tagObject + "/"
+	tagCommit := repo + "/git/commits/" + tagObject
+	replaced := false
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.RequestURI() {
+		case raw + "action.yml", raw + "action.yaml":
+			return respond(r, http.StatusNotFound, rawText, ""), nil
+		case git:
+			return respond(r, http.StatusServiceUnavailable, "", ""), nil
+		case tagCommit:
+			replaced = true
+			return respond(r, http.StatusNotFound, "", ""), nil
+		case repo:
+			id := 42
+			if replaced {
+				id = 43
+			}
+			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"id":%d,"full_name":"example/action"}`, id)), nil
+		}
+		return restFallback(t, r)
+	}}
+	repoID := knownRepositoryID(t, 42)
+	client, err := New(Options{CacheDir: cache, Transport: hosts, Resolver: func() references.Resolver {
+		return resolveFunc(func(_ context.Context, request references.Request) (references.ResolutionRecord, error) {
+			if request.ExpectedRepositoryID != repoID {
+				t.Errorf("resolver expected repository ID = %v, want %v", request.ExpectedRepositoryID, repoID)
+			}
+			return references.ResolutionRecord{Version: 1, Repository: request.Repository, Commit: sha, SelectedObject: request.Ref, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
+		})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if warm, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha)); err != nil || !warm.Available() || warm.Identity().RepositoryID() != repoID {
+		t.Fatalf("warm commit = %+v, %v", warm, err)
+	}
+
+	before := len(hosts.recorded())
+	tag := ref(t, "example/action@"+tagObject)
+	manifest, err := client.Lookup(t.Context(), tag)
+	if err != nil || manifest.Available() || manifest.Reason() != availability.FailedReason {
+		t.Errorf("cached fallback after replacement = %+v, %v", manifest, err)
+	}
+	requests := hosts.recorded()[before:]
+	if !matchesPinnedProbeRequests(requests, []string{raw + "action.yml", raw + "action.yaml"}, []string{repo, tagCommit}, []string{repo}, true, false) {
+		t.Errorf("unexpected fallback requests: %v", requests)
+	}
+	if _, err := os.Stat(filepath.Join(client.bucket(tag, tagObject), cacheFilename)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("tag selection cache stat = %v, want absence", err)
+	}
+}
+
 func TestSHA256RepositoryListingIsUnsupported(t *testing.T) {
 	t.Parallel()
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {

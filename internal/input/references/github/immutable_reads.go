@@ -18,7 +18,7 @@ type gitObjectKey struct {
 }
 
 type immutableGitObjects struct {
-	commits immutableReads[string]
+	commits immutableReads[commitTreeObservation]
 	trees   immutableReads[map[string]directoryEntry]
 }
 
@@ -31,56 +31,114 @@ type immutableReads[T any] struct {
 type immutableRead[T any] struct {
 	ready         chan struct{}
 	transferReady chan struct{}
-	value         T
-	verified      bool
+	cancel        context.CancelFunc
+	consumers     int
+	complete      bool
+	result        immutableReadResult[T]
 }
 
-// Concurrent callers can share a validated object response. A caller still
-// has to confirm its own repository identity before remembering the response.
-func (r *immutableReads[T]) read(ctx context.Context, key gitObjectKey, fetch func(chan<- struct{}) (T, bool)) (T, bool, error) {
+type immutableReadResult[T any] struct {
+	value    T
+	verified bool
+	missing  *availability.Unavailability
+	err      error
+}
+
+// A lease keeps a validated response reachable until the caller finishes its
+// own repository identity check, even after the transfer has ended.
+type immutableReadLease[T any] struct {
+	reads *immutableReads[T]
+	key   gitObjectKey
+	entry *immutableRead[T]
+}
+
+func (r *immutableReads[T]) read(ctx context.Context, key gitObjectKey, fetch func(context.Context, chan<- struct{}) immutableReadResult[T]) (immutableReadResult[T], *immutableReadLease[T]) {
 	for {
 		r.mu.Lock()
 		if err := ctx.Err(); err != nil {
 			r.mu.Unlock()
-			var zero T
-			return zero, false, err
+			return immutableReadResult[T]{err: err}, nil
 		}
 		if value, ok := r.known[key]; ok {
 			r.mu.Unlock()
-			return value, true, nil
+			return immutableReadResult[T]{value: value, verified: true}, nil
 		}
-		if pending := r.pending[key]; pending != nil {
-			r.mu.Unlock()
-			if err := waitForTransferResult(ctx, pending.transferReady, pending.ready); err != nil {
-				var zero T
-				return zero, false, err
+		entry, joined := r.pending[key]
+		if !joined {
+			if r.pending == nil {
+				r.pending = make(map[gitObjectKey]*immutableRead[T])
 			}
-			if pending.verified {
-				return pending.value, true, nil
-			}
-			continue
+			// Requests keep the initiating caller's accounting. The consumers
+			// control cancellation and track their own transfer wait.
+			shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
+			entry = &immutableRead[T]{ready: make(chan struct{}), transferReady: make(chan struct{}), cancel: cancel}
+			r.pending[key] = entry
+			go r.load(shared, key, entry, fetch)
 		}
-		pending := &immutableRead[T]{ready: make(chan struct{}), transferReady: make(chan struct{})}
-		if r.pending == nil {
-			r.pending = make(map[gitObjectKey]*immutableRead[T])
-		}
-		r.pending[key] = pending
+		entry.consumers++
 		r.mu.Unlock()
 
-		value, verified := fetch(pending.transferReady)
-		r.mu.Lock()
-		pending.value, pending.verified = value, verified && ctx.Err() == nil
-		delete(r.pending, key)
-		close(pending.ready)
-		r.mu.Unlock()
-		return value, verified, ctx.Err()
+		lease := &immutableReadLease[T]{reads: r, key: key, entry: entry}
+		if err := waitForTransferResult(ctx, entry.transferReady, entry.ready); err != nil {
+			lease.release()
+			return immutableReadResult[T]{err: err}, nil
+		}
+		if entry.result.verified {
+			return entry.result, lease
+		}
+		lease.release()
+		if !joined {
+			return entry.result, nil
+		}
+		// In particular, a quota or admission failure belongs to the starter.
+		// Retry with this caller's accounting and remaining work.
 	}
 }
 
-func (r *immutableReads[T]) remember(key gitObjectKey, value T) {
+func (r *immutableReads[T]) load(ctx context.Context, key gitObjectKey, entry *immutableRead[T], fetch func(context.Context, chan<- struct{}) immutableReadResult[T]) {
+	defer entry.cancel()
+	result := fetch(ctx, entry.transferReady)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.known[key]; ok {
+	if err := ctx.Err(); err != nil {
+		result = immutableReadResult[T]{err: err}
+	}
+	if !result.verified && r.pending[key] == entry {
+		delete(r.pending, key)
+	}
+	entry.result, entry.complete = result, true
+	close(entry.ready)
+}
+
+func (l *immutableReadLease[T]) release() {
+	if l == nil {
+		return
+	}
+	r := l.reads
+	r.mu.Lock()
+	l.entry.consumers--
+	last := l.entry.consumers == 0
+	if last && r.pending[l.key] == l.entry {
+		delete(r.pending, l.key)
+	}
+	cancel := last && !l.entry.complete
+	if cancel {
+		l.entry.cancel()
+	}
+	r.mu.Unlock()
+	if cancel {
+		<-l.entry.ready
+	}
+}
+
+func (l *immutableReadLease[T]) remember() {
+	if l == nil {
+		return
+	}
+	r := l.reads
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.known[l.key]; ok {
 		return
 	}
 	if len(r.known) == maxRememberedGitObjects {
@@ -89,21 +147,30 @@ func (r *immutableReads[T]) remember(key gitObjectKey, value T) {
 	if r.known == nil {
 		r.known = make(map[gitObjectKey]T)
 	}
-	r.known[key] = value
+	r.known[l.key] = l.entry.result.value
+}
+
+type commitTreeObservation struct {
+	tree    string
+	outcome commitProbeOutcome
 }
 
 type verifiedGitObjects struct {
-	repository       repository.ID
-	commit, rootTree string
-	trees            map[string]map[string]directoryEntry
+	commit *immutableReadLease[commitTreeObservation]
+	trees  []*immutableReadLease[map[string]directoryEntry]
 }
 
-func (g *GitHub) rememberGitObjects(objects verifiedGitObjects) {
-	if fullSHA1(objects.rootTree) {
-		g.immutable.commits.remember(gitObjectKey{objects.repository, objects.commit}, objects.rootTree)
+func (o *verifiedGitObjects) release() {
+	o.commit.release()
+	for _, tree := range o.trees {
+		tree.release()
 	}
-	for sha, entries := range objects.trees {
-		g.immutable.trees.remember(gitObjectKey{objects.repository, sha}, entries)
+}
+
+func (o *verifiedGitObjects) remember() {
+	o.commit.remember()
+	for _, tree := range o.trees {
+		tree.remember()
 	}
 }
 
@@ -119,56 +186,46 @@ func (g *GitHub) admitMetadataReads(ctx context.Context, ref actions.Reference, 
 	return admitBatch(ctx, session, request, count)
 }
 
-func (g *GitHub) readCommitTree(ctx context.Context, ref actions.Reference, id repository.ID, commit string, followingReads uint64) (string, commitProbeOutcome, *availability.Unavailability, error) {
-	var outcome commitProbeOutcome
-	var missing *availability.Unavailability
-	var err error
-	tree, verified, waitErr := g.immutable.commits.read(ctx, gitObjectKey{id, commit}, func(transferReady chan<- struct{}) (string, bool) {
+func (g *GitHub) readCommitTree(ctx context.Context, ref actions.Reference, id repository.ID, commit string, followingReads uint64, objects *verifiedGitObjects) (string, commitProbeOutcome, *availability.Unavailability, error) {
+	result, lease := g.immutable.commits.read(ctx, gitObjectKey{id, commit}, func(ctx context.Context, transferReady chan<- struct{}) immutableReadResult[commitTreeObservation] {
 		if followingReads != 0 {
-			missing, err = g.admitMetadataReads(ctx, ref, followingReads+1)
+			missing, err := g.admitMetadataReads(ctx, ref, followingReads+1)
 			if missing != nil || err != nil {
-				return "", false
+				return immutableReadResult[commitTreeObservation]{missing: missing, err: err}
 			}
 		}
-		var tree string
-		tree, outcome, missing, err = g.verifiedCommitTree(ctx, ref, commit, transferReady)
-		return tree, outcome == commitVerified && fullSHA1(tree)
+		tree, outcome, missing, err := g.verifiedCommitTree(ctx, ref, commit, transferReady)
+		return immutableReadResult[commitTreeObservation]{
+			value: commitTreeObservation{tree: tree, outcome: outcome}, verified: outcome == commitVerified && fullSHA1(tree), missing: missing, err: err,
+		}
 	})
-	if waitErr != nil {
-		return "", commitUnverified, nil, waitErr
-	}
-	if !verified {
-		return tree, outcome, missing, err
-	}
-	if followingReads != 0 {
+	objects.commit = lease
+	if result.verified && followingReads != 0 {
 		// A remembered commit costs no request. Its remaining reads still need quota.
 		if missing, err := g.admitMetadataReads(ctx, ref, followingReads); missing != nil || err != nil {
 			return "", commitUnverified, missing, err
 		}
 	}
-	return tree, commitVerified, nil, nil
+	return result.value.tree, result.value.outcome, result.missing, result.err
 }
 
-func (g *GitHub) readDirectory(ctx context.Context, ref actions.Reference, id repository.ID, treeSHA string, remainingReads uint64) (map[string]directoryEntry, *availability.Unavailability, error) {
-	var missing *availability.Unavailability
-	var err error
-	entries, _, waitErr := g.immutable.trees.read(ctx, gitObjectKey{id, treeSHA}, func(transferReady chan<- struct{}) (map[string]directoryEntry, bool) {
+func (g *GitHub) readDirectory(ctx context.Context, ref actions.Reference, id repository.ID, treeSHA string, remainingReads uint64, objects *verifiedGitObjects) (map[string]directoryEntry, *availability.Unavailability, error) {
+	result, lease := g.immutable.trees.read(ctx, gitObjectKey{id, treeSHA}, func(ctx context.Context, transferReady chan<- struct{}) immutableReadResult[map[string]directoryEntry] {
 		// Include the remaining directory walk and final identity check before
 		// spending quota. The caller has already traversed any remembered prefix.
-		missing, err = g.admitMetadataReads(ctx, ref, remainingReads)
+		missing, err := g.admitMetadataReads(ctx, ref, remainingReads)
 		if missing != nil || err != nil {
-			return nil, false
+			return immutableReadResult[map[string]directoryEntry]{missing: missing, err: err}
 		}
-		var data []byte
-		data, missing, err = g.getWithTransferReady(ctx, repositoryURL(ref)+"/git/trees/"+treeSHA, false, transferReady)
+		data, missing, err := g.getWithTransferReady(ctx, repositoryURL(ref)+"/git/trees/"+treeSHA, false, transferReady)
 		if missing != nil || err != nil {
-			return nil, false
+			return immutableReadResult[map[string]directoryEntry]{missing: missing, err: err}
 		}
 		entries := verifiedDirectoryEntries(data, treeSHA)
-		return entries, entries != nil
+		return immutableReadResult[map[string]directoryEntry]{value: entries, verified: entries != nil}
 	})
-	if waitErr != nil {
-		return nil, nil, waitErr
+	if lease != nil {
+		objects.trees = append(objects.trees, lease)
 	}
-	return entries, missing, err
+	return result.value, result.missing, result.err
 }
