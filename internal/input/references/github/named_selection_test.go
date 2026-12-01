@@ -6,16 +6,104 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
+	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 )
+
+func TestRESTNamedSelectionUsesCacheAndRecoveredRawWithNoQuota(t *testing.T) {
+	t.Parallel()
+	const repo = "example/action"
+	reset := time.Now().Add(time.Hour).Unix()
+	id := knownRepositoryID(t, 42)
+	ctx, tracker := accounting.TrackRequests(t.Context())
+	recovered := false
+	apiRepositories := 0
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "github.com/" + repo + ".git/info/refs":
+			return respond(r, http.StatusServiceUnavailable, "", ""), nil
+		case "api.github.com/rate_limit":
+			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"resources":{"core":{"remaining":5,"reset":%d}}}`, reset)), nil
+		case "api.github.com/repos/" + repo:
+			apiRepositories++
+			response := respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`)
+			if apiRepositories == 2 {
+				response.Header.Set("X-RateLimit-Remaining", "0")
+				response.Header.Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
+			}
+			return response, nil
+		case "api.github.com/repos/" + repo + "/git/commits/" + sha:
+			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q}`, sha)), nil
+		case "api.github.com/repos/" + repo + "/contents/build/action.yml":
+			if r.URL.Query().Get("ref") == sha {
+				return respond(r, http.StatusOK, "", actionSource), nil
+			}
+		case "raw.githubusercontent.com/" + repo + "/" + sha + "/cached/action.yml":
+			return respond(r, http.StatusOK, rawText, actionSource), nil
+		case "raw.githubusercontent.com/" + repo + "/" + sha + "/test/action.yml":
+			if recovered {
+				return respond(r, http.StatusOK, rawText, actionSource), nil
+			}
+		}
+		t.Errorf("unexpected request %s", r.URL)
+		return nil, errors.New("unexpected request")
+	}}
+	resolutions := 0
+	client, err := New(Options{Transport: hosts, CacheDir: t.TempDir(), Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
+		return resolveFunc(func(_ context.Context, req references.Request) (references.ResolutionRecord, error) {
+			resolutions++
+			if req.ExpectedRepositoryID != id || req.Ref != "v1" || req.Kind != "action" {
+				t.Errorf("REST resolver request = %+v", req)
+			}
+			return references.ResolutionRecord{Version: 1, Repository: req.Repository, Commit: sha, SelectedObject: tagObject, SelectedRef: "refs/tags/v1", ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
+		})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(spec string) actions.Manifest {
+		t.Helper()
+		file, err := client.Lookup(ctx, ref(t, spec))
+		if err != nil || !file.Available() || file.Content() != actionSource || file.Identity().Commit() != sha {
+			t.Fatalf("%s = %+v, %v", spec, file, err)
+		}
+		return file
+	}
+	lookup(repo + "/cached@" + sha)
+	first := lookup(repo + "/build@v1").Selection()
+	if first.Identity().RepositoryID() != id || first.Object() != tagObject || first.Route().Reference() != "refs/tags/v1" {
+		t.Fatalf("REST selection = %+v", first)
+	}
+	quotas := tracker.Statistics().Quotas
+	if len(quotas) != 1 || quotas[0].Remaining == nil || *quotas[0].Remaining != 0 {
+		t.Fatalf("REST quota = %+v, want zero core remaining", quotas)
+	}
+	recovered = true
+	before := len(hosts.recorded())
+	for _, directory := range []string{"cached", "test"} {
+		selection := lookup(repo + "/" + directory + "@v1").Selection()
+		if selection.Identity().RepositoryID() != id || selection.Identity().Directory() != directory ||
+			selection.Object() != first.Object() || selection.Route() != first.Route() || selection.ObservedAt() != first.ObservedAt() {
+			t.Errorf("%s selection = %+v, first = %+v", directory, selection, first)
+		}
+		if directory == "cached" && len(hosts.recorded()) != before {
+			t.Errorf("cached manifest caused requests: %v", hosts.recorded()[before:])
+		}
+	}
+	if resolutions != 1 || len(hosts.recorded()) != before+1 {
+		t.Errorf("resolver calls = %d, requests after recovery = %v", resolutions, hosts.recorded()[before:])
+	}
+}
 
 func TestNamedSelectionSurvivesListingEvictionAndMovedTag(t *testing.T) {
 	t.Parallel()

@@ -206,6 +206,7 @@ func (s *analysisSession) analyzeDocument(path, sourcePath string, captured capt
 		input, inputErr := composites.CheckInput(composed, path, sourcePath, content, document, references)
 		input.Directory = root
 		input.Revision, input.Coordinates = captured.Revision(), captured.Coordinates()
+		input.ResolvedDependencies = admittedDependencySelections(input.Dependencies, references, s.remoteActions[cfg.MetadataMirrorAccess()].Resolved(), workflows.Resolved())
 		analysisErr = errors.Join(analysisErr, inputErr)
 		external, err := runDocumentAnalyzers(s.ctx, registrations, input, composed.Sources, usedRules)
 		all = append(all, external...)

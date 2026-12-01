@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,11 +20,116 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/rules/security"
 	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
 	"actionlint.kjanat.dev/v2/internal/input/references"
+	"actionlint.kjanat.dev/v2/internal/input/references/github"
 	"actionlint.kjanat.dev/v2/internal/model/checkinputs"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/facts"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
+
+type pinMetadataTransport func(*http.Request) (*http.Response, error)
+
+func (f pinMetadataTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+type movingPinResolver struct {
+	calls                 atomic.Int32
+	checked, moved, stamp string
+}
+
+func (r *movingPinResolver) Resolve(_ context.Context, req references.Request) (references.ResolutionRecord, error) {
+	r.calls.Add(1)
+	commit := r.moved
+	if req.ExpectedRepositoryID == knownRepositoryID(42) {
+		commit = r.checked
+	}
+	return references.ResolutionRecord{Version: 1, Repository: req.Repository, Commit: commit, SelectedObject: commit, SelectedRef: "refs/tags/v1", ObservedAt: r.stamp, FetchLog: json.RawMessage(`{}`)}, nil
+}
+
+func TestCommitPinUsesTheRevisionCheckedForInputs(t *testing.T) {
+	t.Parallel()
+	const repo = "example/action"
+	for _, tc := range []struct {
+		name, path, uses, jobs, manifest, inputRule string
+		rejected                                    bool
+	}{
+		{
+			name: "action", path: "action.yml", uses: repo + "@v1", inputRule: "unknown-input",
+			jobs:     "  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: %s\n        with: {extra: value}\n",
+			manifest: "name: test\ndescription: test\ninputs:\n  token: {description: token}\nruns: {using: composite, steps: []}\n",
+		},
+		{
+			name: "workflow", path: ".github/workflows/build.yml", uses: repo + "/.github/workflows/build.yml@v1", inputRule: "workflow-call",
+			jobs:     "  test:\n    uses: %s\n    with: {extra: value}\n",
+			manifest: "on: {workflow_call: {inputs: {token: {type: string}}}}\njobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}}\n",
+		},
+		{
+			name: "rejected action allows standalone resolution", path: "action.yml", uses: repo + "@v1", inputRule: "unknown-input",
+			jobs:     "  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: %s\n        with: {extra: value}\n",
+			manifest: "name: &label rejected\ndescription: rejected\ninputs: {token: {description: token}}\nruns: {using: node24, main: index.js}\n",
+			rejected: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resolver := &movingPinResolver{checked: strings.Repeat("a", 40), moved: strings.Repeat("b", 40), stamp: "2026-11-12T00:00:00Z"}
+			provider, err := github.New(github.Options{Mirrors: references.NoMirrors, Transport: pinMetadataTransport(func(req *http.Request) (*http.Response, error) {
+				status, body := http.StatusOK, ""
+				const api = "api.github.com/repos/" + repo
+				switch req.URL.Host + req.URL.RequestURI() {
+				case "github.com/" + repo + ".git/info/refs?service=git-upload-pack":
+					status = http.StatusServiceUnavailable
+				case "api.github.com/rate_limit":
+					body = fmt.Sprintf(`{"resources":{"core":{"remaining":10,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())
+				case api:
+					body = `{"id":42,"full_name":"example/action"}`
+				case api + "/git/commits/" + resolver.checked:
+					body = fmt.Sprintf(`{"sha":%q}`, resolver.checked)
+				case api + "/contents/" + tc.path + "?ref=" + resolver.checked:
+					body = tc.manifest
+				default:
+					t.Errorf("unexpected request %s", req.URL)
+					return nil, errors.New("unexpected request")
+				}
+				return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			content := "on: push\npermissions: {}\njobs:\n" + fmt.Sprintf(tc.jobs, tc.uses)
+			result, err := checking.Check(t.Context(), checking.Options{WorkingDir: t.TempDir(), SkipProjectConfig: true, RemoteActions: provider, Resolver: resolver, SuggestCommitPins: true}, checkrequest.Request{Kind: checkrequest.Stdin, Name: "workflow.yml", Reader: strings.NewReader(content)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var inputFinding, pinFinding, rejectionFinding bool
+			wantCommit, wantObservation, wantCalls := resolver.checked, "repository ID 42, observed "+resolver.stamp, int32(1)
+			if tc.rejected {
+				wantCommit, wantObservation, wantCalls = resolver.moved, "(observed "+resolver.stamp, 2
+			}
+			wantEdit := strconv.Quote(strings.TrimSuffix(tc.uses, "@v1") + "@" + wantCommit)
+			for _, diagnostic := range result.Diagnostics {
+				if strings.Contains(diagnostic.Message, "has invalid metadata") && strings.Contains(diagnostic.Message, "anchor") {
+					rejectionFinding = true
+				}
+				if diagnostic.Rule == tc.inputRule && strings.Contains(diagnostic.Message, `input "extra" is not defined`) {
+					inputFinding = true
+				}
+				if diagnostic.Rule != "remote-resolution" {
+					continue
+				}
+				pinFinding = true
+				if diagnostic.Code != "pin-available" || !strings.Contains(diagnostic.Message, wantObservation) ||
+					len(diagnostic.Fixes) != 1 || len(diagnostic.Fixes[0].Edits) != 1 || diagnostic.Fixes[0].Edits[0].Replacement != wantEdit {
+					t.Errorf("pin diagnostic = %+v, want edit %s", diagnostic, wantEdit)
+				}
+			}
+			if !pinFinding || inputFinding == tc.rejected || rejectionFinding != tc.rejected || resolver.calls.Load() != wantCalls {
+				t.Errorf("resolver calls = %d, diagnostics = %+v", resolver.calls.Load(), result.Diagnostics)
+			}
+		})
+	}
+}
 
 type fakeResolver struct {
 	requests []references.Request

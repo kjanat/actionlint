@@ -60,5 +60,7 @@ func (g *GitHub) LookupWorkflow(ctx context.Context, spec string) (reusableworkf
 		}
 		return reusableworkflows.UnavailableRemoteFile(file.missing), nil
 	}
-	return reusableworkflows.NewRemoteFile(spec, file.Identity().Commit(), []byte(file.Content()))
+	return reusableworkflows.NewObservedRemoteFile(spec, reusableworkflows.RemoteRevision{
+		Commit: file.Identity().Commit(), RepositoryID: file.Identity().RepositoryID(), ObservedAt: file.observedAt,
+	}, []byte(file.Content()))
 }

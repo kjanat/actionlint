@@ -150,7 +150,7 @@ func Check(ctx context.Context, options Options, input checkrequest.Request) (re
 		options.Analyzers = append(slices.Clone(options.Analyzers), results.AnalyzerRegistration{
 			Analyzer: security.NewResolvedReferenceCheck(),
 			Prepare: func(ctx context.Context, input checkinputs.AnalyzerInput) (checkinputs.AnalyzerInput, error) {
-				resolved, err := resolutions.ResolveDependencies(ctx, input.Dependencies)
+				resolved, err := resolutions.ResolveDependencies(ctx, input.Dependencies, input.ResolvedDependencies...)
 				input.ResolvedDependencies = resolved
 				return input, err
 			},

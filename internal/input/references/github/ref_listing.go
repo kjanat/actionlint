@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -258,11 +259,17 @@ const (
 
 type refListings struct {
 	mu                sync.Mutex
-	entries           map[string]*refListingEntry
+	cached            map[string]*refListingEntry
+	flights           map[refListingFlight]*refListingEntry
 	private           map[string]bool
 	completed         []string
 	completedBytes    int
 	maxCompletedBytes int
+}
+
+type refListingFlight struct {
+	repository string
+	purpose    refListingPurpose
 }
 
 type refListingEntry struct {
@@ -279,18 +286,24 @@ type refListingEntry struct {
 
 func newRefListings() *refListings {
 	return &refListings{
-		entries: make(map[string]*refListingEntry), private: make(map[string]bool),
+		cached: make(map[string]*refListingEntry), private: make(map[string]bool),
+		flights:           make(map[refListingFlight]*refListingEntry),
 		maxCompletedBytes: maxCachedDecodedListingBytes,
 	}
 }
 
 func (l *refListings) get(ctx context.Context, g *GitHub, name string, purpose refListingPurpose) (*refListing, *availability.Unavailability, error) {
-	entry, err := l.wait(ctx, g, name, purpose)
+	entry, err := l.wait(ctx, g, name, purpose, true)
 	if err != nil {
 		return nil, nil, err
 	}
+	return l.listingResult(ctx, g, name, purpose, entry)
+}
+
+func (l *refListings) listingResult(ctx context.Context, g *GitHub, name string, purpose refListingPurpose, entry *refListingEntry) (*refListing, *availability.Unavailability, error) {
 	if purpose == requiredRefListing && entry.purpose == optionalRefListing && entry.listing == nil {
-		entry, err = l.wait(ctx, g, name, purpose)
+		var err error
+		entry, err = l.wait(ctx, g, name, purpose, false)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -298,23 +311,37 @@ func (l *refListings) get(ctx context.Context, g *GitHub, name string, purpose r
 	return entry.listing, entry.missing, entry.err
 }
 
-func (l *refListings) wait(ctx context.Context, g *GitHub, name string, purpose refListingPurpose) (*refListingEntry, error) {
+func (l *refListings) wait(ctx context.Context, g *GitHub, name string, purpose refListingPurpose, joinOptional bool) (*refListingEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	key := strings.ToLower(name)
 	l.mu.Lock()
-	entry, exists := l.entries[key]
-	if !exists {
+	if entry := l.cached[key]; entry != nil {
+		l.mu.Unlock()
+		return entry, ctx.Err()
+	}
+	flight := refListingFlight{repository: key, purpose: purpose}
+	entry := l.flights[flight]
+	if entry == nil && (joinOptional || purpose == optionalRefListing) {
+		other := refListingFlight{repository: key, purpose: requiredRefListing}
+		if purpose == requiredRefListing {
+			other.purpose = optionalRefListing
+		}
+		if joined := l.flights[other]; joined != nil {
+			flight, entry = other, joined
+		}
+	}
+	if entry == nil {
 		// Keep request attribution from the starter. Consumers control cancellation.
 		shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		entry = &refListingEntry{purpose: purpose, ready: make(chan struct{}), transferReady: make(chan struct{}), cancel: cancel}
-		l.entries[key] = entry
-		go l.load(shared, g, key, name, entry)
+		l.flights[flight] = entry
+		go l.load(shared, g, flight, name, entry)
 	}
 	entry.consumers++
 	l.mu.Unlock()
-	defer l.release(key, entry)
+	defer l.release(flight, entry)
 
 	if err := waitForTransferResult(ctx, entry.transferReady, entry.ready); err != nil {
 		return nil, err
@@ -322,7 +349,7 @@ func (l *refListings) wait(ctx context.Context, g *GitHub, name string, purpose 
 	return entry, nil
 }
 
-func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, entry *refListingEntry) {
+func (l *refListings) load(ctx context.Context, g *GitHub, flight refListingFlight, name string, entry *refListingEntry) {
 	defer entry.cancel()
 	listing, missing, err := g.readRefListing(ctx, name, entry.transferReady)
 	l.mu.Lock()
@@ -336,11 +363,10 @@ func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, ent
 	entry.listing, entry.missing, entry.err = listing, missing, err
 	entry.complete = true
 	entry.cancel = nil
-	if l.entries[key] == entry {
-		if discard {
-			delete(l.entries, key)
-		} else {
-			l.rememberCompleted(key, entry)
+	if l.flights[flight] == entry {
+		delete(l.flights, flight)
+		if !discard {
+			l.rememberCompleted(flight.repository, entry)
 		}
 	}
 	close(entry.ready)
@@ -351,19 +377,27 @@ func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, ent
 func (l *refListings) rememberCompleted(key string, entry *refListingEntry) {
 	size := entry.decodedSize()
 	if size > l.maxCompletedBytes {
-		delete(l.entries, key)
 		return
+	}
+	if previous := l.cached[key]; previous != nil {
+		if previous.listing != nil || entry.listing == nil {
+			return
+		}
+		// Usable data may replace a negative result from the other flight.
+		index := slices.Index(l.completed, key)
+		l.completed = slices.Delete(l.completed, index, index+1)
 	}
 	for len(l.completed) >= maxCachedRefListings || l.completedBytes+size > l.maxCompletedBytes {
 		oldest := l.completed[0]
 		l.completed[0] = ""
 		l.completed = l.completed[1:]
-		l.completedBytes -= l.entries[oldest].decodedSize()
+		l.completedBytes -= l.cached[oldest].decodedSize()
 		// Current waiters keep their entry. Only completed keys join this queue.
-		delete(l.entries, oldest)
+		delete(l.cached, oldest)
 	}
 	l.completed = append(l.completed, key)
 	l.completedBytes += size
+	l.cached[key] = entry
 }
 
 func (e *refListingEntry) decodedSize() int {
@@ -379,12 +413,12 @@ func (e *refListingEntry) decodedSize() int {
 	return listing.advertisementBytes + listingOverhead + mapEntryOverhead*mapCapacity
 }
 
-func (l *refListings) release(key string, entry *refListingEntry) {
+func (l *refListings) release(flight refListingFlight, entry *refListingEntry) {
 	l.mu.Lock()
 	entry.consumers--
 	last := entry.consumers == 0 && !entry.complete
 	if last {
-		delete(l.entries, key)
+		delete(l.flights, flight)
 		entry.cancel()
 	}
 	l.mu.Unlock()

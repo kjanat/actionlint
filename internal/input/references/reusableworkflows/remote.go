@@ -6,12 +6,14 @@ import (
 	"errors"
 	"path"
 	"strings"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/input/references/remotecontent"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/calls"
+	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
 // Provider returns unavailable data for missing or inaccessible files and an
@@ -21,8 +23,15 @@ type Provider interface {
 }
 
 type RemoteFile struct {
-	spec, commit, content string
-	missing               availability.Unavailability
+	spec, content string
+	revision      RemoteRevision
+	missing       availability.Unavailability
+}
+
+// RemoteRevision identifies the commit used for a reusable workflow contract.
+type RemoteRevision struct {
+	Commit, ObservedAt string
+	RepositoryID       repository.ID
 }
 
 func IsRemoteReference(spec string) bool {
@@ -37,27 +46,33 @@ func IsRemoteReference(spec string) bool {
 }
 
 func NewRemoteFile(spec, commit string, content []byte) (RemoteFile, error) {
-	if !IsRemoteReference(spec) || (len(commit) != 40 && len(commit) != 64) {
+	return NewObservedRemoteFile(spec, RemoteRevision{Commit: commit}, content)
+}
+
+// NewObservedRemoteFile keeps the provider's repository and time observations.
+func NewObservedRemoteFile(spec string, revision RemoteRevision, content []byte) (RemoteFile, error) {
+	if !IsRemoteReference(spec) || (len(revision.Commit) != 40 && len(revision.Commit) != 64) {
 		return RemoteFile{}, errors.New("invalid remote workflow reference or commit")
 	}
-	if _, err := hex.DecodeString(commit); err != nil {
+	if _, err := hex.DecodeString(revision.Commit); err != nil {
 		return RemoteFile{}, errors.New("invalid remote workflow commit")
 	}
 	ref, err := actions.ParseReference("github.com", spec)
 	if err != nil {
 		return RemoteFile{}, err
 	}
-	if requested, err := hex.DecodeString(ref.Ref()); err == nil && (len(requested) == 20 || len(requested) == 32) && !strings.EqualFold(ref.Ref(), commit) {
+	if requested, err := hex.DecodeString(ref.Ref()); err == nil && (len(requested) == 20 || len(requested) == 32) && !strings.EqualFold(ref.Ref(), revision.Commit) {
 		return RemoteFile{}, errors.New("remote workflow commit differs from the requested object")
 	}
-	return RemoteFile{spec: spec, commit: strings.ToLower(commit), content: string(content)}, nil
+	revision.Commit = strings.ToLower(revision.Commit)
+	return RemoteFile{spec: spec, revision: revision, content: string(content)}, nil
 }
 
 func UnavailableRemoteFile(reason availability.Unavailability) RemoteFile {
 	return RemoteFile{missing: reason}
 }
-func (f RemoteFile) Available() bool             { return f.commit != "" }
-func (f RemoteFile) Commit() string              { return f.commit }
+func (f RemoteFile) Available() bool             { return f.Commit() != "" }
+func (f RemoteFile) Commit() string              { return f.revision.Commit }
 func (f RemoteFile) Content() string             { return f.content }
 func (f RemoteFile) Reason() availability.Reason { return f.missing.Reason() }
 
@@ -128,7 +143,7 @@ func (r *Remote) fetch(ctx context.Context, spec string) (reusableWorkflowMetada
 		return reusableWorkflowMetadataResult{}, err
 	}
 	parsed, unchanged := r.store.Parse(remotecontent.Content{
-		Location: remotecontent.Location{Host: ref.Host(), Repository: ref.Repository(), Commit: file.commit, Path: ref.Directory()},
+		Location: remotecontent.Location{Host: ref.Host(), Repository: ref.Repository(), Commit: file.Commit(), Path: ref.Directory()},
 		Bytes:    file.content,
 	})
 	if !unchanged {
@@ -137,5 +152,12 @@ func (r *Remote) fetch(ctx context.Context, spec string) (reusableWorkflowMetada
 	if err := ctx.Err(); err != nil {
 		return reusableWorkflowMetadataResult{}, err
 	}
-	return parsed.resultFor(spec), nil
+	result := parsed.resultFor(spec)
+	if result.metadata != nil {
+		result.revision = file.revision
+		if result.revision.ObservedAt == "" {
+			result.revision.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		}
+	}
+	return result, nil
 }

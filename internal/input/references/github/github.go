@@ -205,9 +205,6 @@ func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, k
 }
 
 func (g *GitHub) fetchResolvedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, selection namedSelection) (repositoryFile, error) {
-	if selection.rest {
-		return g.lookupFileREST(ctx, ref, kind, filenames, restFallbackAfterListingError{})
-	}
 	record, exists, err := g.cached(ctx, ref, selection.repositoryID, selection.commit, filenames)
 	if err != nil && ctx.Err() != nil {
 		return repositoryFile{}, ctx.Err()
@@ -326,7 +323,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	selection, pinned := g.selections.lookup(ref, kind)
 	if !pinned {
 		commit := strings.ToLower(ref.Ref())
-		selection = namedSelection{commit: commit, object: commit, route: actions.ObjectRoute(), observedAt: time.Now().UTC().Format(time.RFC3339Nano), rest: true}
+		selection = namedSelection{commit: commit, object: commit, route: actions.ObjectRoute(), observedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 		if g.resolver != nil {
 			resolved, resolveErr := g.resolver().Resolve(ctx, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
 			if resolveErr != nil {

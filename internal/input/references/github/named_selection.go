@@ -20,7 +20,6 @@ type namedSelection struct {
 	repositoryID               repository.ID
 	commit, object, observedAt string
 	route                      actions.Route
-	rest                       bool
 }
 
 type namedSelections struct {

@@ -1191,6 +1191,118 @@ func TestNamedLookupRetriesJoinedOptionalListingFailure(t *testing.T) {
 	}
 }
 
+func TestRequiredListingRetryBypassesCompetingOptionalFlight(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusNotFound, http.StatusOK} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			testRequiredListingRetry(t, status)
+		})
+	}
+}
+
+func testRequiredListingRetry(t *testing.T, competingStatus int) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		const repo = "example/action"
+		optional, optionalTracker := accounting.TrackRequests(t.Context())
+		required, requiredTracker := accounting.TrackRequests(t.Context())
+		firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
+		secondStarted, releaseSecond := make(chan struct{}), make(chan struct{})
+		requiredStarted, releaseRequired := make(chan struct{}), make(chan struct{})
+		optionalRequests := 0
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			switch accounting.RequestTrackerFromContext(r.Context()) {
+			case optionalTracker:
+				optionalRequests++
+				if optionalRequests == 1 {
+					close(firstStarted)
+					<-releaseFirst
+					return respond(r, http.StatusNotFound, "", ""), nil
+				}
+				close(secondStarted)
+				<-releaseSecond
+				if competingStatus == http.StatusNotFound {
+					return respond(r, http.StatusNotFound, "", ""), nil
+				}
+				return respond(r, http.StatusOK, gitwire.ContentType, listing(branchTip, gitwire.Ref{Name: "refs/tags/v1", Object: branchTip})), nil
+			case requiredTracker:
+				close(requiredStarted)
+				<-releaseRequired
+				return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
+			default:
+				return nil, errors.New("unexpected request tracker")
+			}
+		}}
+		client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+		l := client.listings
+		firstDone := make(chan struct{})
+		go func() {
+			defer close(firstDone)
+			got, missing, err := l.get(optional, client, repo, optionalRefListing)
+			if got != nil || missing == nil || missing.Reason() != availability.InaccessibleReason || err != nil {
+				t.Errorf("first optional response = %v, %v, %v", got, missing, err)
+			}
+		}()
+		<-firstStarted
+		joined := make(chan *refListingEntry, 1)
+		go func() {
+			entry, err := l.wait(required, client, repo, requiredRefListing, true)
+			if err != nil {
+				t.Errorf("joining first optional transfer: %v", err)
+			}
+			joined <- entry
+		}()
+		synctest.Wait()
+		close(releaseFirst)
+		<-firstDone
+		failed := <-joined
+		if failed == nil || failed.purpose != optionalRefListing || failed.listing != nil {
+			t.Fatalf("required caller received %v, want the first optional failure", failed)
+		}
+
+		secondDone := make(chan struct{})
+		go func() {
+			defer close(secondDone)
+			got, missing, err := l.get(optional, client, repo, optionalRefListing)
+			if competingStatus == http.StatusNotFound {
+				if got != nil || missing == nil || missing.Reason() != availability.InaccessibleReason || err != nil {
+					t.Errorf("competing optional response = %v, %v, %v", got, missing, err)
+				}
+			} else if got == nil || got.refs["refs/tags/v1"] != branchTip || missing != nil || err != nil {
+				t.Errorf("competing optional response = %v, %v, %v", got, missing, err)
+			}
+		}()
+		<-secondStarted
+		requiredDone := make(chan struct{}, 2)
+		for range 2 {
+			go func() {
+				defer func() { requiredDone <- struct{}{} }()
+				got, missing, err := l.listingResult(required, client, repo, requiredRefListing, failed)
+				if got == nil || got.refs["refs/tags/v1"] != tagObject || missing != nil || err != nil {
+					t.Errorf("required retry = %v, %v, %v", got, missing, err)
+				}
+			}()
+		}
+		synctest.Wait()
+		select {
+		case <-requiredStarted:
+		default:
+			close(releaseSecond)
+			t.Fatal("recovery joined the competing optional flight")
+		}
+		close(releaseRequired)
+		<-requiredDone
+		<-requiredDone
+		close(releaseSecond)
+		<-secondDone
+		got, missing, err := l.get(required, client, repo, requiredRefListing)
+		if got == nil || got.refs["refs/tags/v1"] != tagObject || missing != nil || err != nil || len(hosts.recorded()) != 3 {
+			t.Errorf("cached required result = %v, %v, %v, requests = %v", got, missing, err, hosts.recorded())
+		}
+	})
+}
+
 func TestRefListingCacheBoundsCompletedListings(t *testing.T) {
 	t.Parallel()
 	body := actionListing()

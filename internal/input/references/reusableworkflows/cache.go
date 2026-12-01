@@ -30,6 +30,7 @@ type MetadataCache struct {
 
 type reusableWorkflowMetadataResult struct {
 	metadata *calls.Metadata
+	revision RemoteRevision
 	failure  metadataError
 	captured capture.CapturedDocument
 }
