@@ -70,11 +70,11 @@ func (r *PreparedActions) lookup(spec string) preparedAction {
 }
 
 func (r *PreparedActions) FindMetadata(spec string) (*actionmeta.Metadata, bool, error) {
-	metadata, cached, _, err := r.FindMetadataDocument(spec)
-	return metadata, cached, err
+	result, cached, _, err := r.FindMetadataDocument(spec)
+	return result.Metadata(), cached, err
 }
 
-func (r *PreparedActions) FindMetadataDocument(spec string) (*actionmeta.Metadata, bool, SourceDocument, error) {
+func (r *PreparedActions) FindMetadataDocument(spec string) (MetadataResult, bool, SourceDocument, error) {
 	prepared := r.lookup(spec)
-	return prepared.result.Metadata(), prepared.cached, prepared.document, prepared.diagnosticError
+	return prepared.result, prepared.cached, prepared.document, prepared.diagnosticError
 }

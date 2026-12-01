@@ -212,6 +212,12 @@
           "const": "collection-comparison"
         },
         {
+          "description": "Report when the manifest supplies a Docker command field also supplied by the caller",
+          "markdownDescription": "Report when the manifest supplies a Docker command field also supplied by the caller",
+          "type": "string",
+          "const": "container-action-override-precedence"
+        },
+        {
           "description": "Report Docker container requirements for selected runners",
           "markdownDescription": "Report Docker container requirements for selected runners",
           "type": "string",
@@ -398,6 +404,12 @@
           "markdownDescription": "Report redundant join calls on string literals",
           "type": "string",
           "const": "join-literal"
+        },
+        {
+          "description": "Report pre-hooks the runner skips for workspace actions",
+          "markdownDescription": "Report pre-hooks the runner skips for workspace actions",
+          "type": "string",
+          "const": "local-action-pre-hook"
         },
         {
           "description": "Validate matrix definitions, combinations, and filters",
@@ -625,6 +637,7 @@
         "case-insensitive-conditions",
         "coercion",
         "collection-comparison",
+        "container-action-override-precedence",
         "container-runner",
         "context-availability",
         "credentials",
@@ -656,6 +669,7 @@
         "job-needs",
         "job-timeout",
         "join-literal",
+        "local-action-pre-hook",
         "matrix",
         "missing-action-metadata",
         "missing-file",
@@ -1646,6 +1660,8 @@
                                 "unknown-input",
                                 "required-input",
                                 "deprecated-input",
+                                "container-action-override-precedence",
+                                "local-action-pre-hook",
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
@@ -1738,6 +1754,16 @@
                               "title": "cache-operation",
                               "description": "Report cache actions blocked by explicit cache access limits",
                               "markdownDescription": "Report cache actions blocked by explicit cache access limits",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
+                            "container-action-override-precedence": {
+                              "title": "container-action-override-precedence",
+                              "description": "Report when the manifest supplies a Docker command field also supplied by the caller",
+                              "markdownDescription": "Report when the manifest supplies a Docker command field also supplied by the caller",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -1969,6 +1995,16 @@
                               "title": "level",
                               "description": "Default diagnostic level for rules in this group.",
                               "markdownDescription": "Default diagnostic level for rules in this group."
+                            },
+                            "local-action-pre-hook": {
+                              "title": "local-action-pre-hook",
+                              "description": "Report pre-hooks the runner skips for workspace actions",
+                              "markdownDescription": "Report pre-hooks the runner skips for workspace actions",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             },
                             "matrix": {
                               "title": "matrix",
@@ -2539,6 +2575,8 @@
                                 "unknown-input",
                                 "required-input",
                                 "deprecated-input",
+                                "container-action-override-precedence",
+                                "local-action-pre-hook",
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
@@ -2780,6 +2818,8 @@
                                 "unknown-input",
                                 "required-input",
                                 "deprecated-input",
+                                "container-action-override-precedence",
+                                "local-action-pre-hook",
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
@@ -3727,6 +3767,8 @@
                                           "unknown-input",
                                           "required-input",
                                           "deprecated-input",
+                                          "container-action-override-precedence",
+                                          "local-action-pre-hook",
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
@@ -3819,6 +3861,16 @@
                                         "title": "cache-operation",
                                         "description": "Report cache actions blocked by explicit cache access limits",
                                         "markdownDescription": "Report cache actions blocked by explicit cache access limits",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
+                                      "container-action-override-precedence": {
+                                        "title": "container-action-override-precedence",
+                                        "description": "Report when the manifest supplies a Docker command field also supplied by the caller",
+                                        "markdownDescription": "Report when the manifest supplies a Docker command field also supplied by the caller",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
@@ -4050,6 +4102,16 @@
                                         "title": "level",
                                         "description": "Default diagnostic level for rules in this group.",
                                         "markdownDescription": "Default diagnostic level for rules in this group."
+                                      },
+                                      "local-action-pre-hook": {
+                                        "title": "local-action-pre-hook",
+                                        "description": "Report pre-hooks the runner skips for workspace actions",
+                                        "markdownDescription": "Report pre-hooks the runner skips for workspace actions",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       },
                                       "matrix": {
                                         "title": "matrix",
@@ -4620,6 +4682,8 @@
                                           "unknown-input",
                                           "required-input",
                                           "deprecated-input",
+                                          "container-action-override-precedence",
+                                          "local-action-pre-hook",
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
@@ -4861,6 +4925,8 @@
                                           "unknown-input",
                                           "required-input",
                                           "deprecated-input",
+                                          "container-action-override-precedence",
+                                          "local-action-pre-hook",
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",

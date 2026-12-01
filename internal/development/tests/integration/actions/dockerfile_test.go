@@ -44,8 +44,12 @@ jobs:
 permissions: {}
 `)
 			result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, []workspace.InputFile{{Path: ".github/workflows/test.yml", Content: content, Project: workspace.Identity(root)}})
-			if err != nil || len(result.Diagnostics) != 0 {
+			if err != nil || len(result.Diagnostics) != 1 {
 				t.Fatalf("error=%v diagnostics=%+v", err, result.Diagnostics)
+			}
+			diagnostic := result.Diagnostics[0]
+			if diagnostic.Rule != "unknown-input" || diagnostic.Start.Line != 11 || !strings.Contains(diagnostic.Message, `input "undocumented"`) {
+				t.Fatalf("unexpected diagnostic: %+v", diagnostic)
 			}
 			found := false
 			for _, input := range result.Inputs {

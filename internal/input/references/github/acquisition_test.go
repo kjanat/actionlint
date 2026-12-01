@@ -500,7 +500,7 @@ func TestEnvironmentFailuresFallBackToAPI(t *testing.T) {
 	}
 }
 
-func TestDefiniteAnswersNeverReachAPI(t *testing.T) {
+func TestDockerfileConfirmationRequiresBothRawManifestMisses(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, spec  string
@@ -513,14 +513,17 @@ func TestDefiniteAnswersNeverReachAPI(t *testing.T) {
 		{"git 302", "example/action@v1", http.StatusFound, 0, availability.FailedReason, 1, false},
 		{"git 410", "example/action@v1", http.StatusGone, 0, availability.FailedReason, 1, false},
 		{"absent ref", "example/action@v9", http.StatusOK, 0, availability.FailedReason, 1, true},
-		{"raw 404", "example/action@" + sha, http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 3, true},
+		{"raw 404", "example/action@" + sha, http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 4, true},
 		{"raw 404 and git 404", "example/action@" + sha, http.StatusNotFound, http.StatusNotFound, availability.InaccessibleReason, 3, false},
 		{"raw 302", "example/action@" + sha, 0, http.StatusFound, availability.FailedReason, 1, false},
-		{"named raw 404", "example/action@v1", http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 3, true},
+		{"named raw 404", "example/action@v1", http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 4, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+				if tc.git == http.StatusOK && tc.raw == http.StatusNotFound && r.URL.String() == "https://api.github.com/repos/example/action" {
+					return respond(r, 404, "", ""), nil
+				}
 				switch r.URL.Host {
 				case "github.com":
 					if tc.withListing {

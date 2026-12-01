@@ -906,6 +906,48 @@
 	},
 	{
 		"descriptor": {
+			"default_level": "info",
+			"name": "container-action-override-precedence",
+			"description": "Report when the manifest supplies a Docker command field also supplied by the caller",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "For the main container command the runner prefers a nonempty runs.entrypoint and any runs.args sequence, including an empty one. Manifest expressions can still read caller inputs.",
+			"help": "Use the inputs the manifest references to configure the container command.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#container-action-override-precedence"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "local-action-pre-hook",
+			"description": "Report pre-hooks the runner skips for workspace actions",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "The runner skips the pre-stage of actions invoked with ./, including composite actions with resolved repository pre-steps.",
+			"help": "Run the initialization explicitly or call the action by repository and ref.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#local-action-pre-hook"
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
 			"name": "action-runtime",
 			"description": "Validate action runtimes accepted by GitHub Actions runners",
 			"category": "correctness",

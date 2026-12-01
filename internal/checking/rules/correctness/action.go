@@ -105,6 +105,10 @@ func (rule *ruleAction) VisitStep(n workflows.BoundStep) error {
 		return err
 	}
 	inspection := rule.remote.Inspect(spec)
+	if inspection.DockerfileOnly() {
+		rule.Report(actioncheck.DockerfileOnlyInputs(e, spec)...)
+		return nil
+	}
 	if inspection.Availability().State() == actions.MetadataInvalid {
 		for _, problem := range inspection.Availability().Problems() {
 			code := problem.Code
@@ -125,7 +129,7 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 	if callreferences.FormOf(displaySpec) == callreferences.FormSelfRepository {
 		localSpec = displaySpec
 	}
-	meta, _, source, err := rule.cache.FindMetadataDocument(localSpec)
+	result, _, source, err := rule.cache.FindMetadataDocument(localSpec)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
@@ -147,6 +151,10 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 		}
 		return nil
 	}
+	if result.Status() == localactions.MetadataDockerfileOnly {
+		rule.Report(actioncheck.DockerfileOnlyInputs(action, displaySpec)...)
+	}
+	meta := result.Metadata()
 	if meta == nil {
 		return nil
 	}

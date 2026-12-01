@@ -154,14 +154,14 @@ func (c *ManifestCache) writeCache(key string, result MetadataResult, source met
 }
 
 func (c *ManifestCache) FindMetadata(spec string) (*actionmeta.Metadata, bool, error) {
-	metadata, cached, _, err := c.FindMetadataDocument(spec)
-	return metadata, cached, err
+	result, cached, _, err := c.FindMetadataDocument(spec)
+	return result.Metadata(), cached, err
 }
 
-func (c *ManifestCache) FindMetadataDocument(spec string) (*actionmeta.Metadata, bool, SourceDocument, error) {
+func (c *ManifestCache) FindMetadataDocument(spec string) (MetadataResult, bool, SourceDocument, error) {
 	result, cached := c.LookupMetadata(spec)
 	document, _ := c.SourceDocument(result)
-	return result.Metadata(), cached, document, c.reportMetadataError(result)
+	return result, cached, document, c.reportMetadataError(result)
 }
 
 func (c *ManifestCache) SourceDocument(result MetadataResult) (SourceDocument, bool) {

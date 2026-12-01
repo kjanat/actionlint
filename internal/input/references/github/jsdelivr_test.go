@@ -78,6 +78,9 @@ func TestRawNotFoundNeverReachesJSDelivr(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() == "https://api.github.com/repos/example/action" {
+					return respond(r, 404, "", ""), nil
+				}
 				switch r.URL.Host {
 				case "raw.githubusercontent.com":
 					return respond(r, http.StatusNotFound, rawText, "404: Not Found"), nil
@@ -97,7 +100,7 @@ func TestRawNotFoundNeverReachesJSDelivr(t *testing.T) {
 				}
 			}
 			manifest, err := client.Lookup(t.Context(), ref(t, tc.spec))
-			if err != nil || manifest.Available() || manifest.Reason() != availability.InaccessibleReason || hosts.count("raw.githubusercontent.com") != tc.raw || hosts.count("cdn.jsdelivr.net") != 0 || hosts.count("api.github.com") != 0 {
+			if err != nil || manifest.Available() || manifest.Reason() != availability.InaccessibleReason || hosts.count("raw.githubusercontent.com") != tc.raw || hosts.count("cdn.jsdelivr.net") != 0 || hosts.count("api.github.com") != 1 {
 				t.Fatalf("manifest=%v,%v requests=%v", manifest, err, hosts.recorded())
 			}
 		})

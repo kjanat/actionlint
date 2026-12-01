@@ -107,6 +107,10 @@ func (analysis *compositeAnalyzer) resolveRemoteAction(spec string) (*actionmeta
 	if err != nil {
 		return nil, "", invocation.Outcome{}, err
 	}
+	if result.DockerfileOnly() {
+		outcome, err := invocation.Opaque(invocation.ReasonDockerfileOnly, "")
+		return nil, "", outcome, err
+	}
 	manifest, available := result.Manifest()
 	if !available {
 		reason := invocation.ReasonNotFetched
@@ -157,9 +161,12 @@ func (analysis *compositeAnalyzer) resolveRemoteAction(spec string) (*actionmeta
 func (analysis *compositeAnalyzer) repositorySource(identity actions.Identity) func(string) (localactions.RepositoryDocument, error) {
 	return func(local string) (localactions.RepositoryDocument, error) {
 		spec := identity.Repository() + "/" + strings.TrimPrefix(local, "./") + "@" + identity.Commit()
-		_, address, _, err := analysis.resolveRemoteAction(spec)
+		_, address, outcome, err := analysis.resolveRemoteAction(spec)
 		if err != nil {
 			return localactions.RepositoryDocument{}, err
+		}
+		if outcome.Reason() == invocation.ReasonDockerfileOnly {
+			return localactions.RepositoryDocument{DockerfileOnly: true}, nil
 		}
 		if document, found := analysis.remoteDocuments[address]; found {
 			return localactions.RepositoryDocument{Parsed: document.document, Captured: document.Capture(), Valid: document.valid}, nil

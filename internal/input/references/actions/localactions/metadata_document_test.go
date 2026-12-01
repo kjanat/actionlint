@@ -40,7 +40,8 @@ func TestMetadataDocumentRetainsSameLookupProvenance(t *testing.T) {
 					lookup = view.FindMetadataDocument
 					spec = "./generated"
 				}
-				metadata, cached, document, err := lookup(spec)
+				result, cached, document, err := lookup(spec)
+				metadata := result.Metadata()
 				if cached || (err != nil) != broken || (metadata == nil) != broken {
 					t.Fatalf("first lookup: metadata=%+v cached=%v error=%v", metadata, cached, err)
 				}

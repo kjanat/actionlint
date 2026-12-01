@@ -27,3 +27,18 @@ func TestNewDefinitionCopiesMetadataAndNameSlices(t *testing.T) {
 		t.Fatal("definition retained writable manifest storage")
 	}
 }
+
+func TestDockerBuiltinInputsPreserveDeclarations(t *testing.T) {
+	definition := actionmeta.ParseDefinition([]byte("name: test\nruns: {using: docker, image: Dockerfile}\ninputs:\n  Args: {description: args, required: true}\n  EntryPoint: {description: command, deprecationMessage: use args}\n"))
+	args, declared := definition.Input("args")
+	if !declared || !args.Required || args.Name != "Args" {
+		t.Fatalf("args declaration=%+v", args)
+	}
+	entrypoint, declared := definition.Input("entrypoint")
+	if !declared || !entrypoint.Deprecated || entrypoint.DeprecationMessage != "use args" {
+		t.Fatalf("entrypoint declaration=%+v", entrypoint)
+	}
+	if names := definition.AvailableInputNames(); len(names) != 2 || names[0] != "Args" || names[1] != "EntryPoint" {
+		t.Fatal(names)
+	}
+}

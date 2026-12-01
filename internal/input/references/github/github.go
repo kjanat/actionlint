@@ -107,6 +107,9 @@ func (g *GitHub) Lookup(ctx context.Context, ref actions.Reference) (actions.Man
 	if !file.Available() {
 		return actions.UnavailableManifest(file.missing), nil
 	}
+	if file.filename == "Dockerfile" || file.filename == "dockerfile" {
+		return actions.DockerfileOnly(file.selection)
+	}
 	return actions.NewManifestFile(file.selection, file.filename, []byte(file.content))
 }
 
@@ -166,24 +169,7 @@ func (g *GitHub) lookupCommitFile(ctx context.Context, ref actions.Reference, ki
 			return file, nil
 		}
 	}
-	file, err := g.fetchSelectedFile(ctx, ref, kind, filenames, repository.ID{}, commit, commit, actions.ObjectRoute(), time.Now().UTC().Format(time.RFC3339Nano))
-	if err != nil || file.Available() || file.missing.Reason() != availability.InaccessibleReason || g.resolver == nil {
-		return file, err
-	}
-	return g.lookupTagObjectFile(ctx, ref, kind, filenames, commit, file)
-}
-
-// raw.githubusercontent.com serves files only at commit IDs, while GitHub runs
-// actions pinned to an annotated tag object ID.
-func (g *GitHub) lookupTagObjectFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, object string, inaccessible repositoryFile) (repositoryFile, error) {
-	listing, missing, err := g.listings.get(ctx, g, ref.Repository())
-	if err != nil || missing != nil {
-		return unavailable(missing, err)
-	}
-	if _, tag := listing.peeled[object]; !tag {
-		return inaccessible, nil
-	}
-	return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing)
+	return g.fetchSelectedFile(ctx, ref, kind, filenames, repository.ID{}, commit, commit, actions.ObjectRoute(), time.Now().UTC().Format(time.RFC3339Nano))
 }
 
 func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string) (repositoryFile, error) {
@@ -260,6 +246,22 @@ func selectedFile(ref actions.Reference, repository, kind string, id repository.
 
 func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, id repository.ID, commit, object string, route actions.Route, observed string) (repositoryFile, error) {
 	filename, content, missing, err := g.fetchRawFile(ctx, ref, commit, kind, filenames)
+	if err == nil && missing != nil && missing.Reason() == availability.InaccessibleReason {
+		// A pinned object may be an annotated tag. Try its peeled commit before
+		// asking for Dockerfile evidence or treating the object as a commit.
+		if fullSHA1(ref.Ref()) && strings.EqualFold(commit, ref.Ref()) && g.resolver != nil && ctx.Value(rawNotFoundKey{}) == nil {
+			listing, unavailableListing, err := g.listings.get(ctx, g, ref.Repository())
+			if err != nil || unavailableListing != nil {
+				return unavailable(unavailableListing, err)
+			}
+			if _, tag := listing.peeled[commit]; tag {
+				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing)
+			}
+		}
+		if kind == "action" && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
+			filename, id, missing, err = g.confirmDockerfileAfterRawManifestMisses(ctx, ref, commit, id)
+		}
+	}
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
@@ -327,12 +329,9 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 			return unavailable(missing, err)
 		}
 	}
-	objectBytes, missing, err := g.get(ctx, repositoryURL(ref)+"/git/commits/"+commit, false)
+	treeSHA, missing, err := g.verifiedCommitTree(ctx, ref, commit)
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
-	}
-	if !strings.EqualFold(commitObjectSHA(objectBytes), commit) {
-		return unavailableFile(availability.Failed()), nil
 	}
 	filename := filenames[0]
 	content, missing, err := g.get(ctx, manifestURL(ref, commit, filename), true)
@@ -342,6 +341,10 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	if missing != nil && missing.Reason() == availability.InaccessibleReason && len(filenames) > 1 {
 		filename = filenames[1]
 		content, missing, err = g.get(ctx, manifestURL(ref, commit, filename), true)
+	}
+	if err == nil && kind == "action" && missing != nil && missing.Reason() == availability.InaccessibleReason {
+		filename, missing, err = g.confirmDockerfileOnly(ctx, ref, treeSHA)
+		content = nil
 	}
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
@@ -378,14 +381,22 @@ func admitBatch(ctx context.Context, session *accounting.RequestTracker, request
 	return &reason, nil
 }
 
-func commitObjectSHA(content []byte) string {
+// A manifest lookup needs the commit identity. Dockerfile-only confirmation
+// also needs its root tree to verify file modes and manifest absence.
+func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, commit string) (string, *availability.Unavailability, error) {
+	content, missing, err := g.get(ctx, repositoryURL(ref)+"/git/commits/"+commit, false)
+	if err != nil || missing != nil {
+		return "", missing, err
+	}
 	var object struct {
-		SHA string `json:"sha"`
+		SHA  string
+		Tree struct{ SHA string }
 	}
-	if json.Unmarshal(content, &object) == nil {
-		return object.SHA
+	if json.Unmarshal(content, &object) != nil || !strings.EqualFold(object.SHA, commit) {
+		reason := availability.Failed()
+		return "", &reason, nil
 	}
-	return ""
+	return object.Tree.SHA, nil, nil
 }
 
 func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (repository.ID, string, *availability.Unavailability, error) {
@@ -534,6 +545,9 @@ func (g *GitHub) cached(ctx context.Context, ref actions.Reference, learned repo
 	}
 	if err := ctx.Err(); err != nil {
 		return cacheRecord{}, false, err
+	}
+	if slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
+		filenames = []string{"action.yml", "action.yaml", "Dockerfile", "dockerfile"}
 	}
 	record, exists, err := g.readCacheRecord(ctx, ref, learned, object, filenames)
 	if ctx.Err() == nil {

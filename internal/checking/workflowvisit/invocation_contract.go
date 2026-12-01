@@ -44,3 +44,8 @@ type (
 		ForMetadata(*localactions.Resolver) MetadataParticipant
 	}
 )
+
+type SkippedLocalPreHookParticipant interface {
+	Rule
+	ReportSkippedLocalPreHook(workflows.BoundStep)
+}

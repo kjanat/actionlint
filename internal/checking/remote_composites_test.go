@@ -505,3 +505,41 @@ func TestLocalActionDependencyFailureSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteCompositeDockerfileOnlyInputSource(t *testing.T) {
+	t.Parallel()
+	commit := strings.Repeat("a", 40)
+	const outer = "name: example\ndescription: example\nruns:\n  using: composite\n  steps:\n    - uses: $/nested\n      with:\n        args: hello\n        EnTRyPoINT: sh\n        extra: value\n"
+	provider, _ := remoteCompositeProvider(t, map[string]string{"example/action": outer})
+	lookup := manifestProvider(func(ctx context.Context, ref actions.Reference) (actions.Manifest, error) {
+		if ref.Directory() != "nested" {
+			return provider.Lookup(ctx, ref)
+		}
+		if ref.Repository() != "example/action" || ref.Ref() != commit {
+			t.Fatalf("incorrect nested action reference: %+v", ref)
+		}
+		identity, err := actions.NewIdentity(ref.Host(), ref.Repository(), repository.ID{}, commit, ref.Directory())
+		if err != nil {
+			return actions.Manifest{}, err
+		}
+		selection, err := actions.NewReferenceSelection(ref, identity, commit, actions.ObjectRoute(), "fixture")
+		if err != nil {
+			return actions.Manifest{}, err
+		}
+		return actions.DockerfileOnly(selection)
+	})
+	root := t.TempDir()
+	workflow := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@v1}]}}\n"
+	result, err := Analyze(t.Context(), Options{WorkingDir: root, RemoteActions: lookup}, []workspace.InputFile{{Path: "ci.yml", Project: workspace.Identity(root), Content: []byte(workflow)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := "https://github.com/example/action/blob/" + commit + "/action.yml"
+	if len(result.Diagnostics) != 1 {
+		t.Fatalf("expected one unknown input: %+v", result.Diagnostics)
+	}
+	d := result.Diagnostics[0]
+	if d.Rule != "unknown-input" || d.Path != address || d.Start.Line != 10 || d.Start.Column != 9 || !strings.Contains(d.Message, `input "extra"`) {
+		t.Fatalf("incorrect nested Dockerfile finding: %+v", d)
+	}
+}

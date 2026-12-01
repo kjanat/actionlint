@@ -203,3 +203,22 @@ func TestRepositoryIDsAreComparedOnlyWhenBothAreKnown(t *testing.T) {
 		})
 	}
 }
+
+func TestDockerfileOnlyEvidenceCannotConflictWithManifest(t *testing.T) {
+	t.Parallel()
+	for _, firstDockerfile := range []bool{false, true} {
+		service := remote.New(provider(func(_ context.Context, reference actions.Reference) (actions.Manifest, error) {
+			value := manifest(t, "example/action", strings.Repeat("a", 40), "", reference.Ref(), source)
+			if (reference.Ref() == "v1") == firstDockerfile {
+				return actions.DockerfileOnly(value.Selection())
+			}
+			return value, nil
+		}))
+		if _, err := service.Inspect(t.Context(), "example/action@v1"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Inspect(t.Context(), "example/action@alias"); err == nil {
+			t.Fatal("one commit identity changed between a manifest and a Dockerfile-only action")
+		}
+	}
+}

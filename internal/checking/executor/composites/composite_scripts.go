@@ -16,6 +16,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
 
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
+	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/localactions"
 	"actionlint.kjanat.dev/v2/internal/model/calls/invocation"
@@ -59,6 +60,7 @@ func (analysis *compositeAnalyzer) visitActionScripts(call workflows.BoundStep, 
 		return invocation.ErrForeignContext
 	}
 	callFrame := *analysis
+	callFrame.hasEmbeddedPreStep = false
 	callFrame.context = callContext
 	callFrame.environmentLayers = append(slices.Clone(analysis.environmentLayers), scripts.DeclaredEnvironment(scripts.EnvironmentCaller, workflows.Environment(call.Env)))
 	opened := false
@@ -96,6 +98,11 @@ func (analysis *compositeAnalyzer) visitActionScripts(call workflows.BoundStep, 
 	if err != nil {
 		return err
 	}
+	if outcome.Reason() == invocation.ReasonNonComposite && meta != nil && meta.Runs.HasDeclaredPreHook() {
+		if err := analysis.recordActionPreStep(call, actionView.Uses.Text()); err != nil {
+			return err
+		}
+	}
 	if outcome.Kind() != invocation.OutcomeExpanded {
 		return callFrame.visitOpaqueAction(call, declaration, actionView, parents)
 	}
@@ -121,7 +128,40 @@ func (analysis *compositeAnalyzer) visitActionScripts(call workflows.BoundStep, 
 	if !ok {
 		return errors.New("expanded action source snapshot is unavailable")
 	}
-	return callFrame.visitMetadataScripts(meta, snapshot, address, callContext, parents)
+	if err := callFrame.visitMetadataScripts(meta, snapshot, address, callContext, parents); err != nil {
+		return err
+	}
+	if callFrame.hasEmbeddedPreStep {
+		return analysis.recordActionPreStep(call, actionView.Uses.Text())
+	}
+	return nil
+}
+
+// ActionManager registers embedded pre-steps only for repository actions
+// other than the workspace (SelfAlias). A workspace call starts a new boundary.
+func (analysis *compositeAnalyzer) recordActionPreStep(call workflows.BoundStep, spec string) error {
+	switch callreferences.FormOf(spec) {
+	case callreferences.FormRepository, callreferences.FormSelfRepository:
+		analysis.hasEmbeddedPreStep = true
+	case callreferences.FormWorkspace:
+		for _, pass := range analysis.passes {
+			participant, ok := pass.(workflowvisit.SkippedLocalPreHookParticipant)
+			if !ok {
+				continue
+			}
+			visit := func() error {
+				return workflowvisit.VisitWithOrigin(participant, call.IgnoreOrigin(analysis.jobID), workflowvisit.HasConfiguredIgnores(analysis.scriptConfig), func() error { participant.ReportSkippedLocalPreHook(call); return nil })
+			}
+			if analysis.scriptScope != nil && analysis.scriptScope.Composite {
+				if err := invocationOutput(analysis.bindings, participant, analysis.sourceSnapshot, analysis.scriptScope.Deployment.SourcePath(), call.Reference(), visit); err != nil {
+					return err
+				}
+			} else if err := visit(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (analysis *compositeAnalyzer) visitOpaqueAction(call, declaration workflows.BoundStep, actionView *definition.ExecAction, parents []workflowvisit.InvocationParticipant) error {
@@ -246,6 +286,7 @@ func (analysis *compositeAnalyzer) visitMetadataScripts(meta *actionmeta.Metadat
 			return err
 		}
 	}
+	analysis.hasEmbeddedPreStep = child.hasEmbeddedPreStep
 	return nil
 }
 

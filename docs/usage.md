@@ -303,6 +303,18 @@ actionlint check --runner-service ghes --runner-service-version 3.19 workflow.ym
 `--as-of YYYY-MM-DD` evaluates lifecycle events on a fixed UTC date. Unknown support data never
 produces a violation. See [dated runner support](plugins.md#dated-runner-support).
 
+### Action inputs and pre-hooks
+
+Local and remote Docker actions accept `args` and `entrypoint` case-insensitively alongside their declared inputs. A confirmed Dockerfile-only action accepts those two names and reports other inputs. A direct `docker://` step accepts additional input names. Its `with.args` and `with.entrypoint` values must be scalars. An empty `with.entrypoint` keeps the image's default executable.
+
+In a Docker action manifest, `runs.entrypoint` must be nonempty when present. It selects the executable for the main command. A `runs.args` sequence supplies the arguments after expression evaluation, even when the sequence is empty. When the manifest omits either field, the runner uses the corresponding caller input. The `container-action-override-precedence` rule reports this precedence at info level when the caller supplies the same field. An action can still read caller inputs in its argument templates or environment. Declaring an ordinary input named `entrypoint` or `args` suppresses the corresponding advisory.
+
+GitHub's workflow syntax reference says that JavaScript actions with no inputs can use `with.entrypoint`. The runner warns about an undeclared `entrypoint` even when the manifest declares zero inputs. JavaScript actions can declare it as an ordinary input and read `INPUT_ENTRYPOINT`. The runner starts the script named by `runs.main`. [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepswithentrypoint) and [runner input validation](https://github.com/actions/runner/blob/a5af204a857807848fd3e6c2a52da83ede3095d9/src/Runner.Worker/ActionRunner.cs).
+
+Supplying a deprecated action input produces `deprecated-input` even when the action requires it. Omitting a required input without a default produces `required-input`.
+
+The `local-action-pre-hook` warning identifies a `uses: ./path` call whose pre-stage the runner skips. This includes JavaScript `runs.pre`, Docker `runs.pre-entrypoint`, and composite actions with a resolved repository step that has a pre-stage. A pre-condition controls a registered hook. A post-hook alone does not create a pre-stage.
+
 ### Lifecycle notification policies
 
 Named policies decide when a known support deadline produces information, a warning or an error.

@@ -126,7 +126,7 @@ func TestInvalidResolverResultsDoNotFetchManifests(t *testing.T) {
 func TestMissingObjectNeverFallsBackToNamedTag(t *testing.T) {
 	t.Parallel()
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "raw.githubusercontent.com" {
+		if r.URL.Host != "raw.githubusercontent.com" && r.URL.String() != "https://api.github.com/repos/example/action" {
 			t.Fatalf("object fallback: %s", r.URL)
 		}
 		return respond(r, http.StatusNotFound, rawText, "404: Not Found"), nil
@@ -136,10 +136,13 @@ func TestMissingObjectNeverFallsBackToNamedTag(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha))
-	if err != nil || m.Reason() != availability.InaccessibleReason || len(hosts.recorded()) != 2 {
+	if err != nil || m.Reason() != availability.InaccessibleReason || len(hosts.recorded()) != 3 {
 		t.Fatalf("missing object=%v,%v requests=%v", m, err, hosts.recorded())
 	}
 	listed := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() == "https://api.github.com/repos/example/action" {
+			return respond(r, 404, "", ""), nil
+		}
 		switch r.URL.Host {
 		case "raw.githubusercontent.com":
 			return respond(r, http.StatusNotFound, rawText, "404: Not Found"), nil
@@ -152,7 +155,7 @@ func TestMissingObjectNeverFallsBackToNamedTag(t *testing.T) {
 	resolver := &listingResolver{}
 	withResolver := newListingClient(t, Options{Transport: listed}, resolver)
 	m, err = withResolver.Lookup(t.Context(), ref(t, "example/action@"+sha))
-	if err != nil || m.Reason() != availability.InaccessibleReason || len(listed.recorded()) != 3 || resolver.resolutions() != 0 {
+	if err != nil || m.Reason() != availability.InaccessibleReason || len(listed.recorded()) != 4 || resolver.resolutions() != 0 {
 		t.Fatalf("missing object with resolver=%v,%v requests=%v resolutions=%d", m, err, listed.recorded(), resolver.resolutions())
 	}
 }

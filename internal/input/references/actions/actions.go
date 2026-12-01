@@ -156,6 +156,20 @@ func NewManifestFile(selection ReferenceSelection, filename string, content []by
 	}
 	return Manifest{selection: selection, content: string(content), filename: filename}, nil
 }
+
+// DockerfileOnly records a provider's confirmation that this revision has a
+// regular Dockerfile and neither manifest. It carries no YAML source.
+func DockerfileOnly(selection ReferenceSelection) (Manifest, error) {
+	if selection.identity.commit == "" {
+		return Manifest{}, errors.New("Dockerfile-only action has no provider selection")
+	}
+	return Manifest{selection: selection, missing: availability.Inaccessible()}, nil
+}
+
+func (m Manifest) IsDockerfileOnly() bool {
+	return m.selection.identity.commit != "" && m.filename == ""
+}
+
 func (m Manifest) Filename() string { return m.filename }
 func (m Manifest) URL() string {
 	if !m.Available() {
@@ -168,7 +182,7 @@ func (m Manifest) URL() string {
 func (m Manifest) Identity() Identity            { return m.selection.identity }
 func (m Manifest) Selection() ReferenceSelection { return m.selection }
 func (m Manifest) Content() string               { return m.content }
-func (m Manifest) Available() bool               { return m.selection.identity.commit != "" }
+func (m Manifest) Available() bool               { return m.filename != "" }
 func (m Manifest) Value() (Manifest, bool)       { return m, m.Available() }
 func (m Manifest) Unavailability() (availability.Unavailability, bool) {
 	return m.missing, !m.Available()

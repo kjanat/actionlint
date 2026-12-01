@@ -85,6 +85,12 @@ func Inputs(meta *actionmeta.Metadata, exec *definition.ExecAction, describe fun
 	return rule.errs
 }
 
+func DockerfileOnlyInputs(exec *definition.ExecAction, spec string) []*finding.Finding {
+	rule := validator{}
+	rule.checkAction(actionmeta.DockerfileOnlyDefinition(), exec, fmt.Sprintf("%q", spec))
+	return rule.errs
+}
+
 func (rule *validator) missingRunsProp(pos *sourcetext.Position, prop, ty, action, path string) {
 	pos = rule.metadataFieldPosition(pos, "runs", prop)
 	rule.Errorf(pos, actionmeta.CodeMissingField, `%q is required in "runs" section because %q is a %s action. the action is defined at %q`, prop, action, ty, path)
@@ -456,8 +462,11 @@ func (rule *validator) checkAction(meta actionmeta.Definition, exec *definition.
 		position := key.Origin().Span.Start
 		pos := &position
 		m, ok := meta.Input(id)
+		if !ok && meta.ManifestSelectsContainerCommandField(id) {
+			rule.errs = append(rule.errs, finding.Errorf(pos, "container-action-override-precedence", "the runner uses runs.%s from the action manifest in preference to with.%s for the container command", id, name))
+		}
 		if !ok {
-			if meta.AllowsAdditionalInputs() {
+			if meta.AcceptsUndeclaredInput(id) {
 				continue
 			}
 			rule.Errorf(
@@ -466,10 +475,9 @@ func (rule *validator) checkAction(meta actionmeta.Definition, exec *definition.
 				"input %q is not defined in action %s. available inputs are %s",
 				name,
 				description,
-				messages.SortedQuotes(meta.InputNames()),
+				messages.SortedQuotes(meta.AvailableInputNames()),
 			)
-		} else if m.Deprecated && !m.Required {
-			// A caller cannot omit a required input, even a deprecated one.
+		} else if m.Deprecated {
 			msg := fmt.Sprintf(
 				"avoid using deprecated input %q in action %s",
 				name,

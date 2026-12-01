@@ -29,7 +29,7 @@ type ActionMetadataLookup interface {
 }
 
 type ActionMetadataDocumentLookup interface {
-	FindMetadataDocument(string) (*actionmeta.Metadata, bool, SourceDocument, error)
+	FindMetadataDocument(string) (MetadataResult, bool, SourceDocument, error)
 }
 
 // Resolver shares metadata and consulted sources with composite children and keeps checkout state per frame.
@@ -96,17 +96,17 @@ func (c *Resolver) sharedDocuments() *resolverDocuments {
 }
 
 func (c *Resolver) FindMetadata(spec string) (*actionmeta.Metadata, bool, error) {
-	metadata, cached, _, err := c.FindMetadataDocument(spec)
-	return metadata, cached, err
+	result, cached, _, err := c.FindMetadataDocument(spec)
+	return result.Metadata(), cached, err
 }
 
-func (c *Resolver) FindMetadataDocument(spec string) (*actionmeta.Metadata, bool, SourceDocument, error) {
+func (c *Resolver) FindMetadataDocument(spec string) (MetadataResult, bool, SourceDocument, error) {
 	result, cached := c.LookupMetadata(spec)
 	document, _ := c.SourceDocument(result)
 	if c == nil {
-		return result.Metadata(), cached, document, result.Err()
+		return result, cached, document, result.Err()
 	}
-	return result.Metadata(), cached, document, c.base.reportMetadataError(result)
+	return result, cached, document, c.base.reportMetadataError(result)
 }
 
 // LookupMetadata looks up action metadata without emitting validation diagnostics.
@@ -173,15 +173,19 @@ func (c *Resolver) SetRepositorySource(load func(string) (RepositoryDocument, er
 }
 
 type RepositoryDocument struct {
-	Parsed   parsing.Document
-	Captured capture.CapturedDocument
-	Valid    bool
+	DockerfileOnly bool
+	Parsed         parsing.Document
+	Captured       capture.CapturedDocument
+	Valid          bool
 }
 
 func (c *Resolver) lookupRepositorySource(spec string) MetadataResult {
 	loaded, err := c.repositorySource(spec)
 	if err != nil {
 		return MetadataResult{status: MetadataReadFailed, cause: err}
+	}
+	if loaded.DockerfileOnly {
+		return MetadataResult{status: MetadataDockerfileOnly}
 	}
 	parsed, captured := loaded.Parsed, loaded.Captured
 	if !captured.Valid() {

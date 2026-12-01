@@ -28,8 +28,8 @@ func TestPreparedActionsDoNotAcquireMetadata(t *testing.T) {
 	acquired := reads
 	for range 2 {
 		metadata, _, document, err := prepared.FindMetadataDocument("$/first")
-		if err != nil || metadata == nil || !document.Capture().Valid() || reads != acquired {
-			t.Fatalf("prepared lookup changed acquisition: present=%t reads=%d error=%v", metadata != nil, reads, err)
+		if err != nil || metadata.Metadata() == nil || !document.Capture().Valid() || reads != acquired {
+			t.Fatalf("prepared lookup changed acquisition: present=%t reads=%d error=%v", metadata.Metadata() != nil, reads, err)
 		}
 	}
 	if err := resolver.PrepareMetadata(t.Context(), "$/second"); err != nil {

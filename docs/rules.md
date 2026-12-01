@@ -140,6 +140,15 @@ jobs:
       - run: echo ok
 ```
 
+## container-action-override-precedence
+
+For the main container command the runner prefers a nonempty runs.entrypoint and any runs.args sequence, including an empty one. Manifest expressions can still read caller inputs.
+
+Use the inputs the manifest references to configure the container command.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.correctness.container-action-override-precedence`
+
 ## container-runner
 
 Job containers, service containers and Docker actions need Linux and a Docker daemon.
@@ -640,6 +649,15 @@ For literal text, remove the call. To combine values, use format() or pass an ar
 - Maturity: `nursery`
 - Enabled by default: `false`
 - Setting: `lint.rules.suspicious.join-literal`
+
+## local-action-pre-hook
+
+The runner skips the pre-stage of actions invoked with ./, including composite actions with resolved repository pre-steps.
+
+Run the initialization explicitly or call the action by repository and ref.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.correctness.local-action-pre-hook`
 
 ## matrix
 

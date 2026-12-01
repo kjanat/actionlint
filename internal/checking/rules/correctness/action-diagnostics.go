@@ -5,6 +5,19 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/rule"
 )
 
+var ContainerActionOverridePrecedenceRule = &define.Rule{
+	Name:            "container-action-override-precedence",
+	Description:     "Report when the manifest supplies a Docker command field also supplied by the caller",
+	Category:        "correctness",
+	Subcategory:     "actions",
+	Recommended:     true,
+	DefaultLevel:    "info",
+	SupportsActions: true,
+	Explanation:     "For the main container command the runner prefers a nonempty runs.entrypoint and any runs.args sequence, including an empty one. Manifest expressions can still read caller inputs.",
+	Help:            "Use the inputs the manifest references to configure the container command.",
+	DeclaredBy:      "action metadata traversal",
+}
+
 var MissingFileRule = &define.Rule{
 	Scope:           rule.CompositeConfiguration,
 	Name:            "missing-file",

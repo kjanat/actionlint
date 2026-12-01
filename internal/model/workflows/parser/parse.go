@@ -1359,7 +1359,7 @@ func (p *Parser) parseTimeoutMinutes(n *codec.Node) *definition.Float {
 func (p *Parser) parseActionInputMapping(n *codec.Node, allowEmpty bool, docker *definition.ExecAction) *definition.ActionInputMapping {
 	if n.Kind == codec.ScalarNode {
 		expression := p.parseExpression(n, "mapping value for \"with\" section")
-		p.parseDockerInputExpression(n, expression, docker)
+		p.parseDockerInputExpression(expression, docker)
 		return &definition.ActionInputMapping{Expression: expression}
 	}
 	mapping := &definition.ActionInputMapping{Inputs: map[string]*definition.ActionArgument{}}
@@ -1385,7 +1385,7 @@ func (p *Parser) parseDockerInput(entry workflowMappingEntry, docker *definition
 	}
 	switch strings.ToLower(key.Value) {
 	case "entrypoint":
-		docker.Entrypoint = p.parseString(entry.val, false)
+		docker.Entrypoint = p.parseString(entry.val, true)
 		docker.EntrypointEvaluated = false
 	case "args":
 		docker.Args = p.parseString(entry.val, true)
@@ -1399,7 +1399,7 @@ func (p *Parser) parseDockerInput(entry workflowMappingEntry, docker *definition
 	return true
 }
 
-func (p *Parser) parseDockerInputExpression(n *codec.Node, expression *definition.String, docker *definition.ExecAction) {
+func (p *Parser) parseDockerInputExpression(expression *definition.String, docker *definition.ExecAction) {
 	if docker == nil || expression == nil {
 		return
 	}
@@ -1415,10 +1415,6 @@ func (p *Parser) parseDockerInputExpression(n *codec.Node, expression *definitio
 		}
 		value, scalar := definition.WorkflowScalarString(object[name])
 		if !scalar {
-			continue
-		}
-		if key == "entrypoint" && value == "" {
-			p.error(n, CodeEmptyValue, "string should not be empty")
 			continue
 		}
 		resolved := &definition.String{Value: value, Pos: expression.Pos}
@@ -1443,7 +1439,7 @@ func (p *Parser) parseStepExecAction(entries []workflowMappingEntry, isDocker bo
 			if expr := p.mayParseExpression(e.val); expr != nil {
 				ret.InputsExpression = expr
 				if isDocker {
-					p.parseDockerInputExpression(e.val, expr, ret)
+					p.parseDockerInputExpression(expr, ret)
 				}
 				continue
 			}

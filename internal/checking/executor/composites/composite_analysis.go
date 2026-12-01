@@ -70,6 +70,7 @@ type compositionSession struct {
 }
 
 type compositeAnalyzer struct {
+	hasEmbeddedPreStep bool
 	*compositionSession
 	bindings                          *rulebinding.Scope
 	actions                           *localactions.Resolver
