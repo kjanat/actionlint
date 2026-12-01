@@ -241,6 +241,13 @@ func parseRefAdvertisement(body []byte) (*refListing, error) {
 	return &refListing{refs: refs, objects: objects, peeled: peeled, digest: sha256hex.Digest(body)}, nil
 }
 
+type refListingPurpose uint8
+
+const (
+	requiredRefListing refListingPurpose = iota
+	optionalRefListing
+)
+
 type refListings struct {
 	mu      sync.Mutex
 	entries map[string]*refListingEntry
@@ -262,7 +269,7 @@ func newRefListings() *refListings {
 	return &refListings{entries: make(map[string]*refListingEntry), private: make(map[string]bool)}
 }
 
-func (l *refListings) get(ctx context.Context, g *GitHub, name string) (*refListing, *availability.Unavailability, error) {
+func (l *refListings) get(ctx context.Context, g *GitHub, name string, purpose refListingPurpose) (*refListing, *availability.Unavailability, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -274,7 +281,7 @@ func (l *refListings) get(ctx context.Context, g *GitHub, name string) (*refList
 		shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		entry = &refListingEntry{ready: make(chan struct{}), transferReady: make(chan struct{}), cancel: cancel}
 		l.entries[key] = entry
-		go l.load(shared, g, key, name, entry)
+		go l.load(shared, g, key, name, purpose, entry)
 	}
 	entry.consumers++
 	l.mu.Unlock()
@@ -286,7 +293,7 @@ func (l *refListings) get(ctx context.Context, g *GitHub, name string) (*refList
 	return entry.listing, entry.missing, entry.err
 }
 
-func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, entry *refListingEntry) {
+func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, purpose refListingPurpose, entry *refListingEntry) {
 	defer entry.cancel()
 	listing, missing, err := g.readRefListing(ctx, name, entry.transferReady)
 	l.mu.Lock()
@@ -294,7 +301,10 @@ func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, ent
 	if canceled := ctx.Err(); canceled != nil {
 		listing, missing, err = nil, nil, canceled
 	}
-	if err != nil && !errors.Is(err, errEnvironment) && l.entries[key] == entry {
+	// A speculative outage is shared with current waiters, and a later
+	// lookup can retry it. Required lookups keep their existing failure cache.
+	discard := listing == nil && err != nil && (purpose == optionalRefListing || !errors.Is(err, errEnvironment))
+	if discard && l.entries[key] == entry {
 		delete(l.entries, key)
 	}
 	entry.listing, entry.missing, entry.err = listing, missing, err

@@ -344,7 +344,7 @@ func TestListingSessionFinishMakesNoRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, missing, err := client.listings.get(t.Context(), client, "example/action")
+	listed, missing, err := client.listings.get(t.Context(), client, "example/action", requiredRefListing)
 	if err != nil || missing != nil {
 		t.Fatalf("listing=%v,%v", missing, err)
 	}
@@ -974,7 +974,7 @@ func TestRefListingWaitExcludesQueuedTransferFromLookupBudget(t *testing.T) {
 		}
 		initiated := make(chan *refListing, 1)
 		go func() {
-			listed, _, _ := client.listings.get(t.Context(), client, "example/action")
+			listed, _, _ := client.listings.get(t.Context(), client, "example/action", requiredRefListing)
 			initiated <- listed
 		}()
 		synctest.Wait()
@@ -983,7 +983,7 @@ func TestRefListingWaitExcludesQueuedTransferFromLookupBudget(t *testing.T) {
 		defer stop()
 		joined := make(chan *refListing, 1)
 		go func() {
-			listed, missing, err := client.listings.get(budgeted, client, "example/action")
+			listed, missing, err := client.listings.get(budgeted, client, "example/action", requiredRefListing)
 			if err != nil || missing != nil {
 				t.Errorf("joining listing = %v, %v, %v", listed, missing, err)
 			}
@@ -1030,6 +1030,75 @@ func TestEnvironmentListingFailureIsSharedPerAnalysis(t *testing.T) {
 	if hosts.count("github.com") != 1 {
 		t.Fatalf("listing retried within one analysis: %v", hosts.recorded())
 	}
+}
+
+func TestNamedLookupRetriesAfterSpeculativeListingOutage(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const repo = "api.github.com/repos/example/action"
+		const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+		const rateLimit = "api.github.com/rate_limit"
+		raw := "raw.githubusercontent.com/example/action/"
+		commit := repo + "/git/commits/" + branchTip
+		treeSHA := strings.Repeat("d", 40)
+		tree := repo + "/git/trees/" + treeSHA
+		reset := time.Now().Add(time.Hour).Unix()
+		listings, identities := 0, 0
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Host + r.URL.RequestURI() {
+			case raw + branchTip + "/action.yml", raw + branchTip + "/action.yaml":
+				return respond(r, http.StatusNotFound, rawText, ""), nil
+			case raw + sha + "/action.yml":
+				return respond(r, http.StatusOK, rawText, actionSource), nil
+			case git:
+				listings++
+				if listings == 1 {
+					return respond(r, http.StatusServiceUnavailable, "", ""), nil
+				}
+				return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
+			case rateLimit:
+				return respond(r, http.StatusOK, "", fmt.Sprintf(`{"resources":{"core":{"remaining":66,"reset":%d}}}`, reset)), nil
+			case repo:
+				identities++
+				response := respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`)
+				if identities == 2 {
+					response.Header.Set("X-RateLimit-Remaining", "0")
+					response.Header.Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
+				}
+				return response, nil
+			case commit:
+				// Let the speculative listing finish its 503 before REST verifies the commit.
+				time.Sleep(time.Second)
+				return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, branchTip, treeSHA)), nil
+			case tree:
+				return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, treeSHA)), nil
+			default:
+				t.Errorf("unexpected request %s", r.URL)
+				return nil, errors.New("unexpected request")
+			}
+		}}
+		client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+		ctx, tracker := accounting.TrackRequests(t.Context())
+		pinned, err := client.Lookup(ctx, ref(t, "example/action@"+branchTip))
+		before := []string{raw + branchTip + "/action.yml", raw + branchTip + "/action.yaml"}
+		requests := hosts.recorded()
+		if err != nil || !pinned.IsDockerfileOnly() || pinned.Identity().Commit() != branchTip ||
+			pinned.Identity().RepositoryID() != knownRepositoryID(t, 42) ||
+			!matchesPinnedProbeRequests(requests, before, []string{rateLimit, repo, commit}, []string{tree, repo}, true, false) {
+			t.Fatalf("pinned lookup = %+v, %v, requests = %v", pinned, err, requests)
+		}
+		if quotas := tracker.Statistics().Quotas; len(quotas) != 1 || quotas[0].Remaining == nil || *quotas[0].Remaining != 0 {
+			t.Fatalf("expected exhausted REST quota before named lookup: %+v", quotas)
+		}
+		named, err := client.Lookup(ctx, ref(t, "example/action@v1"))
+		if err != nil || !named.Available() || named.Content() != actionSource || named.Identity().Commit() != sha ||
+			named.Selection().Object() != tagObject || named.Selection().Route().Reference() != "refs/tags/v1" {
+			t.Errorf("named lookup = %+v, %v", named, err)
+		}
+		if got, want := hosts.recorded()[len(requests):], []string{git, raw + sha + "/action.yml"}; !slices.Equal(got, want) {
+			t.Errorf("named requests = %v, want %v", got, want)
+		}
+	})
 }
 
 func blackholedRawHost(r *http.Request, repositoryID uint64) (*http.Response, error) {

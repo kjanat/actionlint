@@ -454,7 +454,7 @@ func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 				if joined {
 					wantListings = 1
 				}
-				cached, missing, err := client.listings.get(t.Context(), client, "Example/Action")
+				cached, missing, err := client.listings.get(t.Context(), client, "Example/Action", requiredRefListing)
 				if err != nil || missing != nil || cached == nil || cached.peeled[tagObject] != sha || listings != wantListings {
 					t.Fatalf("completed observation: listing=%v missing=%v err=%v requests=%d, want %d", cached, missing, err, listings, wantListings)
 				}

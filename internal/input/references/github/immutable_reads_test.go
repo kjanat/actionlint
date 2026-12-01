@@ -429,8 +429,8 @@ func TestDeepDockerfileWalkBoundsTreeLeasesAndPublishes(t *testing.T) {
 				trees.mu.Lock()
 				pending, known := len(trees.pending), len(trees.known)
 				trees.mu.Unlock()
-				if pending != maxRememberedGitObjects || known != 0 {
-					t.Errorf("at closing check: %d pending trees, %d published, want %d pending and zero published", pending, known, maxRememberedGitObjects)
+				if pending != maxRetainedGitObjects || known != 0 {
+					t.Errorf("at closing check: %d pending trees, %d published, want %d pending and zero published", pending, known, maxRetainedGitObjects)
 				}
 			}
 			return respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`), nil
@@ -456,17 +456,189 @@ func TestDeepDockerfileWalkBoundsTreeLeasesAndPublishes(t *testing.T) {
 		result.Identity().RepositoryID() != knownRepositoryID(t, 42) || treeReads != len(treeIDs) || repoReads != 2 {
 		t.Errorf("deep lookup = %+v, %v, %d tree reads, %d identity checks", result, err, treeReads, repoReads)
 	}
-	if peakPending != maxRememberedGitObjects+1 {
+	if peakPending != maxRetainedGitObjects+1 {
 		t.Errorf("peak pending trees = %d, want the retained prefix plus one active read", peakPending)
 	}
 	trees := &client.immutable.trees
 	id := knownRepositoryID(t, 42)
 	trees.mu.Lock()
 	defer trees.mu.Unlock()
-	if len(trees.pending) != 0 || len(trees.known) != maxRememberedGitObjects ||
+	if len(trees.pending) != 0 || len(trees.known) != maxRetainedGitObjects ||
 		trees.known[gitObjectKey{id, treeIDs[0]}] == nil || trees.known[gitObjectKey{id, treeIDs[depth]}] != nil {
 		t.Errorf("after publication: %d pending trees, %d published, want a bounded prefix", len(trees.pending), len(trees.known))
 	}
+}
+
+func TestConcurrentDockerfileWalksShareTreeRetentionLimit(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		type walk struct {
+			ref       actions.Reference
+			id        uint64
+			started   chan struct{}
+			repoReads int
+		}
+		closing := make(chan struct{})
+		repositories := make(map[string]*walk)
+		objects := make(map[string]string)
+		var client *GitHub
+		makeWalk := func(name string, id uint64, depth int, holdClosing bool) *walk {
+			repository := "example/" + name
+			repoPath := "/repos/" + repository
+			directory := strings.TrimSuffix(strings.Repeat("nested/", depth), "/")
+			w := &walk{ref: ref(t, repository+"/"+directory+"@"+sha), id: id}
+			if holdClosing {
+				w.started = make(chan struct{})
+			}
+			repositories[repoPath] = w
+			treeSHA := func(i int) string { return fmt.Sprintf("%038x%02x", id, i) }
+			objects[repoPath+"/git/commits/"+sha] = fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, sha, treeSHA(0))
+			for i := 0; i <= depth; i++ {
+				entry := `{"path":"Dockerfile","type":"blob","mode":"100644"}`
+				if i < depth {
+					entry = fmt.Sprintf(`{"path":"nested","type":"tree","mode":"040000","sha":%q}`, treeSHA(i+1))
+				}
+				objects[repoPath+"/git/trees/"+treeSHA(i)] = fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[%s]}`, treeSHA(i), entry)
+			}
+			return w
+		}
+		warm := makeWalk("warm", 41, 15, false)
+		first := makeWalk("first", 42, 40, true)
+		second := makeWalk("second", 43, 40, true)
+		// During a walk, completed pending entries and remembered entries have
+		// distinct keys. Current transfers do not count as retained maps.
+		checkRetained := func() (int, int) {
+			trees := &client.immutable.trees
+			trees.mu.Lock()
+			defer trees.mu.Unlock()
+			pending := 0
+			for key, entry := range trees.pending {
+				if entry.complete {
+					if _, published := trees.known[key]; !published {
+						pending++
+					}
+				}
+			}
+			return len(trees.known), pending
+		}
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			switch {
+			case r.URL.Host == "raw.githubusercontent.com":
+				return respond(r, http.StatusNotFound, rawText, ""), nil
+			case repositories[r.URL.Path] != nil:
+				w := repositories[r.URL.Path]
+				w.repoReads++
+				if w.repoReads == 2 && w.started != nil {
+					close(w.started)
+					select {
+					case <-closing:
+					case <-r.Context().Done():
+						return nil, r.Context().Err()
+					}
+				}
+				return respond(r, http.StatusOK, "", fmt.Sprintf(`{"id":%d,"full_name":%q}`, w.id, w.ref.Repository())), nil
+			case objects[r.URL.Path] != "":
+				known, pending := checkRetained()
+				if known+pending > maxRetainedGitObjects {
+					t.Errorf("while reading %s: %d known and %d pending trees exceed retention limit", r.URL.Path, known, pending)
+				}
+				return respond(r, http.StatusOK, "", objects[r.URL.Path]), nil
+			default:
+				t.Errorf("unexpected request %s", r.URL)
+				return nil, errors.New("unexpected request")
+			}
+		}}
+		var err error
+		client, err = New(Options{Transport: hosts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lookup := func(w *walk) {
+			result, err := client.Lookup(t.Context(), w.ref)
+			if err != nil || !result.IsDockerfileOnly() || result.Identity().RepositoryID() != knownRepositoryID(t, w.id) || w.repoReads != 2 {
+				t.Errorf("%s = %+v, %v with %d identity checks", w.ref.Repository(), result, err, w.repoReads)
+			}
+		}
+		lookup(warm)
+		if known, pending := checkRetained(); known != 16 || pending != 0 {
+			t.Fatalf("warm lookup retained %d known and %d pending trees", known, pending)
+		}
+		var lookups sync.WaitGroup
+		for _, w := range []*walk{first, second} {
+			done := make(chan struct{})
+			lookups.Go(func() {
+				defer close(done)
+				lookup(w)
+			})
+			select {
+			case <-w.started:
+			case <-done:
+				close(closing)
+				lookups.Wait()
+				t.Fatalf("%s exited before the closing identity check", w.ref.Repository())
+			}
+		}
+		if known, pending := checkRetained(); known+pending != maxRetainedGitObjects {
+			t.Errorf("overlapping closing checks retained %d known and %d pending trees, want %d total", known, pending, maxRetainedGitObjects)
+		}
+		close(closing)
+		lookups.Wait()
+		if known, pending := checkRetained(); known != maxRetainedGitObjects || pending != 0 {
+			t.Errorf("after publication retained %d known and %d pending trees", known, pending)
+		}
+		if want := 3*2 + 3 + 16 + 2*41; hosts.count("api.github.com") != want {
+			t.Errorf("REST request count = %d, want %d", hosts.count("api.github.com"), want)
+		}
+	})
+}
+
+func TestFullTreeRetentionStillDeliversToCurrentWaiters(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var trees immutableReads[map[string]directoryEntry]
+		var held verifiedGitObjects
+		defer held.release()
+		id := knownRepositoryID(t, 42)
+		fetch := func(context.Context, chan<- struct{}) immutableReadResult[map[string]directoryEntry] {
+			return immutableReadResult[map[string]directoryEntry]{value: map[string]directoryEntry{"Dockerfile": {Mode: "100644"}}, verified: true}
+		}
+		for i := range maxRetainedGitObjects {
+			_, lease := trees.read(t.Context(), gitObjectKey{id, fmt.Sprintf("%040x", i+1)}, fetch)
+			if lease == nil {
+				t.Fatal("retention filled before the limit")
+			}
+			held.trees = append(held.trees, lease)
+		}
+		started, finishRead := make(chan struct{}), make(chan struct{})
+		var requests atomic.Int32
+		read := func() {
+			result, lease := trees.read(t.Context(), gitObjectKey{id, sha}, func(ctx context.Context, transferReady chan<- struct{}) immutableReadResult[map[string]directoryEntry] {
+				if requests.Add(1) == 1 {
+					close(started)
+					<-finishRead
+				}
+				return fetch(ctx, transferReady)
+			})
+			defer lease.release()
+			if result.err != nil || !result.verified || result.value["Dockerfile"].Mode != "100644" || lease != nil {
+				t.Errorf("overflow result = %+v, retained = %t", result, lease != nil)
+			}
+		}
+		var lookups sync.WaitGroup
+		lookups.Go(read)
+		<-started
+		lookups.Go(read)
+		synctest.Wait()
+		close(finishRead)
+		lookups.Wait()
+		if got := requests.Load(); got != 1 {
+			t.Errorf("current waiters started %d reads, want 1", got)
+		}
+		read()
+		if got := requests.Load(); got != 2 {
+			t.Errorf("after a later read, got %d reads, want 2", got)
+		}
+	})
 }
 
 func TestImmutableDockerfileReadsRespectRepositoryIdentityAndAnalysis(t *testing.T) {

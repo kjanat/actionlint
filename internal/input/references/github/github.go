@@ -175,7 +175,7 @@ func (g *GitHub) lookupCommitFile(ctx context.Context, ref actions.Reference, ki
 }
 
 func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string) (repositoryFile, error) {
-	listing, missing, err := g.listings.get(ctx, g, ref.Repository())
+	listing, missing, err := g.listings.get(ctx, g, ref.Repository(), requiredRefListing)
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
@@ -257,7 +257,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
 			}
 		} else if tagEligible {
-			listing, unavailableListing, listingErr := g.listings.get(ctx, g, ref.Repository())
+			listing, unavailableListing, listingErr := g.listings.get(ctx, g, ref.Repository(), optionalRefListing)
 			if listingErr != nil || unavailableListing != nil {
 				return unavailable(unavailableListing, listingErr)
 			}

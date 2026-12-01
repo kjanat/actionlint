@@ -10,7 +10,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
-const maxRememberedGitObjects = 64
+const maxRetainedGitObjects = 64
 
 type gitObjectKey struct {
 	repository repository.ID
@@ -23,9 +23,10 @@ type immutableGitObjects struct {
 }
 
 type immutableReads[T any] struct {
-	mu      sync.Mutex
-	known   map[gitObjectKey]T
-	pending map[gitObjectKey]*immutableRead[T]
+	mu          sync.Mutex
+	known       map[gitObjectKey]*immutableRead[T]
+	pending     map[gitObjectKey]*immutableRead[T]
+	unconfirmed int // Completed pending reads holding retention slots.
 }
 
 type immutableRead[T any] struct {
@@ -34,6 +35,7 @@ type immutableRead[T any] struct {
 	cancel        context.CancelFunc
 	consumers     int
 	complete      bool
+	retained      bool
 	result        immutableReadResult[T]
 }
 
@@ -59,9 +61,9 @@ func (r *immutableReads[T]) read(ctx context.Context, key gitObjectKey, fetch fu
 			r.mu.Unlock()
 			return immutableReadResult[T]{err: err}, nil
 		}
-		if value, ok := r.known[key]; ok {
+		if known := r.known[key]; known != nil {
 			r.mu.Unlock()
-			return immutableReadResult[T]{value: value, verified: true}, nil
+			return known.result, nil
 		}
 		entry, joined := r.pending[key]
 		if !joined {
@@ -83,7 +85,7 @@ func (r *immutableReads[T]) read(ctx context.Context, key gitObjectKey, fetch fu
 			lease.release()
 			return immutableReadResult[T]{err: err}, nil
 		}
-		if entry.result.verified {
+		if entry.retained {
 			return entry.result, lease
 		}
 		lease.release()
@@ -103,11 +105,33 @@ func (r *immutableReads[T]) load(ctx context.Context, key gitObjectKey, entry *i
 	if err := ctx.Err(); err != nil {
 		result = immutableReadResult[T]{err: err}
 	}
-	if !result.verified && r.pending[key] == entry {
-		delete(r.pending, key)
+	if r.pending[key] == entry {
+		if result.verified && r.makeRoomForRetention() {
+			entry.retained = true
+			r.unconfirmed++
+		} else {
+			// Existing callers have the entry and can use this result immediately.
+			delete(r.pending, key)
+		}
 	}
 	entry.result, entry.complete = result, true
+	entry.cancel = nil
 	close(entry.ready)
+}
+
+// The caller holds r.mu. A published entry still held by a lookup shares
+// its slot with that lookup, so only idle cache entries can be evicted.
+func (r *immutableReads[T]) makeRoomForRetention() bool {
+	if r.unconfirmed+len(r.known) < maxRetainedGitObjects {
+		return true
+	}
+	for key, entry := range r.known {
+		if entry.consumers == 0 {
+			delete(r.known, key)
+			return true
+		}
+	}
+	return false
 }
 
 func (l *immutableReadLease[T]) release() {
@@ -120,6 +144,9 @@ func (l *immutableReadLease[T]) release() {
 	last := l.entry.consumers == 0
 	if last && r.pending[l.key] == l.entry {
 		delete(r.pending, l.key)
+		if l.entry.retained {
+			r.unconfirmed--
+		}
 	}
 	cancel := last && !l.entry.complete
 	if cancel {
@@ -138,16 +165,16 @@ func (l *immutableReadLease[T]) remember() {
 	r := l.reads
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.known[l.key]; ok {
+	if r.pending[l.key] != l.entry {
 		return
 	}
-	if len(r.known) == maxRememberedGitObjects {
-		clear(r.known)
-	}
 	if r.known == nil {
-		r.known = make(map[gitObjectKey]T)
+		r.known = make(map[gitObjectKey]*immutableRead[T])
 	}
-	r.known[l.key] = l.entry.result.value
+	// Promotion transfers the existing retention slot to the cache.
+	r.known[l.key] = l.entry
+	delete(r.pending, l.key)
+	r.unconfirmed--
 }
 
 type commitTreeObservation struct {
@@ -231,12 +258,7 @@ func (g *GitHub) readDirectory(ctx context.Context, ref actions.Reference, id re
 		return immutableReadResult[map[string]directoryEntry]{value: entries, verified: entries != nil}
 	})
 	if lease != nil {
-		if len(objects.trees) < maxRememberedGitObjects {
-			objects.trees = append(objects.trees, lease)
-		} else {
-			// Retain the shared prefix. Beyond it the walk only needs the current map.
-			lease.release()
-		}
+		objects.trees = append(objects.trees, lease)
 	}
 	missing, err := restReadUnavailability(ctx, result.missing, result.err)
 	return result.value, missing, err
