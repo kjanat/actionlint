@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -206,6 +208,71 @@ func TestPinnedCommitStillVerifiedWhenQuotaUnknownAndListingTimesOut(t *testing.
 	})
 }
 
+func TestPinnedCommitResumesAfterSpeculativeQuotaDrops(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const repo = "api.github.com/repos/example/action"
+		const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+		const rateLimit = "api.github.com/rate_limit"
+		raw := "raw.githubusercontent.com/example/action/" + sha + "/"
+		commit := repo + "/git/commits/" + sha
+		treeSHA := strings.Repeat("d", 40)
+		tree := repo + "/git/trees/" + treeSHA
+		start := time.Now()
+		reset := start.Add(time.Hour).Unix()
+		repositoryReads := 0
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Host + r.URL.RequestURI() {
+			case raw + "action.yml", raw + "action.yaml":
+				return respond(r, http.StatusNotFound, rawText, ""), nil
+			case rateLimit:
+				return respond(r, http.StatusOK, "", fmt.Sprintf(`{"resources":{"core":{"remaining":66,"reset":%d}}}`, reset)), nil
+			case git:
+				time.Sleep(time.Second)
+				return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
+			case repo:
+				repositoryReads++
+				response := respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`)
+				if repositoryReads == 1 {
+					response.Header.Set("X-RateLimit-Remaining", "64")
+					response.Header.Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
+				}
+				return response, nil
+			case commit:
+				if elapsed := time.Since(start); elapsed != time.Second {
+					t.Errorf("commit started after %v, want Git to finish at 1s", elapsed)
+				}
+				return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, sha, treeSHA)), nil
+			case tree:
+				return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, treeSHA)), nil
+			default:
+				t.Errorf("unexpected request %s", r.URL)
+				return nil, errors.New("unexpected request")
+			}
+		}}
+		client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+		ctx, tracker := accounting.TrackRequests(t.Context())
+		result, err := client.Lookup(ctx, ref(t, "example/action@"+sha))
+		if err != nil || !result.IsDockerfileOnly() || result.Identity().Commit() != sha || result.Identity().RepositoryID() != knownRepositoryID(t, 42) {
+			t.Errorf("verified commit after quota drop = %+v, %v", result, err)
+		}
+		before := []string{raw + "action.yml", raw + "action.yaml"}
+		if repositoryReads != 2 || !matchesPinnedProbeRequests(hosts.recorded(), before, []string{rateLimit, repo, commit}, []string{tree, repo}, true, false) {
+			t.Errorf("unexpected requests: %v", hosts.recorded())
+		}
+		stats := tracker.Statistics()
+		if len(stats.Quotas) != 1 || stats.Quotas[0].Remaining == nil || *stats.Quotas[0].Remaining != 61 {
+			t.Errorf("quota after commit, tree, and final identity checks = %+v", stats.Quotas)
+		}
+		for _, group := range stats.Requests {
+			if group.RequestKind == accounting.REST && group.Purpose == "action-metadata" &&
+				(group.Attempts != 4 || group.QuotaRejections != 1) {
+				t.Errorf("REST request accounting = %+v", group)
+			}
+		}
+	})
+}
+
 func TestPinnedProbesPauseWhileTransfersAreQueued(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -258,7 +325,7 @@ func TestPinnedProbesPauseWhileTransfersAreQueued(t *testing.T) {
 
 func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"later named lookup retries", "waiting named lookup shares"} {
+	for _, name := range []string{"later named lookup retries", "waiting named lookup shares", "waiting named lookup spends its budget"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -269,7 +336,8 @@ func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 				listingStarted := make(chan struct{})
 				allowCommit := make(chan struct{})
 				allowListing := make(chan struct{})
-				listings, manifests := 0, 0
+				listings := 0
+				var manifests atomic.Int32
 				listingCanceled := false
 				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 					switch r.URL.Host + r.URL.RequestURI() {
@@ -293,8 +361,7 @@ func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 					case repo + "/git/trees/" + treeSHA:
 						return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, treeSHA)), nil
 					case raw + "action.yml":
-						manifests++
-						if manifests == 2 {
+						if manifests.Add(1) > 1 {
 							return respond(r, 200, rawText, actionSource), nil
 						}
 						fallthrough
@@ -306,6 +373,10 @@ func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 					}
 				}}
 				client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+				expires := name == "waiting named lookup spends its budget"
+				if expires {
+					client.client.Timeout = 2 * lookupBudget
+				}
 				pinned := ref(t, "example/action@"+sha)
 				named := ref(t, "example/action@v1")
 				pinnedDone, namedDone := make(chan error, 1), make(chan error, 1)
@@ -324,7 +395,20 @@ func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 					}
 					namedDone <- err
 				}
-				joined := name == "waiting named lookup shares"
+				expiredNamed := make(chan error, 1)
+				if expires {
+					go func() {
+						result, err := client.Lookup(t.Context(), named)
+						if err != nil || result.Available() || result.Reason() != availability.FailedReason {
+							err = fmt.Errorf("expired named lookup = %+v, %w", result, err)
+						}
+						expiredNamed <- err
+					}()
+					synctest.Wait()
+					// The second named caller has one more second in its own budget.
+					time.Sleep(time.Second)
+				}
+				joined := name != "later named lookup retries"
 				if joined {
 					go lookupNamed()
 					synctest.Wait()
@@ -336,6 +420,21 @@ func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 				synctest.Wait()
 				if listings != 1 || listingCanceled == joined {
 					t.Errorf("pinned lookup left %d listings, canceled=%t, named consumer joined=%t", listings, listingCanceled, joined)
+				}
+				if expires {
+					time.Sleep(lookupBudget - time.Second/2)
+					synctest.Wait()
+					select {
+					case err := <-expiredNamed:
+						if err != nil {
+							t.Error(err)
+						}
+					default:
+						t.Error("the first named lookup did not expire while waiting for the active transfer")
+					}
+					if listings != 1 || listingCanceled {
+						t.Errorf("named lookup expiry interrupted the other consumer: listings=%d, canceled=%t", listings, listingCanceled)
+					}
 				}
 				if joined {
 					close(allowListing)
@@ -349,8 +448,9 @@ func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 				if joined {
 					wantListings = 1
 				}
-				if _, missing, err := client.listings.get(t.Context(), client, "Example/Action"); err != nil || missing != nil || listings != wantListings {
-					t.Fatalf("completed observation: missing=%v err=%v listings=%d, want %d", missing, err, listings, wantListings)
+				cached, missing, err := client.listings.get(t.Context(), client, "Example/Action")
+				if err != nil || missing != nil || cached == nil || cached.peeled[tagObject] != sha || listings != wantListings {
+					t.Fatalf("completed observation: listing=%v missing=%v err=%v requests=%d, want %d", cached, missing, err, listings, wantListings)
 				}
 			})
 		})

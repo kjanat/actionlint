@@ -43,8 +43,8 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 		return "", expectedID, nil, rest.missing, rest.err
 	}
 
-	verified := rest.commit
-	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, verified.tree)
+	verified := rest.repository
+	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, rest.tree)
 	if err != nil || missing != nil {
 		return "", verified.id, nil, missing, err
 	}
@@ -60,10 +60,11 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 }
 
 type commitProbeResult struct {
-	commit  verifiedActionCommit
-	outcome commitProbeOutcome
-	missing *availability.Unavailability
-	err     error
+	repository verifiedActionRepository
+	tree       string
+	outcome    commitProbeOutcome
+	missing    *availability.Unavailability
+	err        error
 }
 
 // Only a proved commit or repository conflict can rule out a matching Git tag.
@@ -98,7 +99,11 @@ func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, c
 	}
 	rest, git := probeCommitAndTag(ctx, commit, verify, list)
 	if rest.outcome == commitDeferredForTagQuota && !git.matches(commit) && ctx.Err() == nil {
-		rest = g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false)
+		if rest.repository.id.IsZero() {
+			rest = g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false)
+		} else {
+			rest = g.verifyActionCommit(ctx, ref, commit, rest.repository)
+		}
 	}
 	return rest, git
 }
@@ -148,9 +153,9 @@ func probeCommitAndTag(ctx context.Context, commit string, verify func(context.C
 	return rest, git
 }
 
-type verifiedActionCommit struct {
-	id         repository.ID
-	name, tree string
+type verifiedActionRepository struct {
+	id   repository.ID
+	name string
 }
 
 func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, speculative bool) commitProbeResult {
@@ -182,6 +187,9 @@ func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref act
 		}
 	}
 	id, name, missing, err := g.repository(ctx, ref)
+	if errors.Is(err, accounting.ErrQuotaHeadroom) {
+		return commitProbeResult{outcome: commitDeferredForTagQuota}
+	}
 	if err != nil || missing != nil {
 		return commitProbeResult{missing: missing, err: err}
 	}
@@ -189,8 +197,15 @@ func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref act
 		failed := availability.Failed()
 		return commitProbeResult{outcome: commitRepositoryConflict, missing: &failed}
 	}
+	return g.verifyActionCommit(ctx, ref, commit, verifiedActionRepository{id: id, name: name})
+}
+
+func (g *GitHub) verifyActionCommit(ctx context.Context, ref actions.Reference, commit string, verified verifiedActionRepository) commitProbeResult {
 	tree, outcome, missing, err := g.verifiedCommitTree(ctx, ref, commit)
-	return commitProbeResult{commit: verifiedActionCommit{id: id, name: name, tree: tree}, outcome: outcome, missing: missing, err: err}
+	if errors.Is(err, accounting.ErrQuotaHeadroom) {
+		return commitProbeResult{repository: verified, outcome: commitDeferredForTagQuota}
+	}
+	return commitProbeResult{repository: verified, tree: tree, outcome: outcome, missing: missing, err: err}
 }
 
 func directoryTreeReads(directory string) uint64 {

@@ -836,14 +836,18 @@ func TestCredentialsForGitRawAndJSDelivr(t *testing.T) {
 	}
 }
 
-func TestRefListingWaitIsOutsideLookupBudget(t *testing.T) {
+func TestRefListingWaitExcludesQueuedTransferFromLookupBudget(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-			time.Sleep(10 * time.Second)
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			time.Sleep(time.Second)
 			return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
-		})})
+		}}
+		client, err := New(Options{Transport: hosts})
 		if err != nil {
+			t.Fatal(err)
+		}
+		if err := client.requests.Acquire(t.Context(), concurrentTransfers); err != nil {
 			t.Fatal(err)
 		}
 		initiated := make(chan *refListing, 1)
@@ -852,12 +856,30 @@ func TestRefListingWaitIsOutsideLookupBudget(t *testing.T) {
 			initiated <- listed
 		}()
 		synctest.Wait()
-		budgeted, stop := network.StartLookupBudget(t.Context(), time.Second)
+		const budget = 2 * time.Second
+		budgeted, stop := network.StartLookupBudget(t.Context(), budget)
 		defer stop()
-		listed, missing, err := client.listings.get(budgeted, client, "example/action")
-		shared := <-initiated
-		if err != nil || missing != nil || listed == nil || listed != shared || budgeted.Err() != nil {
-			t.Fatalf("listing=%v,%v,%v budget=%v", listed, missing, err, context.Cause(budgeted))
+		joined := make(chan *refListing, 1)
+		go func() {
+			listed, missing, err := client.listings.get(budgeted, client, "example/action")
+			if err != nil || missing != nil {
+				t.Errorf("joining listing = %v, %v, %v", listed, missing, err)
+			}
+			joined <- listed
+		}()
+		synctest.Wait()
+		time.Sleep(time.Minute)
+		if budgeted.Err() != nil || hosts.count("github.com") != 0 {
+			t.Errorf("queued listing consumed budget or started a request: %v, %v", context.Cause(budgeted), hosts.recorded())
+		}
+		start := time.Now()
+		client.requests.Release(concurrentTransfers)
+		if listed, shared := <-joined, <-initiated; listed == nil || listed != shared || hosts.count("github.com") != 1 {
+			t.Errorf("joining listing = %v, initial listing = %v, requests = %v", listed, shared, hosts.recorded())
+		}
+		<-budgeted.Done()
+		if elapsed := time.Since(start); elapsed != budget || !errors.Is(context.Cause(budgeted), network.ErrLookupBudgetExhausted) {
+			t.Errorf("budget expired %v after transfer started with %v, want %v", elapsed, context.Cause(budgeted), budget)
 		}
 	})
 }

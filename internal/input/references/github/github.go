@@ -477,6 +477,9 @@ func (g *GitHub) get(ctx context.Context, address string, raw bool) ([]byte, *av
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
+		if errors.Is(err, accounting.ErrQuotaHeadroom) {
+			return nil, nil, err
+		}
 		reason := availability.Failed()
 		if errors.Is(err, accounting.ErrRateLimited) || errors.Is(err, accounting.ErrBudget) {
 			reason = availability.Limit()

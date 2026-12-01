@@ -102,7 +102,7 @@ func (g *GitHub) readListingResponse(ctx context.Context, request *http.Request,
 	if transferReady == nil {
 		return g.exchange(ctx, request, maxListing)
 	}
-	// The initiating consumer tracks this wait against its own budget.
+	// Each consumer excludes the wait for transfer admission from its lookup budget.
 	if err := g.requests.Acquire(ctx, 1); err != nil {
 		return exchanged{}, err
 	}
@@ -295,16 +295,12 @@ func (l *refListings) get(ctx context.Context, g *GitHub, name string) (*refList
 	defer l.release(key, entry)
 
 	err := network.WaitOutsideLookupBudget(ctx, func() error {
-		var transferReady <-chan struct{}
-		if !exists {
-			transferReady = entry.transferReady
-		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-entry.ready:
 			return nil
-		case <-transferReady:
+		case <-entry.transferReady:
 			return nil
 		}
 	})
