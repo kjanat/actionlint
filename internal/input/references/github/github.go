@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
@@ -166,6 +167,11 @@ func (g *GitHub) lookupCommitFile(ctx context.Context, ref actions.Reference, ki
 	}
 	if exists {
 		if file, valid := cachedRepositoryFile(ref, record); valid {
+			if file.dockerfileOnly() && network.Settings(ctx).WarmCache {
+				if err := g.store(ctx, file); err != nil {
+					return repositoryFile{}, err
+				}
+			}
 			return file, nil
 		}
 	}
@@ -247,13 +253,14 @@ func selectedFile(ref actions.Reference, repository, kind string, id repository.
 func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, id repository.ID, commit, object string, route actions.Route, observed string) (repositoryFile, error) {
 	filename, content, missing, err := g.fetchRawFile(ctx, ref, commit, kind, filenames)
 	if err == nil && missing != nil && missing.Reason() == availability.InaccessibleReason {
-		probeTag := true
+		tagEligible := fullSHA1(ref.Ref()) && strings.EqualFold(commit, ref.Ref()) && g.resolver != nil && ctx.Value(rawNotFoundKey{}) == nil
+		tagProbe := probeGitTagWithRESTFallback
 		actionLookup := kind == "action" && slices.Equal(filenames, []string{"action.yml", "action.yaml"})
 		if actionLookup {
-			filename, id, probeTag, missing, err = g.confirmDockerfileAfterRawManifestMisses(ctx, ref, commit, id)
+			filename, id, tagProbe, missing, err = g.confirmDockerfileAfterRawManifestMisses(ctx, ref, commit, id, tagEligible)
 		}
 		// Workflows probe after the raw miss. Actions probe when REST could not verify the commit.
-		if probeTag && err == nil && fullSHA1(ref.Ref()) && strings.EqualFold(commit, ref.Ref()) && g.resolver != nil && ctx.Value(rawNotFoundKey{}) == nil {
+		if tagEligible && tagProbe != skipTagProbe && err == nil {
 			listing, unavailableListing, listingErr := g.listings.get(ctx, g, ref.Repository())
 			if err := ctx.Err(); err != nil {
 				return repositoryFile{}, err
@@ -263,7 +270,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 					return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing)
 				}
 			} else if !actionLookup || errors.Is(listingErr, context.Canceled) || errors.Is(listingErr, context.DeadlineExceeded) ||
-				(missing != nil && missing.Reason() == availability.InaccessibleReason && errors.Is(listingErr, errEnvironment)) {
+				(tagProbe == probeGitTagWithRESTFallback && errors.Is(listingErr, errEnvironment)) {
 				// Listing outages can still use REST resolution after an exact commit 404.
 				return unavailable(unavailableListing, listingErr)
 			}
@@ -322,7 +329,11 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	}
 	if cached, exists, cacheErr := g.cached(ctx, ref, repoID, commit, filenames); cacheErr == nil && exists {
 		file.filename, file.content = cached.Filename, cached.Content
-		if err := g.storeSelection(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
+		if file.dockerfileOnly() && network.Settings(ctx).WarmCache {
+			if err := g.store(ctx, file); err != nil {
+				return repositoryFile{}, err
+			}
+		} else if err := g.storeSelection(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
 			return repositoryFile{}, err
 		}
 		return file, nil
@@ -577,9 +588,14 @@ func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, lea
 		return cacheRecord{}, false, err
 	}
 	defer file.Close()
+	record, err := decodeCacheRecord(ctx, file, ref, learned, object, filenames, cacheFile)
+	return record, err == nil, err
+}
+
+func decodeCacheRecord(ctx context.Context, file io.Reader, ref actions.Reference, learned repository.ID, object string, filenames []string, cacheFile string) (cacheRecord, error) {
 	content, err := io.ReadAll(io.LimitReader(file, maxCache+1))
 	if err != nil {
-		return cacheRecord{}, false, err
+		return cacheRecord{}, err
 	}
 	version := cacheVersion
 	if cacheFile == dockerfileEvidenceFilename {
@@ -587,22 +603,22 @@ func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, lea
 	}
 	var record cacheRecord
 	if len(content) > maxCache || json.Unmarshal(content, &record) != nil || record.Version != version || record.Host != ref.Host() || !strings.EqualFold(record.Repository, ref.Repository()) || record.RepositoryID.Conflicts(learned) || !record.selectedBy(object) || record.Directory != ref.Directory() || record.SHA256 != sha256hex.Digest([]byte(record.Content)) || len(record.Content) > maxBody {
-		return cacheRecord{}, false, errors.New("invalid repository metadata cache record")
+		return cacheRecord{}, errors.New("invalid repository metadata cache record")
 	}
 	legacyDockerfile := cacheFile == cacheFilename && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) && isDockerfileName(record.Filename)
 	if !legacyDockerfile && !slices.Contains(filenames, record.Filename) {
-		return cacheRecord{}, false, errors.New("invalid repository metadata cache record")
+		return cacheRecord{}, errors.New("invalid repository metadata cache record")
 	}
 	if (legacyDockerfile || cacheFile == dockerfileEvidenceFilename) && (record.Content != "" || record.RepositoryID.IsZero() || !fullSHA1(record.Commit) || (record.TagObject != "" && !fullSHA1(record.TagObject))) {
-		return cacheRecord{}, false, errors.New("invalid Dockerfile evidence cache record")
+		return cacheRecord{}, errors.New("invalid Dockerfile evidence cache record")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, record.ObservedAt); err != nil {
-		return cacheRecord{}, false, errors.New("invalid repository metadata cache observation")
+		return cacheRecord{}, errors.New("invalid repository metadata cache observation")
 	}
 	if err := ctx.Err(); err != nil {
-		return cacheRecord{}, false, err
+		return cacheRecord{}, err
 	}
-	return record, true, nil
+	return record, nil
 }
 
 func (r cacheRecord) selectedBy(object string) bool {
@@ -669,6 +685,9 @@ func (g *GitHub) storeTagObject(ctx context.Context, manifest repositoryFile) er
 	return nil
 }
 
+// Cache publishers in this process serialize replacement and retirement.
+var repositoryCachePublication sync.Mutex
+
 func (g *GitHub) storeAt(ctx context.Context, manifest repositoryFile, tagObject string) error {
 	if g.cacheDir == "" {
 		return nil
@@ -703,8 +722,76 @@ func (g *GitHub) storeAt(ctx context.Context, manifest repositoryFile, tagObject
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return err
 	}
+	repositoryCachePublication.Lock()
+	defer repositoryCachePublication.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(bucket, cacheFile))
+	if err := os.Rename(file.Name(), filepath.Join(bucket, cacheFile)); err != nil {
+		return err
+	}
+	if manifest.dockerfileOnly() {
+		return g.retireLegacyDockerfile(ctx, manifest.reference, key, record)
+	}
+	return nil
+}
+
+func (g *GitHub) retireLegacyDockerfile(ctx context.Context, ref actions.Reference, key string, replacement cacheRecord) error {
+	path := filepath.Join(g.bucket(ref, key), cacheFilename)
+	before, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !before.Mode().IsRegular() {
+		return nil
+	}
+	file, err := files.New(ctx, nil, nil).Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	opened, statErr := file.Stat()
+	if statErr != nil || !os.SameFile(before, opened) {
+		return errors.Join(statErr, file.Close())
+	}
+	matches := matchesLegacyDockerfile(ctx, file, ref, key, replacement)
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !matches {
+		return nil
+	}
+	// Older processes publish by rename. Skip entries replaced while we validated them.
+	current, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(before, current) || before.Size() != current.Size() || !before.ModTime().Equal(current.ModTime()) {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func matchesLegacyDockerfile(ctx context.Context, file io.Reader, ref actions.Reference, key string, replacement cacheRecord) bool {
+	legacy, err := decodeCacheRecord(ctx, file, ref, replacement.RepositoryID, key, []string{"action.yml", "action.yaml"}, cacheFilename)
+	return err == nil && isDockerfileName(legacy.Filename) &&
+		legacy.RepositoryID == replacement.RepositoryID && strings.EqualFold(legacy.Commit, replacement.Commit) &&
+		strings.EqualFold(legacy.TagObject, replacement.TagObject)
 }

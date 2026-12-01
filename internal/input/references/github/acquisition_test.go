@@ -513,7 +513,7 @@ func TestDockerfileConfirmationRequiresBothRawManifestMisses(t *testing.T) {
 		{"git 302", "example/action@v1", http.StatusFound, 0, availability.FailedReason, 1, false},
 		{"git 410", "example/action@v1", http.StatusGone, 0, availability.FailedReason, 1, false},
 		{"absent ref", "example/action@v9", http.StatusOK, 0, availability.FailedReason, 1, true},
-		{"raw 404", "example/action@" + sha, http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 3, true},
+		{"raw 404", "example/action@" + sha, http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 4, true},
 		{"raw 302", "example/action@" + sha, 0, http.StatusFound, availability.FailedReason, 1, false},
 		{"named raw 404", "example/action@v1", http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 4, true},
 	} {

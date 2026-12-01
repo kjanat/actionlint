@@ -261,3 +261,32 @@ func TestLookupBudgetOverlappingWaits(t *testing.T) {
 		}
 	}
 }
+
+func TestRemainingLookupBudgetTracksActiveTime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		if _, ok := RemainingLookupBudget(t.Context()); ok {
+			t.Fatal("unbudgeted context reported a budget")
+		}
+		ctx, stop := StartLookupBudget(t.Context(), 30*time.Second)
+		defer stop()
+		time.Sleep(20 * time.Second)
+		if got, ok := RemainingLookupBudget(ctx); !ok || got != 10*time.Second {
+			t.Fatalf("remaining budget = %v, %t", got, ok)
+		}
+		err := WaitOutsideLookupBudget(ctx, func() error {
+			time.Sleep(time.Minute)
+			if got, ok := RemainingLookupBudget(ctx); !ok || got != 10*time.Second {
+				t.Fatalf("remaining paused budget = %v, %t", got, ok)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if got, ok := RemainingLookupBudget(ctx); !ok || got != 9*time.Second {
+			t.Fatalf("remaining resumed budget = %v, %t", got, ok)
+		}
+	})
+}

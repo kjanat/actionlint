@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -204,7 +205,7 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			if confirmed && (result.Identity().Commit() != sha || result.Selection().Object() != wantObject || result.Identity().RepositoryID() != knownRepositoryID(t, 42)) {
 				t.Fatalf("incorrect selection: %+v", result.Selection())
 			}
-			if confirmed && !tc.legacyCache {
+			if confirmed {
 				assertDockerfileEvidenceCache(t, client, reference, wantObject)
 			}
 			options.Mode = Offline
@@ -281,6 +282,9 @@ func assertDockerfileEvidenceCache(t *testing.T, client *GitHub, request actions
 		yamlPath := filepath.Join(client.bucket(request, key), cacheFilename)
 		if _, err := os.Stat(yamlPath); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("legacy reader must miss %s: %v", yamlPath, err)
+		}
+		if _, found, err := client.readCacheRecord(ctx, request, knownRepositoryID(t, 42), key, []string{"action.yml", "action.yaml"}, cacheFilename); err != nil || found {
+			t.Fatalf("legacy reader must miss YAML for %s: found=%t error=%v", key, found, err)
 		}
 		record, found, err := client.readCacheRecord(ctx, request, knownRepositoryID(t, 42), key, []string{"Dockerfile"}, dockerfileEvidenceFilename)
 		if err != nil || !found || record.Commit != sha || !record.selectedBy(key) {
@@ -483,11 +487,13 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 	tagRaw := "raw.githubusercontent.com/example/action/" + tagObject + "/sub/"
 	manifest := "raw.githubusercontent.com/example/action/" + sha + "/sub/action.yml"
 	for _, tc := range []struct {
-		name      string
-		rest, git int
-		quota     bool
-		want      availability.Reason
+		name             string
+		rest, git        int
+		repositoryStatus int
+		quota            bool
+		want             availability.Reason
 	}{
+		{name: "repository 404", repositoryStatus: http.StatusNotFound, git: http.StatusOK},
 		{name: "denied", rest: http.StatusForbidden, git: http.StatusOK},
 		{name: "REST unavailable", rest: http.StatusServiceUnavailable, git: http.StatusOK},
 		{name: "insufficient initial quota", quota: true, git: http.StatusOK},
@@ -508,6 +514,9 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 				case rateLimit:
 					return respond(r, 200, "", fmt.Sprintf(`{"resources":{"core":{"remaining":1,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())), nil
 				case repo:
+					if tc.repositoryStatus != 0 {
+						return respond(r, tc.repositoryStatus, "", ""), nil
+					}
 					return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
 				case commit:
 					return respond(r, tc.rest, "", ""), nil
@@ -530,7 +539,10 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 			if tc.quota {
 				want = append(want, rateLimit)
 			} else {
-				want = append(want, repo, commit)
+				want = append(want, repo)
+				if tc.repositoryStatus == 0 {
+					want = append(want, commit)
+				}
 			}
 			want = append(want, git)
 			if tc.want == "" {
@@ -651,4 +663,95 @@ func TestDockerfileEvidencePreservesYAMLCachePriority(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDockerfileRetirementPreservesOtherCacheRecords(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		change func(*cacheRecord)
+		block  bool
+	}{
+		{name: "YAML", change: func(record *cacheRecord) {
+			record.Filename, record.Content = "action.yml", actionSource
+			record.SHA256 = sha256hex.Digest([]byte(actionSource))
+		}},
+		{name: "wrong commit", change: func(record *cacheRecord) { record.Commit = branchTip }},
+		{name: "wrong repository ID", change: func(record *cacheRecord) { record.RepositoryID = knownRepositoryID(t, 99) }},
+		{name: "wrong tag object", change: func(record *cacheRecord) { record.TagObject = tagObject }},
+		{name: "corrupt checksum", change: func(record *cacheRecord) { record.SHA256 = "wrong" }},
+		{name: "publication failure", block: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client, err := New(Options{CacheDir: t.TempDir()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := ref(t, "example/action@"+sha)
+			id := knownRepositoryID(t, 42)
+			file, valid := selectedFile(request, request.Repository(), "action", id, sha, sha, actions.ObjectRoute(), time.Now().UTC().Format(time.RFC3339Nano))
+			if !valid {
+				t.Fatal("invalid fixture selection")
+			}
+			file.filename = "Dockerfile"
+			bucket := client.bucket(request, sha)
+			path := filepath.Join(bucket, cacheFilename)
+			if err := os.MkdirAll(bucket, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			record := cacheRecord{
+				Version: cacheVersion, Host: request.Host(), Repository: request.Repository(), RepositoryID: id,
+				Commit: sha, ObservedAt: file.observedAt, Filename: file.filename, SHA256: sha256hex.Digest(nil),
+			}
+			if tc.change != nil {
+				tc.change(&record)
+			}
+			writeCacheFixture(t, path, record)
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.block {
+				if err := os.Mkdir(filepath.Join(bucket, dockerfileEvidenceFilename), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := client.store(t.Context(), file); (err != nil) != tc.block {
+				t.Fatalf("publication error = %v", err)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatalf("legacy path changed: %q, %v", after, err)
+			}
+		})
+	}
+}
+
+func TestWarmCachedDockerfileEvidenceRetiresLegacyRecord(t *testing.T) {
+	t.Parallel()
+	client, err := New(Options{CacheDir: t.TempDir(), Transport: transport(func(r *http.Request) (*http.Response, error) {
+		t.Errorf("unexpected request %s", r.URL)
+		return nil, errors.New("unexpected request")
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := ref(t, "example/action@"+sha)
+	file, valid := selectedFile(request, request.Repository(), "action", knownRepositoryID(t, 42), sha, sha, actions.ObjectRoute(), time.Now().UTC().Format(time.RFC3339Nano))
+	if !valid {
+		t.Fatal("invalid fixture selection")
+	}
+	file.filename = "Dockerfile"
+	if err := client.store(t.Context(), file); err != nil {
+		t.Fatal(err)
+	}
+	// The preceding branch build could leave both records on disk.
+	seedLegacyDockerfileCache(t, client, request, sha)
+	ctx, _ := network.WithSession(t.Context(), network.Options{WarmCache: true})
+	result, err := client.Lookup(ctx, request)
+	if err != nil || !result.IsDockerfileOnly() || result.Selection() != file.selection {
+		t.Fatalf("warm cache result = %+v, %v", result, err)
+	}
+	assertDockerfileEvidenceCache(t, client, request, sha)
 }

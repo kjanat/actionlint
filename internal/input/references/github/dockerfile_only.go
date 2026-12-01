@@ -3,61 +3,110 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
+	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
+type annotatedTagProbe uint8
+
+const (
+	skipTagProbe annotatedTagProbe = iota
+	probeGitTag
+	probeGitTagWithRESTFallback
+)
+
 // Two raw 404s identify a candidate. Only the complete action directory at the selected
 // commit can prove that neither manifest exists and the Dockerfile is regular.
-// The boolean permits a tag probe when REST could not establish the commit.
-// Once verified, directory and identity failures cannot enable a tag probe.
-func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID) (string, repository.ID, bool, *availability.Unavailability, error) {
+func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (string, repository.ID, annotatedTagProbe, *availability.Unavailability, error) {
 	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "action-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
+	probeContext := ctx
+	stop := func() {}
+	if remaining, budgeted := network.RemainingLookupBudget(ctx); tagEligible && budgeted {
+		if deadline, ok := ctx.Deadline(); ok {
+			remaining = min(remaining, time.Until(deadline))
+		}
+		// Give Git and the peeled manifest lookup at least half the remaining time.
+		probeContext, stop = context.WithTimeout(ctx, remaining/2)
+	}
+	verified, tagProbe, missing, err := g.verifyCommitAfterRawManifestMisses(probeContext, ref, commit, expectedID)
+	probeErr := probeContext.Err()
+	stop()
+	if err := ctx.Err(); err != nil {
+		return "", expectedID, skipTagProbe, nil, err
+	}
+	if err != nil && errors.Is(probeErr, context.DeadlineExceeded) {
+		failed := availability.Failed()
+		return "", expectedID, probeGitTag, &failed, nil
+	}
+	if err != nil || missing != nil {
+		return "", expectedID, tagProbe, missing, err
+	}
+
+	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, verified.tree)
+	if err != nil || missing != nil {
+		return "", verified.id, skipTagProbe, missing, err
+	}
+	afterID, afterName, missing, err := g.repository(ctx, ref)
+	if err != nil || missing != nil {
+		return "", verified.id, skipTagProbe, missing, err
+	}
+	if verified.id != afterID || !strings.EqualFold(verified.name, afterName) {
+		failed := availability.Failed()
+		return "", verified.id, skipTagProbe, &failed, nil
+	}
+	return filename, verified.id, skipTagProbe, nil, nil
+}
+
+type verifiedActionCommit struct {
+	id         repository.ID
+	name, tree string
+}
+
+func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID) (verifiedActionCommit, annotatedTagProbe, *availability.Unavailability, error) {
 	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
 		request, err := g.request(ctx, repositoryURL(ref), false)
 		if err != nil {
-			return "", expectedID, false, nil, err
+			return verifiedActionCommit{}, skipTagProbe, nil, err
 		}
 		// Admit the initial repository and commit checks. The tree walk has its own gate.
 		const cost = 2
 		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
-			return "", expectedID, missing != nil, missing, err
+			return verifiedActionCommit{}, probeGitTag, missing, err
 		}
 		if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
-			return "", expectedID, false, nil, err
+			return verifiedActionCommit{}, skipTagProbe, nil, err
 		}
 		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
-			return "", expectedID, missing != nil, missing, err
+			return verifiedActionCommit{}, probeGitTag, missing, err
 		}
 	}
 	id, name, missing, err := g.repository(ctx, ref)
 	if err != nil || missing != nil {
-		return "", expectedID, missing != nil && missing.Reason() != availability.InaccessibleReason, missing, err
+		return verifiedActionCommit{}, probeGitTag, missing, err
 	}
-	failed := availability.Failed()
 	if expectedID.Conflicts(id) {
-		return "", expectedID, false, &failed, nil
+		failed := availability.Failed()
+		return verifiedActionCommit{}, skipTagProbe, &failed, nil
 	}
-	treeSHA, probeTag, missing, err := g.verifiedCommitTree(ctx, ref, commit)
+	tree, probeTag, missing, err := g.verifiedCommitTree(ctx, ref, commit)
 	if err != nil || missing != nil {
-		return "", id, probeTag, missing, err
+		tagProbe := skipTagProbe
+		if probeTag {
+			tagProbe = probeGitTag
+			if missing.Reason() == availability.InaccessibleReason {
+				tagProbe = probeGitTagWithRESTFallback
+			}
+		}
+		return verifiedActionCommit{}, tagProbe, missing, err
 	}
-	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, treeSHA)
-	if err != nil || missing != nil {
-		return "", id, false, missing, err
-	}
-	afterID, afterName, missing, err := g.repository(ctx, ref)
-	if err != nil || missing != nil {
-		return "", id, false, missing, err
-	}
-	if id != afterID || !strings.EqualFold(name, afterName) {
-		return "", id, false, &failed, nil
-	}
-	return filename, id, false, nil, nil
+	return verifiedActionCommit{id: id, name: name, tree: tree}, skipTagProbe, nil, nil
 }
 
 func directoryTreeReads(directory string) uint64 {

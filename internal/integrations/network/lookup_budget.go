@@ -34,6 +34,24 @@ func StartLookupBudget(parent context.Context, limit time.Duration) (context.Con
 	}
 }
 
+// RemainingLookupBudget reports the remaining active time in a lookup budget.
+func RemainingLookupBudget(ctx context.Context) (time.Duration, bool) {
+	budget, _ := ctx.Value(lookupBudgetKey{}).(*lookupBudget)
+	if budget == nil {
+		return 0, false
+	}
+	budget.mu.Lock()
+	defer budget.mu.Unlock()
+	if budget.stopped {
+		return 0, true
+	}
+	remaining := budget.remaining
+	if budget.waiting == 0 {
+		remaining -= time.Since(budget.resumed)
+	}
+	return max(remaining, 0), true
+}
+
 func (b *lookupBudget) stop(cause error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
