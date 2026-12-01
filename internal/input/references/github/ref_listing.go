@@ -16,7 +16,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/sha256hex"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
-	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 )
 
@@ -294,28 +293,10 @@ func (l *refListings) get(ctx context.Context, g *GitHub, name string) (*refList
 	l.mu.Unlock()
 	defer l.release(key, entry)
 
-	err := network.WaitOutsideLookupBudget(ctx, func() error {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-entry.ready:
-			return nil
-		case <-entry.transferReady:
-			return nil
-		}
-	})
-	if err != nil {
+	if err := waitForTransferResult(ctx, entry.transferReady, entry.ready); err != nil {
 		return nil, nil, err
 	}
-	select {
-	case <-ctx.Done():
-		return nil, nil, ctx.Err()
-	case <-entry.ready:
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		return entry.listing, entry.missing, entry.err
-	}
+	return entry.listing, entry.missing, entry.err
 }
 
 func (l *refListings) load(ctx context.Context, g *GitHub, key, name string, entry *refListingEntry) {

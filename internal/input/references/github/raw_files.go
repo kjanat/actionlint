@@ -48,11 +48,38 @@ type exchanged struct {
 type rawNotFoundKey struct{}
 
 func (g *GitHub) exchange(ctx context.Context, request *http.Request, limit int) (exchanged, error) {
+	return g.exchangeWithTransferReady(ctx, request, limit, nil)
+}
+
+func (g *GitHub) exchangeWithTransferReady(ctx context.Context, request *http.Request, limit int, transferReady chan<- struct{}) (exchanged, error) {
 	if err := network.WaitOutsideLookupBudget(ctx, func() error { return g.requests.Acquire(ctx, 1) }); err != nil {
 		return exchanged{}, err
 	}
 	defer g.requests.Release(1)
+	if transferReady != nil {
+		close(transferReady)
+	}
 	return g.readResponse(request, limit)
+}
+
+// Each caller excludes the transfer queue from its lookup budget.
+func waitForTransferResult(ctx context.Context, transferReady, ready <-chan struct{}) error {
+	if err := network.WaitOutsideLookupBudget(ctx, func() error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ready:
+		case <-transferReady:
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+	case <-ready:
+	}
+	return ctx.Err()
 }
 
 func (g *GitHub) readResponse(request *http.Request, limit int) (exchanged, error) {

@@ -444,7 +444,7 @@ func TestDockerfileDiscoveryRejectsIncompleteDirectoryEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			filename, missing, err := client.confirmDockerfileOnly(t.Context(), ref(t, "example/action/nested@"+sha), directorySHA)
+			filename, missing, err := client.confirmDockerfileOnly(t.Context(), ref(t, "example/action/nested@"+sha), &verifiedGitObjects{repository: knownRepositoryID(t, 42), rootTree: directorySHA})
 			if err != nil || filename != "" || missing == nil || missing.Reason() != tc.reason {
 				t.Fatalf("filename=%q missing=%v err=%v, want %s", filename, missing, err, tc.reason)
 			}
