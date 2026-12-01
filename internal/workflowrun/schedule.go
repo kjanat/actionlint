@@ -79,7 +79,7 @@ func (vars variables) flag(v *definition.Bool, fallback bool) (bool, error) {
 }
 
 func schedule(ctx context.Context, wf *definition.Workflow, target string, req Request, invoke Executor) (Report, error) {
-	report := Report{Steps: []Result{}}
+	report := Report{Steps: []Result{}, Jobs: []JobResult{}}
 	done := map[string]map[string]any{}
 	visiting := map[string]bool{}
 	var visit func(string) error

@@ -33,7 +33,7 @@ vi.mock('#client', () => ({
 		});
 		return Promise.resolve({
 			open: callbacks.open,
-			runJob: vi.fn<PlaygroundClient['runJob']>().mockResolvedValue({ Code: 0, Steps: [] }),
+			runJob: vi.fn<PlaygroundClient['runJob']>().mockResolvedValue({ Code: 0, Steps: [], Jobs: [] }),
 			change: callbacks.change,
 			codeActions: callbacks.actions,
 			complete: vi.fn().mockResolvedValue(null),

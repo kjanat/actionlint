@@ -29,7 +29,7 @@ func (d disks) device(name string) api.GoModuleFunc {
 		return func(_ context.Context, m api.Module, s []uint64) {
 			i, p := uint32(s[0]), uint32(s[1])
 			s[0] = uint64(^uint32(18))
-			if int(i) >= len(d) {
+			if i >= uint32(len(d)) {
 				return
 			}
 			b, ok := m.Memory().Read(p, 16)
@@ -57,7 +57,7 @@ func (d disks) device(name string) api.GoModuleFunc {
 				return
 			}
 			i, op := binary.LittleEndian.Uint32(b), binary.LittleEndian.Uint32(b[4:])
-			if int(i) >= len(d) {
+			if i >= uint32(len(d)) {
 				return
 			}
 			dev := d[i]

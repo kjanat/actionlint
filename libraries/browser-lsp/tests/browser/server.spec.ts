@@ -454,15 +454,37 @@ jobs:
         with:
           entrypoint: /run/actionlint/busybox
           args: echo docker-action-ok
+      - id: build
+        uses: ./build
+      - run: echo "\${{ steps.build.outputs.value }}"
 `,
 	);
 	const report = await page.evaluate(async bytes => {
 		const s = window.browserSession;
 		if (!s) throw new Error('No browser session');
-		return s.client.runJob(s.uri, s.version, 'test', {}, undefined, { 'fixture:latest': Uint8Array.from(bytes) });
+		return s.client.runJob(
+			s.uri,
+			s.version,
+			'test',
+			{
+				'build/action.yml': 'name: build\ndescription: build an image\nruns:\n  using: docker\n  image: Dockerfile\n',
+				'build/Dockerfile':
+					'FROM fixture:latest AS build\nWORKDIR /build\nCOPY . .\nRUN test ! -e ignored && /run/actionlint/busybox chmod +x entry\nFROM fixture:latest\nCOPY --from=build /build/entry /entry\nENTRYPOINT ["/entry"]\n',
+				'build/.dockerignore': 'ignored\n',
+				'build/ignored': 'excluded',
+				'build/entry': '#!/bin/sh\necho built\necho value=from-built-image >> "$GITHUB_OUTPUT"\n',
+			},
+			undefined,
+			{ 'fixture:latest': Uint8Array.from(bytes) },
+		);
 	}, Array.from(await serviceImage()));
 	expect(report.Code, JSON.stringify(report)).toBe(0);
-	expect(report.Steps.map(s => s.Stdout.trim())).toEqual(['service-ok', 'docker-action-ok']);
+	expect(report.Steps.map(s => s.Stdout.trim())).toEqual([
+		'service-ok',
+		'docker-action-ok',
+		'built',
+		'from-built-image',
+	]);
 });
 
 test('resolves and executes a public GitHub JavaScript action', async ({ page }) => {

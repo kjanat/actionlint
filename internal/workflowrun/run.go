@@ -48,7 +48,7 @@ type Result struct {
 type Report struct {
 	Code  int
 	Steps []Result
-	Jobs  []JobResult `json:",omitempty"`
+	Jobs  []JobResult
 }
 type Executor func(context.Context, Command) (Result, error)
 
