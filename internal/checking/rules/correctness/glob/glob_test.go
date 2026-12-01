@@ -75,9 +75,6 @@ func TestValidateGlobOK(t *testing.T) {
 func TestValidateGlobPathOnlyOK(t *testing.T) {
 	t.Parallel()
 	testCases := []string{
-		"/foo",
-		"/foo/",
-		"/foo/bar",
 		`\[\?\*\+\\`,
 		"foo bar",
 		"~/foo",
@@ -475,6 +472,27 @@ func TestValidateInvalidPathGlobError(t *testing.T) {
 			input:    "!./foo.txt",
 			expected: "'.' and '..' are not allowed in glob path",
 		},
+		// On github.com, push `paths` entries `/foo/**` and `/root.txt` matched neither `foo/a.go` nor `root.txt`, and a push of `foo/b.go` still ran a workflow with `paths-ignore` entry `/foo/**`.
+		{
+			what:     "starts with /",
+			input:    "/foo",
+			expected: "leading '/' is not allowed in glob path",
+		},
+		{
+			what:     "starts with / and ends with /",
+			input:    "/foo/",
+			expected: "leading '/' is not allowed in glob path",
+		},
+		{
+			what:     "starts with / and has subdirectory",
+			input:    "/foo/bar",
+			expected: "leading '/' is not allowed in glob path",
+		},
+		{
+			what:     "starts with / and !",
+			input:    "!/foo/**/*test.go",
+			expected: "leading '/' is not allowed in glob path",
+		},
 	}
 
 	for _, tc := range tests {
@@ -483,6 +501,9 @@ func TestValidateInvalidPathGlobError(t *testing.T) {
 			errs := ValidatePathGlob(tc.input)
 			if len(errs) != 1 {
 				t.Fatalf("wanted 1 error %q but got %d errors: %v", tc.expected, len(errs), errs)
+			}
+			if !strings.Contains(errs[0].Message, tc.expected) {
+				t.Fatalf("error message %q does not contain %q", errs[0].Message, tc.expected)
 			}
 		})
 	}

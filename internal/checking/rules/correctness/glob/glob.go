@@ -227,6 +227,10 @@ func ValidatePathGlob(pat string) []InvalidGlobPatternError {
 		errs = append(errs, InvalidGlobPatternError{"'.' and '..' are not allowed in glob path", 0})
 	}
 
+	if strings.HasPrefix(p, "/") {
+		errs = append(errs, InvalidGlobPatternError{"leading '/' is not allowed in glob path. paths are relative to the repository root", 0})
+	}
+
 	if len(errs) > 0 {
 		return errs
 	}
