@@ -15,13 +15,15 @@ import (
 	"github.com/oras-project/oras-go/v3/registry/remote/properties"
 )
 
-type ImageReference = properties.Reference
-type ImageFetcher = content.Fetcher
-type ImageFetchFunc = content.FetcherFunc
-type ImageRepository interface {
-	ImageFetcher
-	Resolve(context.Context, string) (ociv1.Descriptor, error)
-}
+type (
+	ImageReference  = properties.Reference
+	ImageFetcher    = content.Fetcher
+	ImageFetchFunc  = content.FetcherFunc
+	ImageRepository interface {
+		ImageFetcher
+		Resolve(context.Context, string) (ociv1.Descriptor, error)
+	}
+)
 
 func ParseImageReference(s string) (ImageReference, error) { return properties.NewReference(s) }
 func ReadImageBlob(ctx context.Context, f ImageFetcher, d ociv1.Descriptor) ([]byte, error) {
