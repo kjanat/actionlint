@@ -17,6 +17,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
+	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
@@ -107,6 +108,7 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 	for _, tc := range []struct {
 		name, revision                                    string
 		wrongCommit, changedRepository, missingDockerfile bool
+		legacyCache                                       bool
 	}{
 		{name: "pinned with unavailable listing", revision: sha},
 		{name: "pinned without manifest or Dockerfile", revision: sha, missingDockerfile: true},
@@ -114,6 +116,9 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 		{name: "named annotated tag", revision: "v1"},
 		{name: "unverified commit", revision: sha, wrongCommit: true},
 		{name: "repository changed", revision: sha, changedRepository: true},
+		{name: "warm legacy commit cache", revision: sha, legacyCache: true},
+		{name: "warm legacy tag object cache", revision: tagObject, legacyCache: true},
+		{name: "warm legacy named cache", revision: "v1", legacyCache: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -180,7 +185,12 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 					wantRequests = append(wantRequests, repoURL)
 				}
 			}
-			result, err := client.Lookup(t.Context(), reference)
+			ctx := t.Context()
+			if tc.legacyCache {
+				seedLegacyDockerfileCache(t, client, reference, wantObject)
+				ctx, _ = network.WithSession(ctx, network.Options{WarmCache: true})
+			}
+			result, err := client.Lookup(ctx, reference)
 			confirmed := !tc.wrongCommit && !tc.changedRepository && !tc.missingDockerfile
 			if err != nil || result.IsDockerfileOnly() != confirmed || result.Available() || !slices.Equal(hosts.recorded(), wantRequests) {
 				t.Fatalf("result=%+v err=%v requests=%v", result, err, hosts.recorded())
@@ -194,7 +204,7 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			if confirmed && (result.Identity().Commit() != sha || result.Selection().Object() != wantObject || result.Identity().RepositoryID() != knownRepositoryID(t, 42)) {
 				t.Fatalf("incorrect selection: %+v", result.Selection())
 			}
-			if confirmed {
+			if confirmed && !tc.legacyCache {
 				assertDockerfileEvidenceCache(t, client, reference, wantObject)
 			}
 			options.Mode = Offline
@@ -216,6 +226,47 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func seedLegacyDockerfileCache(t *testing.T, client *GitHub, ref actions.Reference, object string) {
+	t.Helper()
+	// Earlier builds wrote an empty Dockerfile record in the shared v2 YAML slot.
+	record := cacheRecord{
+		Version: cacheVersion, Host: ref.Host(), Repository: ref.Repository(), RepositoryID: knownRepositoryID(t, 42),
+		Commit: sha, Directory: ref.Directory(), ObservedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		Filename: "Dockerfile", SHA256: sha256hex.Digest(nil),
+	}
+	write := func(key string) {
+		t.Helper()
+		bucket := client.bucket(ref, key)
+		if err := os.MkdirAll(bucket, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeCacheFixture(t, filepath.Join(bucket, cacheFilename), record)
+	}
+	write(sha)
+	if ref.Ref() == tagObject {
+		record.TagObject = tagObject
+		write(tagObject)
+	}
+	if ref.Ref() == "v1" {
+		path := client.namedCachePath(ref)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeCacheFixture(t, path, cachedRef{Name: ref.Ref(), Commit: sha, Object: object, Ref: "refs/tags/v1", RepositoryID: record.RepositoryID})
+	}
+}
+
+func writeCacheFixture(t *testing.T, path string, record any) {
+	t.Helper()
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -395,24 +446,103 @@ func TestDockerfileDiscoveryRejectsIncompleteDirectoryEvidence(t *testing.T) {
 func TestRawManifestMissesAdmitEntireNestedDirectoryWalk(t *testing.T) {
 	t.Parallel()
 	ctx, _ := accounting.TrackRequests(t.Context())
+	const repo = "api.github.com/repos/example/action"
+	const rateLimit = "api.github.com/rate_limit"
+	raw := "raw.githubusercontent.com/example/action/" + sha + "/parent/child/"
+	commit := repo + "/git/commits/" + sha
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host == "raw.githubusercontent.com" {
+		switch r.URL.Host + r.URL.RequestURI() {
+		case raw + "action.yml", raw + "action.yaml":
 			return respond(r, 404, rawText, ""), nil
-		}
-		if r.URL.Host == "api.github.com" && r.URL.Path == "/rate_limit" {
-			// Two repository reads, the commit, and three trees require six units.
+		case rateLimit:
+			// Two units confirm the commit. The tree walk and final identity need four more.
 			return respond(r, 200, "", fmt.Sprintf(`{"resources":{"core":{"remaining":5,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())), nil
+		case repo:
+			return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
+		case commit:
+			return respond(r, 200, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, sha, strings.Repeat("d", 40))), nil
+		default:
+			t.Fatalf("unexpected request after confirming the commit: %s", r.URL)
+			return nil, nil
 		}
-		t.Fatalf("spent quota on a partial directory walk: %s", r.URL)
-		return nil, nil
 	}}
-	client, err := New(Options{Mode: Online, Transport: hosts})
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := newListingClient(t, Options{Mode: Online, Transport: hosts}, &listingResolver{})
 	result, err := client.Lookup(ctx, ref(t, "example/action/parent/child@"+sha))
-	if err != nil || result.Reason() != availability.LimitReason || hosts.count("raw.githubusercontent.com") != 2 || hosts.count("api.github.com") != 1 {
-		t.Fatalf("result=%+v err=%v requests=%v", result, err, hosts.recorded())
+	want := []string{raw + "action.yml", raw + "action.yaml", rateLimit, repo, commit}
+	if err != nil || result.Reason() != availability.LimitReason || !slices.Equal(hosts.recorded(), want) {
+		t.Fatalf("result=%+v err=%v requests=%v, want %v", result, err, hosts.recorded(), want)
+	}
+}
+
+func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
+	t.Parallel()
+	const repo = "api.github.com/repos/example/action"
+	const rateLimit = "api.github.com/rate_limit"
+	const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+	commit := repo + "/git/commits/" + tagObject
+	tagRaw := "raw.githubusercontent.com/example/action/" + tagObject + "/sub/"
+	manifest := "raw.githubusercontent.com/example/action/" + sha + "/sub/action.yml"
+	for _, tc := range []struct {
+		name      string
+		rest, git int
+		quota     bool
+		want      availability.Reason
+	}{
+		{name: "denied", rest: http.StatusForbidden, git: http.StatusOK},
+		{name: "REST unavailable", rest: http.StatusServiceUnavailable, git: http.StatusOK},
+		{name: "insufficient initial quota", quota: true, git: http.StatusOK},
+		{name: "denial survives missing listing", rest: http.StatusForbidden, git: http.StatusNotFound, want: availability.DeniedReason},
+		{name: "quota failure survives listing outage", quota: true, git: http.StatusServiceUnavailable, want: availability.LimitReason},
+		{name: "REST failure survives listing without tag evidence", rest: http.StatusServiceUnavailable, git: http.StatusOK, want: availability.FailedReason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			if tc.quota {
+				ctx, _ = accounting.TrackRequests(ctx)
+			}
+			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Host + r.URL.RequestURI() {
+				case tagRaw + "action.yml", tagRaw + "action.yaml":
+					return respond(r, 404, rawText, ""), nil
+				case rateLimit:
+					return respond(r, 200, "", fmt.Sprintf(`{"resources":{"core":{"remaining":1,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())), nil
+				case repo:
+					return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
+				case commit:
+					return respond(r, tc.rest, "", ""), nil
+				case git:
+					body := actionListing()
+					if tc.want == availability.FailedReason {
+						body = listing(sha)
+					}
+					return respond(r, tc.git, gitwire.ContentType, body), nil
+				case manifest:
+					return respond(r, 200, rawText, actionSource), nil
+				default:
+					t.Fatalf("unexpected request %s", r.URL)
+					return nil, nil
+				}
+			}}
+			client := newListingClient(t, Options{Mode: Online, Transport: hosts}, &listingResolver{})
+			result, err := client.Lookup(ctx, ref(t, "example/action/sub@"+tagObject))
+			want := []string{tagRaw + "action.yml", tagRaw + "action.yaml"}
+			if tc.quota {
+				want = append(want, rateLimit)
+			} else {
+				want = append(want, repo, commit)
+			}
+			want = append(want, git)
+			if tc.want == "" {
+				want = append(want, manifest)
+				if !result.Available() || result.Identity().Commit() != sha || result.Selection().Object() != tagObject || result.Content() != actionSource {
+					t.Fatalf("tag selection = %+v, requests = %v", result, hosts.recorded())
+				}
+			}
+			if err != nil || result.Reason() != tc.want || !slices.Equal(hosts.recorded(), want) {
+				t.Fatalf("reason=%v err=%v requests=%v, want reason=%v requests=%v", result.Reason(), err, hosts.recorded(), tc.want, want)
+			}
+		})
 	}
 }
 
@@ -473,6 +603,51 @@ func TestOfflineRejectsInvalidDockerfileEvidence(t *testing.T) {
 			result, err := client.Lookup(t.Context(), reference)
 			if err != nil || result.IsDockerfileOnly() || result.Reason() != availability.FailedReason {
 				t.Fatalf("invalid proof became available: %+v, %v", result, err)
+			}
+		})
+	}
+}
+
+func TestDockerfileEvidencePreservesYAMLCachePriority(t *testing.T) {
+	t.Parallel()
+	for _, corrupt := range []bool{false, true} {
+		t.Run(fmt.Sprintf("corrupt=%t", corrupt), func(t *testing.T) {
+			t.Parallel()
+			client, err := New(Options{Mode: Offline, CacheDir: t.TempDir(), Transport: transport(func(r *http.Request) (*http.Response, error) {
+				t.Fatalf("unexpected network request %s", r.URL)
+				return nil, nil
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := ref(t, "example/action@"+sha)
+			file, valid := selectedFile(request, request.Repository(), "action", knownRepositoryID(t, 42), sha, sha, actions.ObjectRoute(), time.Now().UTC().Format(time.RFC3339Nano))
+			if !valid {
+				t.Fatal("invalid fixture selection")
+			}
+			file.filename = "Dockerfile"
+			if err := client.store(t.Context(), file); err != nil {
+				t.Fatal(err)
+			}
+			record := cacheRecord{
+				Version: cacheVersion, Host: request.Host(), Repository: request.Repository(), RepositoryID: file.identity.RepositoryID(),
+				Commit: sha, ObservedAt: file.observedAt, Filename: "action.yml", Content: actionSource,
+				SHA256: sha256hex.Digest([]byte(actionSource)),
+			}
+			if corrupt {
+				record.SHA256 = sha256hex.Digest(nil)
+			}
+			writeCacheFixture(t, filepath.Join(client.bucket(request, sha), cacheFilename), record)
+			result, err := client.Lookup(t.Context(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if corrupt {
+				if result.Reason() != availability.FailedReason || result.IsDockerfileOnly() {
+					t.Fatalf("Dockerfile evidence masked corrupt YAML: %+v", result)
+				}
+			} else if !result.Available() || result.Content() != actionSource {
+				t.Fatalf("Dockerfile evidence displaced cached YAML: %+v", result)
 			}
 		})
 	}

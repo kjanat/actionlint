@@ -13,8 +13,8 @@ import (
 
 // Two raw 404s identify a candidate. Only the complete action directory at the selected
 // commit can prove that neither manifest exists and the Dockerfile is regular.
-// The boolean identifies a 404 from the exact commit endpoint, which can mean
-// the requested object is an annotated tag.
+// The boolean permits a tag probe when REST could not establish the commit.
+// Once verified, directory and identity failures cannot enable a tag probe.
 func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID) (string, repository.ID, bool, *availability.Unavailability, error) {
 	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "action-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
 	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
@@ -22,29 +22,29 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 		if err != nil {
 			return "", expectedID, false, nil, err
 		}
-		// Two repository identity checks bracket the commit and tree reads.
-		cost := 3 + directoryTreeReads(ref.Directory())
+		// Admit the initial repository and commit checks. The tree walk has its own gate.
+		const cost = 2
 		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
-			return "", expectedID, false, missing, err
+			return "", expectedID, missing != nil, missing, err
 		}
 		if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
 			return "", expectedID, false, nil, err
 		}
 		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
-			return "", expectedID, false, missing, err
+			return "", expectedID, missing != nil, missing, err
 		}
 	}
 	id, name, missing, err := g.repository(ctx, ref)
 	if err != nil || missing != nil {
-		return "", expectedID, false, missing, err
+		return "", expectedID, missing != nil && missing.Reason() != availability.InaccessibleReason, missing, err
 	}
 	failed := availability.Failed()
 	if expectedID.Conflicts(id) {
 		return "", expectedID, false, &failed, nil
 	}
-	treeSHA, missing, err := g.verifiedCommitTree(ctx, ref, commit)
+	treeSHA, probeTag, missing, err := g.verifiedCommitTree(ctx, ref, commit)
 	if err != nil || missing != nil {
-		return "", id, missing != nil && missing.Reason() == availability.InaccessibleReason, missing, err
+		return "", id, probeTag, missing, err
 	}
 	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, treeSHA)
 	if err != nil || missing != nil {

@@ -248,17 +248,24 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 	filename, content, missing, err := g.fetchRawFile(ctx, ref, commit, kind, filenames)
 	if err == nil && missing != nil && missing.Reason() == availability.InaccessibleReason {
 		probeTag := true
-		if kind == "action" && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
+		actionLookup := kind == "action" && slices.Equal(filenames, []string{"action.yml", "action.yaml"})
+		if actionLookup {
 			filename, id, probeTag, missing, err = g.confirmDockerfileAfterRawManifestMisses(ctx, ref, commit, id)
 		}
-		// Workflows probe after the raw miss. Actions probe only after the exact commit endpoint returns 404.
+		// Workflows probe after the raw miss. Actions probe when REST could not verify the commit.
 		if probeTag && err == nil && fullSHA1(ref.Ref()) && strings.EqualFold(commit, ref.Ref()) && g.resolver != nil && ctx.Value(rawNotFoundKey{}) == nil {
-			listing, unavailableListing, err := g.listings.get(ctx, g, ref.Repository())
-			if err != nil || unavailableListing != nil {
-				return unavailable(unavailableListing, err)
+			listing, unavailableListing, listingErr := g.listings.get(ctx, g, ref.Repository())
+			if err := ctx.Err(); err != nil {
+				return repositoryFile{}, err
 			}
-			if _, tag := listing.peeled[commit]; tag {
-				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing)
+			if listingErr == nil && unavailableListing == nil {
+				if _, tag := listing.peeled[commit]; tag {
+					return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing)
+				}
+			} else if !actionLookup || errors.Is(listingErr, context.Canceled) || errors.Is(listingErr, context.DeadlineExceeded) ||
+				(missing != nil && missing.Reason() == availability.InaccessibleReason && errors.Is(listingErr, errEnvironment)) {
+				// Listing outages can still use REST resolution after an exact commit 404.
+				return unavailable(unavailableListing, listingErr)
 			}
 		}
 	}
@@ -329,7 +336,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 			return unavailable(missing, err)
 		}
 	}
-	treeSHA, missing, err := g.verifiedCommitTree(ctx, ref, commit)
+	treeSHA, _, missing, err := g.verifiedCommitTree(ctx, ref, commit)
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
@@ -383,20 +390,20 @@ func admitBatch(ctx context.Context, session *accounting.RequestTracker, request
 
 // A manifest lookup needs the commit identity. Dockerfile-only confirmation
 // also needs its root tree to verify file modes and manifest absence.
-func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, commit string) (string, *availability.Unavailability, error) {
+func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, commit string) (treeSHA string, probeTag bool, missing *availability.Unavailability, err error) {
 	content, missing, err := g.get(ctx, repositoryURL(ref)+"/git/commits/"+commit, false)
 	if err != nil || missing != nil {
-		return "", missing, err
+		return "", missing != nil, missing, err
 	}
 	var object struct {
 		SHA  string
 		Tree struct{ SHA string }
 	}
 	if json.Unmarshal(content, &object) == nil && strings.EqualFold(object.SHA, commit) {
-		return object.Tree.SHA, nil, nil
+		return object.Tree.SHA, false, nil, nil
 	}
 	reason := availability.Failed()
-	return "", &reason, nil
+	return "", false, &reason, nil
 }
 
 func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (repository.ID, string, *availability.Unavailability, error) {
@@ -549,7 +556,9 @@ func (g *GitHub) cached(ctx context.Context, ref actions.Reference, learned repo
 		return cacheRecord{}, false, err
 	}
 	record, exists, err := g.readCacheRecord(ctx, ref, learned, object, filenames, cacheFilename)
-	if err == nil && !exists && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
+	// Earlier builds put Dockerfile evidence in the YAML cache slot. Only
+	// use the separate record, which an online lookup can renew.
+	if err == nil && (!exists || isDockerfileName(record.Filename)) && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
 		record, exists, err = g.readCacheRecord(ctx, ref, learned, object, []string{"Dockerfile", "dockerfile"}, dockerfileEvidenceFilename)
 	}
 	if ctx.Err() == nil {
@@ -577,10 +586,14 @@ func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, lea
 		version = dockerfileEvidenceVersion
 	}
 	var record cacheRecord
-	if len(content) > maxCache || json.Unmarshal(content, &record) != nil || record.Version != version || record.Host != ref.Host() || !strings.EqualFold(record.Repository, ref.Repository()) || record.RepositoryID.Conflicts(learned) || !record.selectedBy(object) || record.Directory != ref.Directory() || record.SHA256 != sha256hex.Digest([]byte(record.Content)) || len(record.Content) > maxBody || !slices.Contains(filenames, record.Filename) {
+	if len(content) > maxCache || json.Unmarshal(content, &record) != nil || record.Version != version || record.Host != ref.Host() || !strings.EqualFold(record.Repository, ref.Repository()) || record.RepositoryID.Conflicts(learned) || !record.selectedBy(object) || record.Directory != ref.Directory() || record.SHA256 != sha256hex.Digest([]byte(record.Content)) || len(record.Content) > maxBody {
 		return cacheRecord{}, false, errors.New("invalid repository metadata cache record")
 	}
-	if cacheFile == dockerfileEvidenceFilename && (record.Content != "" || record.RepositoryID.IsZero() || !fullSHA1(record.Commit) || (record.TagObject != "" && !fullSHA1(record.TagObject))) {
+	legacyDockerfile := cacheFile == cacheFilename && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) && isDockerfileName(record.Filename)
+	if !legacyDockerfile && !slices.Contains(filenames, record.Filename) {
+		return cacheRecord{}, false, errors.New("invalid repository metadata cache record")
+	}
+	if (legacyDockerfile || cacheFile == dockerfileEvidenceFilename) && (record.Content != "" || record.RepositoryID.IsZero() || !fullSHA1(record.Commit) || (record.TagObject != "" && !fullSHA1(record.TagObject))) {
 		return cacheRecord{}, false, errors.New("invalid Dockerfile evidence cache record")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, record.ObservedAt); err != nil {

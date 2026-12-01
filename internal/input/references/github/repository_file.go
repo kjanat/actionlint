@@ -28,7 +28,11 @@ func (f repositoryFile) Content() string            { return f.content }
 func (f repositoryFile) Filename() string           { return f.filename }
 
 func (f repositoryFile) dockerfileOnly() bool {
-	return f.filename == "Dockerfile" || f.filename == "dockerfile"
+	return isDockerfileName(f.filename)
+}
+
+func isDockerfileName(filename string) bool {
+	return filename == "Dockerfile" || filename == "dockerfile"
 }
 
 func (g *GitHub) LookupWorkflow(ctx context.Context, spec string) (reusableworkflows.RemoteFile, error) {
