@@ -137,11 +137,13 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 				var raw struct {
 					Code                                              int
 					Stdout, Stderr, Environment, Outputs, State, Path string
+					StdoutTruncated, StderrTruncated                  bool
 				}
 				if err := json.Unmarshal([]byte(value.String()), &raw); err != nil {
 					return res, err
 				}
 				res.Code, res.Stdout, res.Stderr = raw.Code, raw.Stdout, raw.Stderr
+				res.StdoutTruncated, res.StderrTruncated = raw.StdoutTruncated, raw.StderrTruncated
 				res.Environment, err = workflowrun.Records(raw.Environment)
 				if err != nil {
 					return res, err

@@ -58,6 +58,8 @@ export interface WorkflowStepResult {
 	Code: number;
 	Stdout: string;
 	Stderr: string;
+	StdoutTruncated?: boolean;
+	StderrTruncated?: boolean;
 	Environment: Record<string, string>;
 	Outputs: Record<string, string>;
 }
@@ -182,18 +184,20 @@ export function createBrowserLanguageClient(
 			signal?.addEventListener('abort', abort, { once: true });
 			try {
 				const actions: Record<string, string> = Object.create(null);
+				const dockerfiles: string[] = [];
 				for (const [name, text] of Object.entries(files)) {
-					if (name.endsWith('/action.yml') || name.endsWith('/action.yaml')) {
-						const key = `./${name.slice(0, name.lastIndexOf('/'))}`;
-						if (!Object.hasOwn(actions, key) || name.endsWith('/action.yml')) actions[key] = text;
+					const slash = name.lastIndexOf('/');
+					const base = name.slice(slash + 1);
+					const key = slash < 0 ? './.' : `./${name.slice(0, slash)}`;
+					if (base === 'action.yml' || (base === 'action.yaml' && !Object.hasOwn(actions, key))) {
+						actions[key] = text;
+					} else if (base === 'Dockerfile') {
+						dockerfiles.push(key);
 					}
 				}
-				for (const name of Object.keys(files)) {
-					if (name.endsWith('/Dockerfile')) {
-						const key = `./${name.slice(0, name.lastIndexOf('/'))}`;
-						actions[key] ??=
-							'name: Dockerfile action\ndescription: Run the action Dockerfile\nruns:\n  using: docker\n  image: Dockerfile\n';
-					}
+				for (const key of dockerfiles) {
+					actions[key] ??=
+						'name: Dockerfile action\ndescription: Run the action Dockerfile\nruns:\n  using: docker\n  image: Dockerfile\n';
 				}
 				return await connection.sendRequest<WorkflowReport>(
 					'actionlint/runJob',

@@ -361,6 +361,76 @@ test('runs a composite and shell steps in the Linux guest', async ({ page }) => 
 	expect(report.Steps[3]?.Stderr).toBe('deliberate-failure\n');
 });
 
+test('retains command outputs when a successful step exceeds the log limit', async ({ page }) => {
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  verbose:
+    runs-on: ubuntu-latest
+    steps:
+      - id: emit
+        run: |
+          head -c 2097152 /dev/zero | tr '\\000' x
+          echo diagnostic >&2
+          echo answer=42 >> "$GITHUB_OUTPUT"
+`,
+	);
+	const actual = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		const report = await s.client.runJob(s.uri, s.version, 'verbose');
+		const step = report.Steps[0];
+		if (!step) throw new Error('Missing step result');
+		return {
+			code: report.Code,
+			size: step.Stdout.length,
+			notice: step.Stdout.slice(1048576),
+			truncated: [step.StdoutTruncated, step.StderrTruncated ?? false],
+			output: step.Outputs.answer,
+			stderr: step.Stderr,
+		};
+	});
+	expect(actual.code).toBe(0);
+	expect(actual.size).toBeLessThan(1048704);
+	expect(actual.notice).toContain('log truncated');
+	expect(actual.truncated).toEqual([true, false]);
+	expect(actual.output).toBe('42');
+	expect(actual.stderr).toBe('diagnostic\n');
+});
+
+test('runs a root action at document version zero and rejects a missing version', async ({ page }) => {
+	await start(page);
+	await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		await s.client.open(s.uri, 'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps: [{uses: ./.}]\n', 0);
+	});
+	await page.waitForFunction(() => window.browserSession?.publications.some(p => p.version === 0));
+	const missing = page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.connection.sendRequest('actionlint/runJob', { uri: s.uri, job: 'test' });
+	});
+	await expect(missing).rejects.toThrow(/requested version/);
+
+	const output = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		const docker = { Dockerfile: 'FROM scratch\nENTRYPOINT ["/run/actionlint/busybox","echo","docker"]\n' };
+		const manifest = {
+			'action.yml':
+				'name: root\ndescription: fixture\nruns:\n  using: composite\n  steps: [{shell: sh, run: echo manifest}]\n',
+			'action.yaml': 'invalid manifest',
+		};
+		const first = await s.client.runJob(s.uri, 0, 'test', { ...manifest, ...docker });
+		const second = await s.client.runJob(s.uri, 0, 'test', docker);
+		return [first, second].map(report => ({ code: report.Code, output: report.Steps[0]?.Stdout }));
+	});
+	expect(output).toEqual([{ code: 0, output: 'manifest\n' }, { code: 0, output: 'docker\n' }]);
+});
+
 test('cancels a running guest and starts a fresh job in the same worker', async ({ page }) => {
 	await start(page);
 	const source =

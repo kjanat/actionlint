@@ -27,10 +27,8 @@ export async function openGuest(signal: AbortSignal, files: Record<string, strin
 			}
 			: {}),
 	});
-	const exec = (file: string, args: string[], input?: string) =>
-		vm.exec(file, args, { signal, maxBuffer: 1024 * 1024, input });
-	const checked = async (file: string, args: string[], input?: string) => {
-		const r = await exec(file, args, input);
+	const checked = async (file: string, args: string[], input?: string, callSignal = signal) => {
+		const r = await vm.exec(file, args, { signal: callSignal, maxBuffer: 1024 * 1024, input });
 		if (r.exitCode !== 0) throw new Error(r.stderr || `Guest ${file} exited ${r.exitCode}`);
 		return r.stdout;
 	};
@@ -45,7 +43,7 @@ export async function openGuest(signal: AbortSignal, files: Record<string, strin
 		}
 		for (const [path, contents] of Object.entries(files)) {
 			if (
-				path.split('/').some(part => !part || part === '.' || part === '..') || path.includes('\\')
+				path.split('/').some(part => !part || part === '.' || part === '..')
 				|| path.includes('\0')
 			) throw new Error('Invalid workspace path');
 			const target = `/workspace/${path}`;
@@ -143,33 +141,44 @@ export async function openGuest(signal: AbortSignal, files: Record<string, strin
 					path,
 				],
 				cmd.Script,
+				stepSignal,
 			);
-			const res = await vm.exec(
-				cmd.Shell,
-				cmd.Shell === 'bash' ? ['--noprofile', '--norc', '-eo', 'pipefail', script] : ['-e', script],
-				{
-					cwd: cmd.Directory,
-					env: {
-						...cmd.Env,
-						GITHUB_ENV: env,
-						GITHUB_OUTPUT: output,
-						GITHUB_STATE: state,
-						GITHUB_PATH: path,
-						GITHUB_WORKSPACE: '/workspace',
-					},
-					maxBuffer: 1024 * 1024,
-					signal: stepSignal,
+			const args = cmd.Shell === 'bash' ? ['--noprofile', '--norc', '-eo', 'pipefail', script] : ['-e', script];
+			const capture = `out=$1.outlog; err=$1.errlog; shift
+trap 'rm -f "$out" "$err"' EXIT
+"$@" >"$out" 2>"$err"; rc=$?
+log() {
+	if [ "$(wc -c <"$1")" -gt 1048576 ]; then printf 1; else printf 0; fi
+	head -c 1048576 "$1"
+}
+log "$out"; log "$err" >&2; exit "$rc"`;
+			const res = await vm.exec('/bin/sh', ['-c', capture, 'capture', prefix, cmd.Shell, ...args], {
+				cwd: cmd.Directory,
+				env: {
+					...cmd.Env,
+					GITHUB_ENV: env,
+					GITHUB_OUTPUT: output,
+					GITHUB_STATE: state,
+					GITHUB_PATH: path,
+					GITHUB_WORKSPACE: '/workspace',
 				},
-			);
+				maxBuffer: 2 * 1024 * 1024 + 128,
+				signal: stepSignal,
+			});
 			if (res.exitCode === null) throw new Error(`Guest shell was killed by signal ${res.signal}`);
+			const notice = '\n[actionlint: log truncated at 1 MiB]\n';
+			const stdoutTruncated = res.stdout.startsWith('1');
+			const stderrTruncated = res.stderr.startsWith('1');
 			return JSON.stringify({
 				Code: res.exitCode,
-				Stdout: res.stdout,
-				Stderr: res.stderr,
-				Environment: await checked('/bin/cat', [env]),
-				Outputs: await checked('/bin/cat', [output]),
-				State: await checked('/bin/cat', [state]),
-				Path: await checked('/bin/cat', [path]),
+				Stdout: res.stdout.slice(1) + (stdoutTruncated ? notice : ''),
+				Stderr: res.stderr.slice(1) + (stderrTruncated ? notice : ''),
+				StdoutTruncated: stdoutTruncated,
+				StderrTruncated: stderrTruncated,
+				Environment: await checked('/bin/cat', [env], undefined, stepSignal),
+				Outputs: await checked('/bin/cat', [output], undefined, stepSignal),
+				State: await checked('/bin/cat', [state], undefined, stepSignal),
+				Path: await checked('/bin/cat', [path], undefined, stepSignal),
 			});
 		},
 	};

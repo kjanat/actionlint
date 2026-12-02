@@ -285,7 +285,7 @@ serve:
 				}
 				var p struct {
 					URI     string
-					Version int
+					Version *int
 				}
 				err := json.Unmarshal(m.Params, &p)
 				var doc Document
@@ -294,7 +294,7 @@ serve:
 					path, err = pathFromURI(p.URI)
 					doc = documents[path]
 				}
-				if err == nil && (options.RunJob == nil || doc.URI == "" || doc.Version != p.Version) {
+				if err == nil && (options.RunJob == nil || doc.URI == "" || p.Version == nil || doc.Version != *p.Version) {
 					err = errors.New("workflow execution requires an open document at the requested version")
 				}
 				key := string(m.ID)

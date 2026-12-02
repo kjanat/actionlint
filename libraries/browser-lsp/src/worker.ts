@@ -11,7 +11,7 @@ import {
 } from 'vscode-jsonrpc/browser';
 
 import type { openGuest, StepCommand } from '#guest';
-import { actionRequest, cacheRequest } from '#results-cache';
+import { actionRequest, cacheRequest, withAbort } from '#results-cache';
 
 type Guest = Awaited<ReturnType<typeof openGuest>>;
 interface RunningJob {
@@ -19,8 +19,10 @@ interface RunningJob {
 	files: Record<string, string>;
 	images: Record<string, Uint8Array>;
 	guests: Map<string, Promise<Guest>>;
+	artifacts: string[];
 }
 let job: RunningJob | undefined;
+const stoppingGuests = new Set<ReturnType<Guest['stop']>>();
 const artifactURLs: string[] = [];
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -85,19 +87,22 @@ globalThis.actionlintSendMessage = text => {
 globalThis.actionlintHostRequest = async (id, method, params, data) => {
 	const cancellation = new CancellationTokenSource();
 	hostRequests.set(id, cancellation);
+	const abort = new AbortController();
+	cancellation.token.onCancellationRequested(() => abort.abort());
 	try {
 		if (method === 'actionlint/actionLoad' || method === 'actionlint/actionSave') {
-			return await actionRequest(method, params, data);
+			return await withAbort(actionRequest(method, params, data), abort.signal);
 		}
 		if (method === 'actionlint/publishArtifact') {
-			if (!data) throw new Error('Missing artifact bytes');
+			if (!data || !job) throw new Error('Missing active artifact');
+			job.controller.signal.throwIfAborted();
 			const type = JSON.parse(params) as string;
 			const url = URL.createObjectURL(new Blob([Uint8Array.from(data)], { type }));
-			artifactURLs.push(url);
+			job.artifacts.push(url);
 			return url;
 		}
 		if (['actionlint/cacheEntries', 'actionlint/cacheLoad', 'actionlint/cacheSave'].includes(method)) {
-			return await cacheRequest(method, params, data);
+			return await cacheRequest(method, params, abort.signal, data);
 		}
 		if (method === 'actionlint/localImage') {
 			const ref = JSON.parse(params) as string;
@@ -118,11 +123,14 @@ globalThis.actionlintHostRequest = async (id, method, params, data) => {
 			let pending = active.guests.get(req.Session);
 			if (method === 'actionlint/endGuest') {
 				active.guests.delete(req.Session);
-				if (pending) await (await pending).stop();
+				if (pending) {
+					const stopping = pending.then(guest => guest.stop());
+					stoppingGuests.add(stopping);
+					const done = stopping.finally(() => stoppingGuests.delete(stopping));
+					await withAbort(done, abort.signal);
+				}
 				return null;
 			}
-			const abort = new AbortController();
-			cancellation.token.onCancellationRequested(() => abort.abort());
 			if (!pending) {
 				pending = import('#guest').then(({ openGuest }) =>
 					openGuest(active.controller.signal, active.files, req.Rich || method !== 'actionlint/execStep')
@@ -168,24 +176,31 @@ connection.onRequest(async (method: string, params: unknown, cancellation: Cance
 			images?: Record<string, Uint8Array>;
 		};
 		params = request;
-		active = { controller: new AbortController(), files, images, guests: new Map() };
+		active = { controller: new AbortController(), files, images, guests: new Map(), artifacts: [] };
 		job = active;
 	}
-	const timer = active ? setTimeout(() => active?.controller.abort(), 300000) : undefined;
 	const id = ++sequence;
 	const reply = new Promise<unknown>((resolve, reject) => requests.set(id, { resolve, reject }));
-	const listener = cancellation.onCancellationRequested(() => {
+	const cancel = () => {
 		active?.controller.abort();
 		send('$/cancelRequest', { id });
-	});
+	};
+	const listener = cancellation.onCancellationRequested(cancel);
+	const timer = active ? setTimeout(cancel, 300000) : undefined;
 	try {
 		send(method, params, id);
-		return await reply;
+		const result = await reply;
+		if (active) {
+			active.controller.signal.throwIfAborted();
+			artifactURLs.push(...active.artifacts.splice(0));
+		}
+		return result;
 	} finally {
 		listener.dispose();
 		clearTimeout(timer);
 		if (active) {
 			active.controller.abort();
+			for (const url of active.artifacts) URL.revokeObjectURL(url);
 			try {
 				await Promise.allSettled([...active.guests.values()].map(async g => (await g).stop()));
 			} catch { /* Boot errors already reach the request. */ }

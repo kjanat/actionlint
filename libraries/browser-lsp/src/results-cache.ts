@@ -6,29 +6,67 @@ interface CacheRequest {
 
 let database: Promise<IDBDatabase> | undefined;
 
-export async function cacheRequest(method: string, params: string, data?: Uint8Array) {
-	const { scope, id, entry } = JSON.parse(params) as CacheRequest;
-	database ??= new Promise<IDBDatabase>((resolve, reject) => {
+export function withAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const abort = () => reject(signal.reason);
+		if (signal.aborted) abort();
+		else signal.addEventListener('abort', abort, { once: true });
+		work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+	});
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+	const opening = new Promise<IDBDatabase>((resolve, reject) => {
 		const open = indexedDB.open('actionlint-workflow-caches', 1);
 		open.onupgradeneeded = () => {
 			open.result.createObjectStore('entries').createIndex('scope', 'scope');
 			open.result.createObjectStore('blobs');
 		};
-		open.onsuccess = () => resolve(open.result);
+		const clear = () => {
+			if (database === opening) database = undefined;
+		};
+		open.onsuccess = () => {
+			const db = open.result;
+			db.onclose = clear;
+			db.onversionchange = () => {
+				db.close();
+				clear();
+			};
+			resolve(db);
+		};
 		open.onerror = () => {
-			database = undefined;
+			clear();
 			reject(open.error);
 		};
 	});
-	const db = await database;
+	return opening;
+}
+
+export async function cacheRequest(method: string, params: string, signal: AbortSignal, data?: Uint8Array) {
+	const { scope, id, entry } = JSON.parse(params) as CacheRequest;
+	database ??= openDatabase();
+	const db = await withAbort(database, signal);
+	signal.throwIfAborted();
 	return new Promise<unknown>((resolve, reject) => {
 		const save = method === 'actionlint/cacheSave';
 		const tx = db.transaction(['entries', 'blobs'], save ? 'readwrite' : 'readonly');
 		const entries = tx.objectStore('entries');
 		const blobs = tx.objectStore('blobs');
 		let result: unknown;
-		tx.oncomplete = () => resolve(result);
-		tx.onabort = () => reject(tx.error ?? new Error('Local cache transaction aborted'));
+		const abort = () => {
+			try {
+				tx.abort();
+			} catch { /* A finished transaction has a queued completion event. */ }
+		};
+		signal.addEventListener('abort', abort, { once: true });
+		tx.oncomplete = () => {
+			signal.removeEventListener('abort', abort);
+			resolve(result);
+		};
+		tx.onabort = () => {
+			signal.removeEventListener('abort', abort);
+			reject(tx.error ?? signal.reason ?? new Error('Local cache transaction aborted'));
+		};
 		if (method === 'actionlint/cacheEntries') {
 			const read = entries.index('scope').getAll(scope);
 			read.onsuccess = () => {
