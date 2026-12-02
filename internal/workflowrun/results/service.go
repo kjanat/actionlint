@@ -22,9 +22,11 @@ import (
 	"unicode"
 )
 
-const maxStored = 256 << 20
-const Origin = "http://127.0.0.1:49280"
-const BridgeOrigin = "http://172.29.0.1:49280"
+const (
+	maxStored    = 256 << 20
+	Origin       = "http://127.0.0.1:49280"
+	BridgeOrigin = "http://172.29.0.1:49280"
+)
 
 type Service struct {
 	mu      sync.Mutex
@@ -49,23 +51,28 @@ type Job struct {
 	s         *Service
 	id, token string
 }
-type Request struct{ Method, URL, Authorization, Range string }
-type Response struct {
-	Status  int
-	Headers map[string]string
-	Data    []byte `json:"-"`
-}
+type (
+	Request  struct{ Method, URL, Authorization, Range string }
+	Response struct {
+		Status  int
+		Headers map[string]string
+		Data    []byte `json:"-"`
+	}
+)
 
 func reply(status int, data any) Response {
 	b, _ := json.Marshal(data)
 	return Response{status, map[string]string{"Content-Type": "application/json"}, b}
 }
+
 func fail(status int, code, msg string) Response {
 	return reply(status, map[string]string{"code": code, "msg": msg})
 }
+
 func New(cache Cache) *Service {
 	return &Service{cache: cache, id: rand.Text(), key: []byte(rand.Text()), entries: map[string]*entry{}, blobs: map[string]*entry{}}
 }
+
 func (s *Service) Job() *Job {
 	id := rand.Text()
 	enc := base64.RawURLEncoding.EncodeToString
@@ -75,9 +82,11 @@ func (s *Service) Job() *Job {
 	mac.Write([]byte(payload))
 	return &Job{s, id, payload + "." + enc(mac.Sum(nil))}
 }
+
 func (j *Job) Environment(origin string) map[string]string {
 	return map[string]string{"ACTIONS_RUNTIME_TOKEN": j.token, "ACTIONS_RESULTS_URL": origin + "/", "ACTIONS_RUNTIME_URL": origin + "/", "ACTIONS_CACHE_URL": origin + "/", "ACTIONS_CACHE_SERVICE_V2": "true"}
 }
+
 func (j *Job) Close() {
 	j.s.mu.Lock()
 	defer j.s.mu.Unlock()
@@ -87,6 +96,7 @@ func (j *Job) Close() {
 		}
 	}
 }
+
 func (s *Service) remove(k string, e *entry) {
 	delete(s.blobs, e.upload)
 	delete(s.blobs, e.download)
@@ -282,6 +292,7 @@ func (j *Job) Handle(ctx context.Context, origin string, q Request, data []byte)
 		return fail(404, "not_found", "unknown Results method")
 	}
 }
+
 func (s *Service) blob(q Request, token string, params url.Values, data []byte) Response {
 	e := s.blobs[token]
 	if e == nil {

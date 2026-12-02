@@ -13,8 +13,10 @@ import (
 	"actionlint.kjanat.dev/v2/internal/workflowrun/results"
 )
 
-const relayDir = "/tmp/al-results"
-const stepDir = "/run/actionlint-files/result-step"
+const (
+	relayDir = "/tmp/al-results"
+	stepDir  = "/run/actionlint-files/result-step"
+)
 
 var requestDirectory = regexp.MustCompile(`^req\.[a-zA-Z0-9]{6,16}$`)
 
@@ -29,6 +31,7 @@ func (r *run) openResults() error {
 	}
 	return r.system("mkdir -p " + relayDir + "; " + disk + "ip link set lo up; printf '%s' " + quote(results.HTTPRelay) + " > " + relayDir + "/http; chmod +x " + relayDir + "/http; nc -lk -p 49280 -e " + relayDir + "/http </dev/null >/dev/null 2>&1 &")
 }
+
 func (r *run) resultsOrigin() string {
 	if r.network != nil {
 		return results.BridgeOrigin
@@ -73,6 +76,7 @@ func (r *run) resultsCommand(ctx context.Context, cmd Command) (Result, error) {
 	cmd.Script = "cat " + stepDir + "/env > \"$GITHUB_ENV\"; cat " + stepDir + "/output > \"$GITHUB_OUTPUT\"; cat " + stepDir + "/path > \"$GITHUB_PATH\"; cat " + stepDir + "/state > \"$GITHUB_STATE\"; cat " + stepDir + "/stdout; cat " + stepDir + "/stderr >&2; exit \"$(cat " + stepDir + "/code)\""
 	return r.invoke(ctx, cmd)
 }
+
 func (r *run) serveResult(ctx context.Context, dir string) error {
 	read := func(script string) (string, error) {
 		v, err := r.invoke(ctx, Command{Session: r.session, Rich: r.rich, Shell: "sh", Directory: "/", Script: script})

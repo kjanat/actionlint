@@ -261,7 +261,7 @@ func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) 
 	report.Artifacts, err = service.Publish(func(a results.Artifact, data []byte) (string, error) {
 		if artifactDir == "" {
 			parent := filepath.Join(cache, "workflow-artifacts")
-			if err := os.MkdirAll(parent, 0700); err != nil {
+			if err := os.MkdirAll(parent, 0o700); err != nil {
 				return "", err
 			}
 			dir, err := os.MkdirTemp(parent, "run-")
@@ -285,7 +285,7 @@ func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) 
 			}
 		}
 		destination := filepath.Join(artifactDir, filename)
-		return destination, os.WriteFile(destination, data, 0600)
+		return destination, os.WriteFile(destination, data, 0o600)
 	})
 	if err != nil {
 		return 0, err

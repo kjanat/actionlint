@@ -68,6 +68,7 @@ func (c DiskCache) Entries(ctx context.Context) ([]CacheEntry, error) {
 	}
 	return out, nil
 }
+
 func (c DiskCache) Load(ctx context.Context, e CacheEntry) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -87,11 +88,12 @@ func (c DiskCache) Load(ctx context.Context, e CacheEntry) ([]byte, error) {
 	}
 	return b, err
 }
+
 func (c DiskCache) Save(ctx context.Context, e CacheEntry, b []byte) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if err := os.MkdirAll(string(c), 0700); err != nil {
+	if err := os.MkdirAll(string(c), 0o700); err != nil {
 		return false, err
 	}
 	f, err := os.CreateTemp(string(c), ".upload-")

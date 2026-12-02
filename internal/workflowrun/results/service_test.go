@@ -24,6 +24,7 @@ func call(t *testing.T, j *Job, route string, v map[string]any, status int) map[
 	}
 	return fields
 }
+
 func put(t *testing.T, j *Job, endpoint string, b []byte, status int) {
 	t.Helper()
 	out := j.Handle(t.Context(), Origin, Request{Method: http.MethodPut, URL: strings.TrimPrefix(endpoint, Origin)}, b)
@@ -31,6 +32,7 @@ func put(t *testing.T, j *Job, endpoint string, b []byte, status int) {
 		t.Fatalf("PUT: status %d, %s", out.Status, out.Data)
 	}
 }
+
 func TestArtifactBlocksAndCapabilities(t *testing.T) {
 	t.Parallel()
 	s := New(nil)
@@ -72,6 +74,7 @@ func TestArtifactBlocksAndCapabilities(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
 func TestCacheSurvivesServiceRestart(t *testing.T) {
 	t.Parallel()
 	cache := DiskCache(t.TempDir())
