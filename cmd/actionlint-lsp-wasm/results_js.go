@@ -47,3 +47,24 @@ func (c browserCache) Save(ctx context.Context, e results.CacheEntry, data []byt
 	}
 	return v.Bool(), nil
 }
+
+type browserActions struct{}
+
+func (browserActions) Load(ctx context.Context, key string) ([]byte, error) {
+	v, err := hostRequest(ctx, "actionlint/actionLoad", key)
+	if err != nil || v.IsNull() || v.IsUndefined() {
+		return nil, err
+	}
+	n := v.Get("byteLength").Int()
+	if n < 0 || n > 96<<20 {
+		return nil, errors.New("oversized cached action")
+	}
+	b := make([]byte, n)
+	js.CopyBytesToGo(b, v)
+	return b, nil
+}
+
+func (browserActions) Save(ctx context.Context, key string, b []byte) error {
+	_, err := hostRequest(ctx, "actionlint/actionSave", key, b)
+	return err
+}

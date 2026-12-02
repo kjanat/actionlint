@@ -125,7 +125,14 @@ func (s *Store) blob(ctx context.Context, repo oci.ImageFetcher, d ociv1.Descrip
 	if d.Digest.Validate() != nil || !d.Digest.Algorithm().Available() || d.Size < 0 || d.Size > limit {
 		return nil, fmt.Errorf("invalid or oversized OCI descriptor %s", d.Digest)
 	}
-	b, err := s.cached(ctx, "oci-blob:"+d.Digest.String(), false, func() ([]byte, error) { return oci.ReadImageBlob(ctx, repo, d) })
+	var b []byte
+	var err error
+	if files, ok := repo.(layoutFiles); ok {
+		// Imported blobs already occupy a slice of the archive. Verify that slice in place.
+		b, err = files.blob(d)
+	} else {
+		b, err = s.cached(ctx, "oci-blob:"+d.Digest.String(), false, func() ([]byte, error) { return oci.ReadImageBlob(ctx, repo, d) })
+	}
 	if err != nil {
 		return nil, err
 	}

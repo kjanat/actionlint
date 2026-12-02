@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"net/url"
 	"path"
 	"regexp"
@@ -34,11 +35,39 @@ type Action struct {
 	RepositoryRoot      string
 }
 
+func (s *Store) actionCached(ctx context.Context, key string, ref bool, fetch func() ([]byte, error)) ([]byte, error) {
+	return s.cached(ctx, key, ref, func() ([]byte, error) {
+		if s.ActionCache == nil {
+			return fetch()
+		}
+		if !ref {
+			if cached, err := s.ActionCache.Load(ctx, key); err == nil && cached != nil {
+				return cached, nil
+			}
+		}
+		b, err := fetch()
+		if err == nil {
+			// A full browser store can still use a freshly verified action.
+			_ = s.ActionCache.Save(ctx, key, b)
+			return b, nil
+		}
+		var status httpStatusError
+		var network *url.Error
+		transient := errors.As(err, &network) || errors.As(err, &status) && (status.rateLimited || status.code == http.StatusTooManyRequests || status.code >= http.StatusInternalServerError)
+		if ref && transient && ctx.Err() == nil {
+			if cached, readErr := s.ActionCache.Load(ctx, key); readErr == nil && objectID.Match(cached) {
+				return cached, nil
+			}
+		}
+		return nil, err
+	})
+}
+
 func (s *Store) commit(ctx context.Context, r actions.Reference) (string, error) {
 	if objectID.MatchString(r.Ref()) {
 		return strings.ToLower(r.Ref()), nil
 	}
-	data, err := s.cached(ctx, "ref:"+r.Repository()+"@"+r.Ref(), true, func() ([]byte, error) {
+	data, err := s.actionCached(ctx, "ref:"+r.Repository()+"@"+r.Ref(), true, func() ([]byte, error) {
 		if runtime.GOOS == "js" {
 			// Use the Fetch-backed HTTP client for browser requests.
 			uri := "https://api.github.com/repos/" + r.Repository() + "/commits/" + url.PathEscape(r.Ref())
@@ -106,7 +135,7 @@ func (s *Store) Action(ctx context.Context, spec string) (Action, error) {
 		return Action{}, errors.New("invalid cached commit")
 	}
 	root := path.Join("/opt/actionlint/actions", r.Repository(), id)
-	data, err := s.cached(ctx, "git-tree:"+r.Repository()+"@"+id, false, func() ([]byte, error) {
+	data, err := s.actionCached(ctx, "git-tree:"+r.Repository()+"@"+id, false, func() ([]byte, error) {
 		if runtime.GOOS == "js" {
 			return s.browserTree(ctx, r.Repository(), id)
 		}

@@ -62,6 +62,9 @@ type rootImage struct {
 }
 
 func (r *run) pull(name, user, password string) (rootImage, error) {
+	if image, ok := r.pulled[name]; ok {
+		return image, nil
+	}
 	if err := r.engine(); err != nil {
 		return rootImage{}, err
 	}
@@ -70,8 +73,9 @@ func (r *run) pull(name, user, password string) (rootImage, error) {
 		return rootImage{}, fmt.Errorf("resolve image %s: %w", name, err)
 	}
 	root := engine + "/images/" + image.ID
-	result := rootImage{image, root}
+	result := rootImage{&assets.Image{ID: image.ID, Config: image.Config}, root}
 	if r.installed[root] {
+		r.pulled[name] = result
 		return result, nil
 	}
 	if err = r.system("mkdir -p " + root + "/.actionlint-unpack; cp /bin/busybox " + root + "/.actionlint-unpack/busybox"); err != nil {
@@ -126,6 +130,7 @@ func (r *run) pull(name, user, password string) (rootImage, error) {
 		return result, err
 	}
 	r.installed[root] = true
+	r.pulled[name] = result
 	return result, nil
 }
 

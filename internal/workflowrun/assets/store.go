@@ -18,15 +18,21 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
+// ActionCache persists verified public action archives and their last resolved refs.
+type ActionCache interface {
+	Load(context.Context, string) ([]byte, error)
+	Save(context.Context, string, []byte) error
+}
 type Store struct {
-	LocalImage func(context.Context, string) ([]byte, error)
-	FixedURL   func(string) string
-	Dir        string
-	Offline    bool
-	Client     *http.Client
-	mu         sync.Mutex
-	memory     map[string][]byte
-	group      singleflight.Group
+	ActionCache ActionCache
+	LocalImage  func(context.Context, string) ([]byte, error)
+	FixedURL    func(string) string
+	Dir         string
+	Offline     bool
+	Client      *http.Client
+	mu          sync.Mutex
+	memory      map[string][]byte
+	group       singleflight.Group
 }
 
 func (s *Store) cached(ctx context.Context, key string, updated bool, load func() (data []byte, err error)) ([]byte, error) {
@@ -107,6 +113,14 @@ func (s *Store) cached(ctx context.Context, key string, updated bool, load func(
 	}
 }
 
+type httpStatusError struct {
+	rateLimited bool
+	code        int
+	path        string
+}
+
+func (e httpStatusError) Error() string { return fmt.Sprintf("fetch %s: HTTP %d", e.path, e.code) }
+
 func (s *Store) get(ctx context.Context, uri, accept string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
 	if err != nil {
@@ -125,7 +139,8 @@ func (s *Store) get(ctx context.Context, uri, accept string, limit int64) ([]byt
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("fetch %s: HTTP %d", req.URL.Host+req.URL.Path, resp.StatusCode)
+		limited := resp.StatusCode == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "")
+		return nil, httpStatusError{code: resp.StatusCode, path: req.URL.Host + req.URL.Path, rateLimited: limited}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err == nil && int64(len(data)) > limit {

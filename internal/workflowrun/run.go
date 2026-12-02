@@ -69,6 +69,7 @@ type run struct {
 	req            Request
 	rich           bool
 	installed      map[string]bool
+	pulled         map[string]rootImage
 	posts          []func() error
 	searchPath     []string
 
@@ -177,7 +178,7 @@ func Run(ctx context.Context, source string, req Request, invoke Executor) (Repo
 }
 
 func runRow(ctx context.Context, wf *definition.Workflow, job *definition.Job, session string, vars variables, req Request, invoke Executor) (Report, map[string]string, error) {
-	r := run{req: req, installed: map[string]bool{}, rich: jobNeedsTools(job), session: session, ctx: ctx, invoke: invoke, actions: req.Actions, env: map[string]string{}, active: map[string]bool{}}
+	r := run{req: req, installed: map[string]bool{}, pulled: map[string]rootImage{}, rich: jobNeedsTools(job), session: session, ctx: ctx, invoke: invoke, actions: req.Actions, env: map[string]string{}, active: map[string]bool{}}
 	if job.WorkflowCall != nil || job.Snapshot != nil {
 		return Report{}, nil, fmt.Errorf("job %s requires reusable workflows or snapshots", job.ID.Value)
 	}

@@ -20,7 +20,7 @@ func (s *Store) importImage(ctx context.Context, name string, ref oci.ImageRefer
 	}
 	r := bytes.NewReader(archive)
 	t := tar.NewReader(r)
-	files := map[string][]byte{}
+	files := layoutFiles{}
 	for {
 		h, err := t.Next()
 		if err == io.EOF {
@@ -64,14 +64,25 @@ func (s *Store) importImage(ctx context.Context, name string, ref oci.ImageRefer
 				continue
 			}
 		}
-		fetch := oci.ImageFetchFunc(func(_ context.Context, d ociv1.Descriptor) (io.ReadCloser, error) {
-			b, ok := files["blobs/"+d.Digest.Algorithm().String()+"/"+d.Digest.Encoded()]
-			if !ok {
-				return nil, fmt.Errorf("missing OCI blob %s", d.Digest)
-			}
-			return io.NopCloser(bytes.NewReader(b)), nil
-		})
-		return s.readImage(ctx, name, fetch, d)
+		return s.readImage(ctx, name, files, d)
 	}
 	return nil, fmt.Errorf("OCI layout has no matching image for %s", name)
+}
+
+type layoutFiles map[string][]byte
+
+func (f layoutFiles) blob(d ociv1.Descriptor) ([]byte, error) {
+	b, ok := f["blobs/"+d.Digest.Algorithm().String()+"/"+d.Digest.Encoded()]
+	if !ok {
+		return nil, fmt.Errorf("missing OCI blob %s", d.Digest)
+	}
+	return b, nil
+}
+
+func (f layoutFiles) Fetch(_ context.Context, d ociv1.Descriptor) (io.ReadCloser, error) {
+	b, err := f.blob(d)
+	if err != nil {
+		return nil, err
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
 }

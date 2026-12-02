@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -37,11 +37,6 @@ test.beforeAll(async () => {
 	server = createServer((request, response) => {
 		void (async () => {
 			const url = new URL(request.url ?? '/', 'http://localhost');
-			if (url.pathname === '/fixtures/postgres.oci' && postgresArchive) {
-				response.setHeader('Content-Type', 'application/octet-stream');
-				await pipeline(createReadStream(postgresArchive), response);
-				return;
-			}
 			if (url.pathname === '/') {
 				response.setHeader('Content-Type', 'text/html');
 				response.end('<!doctype html><title>Browser language server test</title>');
@@ -53,8 +48,9 @@ test.beforeAll(async () => {
 				return;
 			}
 			try {
+				await stat(file);
 				response.setHeader('Content-Type', types[extname(file)] ?? 'application/octet-stream');
-				response.end(await readFile(file));
+				await pipeline(createReadStream(file), response);
 			} catch {
 				response.writeHead(404).end();
 			}
@@ -496,7 +492,7 @@ jobs:
 });
 
 test('queries PostgreSQL by service name from a job container', async ({ page }) => {
-	test.skip(!postgresArchive, 'Requires a Linux ARM64 postgres:17-alpine OCI layout tar');
+	if (!postgresArchive) return test.skip(true, 'Requires a Linux ARM64 postgres:17-alpine OCI layout tar');
 	test.setTimeout(360_000);
 	await start(page);
 	await check(
@@ -519,12 +515,19 @@ jobs:
       - run: PGPASSWORD=local-test psql -h db -U postgres -Atc 'SELECT 42'
 `,
 	);
+	await page.evaluate(() => {
+		const input = document.createElement('input');
+		input.type = 'file';
+		input.id = 'postgres-fixture';
+		document.body.append(input);
+	});
+	await page.locator('#postgres-fixture').setInputFiles(postgresArchive);
 	const report = await page.evaluate(async () => {
 		const s = window.browserSession;
 		if (!s) throw new Error('No browser session');
-		const response = await fetch('/fixtures/postgres.oci');
-		if (!response.ok) throw new Error(`Cannot read PostgreSQL OCI archive (${response.status})`);
-		const images = { 'postgres:17-alpine': new Uint8Array(await response.arrayBuffer()) };
+		const file = document.querySelector<HTMLInputElement>('#postgres-fixture')?.files?.[0];
+		if (!file) throw new Error('Missing PostgreSQL fixture');
+		const images = { 'postgres:17-alpine': new Uint8Array(await file.arrayBuffer()) };
 		return s.client.runJob(s.uri, s.version, 'sql', {}, undefined, images);
 	});
 	expect(report.Code, JSON.stringify(report)).toBe(0);
@@ -579,7 +582,7 @@ test('official actions share an artifact and cache across isolated guests', asyn
 		if (!res.ok) throw new Error('Cannot download artifact');
 		const bytes = await res.arrayBuffer();
 		const hash = await crypto.subtle.digest('SHA-256', bytes);
-		return 'sha256:' + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+		return `sha256:${Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')}`;
 	}, artifact?.Location ?? '');
 	expect(digest).toBe(artifact?.Digest);
 	await check(
@@ -597,6 +600,8 @@ jobs:
       - run: cat saved/data
 `,
 	);
+	// The second invocation must be able to restore while GitHub is rate limiting.
+	await page.context().route('https://api.github.com/**', route => route.fulfill({ status: 429 }));
 	const restored = await page.evaluate(async () => {
 		const s = window.browserSession;
 		if (!s) throw new Error('No browser session');

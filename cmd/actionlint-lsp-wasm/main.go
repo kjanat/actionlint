@@ -78,7 +78,7 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 			if err := json.Unmarshal(params, &req); err != nil {
 				return nil, err
 			}
-			store := &assets.Store{FixedURL: func(name string) string { return js.Global().Get("actionlintGuestAssets").Get(name).String() }}
+			store := &assets.Store{ActionCache: browserActions{}, FixedURL: func(name string) string { return js.Global().Get("actionlintGuestAssets").Get(name).String() }}
 			store.LocalImage = func(ctx context.Context, name string) ([]byte, error) {
 				v, err := hostRequest(ctx, "actionlint/localImage", name)
 				if err != nil || v.IsNull() || v.IsUndefined() {

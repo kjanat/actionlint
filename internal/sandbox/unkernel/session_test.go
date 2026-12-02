@@ -1,6 +1,7 @@
 package unkernel
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -28,6 +29,18 @@ func TestGuestSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
+	// Exercise partial sectors and successive writes on the guest-to-host disk.
+	for _, n := range []int{65537, 513, 65537} {
+		data := bytes.Repeat([]byte{0, 0xff, 0x50, 0x4b}, (n+3)/4)[:n]
+		if err := session.Put(parent, "/tmp/binary", data); err != nil {
+			t.Fatal(err)
+		}
+		actual, err := session.Get(parent, "/tmp/binary", len(data))
+		if err != nil || !bytes.Equal(actual, data) {
+			t.Fatalf("transfer of %d bytes: returned %d bytes, %v", n, len(actual), err)
+		}
+	}
+
 	first, err := session.Exec(parent, Step{Directory: "/workspace", Script: "cat input > copy; echo created; echo diagnostic >&2; echo 'answer=42' >> \"$GITHUB_OUTPUT\"; exit 7"})
 	if err != nil || first.Code != 7 || first.Stdout != "created\n" || first.Stderr != "diagnostic\n" || first.Outputs != "answer=42\n" {
 		t.Fatalf("first command returned %#v, %v", first, err)

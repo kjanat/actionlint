@@ -51,3 +51,17 @@ export async function cacheRequest(method: string, params: string, data?: Uint8A
 		}
 	});
 }
+
+// Shared across workspaces, since each tree is public and addressed by its Git commit.
+export async function actionRequest(method: string, params: string, data?: Uint8Array) {
+	const key = JSON.parse(params) as string;
+	const cache = await caches.open('actionlint-github-actions-v1');
+	const request = new URL(`./.cached-action/${encodeURIComponent(key)}`, globalThis.location.href);
+	if (method === 'actionlint/actionLoad') {
+		const res = await cache.match(request);
+		return res ? new Uint8Array(await res.arrayBuffer()) : null;
+	}
+	if (!data) throw new Error('Missing public action bytes');
+	await cache.put(request, new Response(Uint8Array.from(data)));
+	return null;
+}

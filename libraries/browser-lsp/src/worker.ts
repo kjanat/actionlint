@@ -11,7 +11,7 @@ import {
 } from 'vscode-jsonrpc/browser';
 
 import type { openGuest, StepCommand } from '#guest';
-import { cacheRequest } from '#results-cache';
+import { actionRequest, cacheRequest } from '#results-cache';
 
 type Guest = Awaited<ReturnType<typeof openGuest>>;
 interface RunningJob {
@@ -86,6 +86,9 @@ globalThis.actionlintHostRequest = async (id, method, params, data) => {
 	const cancellation = new CancellationTokenSource();
 	hostRequests.set(id, cancellation);
 	try {
+		if (method === 'actionlint/actionLoad' || method === 'actionlint/actionSave') {
+			return await actionRequest(method, params, data);
+		}
 		if (method === 'actionlint/publishArtifact') {
 			if (!data) throw new Error('Missing artifact bytes');
 			const type = JSON.parse(params) as string;

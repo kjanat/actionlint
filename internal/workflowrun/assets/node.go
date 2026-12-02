@@ -79,7 +79,9 @@ func (s *Store) Node(ctx context.Context, using string) ([]byte, error) {
 			return nil, fmt.Errorf("read Node binary: %w", err)
 		}
 		if h.Name == "package/bin/node" && h.Typeflag == tar.TypeReg && h.Size > 0 && h.Size <= 200<<20 {
-			return io.ReadAll(t)
+			binary := make([]byte, int(h.Size))
+			_, err := io.ReadFull(t, binary)
+			return binary, err
 		}
 	}
 }

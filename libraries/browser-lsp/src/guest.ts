@@ -81,7 +81,20 @@ export async function openGuest(signal: AbortSignal, files: Record<string, strin
 			await checked('/bin/mkdir', ['-p', name.slice(0, name.lastIndexOf('/'))]);
 			const child = await vm.spawn('/bin/sh', ['-ec', 'cat > "$1"', 'stage', name], { pty: false });
 			const done = Promise.all([new Response(child.stderr).text(), child.ended]);
-			await new Blob([Uint8Array.from(bytes)]).stream().pipeTo(child.stdin, { signal });
+			// A remote kernel may clone each chunk, including its backing buffer.
+			let offset = 0;
+			const input = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (offset === bytes.length) {
+						controller.close();
+						return;
+					}
+					const chunk = bytes.slice(offset, offset + 65536);
+					offset += chunk.length;
+					controller.enqueue(chunk);
+				},
+			});
+			await input.pipeTo(child.stdin, { signal });
 			const [err, status] = await done;
 			if (status.type !== 'exit' || status.code !== 0) throw new Error(err || 'Guest file transfer failed');
 		},
