@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, realpath } from 'node:fs/promises';
+import { globalAgent as httpsAgent } from 'node:https';
 import { resolve } from 'node:path';
 
 import { defaultClientConditions, defineConfig, searchForWorkspaceRoot } from 'vite';
@@ -94,7 +95,34 @@ export default defineConfig({
 	resolve: {
 		conditions: ['source', ...defaultClientConditions],
 	},
-	server: { fs: { allow: [searchForWorkspaceRoot(here)] } },
+	server: {
+		fs: { allow: [searchForWorkspaceRoot(here)] },
+		proxy: {
+			'/github-git/': {
+				target: 'https://github.com',
+				agent: httpsAgent,
+				changeOrigin: true,
+				rewrite: path => path.slice('/github-git'.length),
+				bypass(req) {
+					const path = req.url ?? '';
+					const match =
+						/^\/github-git\/[a-z\d-]+\/[a-z\d_.-]+\.git\/(info\/refs\?service=git-upload-pack|git-upload-pack)$/i.exec(
+							path,
+						);
+					if (!match) return false;
+					const list = match[1] === 'info/refs?service=git-upload-pack';
+					if (req.method !== (list ? 'GET' : 'POST')) return false;
+					const length = req.headers['content-length'];
+					req.headers = { 'git-protocol': 'version=2' };
+					if (!list) {
+						req.headers['content-type'] = 'application/x-git-upload-pack-request';
+						if (length) req.headers['content-length'] = length;
+					}
+					return undefined;
+				},
+			},
+		},
+	},
 	build: {
 		outDir,
 		emptyOutDir: true,

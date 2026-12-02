@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
@@ -68,9 +69,14 @@ test.afterAll(async () => {
 	await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 });
 
-async function start(page: Page, root = 'file:///workspace', files: Record<string, string> = {}) {
+async function start(
+	page: Page,
+	root = 'file:///workspace',
+	files: Record<string, string> = {},
+	gitBaseURL = process.env.ACTIONLINT_TEST_GIT_BASE_URL,
+) {
 	await page.goto(origin);
-	return page.evaluate(async ({ origin, root, files }) => {
+	return page.evaluate(async ({ origin, root, files, gitBaseURL }) => {
 		function isClientModule(
 			value: unknown,
 		): value is { createBrowserLanguageClient: typeof createBrowserLanguageClient } {
@@ -100,6 +106,7 @@ async function start(page: Page, root = 'file:///workspace', files: Record<strin
 			},
 		}, {
 			rootURI: root,
+			gitBaseURL,
 			onDiagnostics: params => publications.push(params),
 			onError: message => errors.push(message),
 		});
@@ -116,7 +123,7 @@ async function start(page: Page, root = 'file:///workspace', files: Record<strin
 			cancelledReads: 0,
 		};
 		return (await client.initialize()).capabilities;
-	}, { origin, root, files });
+	}, { origin, root, files, gitBaseURL });
 }
 
 async function check(page: Page, source: string) {
@@ -534,6 +541,52 @@ jobs:
 	expect(report.Steps[0]?.Stdout).toBe('42\n');
 });
 
+test('runs a cold remote action with Git ref discovery while the commits API is unavailable', async ({ page }) => {
+	const commit = '1234567890123456789012345678901234567890';
+	const manifest =
+		'name: git ref\ndescription: fixture\nruns:\n  using: composite\n  steps:\n    - shell: sh\n      run: echo resolved-through-git\n';
+	const sha = createHash('sha1').update(`blob ${Buffer.byteLength(manifest)}\0${manifest}`).digest('hex');
+	const packet = (text: string) => (text.length + 4).toString(16).padStart(4, '0') + text;
+	const advertisement = packet('# service=git-upload-pack\n') + '0000'
+		+ packet(`${commit} HEAD\0symref=HEAD:refs/heads/main object-format=sha1\n`)
+		+ packet(`${commit} refs/heads/main\n`) + '0000';
+	let discoveries = 0;
+	let restRefs = 0;
+	await page.context().route(`${origin}/github-git/fixture/action.git/info/refs?service=git-upload-pack`, route => {
+		discoveries++;
+		return route.fulfill({ contentType: 'application/x-git-upload-pack-advertisement', body: advertisement });
+	});
+	await page.context().route('https://api.github.com/repos/fixture/action/commits/**', route => {
+		restRefs++;
+		return route.fulfill({ status: 429 });
+	});
+	await page.context().route(
+		`https://api.github.com/repos/fixture/action/git/trees/${commit}?recursive=1`,
+		route =>
+			route.fulfill({
+				json: { tree: [{ path: 'action.yml', type: 'blob', mode: '100644', sha, size: Buffer.byteLength(manifest) }] },
+			}),
+	);
+	await page.context().route(
+		`https://raw.githubusercontent.com/fixture/action/${commit}/action.yml`,
+		route => route.fulfill({ body: manifest }),
+	);
+	await start(page, 'file:///workspace', {}, `${origin}/github-git`);
+	await check(
+		page,
+		'on: push\njobs:\n  demo:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: fixture/action@main\n',
+	);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version);
+	});
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps[0]?.Stdout.trim()).toBe('resolved-through-git');
+	expect(discoveries).toBe(1);
+	expect(restRefs).toBe(0);
+});
+
 test('resolves and executes a public GitHub JavaScript action', async ({ page }) => {
 	test.skip(!process.env.ACTIONLINT_LIVE_REMOTE, 'Requires access to GitHub');
 	test.setTimeout(180_000);
@@ -602,6 +655,10 @@ jobs:
 	);
 	// The second invocation must be able to restore while GitHub is rate limiting.
 	await page.context().route('https://api.github.com/**', route => route.fulfill({ status: 429 }));
+	if (process.env.ACTIONLINT_TEST_GIT_BASE_URL) {
+		const base = process.env.ACTIONLINT_TEST_GIT_BASE_URL.replace(/\/$/, '');
+		await page.context().route(`${base}/**`, route => route.fulfill({ status: 429 }));
+	}
 	const restored = await page.evaluate(async () => {
 		const s = window.browserSession;
 		if (!s) throw new Error('No browser session');

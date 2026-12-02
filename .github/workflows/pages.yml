@@ -81,7 +81,9 @@ jobs:
         working-directory: libraries/browser-lsp
         run: bunx playwright install --with-deps chromium
       - name: Build and test playground
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          VITE_ACTIONLINT_GIT_BASE_URL: "${{ vars.ACTIONLINT_GIT_BASE_URL }}"
         run: |
           if latest_release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"; then
             export ACTIONLINT_LATEST_RELEASE="${latest_release}"

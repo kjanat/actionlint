@@ -63,7 +63,7 @@ const report = await client.runJob(uri, version, 'test', {
 console.log(report.Code, report.Steps);
 ```
 
-Serve the full `dist` directory, including the lazy-loaded JavaScript chunks, `unkernel.wasm` and `server.wasm`. The guest requires a browser with WebAssembly JSPI. The native CLI and browser share the scheduler, action loader and OCI runner. Node and Debian sidecars load on demand. Public GitHub actions use the GitHub API and verified repository blobs. Browser registry requests require CORS support. For registries such as Docker Hub, supply an OCI image-layout tar in the sixth argument. The keys are the image references used by the workflow.
+Serve the full `dist` directory, including the lazy-loaded JavaScript chunks, `unkernel.wasm` and `server.wasm`. The guest requires a browser with WebAssembly JSPI. The native CLI and browser share the scheduler, action loader and OCI runner. Node and Debian sidecars load on demand. Set `gitBaseURL` in the client options to a trusted, browser-accessible Git smart HTTP base that serves `OWNER/REPO.git`. The worker resolves named action refs there. With no relay configured, the worker uses the GitHub commits API. On a cold action download the worker reads the recursive tree from the GitHub API and verifies each downloaded blob. Browser registry requests require CORS support. For registries such as Docker Hub, supply an OCI image-layout tar in the sixth argument. The keys are the image references used by the workflow.
 
 ```ts
 const archive = new Uint8Array(await file.arrayBuffer());

@@ -15,6 +15,8 @@ export async function startPlaygroundClient(
 ): Promise<PlaygroundClient> {
 	const { createBrowserLanguageClient } = await import('@kjanat-actionlint/language-server');
 	const shellcheck = await loadShellcheck();
+	const gitBase = import.meta.env.VITE_ACTIONLINT_GIT_BASE_URL || (import.meta.env.DEV ? '/github-git/' : undefined);
+	const gitBaseURL = gitBase ? new URL(gitBase, location.href).href : undefined;
 	const worker = new Worker(workerURL, { type: 'module', name: 'actionlint language server' });
 	const client = createBrowserLanguageClient(
 		worker,
@@ -32,7 +34,7 @@ export async function startPlaygroundClient(
 				}
 			},
 		},
-		{ ...options, rootURI: workspaceURI, tools: ['shellcheck'] },
+		{ ...options, gitBaseURL, rootURI: workspaceURI, tools: ['shellcheck'] },
 	);
 	await client.initialize();
 	return client;

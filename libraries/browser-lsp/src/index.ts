@@ -106,6 +106,8 @@ export interface BrowserLanguageClient {
 }
 
 export interface BrowserClientOptions {
+	/** Trusted Git smart HTTP base for public GitHub repositories, accessible from the worker. */
+	gitBaseURL?: string;
 	platform?: 'windows' | 'darwin' | 'linux';
 	/** Absolute workspace URI, which may use a virtual scheme such as vscode-vfs. */
 	rootURI: string;
@@ -159,7 +161,11 @@ export function createBrowserLanguageClient(
 						},
 						workspace: { workspaceEdit: { documentChanges: true } },
 					},
-					initializationOptions: { tools: options.tools ?? [], platform: options.platform },
+					initializationOptions: {
+						tools: options.tools ?? [],
+						platform: options.platform,
+						gitBaseURL: options.gitBaseURL,
+					},
 				});
 				await connection.sendNotification(InitializedNotification.type, {});
 				initialized = true;

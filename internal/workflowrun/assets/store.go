@@ -24,6 +24,8 @@ type ActionCache interface {
 	Save(context.Context, string, []byte) error
 }
 type Store struct {
+	// GitBaseURL serves public GitHub repositories over Git smart HTTP.
+	GitBaseURL  string
 	ActionCache ActionCache
 	LocalImage  func(context.Context, string) ([]byte, error)
 	FixedURL    func(string) string

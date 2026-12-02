@@ -19,9 +19,8 @@ import (
 	"runtime"
 	"strings"
 
-	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
-	"actionlint.kjanat.dev/v2/internal/input/references/github"
+	gitrefs "github.com/kjanat/git-remote-refs/go"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -54,6 +53,9 @@ func (s *Store) actionCached(ctx context.Context, key string, ref bool, fetch fu
 		var status httpStatusError
 		var network *url.Error
 		transient := errors.As(err, &network) || errors.As(err, &status) && (status.rateLimited || status.code == http.StatusTooManyRequests || status.code >= http.StatusInternalServerError)
+		if gitErr, ok := errors.AsType[*gitrefs.Error](err); ok {
+			transient = gitErr.Status == http.StatusTooManyRequests || gitErr.Status >= http.StatusInternalServerError
+		}
 		if ref && transient && ctx.Err() == nil {
 			if cached, readErr := s.ActionCache.Load(ctx, key); readErr == nil && objectID.Match(cached) {
 				return cached, nil
@@ -68,8 +70,8 @@ func (s *Store) commit(ctx context.Context, r actions.Reference) (string, error)
 		return strings.ToLower(r.Ref()), nil
 	}
 	data, err := s.actionCached(ctx, "ref:"+r.Repository()+"@"+r.Ref(), true, func() ([]byte, error) {
-		if runtime.GOOS == "js" {
-			// Use the Fetch-backed HTTP client for browser requests.
+		if runtime.GOOS == "js" && s.GitBaseURL == "" {
+			// Static hosts without a Git relay need a CORS-enabled endpoint.
 			uri := "https://api.github.com/repos/" + r.Repository() + "/commits/" + url.PathEscape(r.Ref())
 			b, err := s.get(ctx, uri, "application/vnd.github+json", 4<<20)
 			if err != nil {
@@ -84,42 +86,49 @@ func (s *Store) commit(ctx context.Context, r actions.Reference) (string, error)
 			}
 			return []byte(commit.SHA), nil
 		}
-		var opts github.Options
-		if s.Client != nil {
-			opts.Transport = s.Client.Transport
-		}
-		g, err := github.New(opts)
-		if err != nil {
-			return nil, err
-		}
-		repo, err := g.Open(ctx, references.Request{Version: 1, Kind: "action", Repository: r.Repository(), Ref: r.Ref()})
-		if err != nil {
-			return nil, err
-		}
-		for _, prefix := range []string{"refs/tags/", "refs/heads/"} {
-			id, ok, err := repo.Reference(ctx, prefix+r.Ref())
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
-			}
-			obj, ok, err := repo.Object(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				switch o := obj.(type) {
-				case references.RepositoryCommit:
-					return []byte(id), nil
-				case references.RepositoryPeeledTag:
-					return []byte(o.Commit), nil
-				}
-			}
-		}
-		return nil, fmt.Errorf("unknown ref %s@%s", r.Repository(), r.Ref())
+		return s.gitCommit(ctx, r)
 	})
 	return string(data), err
+}
+
+func (s *Store) gitCommit(ctx context.Context, r actions.Reference) (_ []byte, err error) {
+	base := s.GitBaseURL
+	if base == "" {
+		base = "https://github.com"
+	}
+	client := s.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	git, err := gitrefs.NewWithOptions(ctx, client, gitrefs.ClientOptions{MaxResponseBytes: 16 << 20})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, git.Close(context.WithoutCancel(ctx))) }()
+	repo := strings.TrimRight(base, "/") + "/" + r.Repository() + ".git"
+	resolved, err := git.Resolve(ctx, repo, r.Ref())
+	if err != nil {
+		return nil, err
+	}
+	match, ok := resolved.(*gitrefs.RefMatch)
+	if !ok {
+		return nil, fmt.Errorf("unknown ref %s@%s", r.Repository(), r.Ref())
+	}
+	if match.Name == "HEAD" || strings.HasPrefix(match.Name, "refs/heads/") {
+		return []byte(match.Ref.OID), nil
+	}
+	target := match.Ref.Peeled
+	if target == "" {
+		target = match.Ref.OID
+	}
+	obj, err := git.GetObject(ctx, repo, target)
+	if err != nil {
+		return nil, err
+	}
+	if obj.Kind() != gitrefs.KindCommit {
+		return nil, fmt.Errorf("%s@%s points to a Git %s", r.Repository(), r.Ref(), obj.Kind())
+	}
+	return []byte(target), nil
 }
 
 func (s *Store) Action(ctx context.Context, spec string) (Action, error) {

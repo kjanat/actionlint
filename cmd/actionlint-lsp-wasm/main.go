@@ -71,14 +71,14 @@ func hostRequest(ctx context.Context, method string, params any, binary ...[]byt
 func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	var workspace, namespace lsp.WorkspaceURIs
 	var tools []string
-	var platform string
+	var platform, gitBaseURL string
 	return lsp.ServeWithOptions(ctx, in, out, lsp.Options{
 		RunJob: func(ctx context.Context, doc lsp.Document, params json.RawMessage) (any, error) {
 			var req workflowrun.Request
 			if err := json.Unmarshal(params, &req); err != nil {
 				return nil, err
 			}
-			store := &assets.Store{ActionCache: browserActions{}, FixedURL: func(name string) string { return js.Global().Get("actionlintGuestAssets").Get(name).String() }}
+			store := &assets.Store{GitBaseURL: gitBaseURL, ActionCache: browserActions{}, FixedURL: func(name string) string { return js.Global().Get("actionlintGuestAssets").Get(name).String() }}
 			store.LocalImage = func(ctx context.Context, name string) ([]byte, error) {
 				v, err := hostRequest(ctx, "actionlint/localImage", name)
 				if err != nil || v.IsNull() || v.IsUndefined() {
@@ -173,8 +173,9 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 					URI string `json:"uri"`
 				} `json:"workspaceFolders"`
 				Options struct {
-					Tools    []string `json:"tools"`
-					Platform string   `json:"platform"`
+					Tools      []string `json:"tools"`
+					Platform   string   `json:"platform"`
+					GitBaseURL string   `json:"gitBaseURL"`
 				} `json:"initializationOptions"`
 			}
 			if err := json.Unmarshal(raw, &params); err != nil {
@@ -199,6 +200,7 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 			}
 			tools = slices.Clone(params.Options.Tools)
 			platform = params.Options.Platform
+			gitBaseURL = params.Options.GitBaseURL
 			return nil
 		},
 		PathFromURI: workspace.Path,
