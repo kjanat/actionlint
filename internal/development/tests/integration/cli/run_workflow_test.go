@@ -1,15 +1,17 @@
 package cli_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/cli"
+	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/workflowrun"
 )
 
@@ -26,7 +28,7 @@ func TestRunLocalLinuxWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := t.TempDir()
-	cmd := exec.CommandContext(t.Context(), "git", "init", "-q", repo)
+	cmd := gitcommand.Command(t.Context(), "git", repo, "init", "-q")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git init: %s: %v", output, err)
 	}
@@ -56,5 +58,51 @@ func TestRunLocalLinuxWorkflow(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(repo, "product", "marker.txt")); !os.IsNotExist(err) {
 		t.Fatalf("guest write reached workspace: %v", err)
+	}
+}
+
+func TestCachedOfficialWorkflowResults(t *testing.T) {
+	if os.Getenv("ACTIONLINT_TEST_CACHED_RESULTS") == "" {
+		t.Skip("requires cached actions/cache@v6, upload-artifact@v7, download-artifact@v8 and guest runtime assets")
+	}
+	repo := t.TempDir()
+	if out, err := gitcommand.Command(t.Context(), "git", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s: %v", out, err)
+	}
+	src, err := os.ReadFile("internal/workflowrun/testdata/results.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "results.yml"), src, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	app := cli.Command{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr}
+	t.Chdir(repo)
+	args := []string{"actionlint", "run", "results.yml", "--job", "consume", "--timeout", "15m", "--offline", "--json"}
+	if kernel := os.Getenv("ACTIONLINT_TEST_KERNEL"); kernel != "" {
+		args = append(args, "--kernel", kernel)
+	}
+	code := app.MainContext(t.Context(), args)
+	var report workflowrun.Report
+	if code != 0 || json.Unmarshal(stdout.Bytes(), &report) != nil || len(report.Steps) == 0 || report.Steps[len(report.Steps)-1].Stdout != "both round trips passed\n" {
+		t.Fatalf("status %d, stdout %s, stderr %s", code, &stdout, &stderr)
+	}
+	if len(report.Artifacts) != 1 || report.Artifacts[0].Filename != "payload.zip" {
+		t.Fatalf("unexpected artifacts: %+v", report.Artifacts)
+	}
+	z, err := zip.OpenReader(report.Artifacts[0].Location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	f, err := z.Open("note")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	if err != nil || string(b) != "artifact-payload\n" {
+		t.Fatalf("exported note %q: %v", b, err)
 	}
 }

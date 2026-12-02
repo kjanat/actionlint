@@ -64,6 +64,15 @@ export interface WorkflowStepResult {
 export interface WorkflowReport {
 	Code: number;
 	Steps: WorkflowStepResult[];
+	Artifacts?: {
+		ID: string;
+		Name: string;
+		Filename: string;
+		ContentType: string;
+		Digest: string;
+		Size: number;
+		Location: string;
+	}[];
 	Jobs: {
 		ID: string;
 		Index: number;

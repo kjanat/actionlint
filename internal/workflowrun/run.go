@@ -18,9 +18,13 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/parsing"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/workflowrun/assets"
+	"actionlint.kjanat.dev/v2/internal/workflowrun/results"
 )
 
 type Request struct {
+	Get          func(context.Context, string, string, int) ([]byte, error)       `json:"-"`
+	Results      *results.Service                                                 `json:"-"`
+	Ref          string                                                           `json:"-"`
 	ExtractLayer func(context.Context, string, string, assets.LayerArchive) error `json:"-"`
 	PutRuntime   func(context.Context, string, string, string) error              `json:"-"`
 	Assets       *assets.Store                                                    `json:"-"`
@@ -48,13 +52,16 @@ type Result struct {
 	Outputs, Environment       map[string]string
 }
 type Report struct {
-	Code  int
-	Steps []Result
-	Jobs  []JobResult
+	Artifacts []results.Artifact `json:",omitempty"`
+	Code      int
+	Steps     []Result
+	Jobs      []JobResult
 }
 type Executor func(context.Context, Command) (Result, error)
 
 type run struct {
+	actionRoots    map[string]string
+	results        *results.Job
 	contexts       map[string]string
 	network        map[string]networkEndpoint
 	jobContainer   string
@@ -205,6 +212,12 @@ func runRow(ctx context.Context, wf *definition.Workflow, job *definition.Job, s
 	r.report.Steps = []Result{}
 	if err := r.containers(job, vars); err != nil {
 		return r.report, nil, err
+	}
+	if err := r.openResults(); err != nil {
+		return r.report, nil, err
+	}
+	if r.results != nil {
+		defer r.results.Close()
 	}
 	err := r.steps(ctx, job.Steps, "", vars)
 	for _, post := range slices.Backward(r.posts) {
@@ -480,6 +493,12 @@ func applyEnv(target map[string]string, env *definition.Env, vars variables) err
 func (r *run) execute(ctx context.Context, cmd Command) (Result, error) {
 	cmd.Session = r.session
 	cmd.Rich = r.rich
+	if r.results != nil {
+		if cmd.Env == nil {
+			cmd.Env = map[string]string{}
+		}
+		maps.Copy(cmd.Env, r.results.Environment(r.resultsOrigin()))
+	}
 	if len(r.searchPath) > 0 {
 		if cmd.Env == nil {
 			cmd.Env = map[string]string{}
@@ -500,6 +519,9 @@ func (r *run) execute(ctx context.Context, cmd Command) (Result, error) {
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
+	}
+	if r.results != nil {
+		return r.resultsCommand(ctx, cmd)
 	}
 	return r.invoke(ctx, cmd)
 }

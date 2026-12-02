@@ -555,3 +555,53 @@ jobs:
 	expect(report.Code, JSON.stringify(report)).toBe(0);
 	expect(report.Steps[0]?.Stdout).toContain('Hello, Kaj!');
 });
+
+test('official actions share an artifact and cache across isolated guests', async ({ page }) => {
+	test.skip(!process.env.ACTIONLINT_LIVE_REMOTE, 'Requires access to GitHub');
+	test.setTimeout(400_000);
+	await start(page);
+	const workflow = await readFile(
+		new URL('../../../../internal/workflowrun/testdata/results.yml', import.meta.url),
+		'utf8',
+	);
+	await check(page, workflow);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version, 'consume');
+	});
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps.at(-1)?.Stdout).toBe('both round trips passed\n');
+	const artifact = report.Artifacts?.[0];
+	expect(artifact?.Filename).toBe('payload.zip');
+	const digest = await page.evaluate(async location => {
+		const res = await fetch(location);
+		if (!res.ok) throw new Error('Cannot download artifact');
+		const bytes = await res.arrayBuffer();
+		const hash = await crypto.subtle.digest('SHA-256', bytes);
+		return 'sha256:' + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+	}, artifact?.Location ?? '');
+	expect(digest).toBe(artifact?.Digest);
+	await check(
+		page,
+		`on: push
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v6
+        with:
+          key: test-local-v1
+          path: saved
+          fail-on-cache-miss: true
+      - run: cat saved/data
+`,
+	);
+	const restored = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version);
+	});
+	expect(restored.Code, JSON.stringify(restored)).toBe(0);
+	expect(restored.Steps.at(-1)?.Stdout).toBe('cache-payload\n');
+});

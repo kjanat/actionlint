@@ -433,7 +433,7 @@ jobs:
 		getElementById('run-images').textContent = [...images.keys()].join(', ');
 		imageFile.value = '';
 	});
-	runButton.addEventListener('click', async () => {
+	async function runSelectedJob() {
 		if (!session.client || runButton.disabled) return;
 		runButton.disabled = true;
 		runOutput.hidden = false;
@@ -451,11 +451,21 @@ jobs:
 				]),
 				`Exit ${report.Code}`,
 			].join('\n');
+			for (const artifact of report.Artifacts ?? []) {
+				const link = document.createElement('a');
+				link.href = artifact.Location;
+				link.download = artifact.Filename;
+				link.textContent = artifact.Filename;
+				runOutput.append('\n', link);
+			}
 		} catch (error) {
 			runOutput.textContent = String(error);
 		} finally {
 			runButton.disabled = false;
 		}
+	}
+	runButton.addEventListener('click', () => {
+		void runSelectedJob();
 	});
 	permalinkButton.addEventListener('click', () => {
 		void (async () => {

@@ -4,22 +4,24 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/sandbox/unkernel"
 	"actionlint.kjanat.dev/v2/internal/workflowrun"
 	"actionlint.kjanat.dev/v2/internal/workflowrun/assets"
+	"actionlint.kjanat.dev/v2/internal/workflowrun/results"
 )
 
 type workflowRequest struct {
@@ -29,7 +31,7 @@ type workflowRequest struct {
 }
 
 func workspaceFiles(ctx context.Context) (map[string]unkernel.File, error) {
-	cmd := exec.CommandContext(ctx, "git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel")
+	cmd := gitcommand.Command(ctx, "git", ".", "rev-parse", "--show-toplevel")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("resolve Git workspace: %w", err)
@@ -40,8 +42,7 @@ func workspaceFiles(ctx context.Context) (map[string]unkernel.File, error) {
 		return nil, err
 	}
 	defer root.Close()
-	cmd = exec.CommandContext(ctx, "git", "-c", "core.fsmonitor=false", "ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate", "-z")
-	cmd.Dir = dir
+	cmd = gitcommand.Command(ctx, "git", dir, "ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate", "-z")
 	out, err = cmd.Output()
 	if err != nil {
 		return nil, err
@@ -177,7 +178,29 @@ func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) 
 			vm.Close()
 		}
 	}
-	req := workflowrun.Request{Job: r.Job, Actions: actions, Assets: &assets.Store{Dir: cache, Offline: r.Offline}, End: end}
+	root, err := gitcommand.Query(ctx, "git", ".", nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return 0, err
+	}
+	branch, err := gitcommand.Query(ctx, "git", ".", nil, "symbolic-ref", "-q", "HEAD")
+	ref := strings.TrimSpace(string(branch.Stdout))
+	if err != nil {
+		head, _ := gitcommand.Query(ctx, "git", ".", nil, "rev-parse", "--verify", "HEAD")
+		ref = strings.TrimSpace(string(head.Stdout))
+		if ref == "" {
+			ref = "refs/heads/main"
+		}
+	}
+	scope := fmt.Sprintf("%x", sha256.Sum256(append(root.Stdout, []byte(ref)...)))
+	service := results.New(results.DiskCache(filepath.Join(cache, "workflow-caches", scope)))
+	req := workflowrun.Request{Results: service, Ref: ref, Job: r.Job, Actions: actions, Assets: &assets.Store{Dir: cache, Offline: r.Offline}, End: end}
+	req.Get = func(ctx context.Context, id, name string, size int) ([]byte, error) {
+		vm, err := open(ctx, id, true)
+		if err != nil {
+			return nil, err
+		}
+		return vm.Get(ctx, name, size)
+	}
 	req.Put = func(ctx context.Context, id, name string, data []byte) error {
 		vm, err := open(ctx, id, true)
 		if err != nil {
@@ -233,6 +256,44 @@ func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) 
 	})
 	if err != nil {
 		return 0, err
+	}
+	var artifactDir string
+	report.Artifacts, err = service.Publish(func(a results.Artifact, data []byte) (string, error) {
+		if artifactDir == "" {
+			parent := filepath.Join(cache, "workflow-artifacts")
+			if err := os.MkdirAll(parent, 0700); err != nil {
+				return "", err
+			}
+			dir, err := os.MkdirTemp(parent, "run-")
+			if err != nil {
+				return "", err
+			}
+			artifactDir = dir
+		}
+		// Prefix the filename with its service ID to avoid collisions on case-insensitive filesystems.
+		safe := strings.Map(func(r rune) rune {
+			if strings.ContainsRune(`<>:"/\|?*`, r) {
+				return '_'
+			}
+			return r
+		}, a.Filename)
+		filename := a.ID + "-" + strings.TrimRight(safe, " .")
+		if len(filename) > 250 {
+			filename = a.ID
+			if a.ContentType == "application/zip" {
+				filename += ".zip"
+			}
+		}
+		destination := filepath.Join(artifactDir, filename)
+		return destination, os.WriteFile(destination, data, 0600)
+	})
+	if err != nil {
+		return 0, err
+	}
+	if !r.JSON {
+		for _, a := range report.Artifacts {
+			fmt.Fprintf(streams.Stderr, "Artifact %s: %s\n", a.Name, a.Location)
+		}
 	}
 	if r.JSON {
 		if err = json.NewEncoder(streams.Stdout).Encode(report); err != nil {

@@ -11,6 +11,7 @@ import {
 } from 'vscode-jsonrpc/browser';
 
 import type { openGuest, StepCommand } from '#guest';
+import { cacheRequest } from '#results-cache';
 
 type Guest = Awaited<ReturnType<typeof openGuest>>;
 interface RunningJob {
@@ -20,6 +21,7 @@ interface RunningJob {
 	guests: Map<string, Promise<Guest>>;
 }
 let job: RunningJob | undefined;
+const artifactURLs: string[] = [];
 
 declare const self: DedicatedWorkerGlobalScope;
 declare class Go {
@@ -84,16 +86,32 @@ globalThis.actionlintHostRequest = async (id, method, params, data) => {
 	const cancellation = new CancellationTokenSource();
 	hostRequests.set(id, cancellation);
 	try {
+		if (method === 'actionlint/publishArtifact') {
+			if (!data) throw new Error('Missing artifact bytes');
+			const type = JSON.parse(params) as string;
+			const url = URL.createObjectURL(new Blob([Uint8Array.from(data)], { type }));
+			artifactURLs.push(url);
+			return url;
+		}
+		if (['actionlint/cacheEntries', 'actionlint/cacheLoad', 'actionlint/cacheSave'].includes(method)) {
+			return await cacheRequest(method, params, data);
+		}
 		if (method === 'actionlint/localImage') {
 			const ref = JSON.parse(params) as string;
 			return job && Object.hasOwn(job.images, ref) ? job.images[ref] : null;
 		}
 		if (
-			['actionlint/execStep', 'actionlint/putFile', 'actionlint/putRuntime', 'actionlint/endGuest'].includes(method)
+			[
+				'actionlint/execStep',
+				'actionlint/putFile',
+				'actionlint/getFile',
+				'actionlint/putRuntime',
+				'actionlint/endGuest',
+			].includes(method)
 		) {
 			const active = job;
 			if (!active) throw new Error('No active workflow run');
-			const req = JSON.parse(params) as StepCommand & { Name: string; Integrity: string; Asset: string };
+			const req = JSON.parse(params) as StepCommand & { Name: string; Integrity: string; Asset: string; Size: number };
 			let pending = active.guests.get(req.Session);
 			if (method === 'actionlint/endGuest') {
 				active.guests.delete(req.Session);
@@ -115,6 +133,7 @@ globalThis.actionlintHostRequest = async (id, method, params, data) => {
 				await guest.putRuntime(req.Name, req.Asset, uri, req.Integrity, abort.signal);
 				return null;
 			}
+			if (method === 'actionlint/getFile') return await guest.get(req.Name, req.Size, abort.signal);
 			if (method === 'actionlint/putFile') {
 				if (!data) throw new Error('Missing guest artifact');
 				await guest.put(req.Name, data);
@@ -140,6 +159,7 @@ connection.onRequest(async (method: string, params: unknown, cancellation: Cance
 	let active: RunningJob | undefined;
 	if (method === 'actionlint/runJob') {
 		if (job) throw new Error('A workflow is already running in this worker');
+		for (const url of artifactURLs.splice(0)) URL.revokeObjectURL(url);
 		const { files = {}, images = {}, ...request } = params as {
 			files?: Record<string, string>;
 			images?: Record<string, Uint8Array>;

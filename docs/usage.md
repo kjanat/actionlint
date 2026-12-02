@@ -71,6 +71,8 @@ Local and GitHub-hosted actions can use composite steps, Node 12/16/20/24, a reg
 
 Job and service containers use Linux namespaces, separate writable image layers and a private network inside the guest. Job containers can reach a service by its workflow ID. Published TCP ports are reachable from shell jobs at guest loopback. OCI images must supply a Linux ARM64 variant. Dockerfile actions support multi-stage builds, build arguments, local `COPY`, `COPY --from`, `.dockerignore`, `RUN`, environment variables, entrypoints and commands. Unsupported Dockerfile instructions and container options produce a diagnostic. Reusable workflow jobs, snapshots, public network access from guest processes and hosted runner images remain outside this runtime.
 
+The CLI and browser expose a private Actions Results service to each job. `actions/cache` stores immutable entries for later runs in the same workspace and ref. The CLI uses the actionlint cache directory and the browser uses IndexedDB under the workspace URI. Artifacts belong to one workflow invocation and can be downloaded by later jobs. After the run, the CLI prints the saved artifact paths and includes them in the JSON report. The playground offers a download link for each artifact until the next run. The service accepts up to 128 MiB per blob and 256 MiB of combined stored data per invocation.
+
 The default workflow deadline is five minutes. Use `--timeout` for longer jobs. `--json` includes a `Jobs` array with matrix values, status, outputs and per-step results. `Steps` provides the ordered, flattened view. A failed run preserves the first failing exit code in report order.
 
 ### Commands and compatibility

@@ -13,6 +13,7 @@ export interface StepCommand {
 export async function openGuest(signal: AbortSignal, files: Record<string, string>, rich = false) {
 	const vm = await createKernel({
 		memoryMiB: rich ? 384 : 128,
+		worker: rich,
 		signal,
 		...(rich
 			? {
@@ -57,6 +58,25 @@ export async function openGuest(signal: AbortSignal, files: Record<string, strin
 	}
 	return {
 		stop: () => vm.stop(),
+		async get(name: string, size: number, cancellation: AbortSignal) {
+			const child = await vm.spawn('/bin/busybox', ['head', '-c', String(size), name], { pty: false });
+			const bytes = new Uint8Array(size);
+			let offset = 0;
+			const stream = child.stdout.pipeTo(
+				new WritableStream<Uint8Array>({
+					write(chunk) {
+						bytes.set(chunk, offset);
+						offset += chunk.byteLength;
+					},
+				}),
+				{ signal: AbortSignal.any([signal, cancellation]) },
+			);
+			const [, err, status] = await Promise.all([stream, new Response(child.stderr).text(), child.ended]);
+			if (status.type !== 'exit' || status.code !== 0 || offset !== size) {
+				throw new Error(err || 'Incomplete guest file transfer');
+			}
+			return bytes;
+		},
 		async put(name: string, bytes: Uint8Array) {
 			await checked('/bin/mkdir', ['-p', name.slice(0, name.lastIndexOf('/'))]);
 			const child = await vm.spawn('/bin/sh', ['-ec', 'cat > "$1"', 'stage', name], { pty: false });

@@ -107,7 +107,7 @@ func schedule(ctx context.Context, wf *definition.Workflow, target string, req R
 			failed = failed || done[key]["result"] != "success"
 		}
 		delete(visiting, id)
-		vars := variables{"needs": needs, "github.workspace": "/workspace", "github.job": id, "runner.os": "Linux", "runner.arch": "ARM64"}
+		vars := variables{"needs": needs, "github.workspace": "/workspace", "github.job": id, "github.repository": "local/workspace", "github.run_id": "1", "github.ref": req.Ref, "runner.os": "Linux", "runner.arch": "ARM64"}
 		allowed, err := condition(job.If, failed, vars)
 		if err != nil {
 			return err

@@ -24,6 +24,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
 	"actionlint.kjanat.dev/v2/internal/workflowrun"
 	"actionlint.kjanat.dev/v2/internal/workflowrun/assets"
+	"actionlint.kjanat.dev/v2/internal/workflowrun/results"
 )
 
 var requestSequence atomic.Uint64
@@ -91,6 +92,9 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 				js.CopyBytesToGo(b, v)
 				return b, nil
 			}
+			service := results.New(browserCache{scope: workspace.URI(workspace.Directory())})
+			req.Results = service
+			req.Ref = "refs/heads/main"
 			req.Assets = store
 			req.PutRuntime = func(ctx context.Context, id, asset, name string) error {
 				integrity, err := assets.RuntimeIntegrity(asset)
@@ -99,6 +103,18 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 				}
 				_, err = hostRequest(ctx, "actionlint/putRuntime", map[string]string{"Session": id, "Asset": asset, "Name": name, "Integrity": integrity})
 				return err
+			}
+			req.Get = func(ctx context.Context, id, name string, size int) ([]byte, error) {
+				v, err := hostRequest(ctx, "actionlint/getFile", map[string]any{"Session": id, "Name": name, "Size": size})
+				if err != nil {
+					return nil, err
+				}
+				if v.Get("byteLength").Int() != size {
+					return nil, errors.New("incomplete guest file transfer")
+				}
+				b := make([]byte, size)
+				js.CopyBytesToGo(b, v)
+				return b, nil
 			}
 			req.Put = func(ctx context.Context, id, name string, data []byte) error {
 				_, err := hostRequest(ctx, "actionlint/putFile", map[string]string{"Session": id, "Name": name}, data)
@@ -109,7 +125,7 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 				defer cancel()
 				_, _ = hostRequest(closing, "actionlint/endGuest", map[string]string{"Session": id})
 			}
-			return workflowrun.Run(ctx, doc.Text, req, func(stepCtx context.Context, cmd workflowrun.Command) (workflowrun.Result, error) {
+			report, err := workflowrun.Run(ctx, doc.Text, req, func(stepCtx context.Context, cmd workflowrun.Command) (workflowrun.Result, error) {
 				var res workflowrun.Result
 				value, err := hostRequest(stepCtx, "actionlint/execStep", cmd)
 				if err != nil {
@@ -138,6 +154,17 @@ func serve(ctx context.Context, in io.Reader, out io.Writer) error {
 				res.Outputs, err = workflowrun.Records(raw.Outputs)
 				return res, err
 			})
+			if err != nil {
+				return nil, err
+			}
+			report.Artifacts, err = service.Publish(func(a results.Artifact, data []byte) (string, error) {
+				url, err := hostRequest(ctx, "actionlint/publishArtifact", a.ContentType, data)
+				if err != nil {
+					return "", err
+				}
+				return url.String(), nil
+			})
+			return report, err
 		},
 		Initialize: func(raw json.RawMessage) error {
 			var params struct {

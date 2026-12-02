@@ -14,7 +14,7 @@ import (
 )
 
 // blockDisk implements the synchronous unkernel kwblk scatter/gather ABI.
-// Files are created privately for one VM. Only the scratch disk accepts writes.
+// Files are created privately for one VM. The scratch and export disks accept guest writes.
 type blockDisk struct {
 	file     *os.File
 	size     int64

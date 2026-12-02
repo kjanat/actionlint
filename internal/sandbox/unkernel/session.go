@@ -18,6 +18,7 @@ import (
 
 type Session struct {
 	spool      *os.File
+	export     *os.File
 	nextOffset int64
 	spoolMu    sync.Mutex
 	ctx        context.Context
@@ -59,11 +60,18 @@ func OpenJob(ctx context.Context, bundle []byte, files map[string]File, memoryMi
 		os.RemoveAll(dir)
 		return nil, err
 	}
-	media := disks{{spool, 8 << 30, false}, {scratch, 4 << 30, true}}
+	export, err := os.Create(filepath.Join(dir, "export"))
+	if err != nil {
+		spool.Close()
+		scratch.Close()
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	media := disks{{spool, 8 << 30, false}, {scratch, 4 << 30, true}, {export, 128 << 20, true}}
 	input := &consoleInput{wake: make(chan struct{}, 1)}
 	stdout, out := io.Pipe()
 	ctx, cancel := context.WithCancel(ctx)
-	s := &Session{spool: spool, ctx: ctx, cancel: cancel, stdin: input, console: stdout, lines: bufio.NewScanner(stdout), done: make(chan struct{})}
+	s := &Session{export: export, spool: spool, ctx: ctx, cancel: cancel, stdin: input, console: stdout, lines: bufio.NewScanner(stdout), done: make(chan struct{})}
 	s.lines.Buffer(make([]byte, 4096), 3<<20)
 	// Closing both host pipe ends wakes a blocked host import or console writer.
 	stopIO := context.AfterFunc(ctx, func() { input.Close(); stdout.CloseWithError(ctx.Err()) })
@@ -72,6 +80,7 @@ func OpenJob(ctx context.Context, bundle []byte, files map[string]File, memoryMi
 		defer os.RemoveAll(dir)
 		defer spool.Close()
 		defer scratch.Close()
+		defer export.Close()
 		defer input.Close()
 
 		defer stopIO()
@@ -260,4 +269,27 @@ func (s *Session) Unpack(ctx context.Context, root string, src io.Reader) error 
 		return fmt.Errorf("extract guest image: %s", out.Stderr)
 	}
 	return nil
+}
+
+// Get copies a bounded guest file back through this VM's private transfer disk.
+func (s *Session) Get(ctx context.Context, name string, size int) ([]byte, error) {
+	if size < 0 || size > 128<<20 {
+		return nil, errors.New("invalid guest transfer size")
+	}
+	s.spoolMu.Lock()
+	defer s.spoolMu.Unlock()
+	if err := s.export.Truncate(0); err != nil {
+		return nil, err
+	}
+	cmd := fmt.Sprintf("dd if=%s of=/dev/wdc bs=65536 count=%d conv=fsync 2>/dev/null", quote(name), (size+65535)/65536)
+	out, err := s.Exec(ctx, Step{Directory: "/", Script: cmd})
+	if err != nil {
+		return nil, err
+	}
+	if out.Code != 0 {
+		return nil, fmt.Errorf("read guest file: exit %d", out.Code)
+	}
+	b := make([]byte, size)
+	_, err = s.export.ReadAt(b, 0)
+	return b, err
 }

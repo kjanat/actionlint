@@ -68,6 +68,10 @@ func (r *run) action(name string) (string, string, error) {
 		}
 		r.installed[a.RepositoryRoot] = true
 	}
+	if r.actionRoots == nil {
+		r.actionRoots = map[string]string{}
+	}
+	r.actionRoots[a.Directory] = a.RepositoryRoot
 	return a.Manifest, a.Directory, nil
 }
 
@@ -123,7 +127,7 @@ func (r *run) node(using string) (string, error) {
 		return "", err
 	}
 	// The official ARM64 Node distribution uses Debian's glibc interpreter.
-	if err = r.system("mkdir -p /lib; ln -sf " + guestBase + "/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 /lib/ld-linux-aarch64.so.1; chmod 755 " + node); err != nil {
+	if err = r.system("mkdir -p /lib /opt/actionlint/tools /tmp/actionlint-runner /root; ln -sf " + guestBase + "/usr/bin/tar /opt/actionlint/tools/tar; ln -sf " + guestBase + "/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 /lib/ld-linux-aarch64.so.1; chmod 755 " + node); err != nil {
 		return "", err
 	}
 	r.installed[node] = true
@@ -135,6 +139,7 @@ func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *defini
 	if err != nil {
 		return Result{}, err
 	}
+
 	env := maps.Clone(r.env)
 	if err = applyEnv(env, step.Env, vars); err != nil {
 		return Result{}, err
@@ -146,8 +151,25 @@ func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *defini
 	}
 	state := map[string]string{}
 	env["GITHUB_ACTION_PATH"] = dir
+	if r.results != nil {
+		env["RUNNER_TEMP"] = "/tmp/actionlint-runner"
+		env["HOME"] = "/root"
+		env["GITHUB_REF"] = r.req.Ref
+		env["GITHUB_REPOSITORY"] = "local/workspace"
+		env["GITHUB_RUN_ID"] = "1"
+		base := env["PATH"]
+		if base == "" {
+			base = "/usr/local/bin:/usr/bin:/bin:/sbin:/usr/sbin"
+		}
+		env["PATH"] = "/opt/actionlint/tools:" + base
+	}
 	exec := func(entry, id string) (Result, error) {
-		if entry == "" || path.IsAbs(entry) || path.Clean(entry) == ".." || strings.HasPrefix(path.Clean(entry), "../") {
+		root := r.actionRoots[dir]
+		if root == "" {
+			root = "/workspace"
+		}
+		target := path.Join(dir, entry)
+		if entry == "" || path.IsAbs(entry) || !strings.HasPrefix(target, root+"/") {
 			return Result{}, fmt.Errorf("invalid JavaScript entry %q", entry)
 		}
 		e := maps.Clone(env)
@@ -155,7 +177,7 @@ func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *defini
 			e["STATE_"+k] = v
 		}
 		e["LD_LIBRARY_PATH"] = guestBase + "/usr/lib/aarch64-linux-gnu"
-		argv := []string{guestBase + "/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", node, path.Join(dir, entry)}
+		argv := []string{guestBase + "/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", node, target}
 		res, err := r.execute(ctx, Command{ID: id, Directory: "/workspace", Shell: "sh", Argv: argv, Script: "exec " + words(argv...), Env: e})
 		maps.Copy(state, res.State)
 		return res, err
