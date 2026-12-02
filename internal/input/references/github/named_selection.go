@@ -113,6 +113,12 @@ func (e *repositoryEvidence) compatible(id repository.ID) bool {
 	return e.matches(id)
 }
 
+func (e *repositoryEvidence) hasObservedIdentity() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.observed.IsZero()
+}
+
 func (e *repositoryEvidence) isReplaced() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()

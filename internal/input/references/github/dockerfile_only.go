@@ -45,6 +45,9 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 		return "", expectedID, nil, nil, err
 	}
 	if !rest.authoritative() && git.matches(commit) {
+		if expectedID.IsZero() {
+			expectedID = rest.repository.id
+		}
 		return "", expectedID, git.listing, nil, nil
 	}
 	if errors.Is(git.err, errEnvironment) && (rest.outcome == commitObjectNotFound || rest.outcome == commitDeferredForTagQuota) {

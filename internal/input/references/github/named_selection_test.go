@@ -106,10 +106,32 @@ func TestRESTNamedSelectionUsesCacheAndRecoveredRawWithNoQuota(t *testing.T) {
 	}
 }
 
-func TestGitListedSelectionAfterRESTConfirmationCarriesNoBorrowedRepositoryID(t *testing.T) {
+func TestGitListedSelectionAfterObservedRepositoryIDVerifiesIdentity(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []laterRepositoryIdentityRead{
+		{name: "same repository", status: http.StatusOK, id: 42},
+		{name: "replaced repository", status: http.StatusOK, id: 43},
+		{name: "identity check unavailable", status: http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testGitListedSelectionAfterObservedRepositoryID(t, tc)
+		})
+	}
+}
+
+type laterRepositoryIdentityRead struct {
+	name   string
+	status int
+	id     uint64
+}
+
+func testGitListedSelectionAfterObservedRepositoryID(t *testing.T, later laterRepositoryIdentityRead) {
+	t.Helper()
 	const repo = "example/action"
 	const api = "api.github.com/repos/" + repo
+	identity := laterRepositoryIdentityRead{status: http.StatusOK, id: 42}
+	repositoryReads := 0
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Host + r.URL.Path {
 		case "github.com/" + repo + ".git/info/refs":
@@ -118,7 +140,11 @@ func TestGitListedSelectionAfterRESTConfirmationCarriesNoBorrowedRepositoryID(t 
 		case "raw.githubusercontent.com/" + repo + "/" + sha + "/build/action.yml":
 			return respond(r, http.StatusServiceUnavailable, "", ""), nil
 		case api:
-			return respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`), nil
+			repositoryReads++
+			if identity.status != http.StatusOK {
+				return respond(r, identity.status, "", ""), nil
+			}
+			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"id":%d,"full_name":"example/action"}`, identity.id)), nil
 		case api + "/git/commits/" + sha:
 			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q}`, sha)), nil
 		case api + "/contents/build/action.yml":
@@ -158,12 +184,27 @@ func TestGitListedSelectionAfterRESTConfirmationCarriesNoBorrowedRepositoryID(t 
 	if err != nil || !confirmed.Available() || confirmed.Identity().Commit() != sha || confirmed.Identity().RepositoryID() != knownRepositoryID(t, 42) {
 		t.Fatalf("REST lookup = %+v, %v", confirmed, err)
 	}
+	identity, readsBefore, requestsBefore := later, repositoryReads, len(hosts.recorded())
 	listed, err := client.Lookup(t.Context(), ref(t, repo+"/other@v2"))
-	if err != nil || !listed.Available() || listed.Identity().Commit() != branchTip {
-		t.Fatalf("Git-listed lookup = %+v, %v", listed, err)
+	if repositoryReads != readsBefore+1 {
+		t.Errorf("Git-listed selection made %d repository identity reads, want 1", repositoryReads-readsBefore)
 	}
-	if !listed.Identity().RepositoryID().IsZero() {
-		t.Errorf("Git-listed revision borrowed REST repository ID %v", listed.Identity().RepositoryID())
+	switch {
+	case later.status == http.StatusOK && later.id != 42:
+		if err != nil || listed.Reason() != availability.FailedReason {
+			t.Errorf("Git-listed lookup from replaced repository = %+v, %v", listed, err)
+		}
+		if requests := hosts.recorded()[requestsBefore:]; len(requests) != 1 {
+			t.Errorf("requests after the failed identity check = %v", requests)
+		}
+	case later.status == http.StatusOK:
+		if err != nil || !listed.Available() || listed.Identity().Commit() != branchTip || listed.Identity().RepositoryID() != knownRepositoryID(t, later.id) {
+			t.Errorf("Git-listed lookup = %+v, %v", listed, err)
+		}
+	default:
+		if err != nil || !listed.Available() || listed.Identity().Commit() != branchTip || !listed.Identity().RepositoryID().IsZero() {
+			t.Errorf("Git-listed lookup without an identity check = %+v, %v", listed, err)
+		}
 	}
 }
 

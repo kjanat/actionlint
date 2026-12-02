@@ -203,9 +203,21 @@ func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, k
 	if missing != nil {
 		return unavailableFile(*missing), nil
 	}
-	selection, compatible := g.selections.pin(ref, kind, namedSelection{
+	candidate := namedSelection{
 		resolverRepositoryID: resolved.RepositoryID, commit: commit, object: object, observedAt: resolved.ObservedAt, route: route,
-	})
+	}
+	if candidate.resolverRepositoryID.IsZero() && expectedID.IsZero() && g.selections.repository(ref.Repository()).hasObservedIdentity() {
+		verified, missing, err := g.admittedRESTRepositoryIdentity(withRESTMetadataRequestOptions(ctx, kind), ref)
+		if err != nil {
+			return unavailable(nil, err)
+		}
+		if missing == nil {
+			candidate.restConfirmedRepositoryID = verified.id
+		} else if g.selections.repository(ref.Repository()).isReplaced() {
+			return unavailableFile(availability.Failed()), nil
+		}
+	}
+	selection, compatible := g.selections.pin(ref, kind, candidate)
 	if !compatible {
 		return unavailableFile(availability.Failed()), nil
 	}
@@ -303,27 +315,40 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 	return g.publishFile(ctx, file, false)
 }
 
+func withRESTMetadataRequestOptions(ctx context.Context, kind string) context.Context {
+	return accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: kind + "-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
+}
+
+func (g *GitHub) admittedRESTRepositoryIdentity(ctx context.Context, ref actions.Reference) (verifiedActionRepository, *availability.Unavailability, error) {
+	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
+		request, err := g.request(ctx, repositoryURL(ref), false)
+		if err != nil {
+			return verifiedActionRepository{}, nil, err
+		}
+		if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
+			return verifiedActionRepository{}, nil, err
+		}
+		if missing, err := admitBatch(ctx, session, request, 1); err != nil || missing != nil {
+			return verifiedActionRepository{}, missing, err
+		}
+	}
+	id, name, missing, err := g.repository(ctx, ref)
+	if err != nil || missing != nil {
+		return verifiedActionRepository{}, missing, err
+	}
+	return verifiedActionRepository{id: id, name: name}, nil, nil
+}
+
 func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind string, filenames []string, fallback restFallbackAfterListingError) (repositoryFile, error) {
-	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: kind + "-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
+	ctx = withRESTMetadataRequestOptions(ctx, kind)
 	observedRepo := fallback.repository
 	if observedRepo.id.IsZero() {
-		if session := accounting.RequestTrackerFromContext(ctx); session != nil {
-			request, err := g.request(ctx, repositoryURL(ref), false)
-			if err != nil {
-				return repositoryFile{}, err
-			}
-			if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
-				return repositoryFile{}, err
-			}
-			if missing, err := admitBatch(ctx, session, request, 1); err != nil || missing != nil {
-				return unavailable(missing, err)
-			}
-		}
-		id, name, missing, err := g.repository(ctx, ref)
+		var missing *availability.Unavailability
+		var err error
+		observedRepo, missing, err = g.admittedRESTRepositoryIdentity(ctx, ref)
 		if err != nil || missing != nil {
 			return unavailable(missing, err)
 		}
-		observedRepo = verifiedActionRepository{id: id, name: name}
 	}
 	repoID, repoName := observedRepo.id, observedRepo.name
 	if fallback.expectedID.Conflicts(repoID) || !g.selections.repository(ref.Repository()).compatible(repoID) {
