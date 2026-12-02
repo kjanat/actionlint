@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 )
 
 const (
+	MaxRPC       = 64 << 10
 	maxStored    = 256 << 20
 	Origin       = "http://127.0.0.1:49280"
 	BridgeOrigin = "http://172.29.0.1:49280"
@@ -45,6 +47,7 @@ type entry struct {
 	committed, assembled                           bool
 	data                                           []byte
 	blocks                                         map[string][]byte
+	blockList                                      []string
 	digest                                         string
 }
 type Job struct {
@@ -142,7 +145,7 @@ func (j *Job) Handle(ctx context.Context, origin string, q Request, data []byte)
 		return fail(401, "unauthenticated", "invalid local runtime token")
 	}
 	var v rpc
-	if len(data) > 64<<10 || json.Unmarshal(data, &v) != nil {
+	if len(data) > MaxRPC || json.Unmarshal(data, &v) != nil {
 		return fail(400, "invalid_argument", "invalid request")
 	}
 	var version string
@@ -228,6 +231,11 @@ func (j *Job) Handle(ctx context.Context, origin string, q Request, data []byte)
 				return fail(409, "already_exists", "cache already published")
 			}
 		}
+		for _, block := range e.blocks {
+			s.size -= len(block)
+		}
+		e.blocks = nil
+		e.blockList = nil
 		e.committed = true
 		delete(s.blobs, e.upload)
 		s.blobs[e.download] = e
@@ -255,6 +263,10 @@ func (j *Job) Handle(ctx context.Context, origin string, q Request, data []byte)
 		}
 		key = "cache:" + hit.ID()
 		e = s.entries[key]
+		if e == nil || !e.committed {
+			key = "restored:" + hit.ID()
+			e = s.entries[key]
+		}
 		if e == nil {
 			b, err := s.cache.Load(ctx, hit)
 			if err != nil {
@@ -323,6 +335,9 @@ func (s *Service) blob(q Request, token string, params url.Values, data []byte) 
 			if len(data) > 4<<20 || xml.Unmarshal(data, &x) != nil {
 				return fail(400, "invalid_argument", "invalid block list")
 			}
+			if e.blockList != nil && len(e.blocks) == 0 && slices.Equal(e.blockList, x.IDs) {
+				return Response{201, headers, nil}
+			}
 			var b bytes.Buffer
 			for _, id := range x.IDs {
 				v, ok := e.blocks[id]
@@ -339,6 +354,7 @@ func (s *Service) blob(q Request, token string, params url.Values, data []byte) 
 				return fail(413, "resource_exhausted", "local results quota")
 			}
 			s.size += b.Len() - released
+			e.blockList = x.IDs
 			e.data = b.Bytes()
 			e.blocks = map[string][]byte{}
 			e.assembled = true
@@ -348,6 +364,7 @@ func (s *Service) blob(q Request, token string, params url.Values, data []byte) 
 				return fail(413, "resource_exhausted", "local results quota")
 			}
 			s.size += delta
+			e.blockList = nil
 			e.data = data
 			e.assembled = true
 		default:
@@ -371,6 +388,13 @@ func (s *Service) blob(q Request, token string, params url.Values, data []byte) 
 			if err != nil {
 				return fail(416, "out_of_range", "invalid byte range")
 			}
+		}
+		if first == "" && last != "" {
+			start, err = max(0, len(b)-end), nil
+			if end <= 0 {
+				return fail(416, "out_of_range", "invalid suffix range")
+			}
+			end = len(b) - 1
 		}
 		if !ok || !found || err != nil || start < 0 || start >= len(b) || end < start {
 			return fail(416, "out_of_range", "invalid byte range")

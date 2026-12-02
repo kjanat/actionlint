@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/workflowrun/results"
 )
@@ -77,7 +78,19 @@ func (r *run) resultsCommand(ctx context.Context, cmd Command) (Result, error) {
 	return r.invoke(ctx, cmd)
 }
 
-func (r *run) serveResult(ctx context.Context, dir string) error {
+func (r *run) serveResult(ctx context.Context, dir string) (err error) {
+	defer func() {
+		if err == nil {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		// The handler is still waiting even if the upload was already committed.
+		_, _ = r.invoke(cleanup, Command{
+			Session: r.session, Rich: r.rich, Shell: "sh", Directory: "/",
+			Script: "rm -f " + dir + "/ready; touch " + dir + "/failed",
+		})
+	}()
 	read := func(script string) (string, error) {
 		v, err := r.invoke(ctx, Command{Session: r.session, Rich: r.rich, Shell: "sh", Directory: "/", Script: script})
 		if err == nil && v.Code != 0 {
@@ -85,7 +98,7 @@ func (r *run) serveResult(ctx context.Context, dir string) error {
 		}
 		return v.Stdout, err
 	}
-	raw, err := read("cat " + dir + "/request; wc -c < " + dir + "/body")
+	raw, err := read("rm " + dir + "/ready && cat " + dir + "/request && wc -c < " + dir + "/body")
 	if err != nil {
 		return err
 	}
@@ -94,7 +107,11 @@ func (r *run) serveResult(ctx context.Context, dir string) error {
 		return errors.New("invalid guest Results request")
 	}
 	size, err := strconv.Atoi(strings.TrimSpace(fields[4]))
-	if err != nil || size < 0 || size > results.MaxBlob {
+	limit := results.MaxRPC
+	if strings.HasPrefix(fields[1], "/blob/") {
+		limit = results.MaxBlob
+	}
+	if err != nil || size < 0 || size > limit {
 		return errors.New("invalid guest Results body size")
 	}
 	var data []byte
@@ -123,6 +140,6 @@ func (r *run) serveResult(ctx context.Context, dir string) error {
 			return err
 		}
 	}
-	_, err = read("touch " + dir + "/reply; printf '%s' " + quote(h.String()) + " > " + dir + "/headers; rm " + dir + "/ready; touch " + dir + "/sent")
+	_, err = read("touch " + dir + "/reply; printf '%s' " + quote(h.String()) + " > " + dir + "/headers; touch " + dir + "/sent")
 	return err
 }

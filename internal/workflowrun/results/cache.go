@@ -18,6 +18,7 @@ import (
 )
 
 const MaxBlob = 128 << 20
+const maxCacheHeader = 8192
 
 type CacheEntry struct {
 	Key     string
@@ -58,7 +59,7 @@ func (c DiskCache) Entries(ctx context.Context) ([]CacheEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		line, err := bufio.NewReader(io.LimitReader(f, 8192)).ReadBytes('\n')
+		line, err := bufio.NewReader(io.LimitReader(f, maxCacheHeader)).ReadBytes('\n')
 		f.Close()
 		var e CacheEntry
 		if err != nil || json.Unmarshal(line, &e) != nil || e.ID() != d.Name() {
@@ -78,7 +79,7 @@ func (c DiskCache) Load(ctx context.Context, e CacheEntry) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	r := bufio.NewReaderSize(f, 8192)
+	r := bufio.NewReaderSize(f, maxCacheHeader)
 	if _, err = r.ReadSlice('\n'); err != nil {
 		return nil, err
 	}
@@ -93,6 +94,13 @@ func (c DiskCache) Save(ctx context.Context, e CacheEntry, b []byte) (bool, erro
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	header, err := json.Marshal(e)
+	if err != nil {
+		return false, err
+	}
+	if len(header)+1 > maxCacheHeader {
+		return false, errors.New("oversized local cache metadata")
+	}
 	if err := os.MkdirAll(string(c), 0o700); err != nil {
 		return false, err
 	}
@@ -101,7 +109,7 @@ func (c DiskCache) Save(ctx context.Context, e CacheEntry, b []byte) (bool, erro
 		return false, err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(e)
+	_, err = f.Write(append(header, '\n'))
 	if err == nil {
 		_, err = f.Write(b)
 	}
