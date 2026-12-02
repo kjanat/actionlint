@@ -26,7 +26,11 @@ while IFS= read -r line; do
 			for file in "$capture/stdout" "$capture/stderr" /run/actionlint-files/env /run/actionlint-files/output /run/actionlint-files/path /run/actionlint-files/state; do
 				if [ "$(wc -c <"$file")" -gt 1048576 ]; then
 					printf '!'
-					case "$file" in "$capture"/*) ;; *) printf '\n'; continue ;; esac
+					case "$file" in "$capture"/*) ;; *)
+						printf '\n'
+						continue
+						;;
+					esac
 				fi
 				head -c 1048576 "$file" | base64 -w 0
 				printf '\n'

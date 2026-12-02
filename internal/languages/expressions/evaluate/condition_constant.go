@@ -213,6 +213,7 @@ type functionContext struct {
 
 func (context *functionContext) ObjectOrder() runnerjson.ObjectOrder { return context.order }
 func (context *functionContext) ArgumentCount() int                  { return len(context.call.Args) }
+
 func (context *functionContext) Argument(index int) exprvalues.EvaluationResult {
 	if !context.observed[index] {
 		context.results[index] = context.result(context.call.Args[index])

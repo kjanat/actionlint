@@ -1,9 +1,10 @@
 package functions
 
 import (
-	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
 	"reflect"
 	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
 
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprvalues"
 )

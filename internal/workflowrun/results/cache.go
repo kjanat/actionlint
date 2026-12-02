@@ -17,8 +17,10 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/files"
 )
 
-const MaxBlob = 128 << 20
-const maxCacheHeader = 8192
+const (
+	MaxBlob        = 128 << 20
+	maxCacheHeader = 8192
+)
 
 type CacheEntry struct {
 	Key     string
