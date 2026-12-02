@@ -19,15 +19,19 @@ while IFS= read -r line; do
 			: >/run/actionlint-files/output
 			: >/run/actionlint-files/path
 			: >/run/actionlint-files/state
-			(
-				exec sh /tmp/al-request.sh
-			) </dev/null >/tmp/al-stdout 2>/tmp/al-stderr
+			capture=$(mktemp -d /tmp/al-step.XXXXXXXX) || exit 1
+			sh /tmp/al-request.sh "$capture" </dev/null >"$capture/stdout" 2>"$capture/stderr"
 			status=$?
 			printf 'actionlint-result %d\n' "$status"
-			for file in /tmp/al-stdout /tmp/al-stderr /run/actionlint-files/env /run/actionlint-files/output /run/actionlint-files/path /run/actionlint-files/state; do
+			for file in "$capture/stdout" "$capture/stderr" /run/actionlint-files/env /run/actionlint-files/output /run/actionlint-files/path /run/actionlint-files/state; do
+				if [ "$(wc -c <"$file")" -gt 1048576 ]; then
+					printf '!'
+					case "$file" in "$capture"/*) ;; *) printf '\n'; continue ;; esac
+				fi
 				head -c 1048576 "$file" | base64 -w 0
 				printf '\n'
 			done
+			rm -rf "$capture"
 			;;
 		stop) exec poweroff -f ;;
 	esac

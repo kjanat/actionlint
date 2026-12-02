@@ -45,7 +45,7 @@ func appendInitrd(base []byte, files map[string]File) ([]byte, error) {
 	var names []string
 	total := 0
 	for name, file := range files {
-		if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\\x00") {
+		if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, '\x00') {
 			return nil, fmt.Errorf("invalid workspace path %q", name)
 		}
 		total += len(file.Data)

@@ -1,7 +1,6 @@
 package workflowrun
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -134,13 +133,13 @@ func (r *run) node(using string) (string, error) {
 	return node, nil
 }
 
-func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *definition.Step, label, dir string, inputs, vars variables) (Result, error) {
+func (r *run) javascript(meta actionmeta.Runs, step *definition.Step, label, dir string, inputs, vars variables) (Result, error) {
 	node, err := r.node(meta.Using)
 	if err != nil {
 		return Result{}, err
 	}
 
-	env := maps.Clone(r.env)
+	env := map[string]string{}
 	if err = applyEnv(env, step.Env, vars); err != nil {
 		return Result{}, err
 	}
@@ -149,7 +148,6 @@ func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *defini
 			env["INPUT_"+strings.ToUpper(strings.ReplaceAll(name, " ", "_"))] = fmt.Sprint(v)
 		}
 	}
-	state := map[string]string{}
 	env["GITHUB_ACTION_PATH"] = dir
 	if r.results != nil {
 		env["RUNNER_TEMP"] = "/tmp/actionlint-runner"
@@ -157,12 +155,8 @@ func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *defini
 		env["GITHUB_REF"] = r.req.Ref
 		env["GITHUB_REPOSITORY"] = "local/workspace"
 		env["GITHUB_RUN_ID"] = "1"
-		base := env["PATH"]
-		if base == "" {
-			base = "/usr/local/bin:/usr/bin:/bin:/sbin:/usr/sbin"
-		}
-		env["PATH"] = "/opt/actionlint/tools:" + base
 	}
+	state := map[string]string{}
 	exec := func(entry, id string) (Result, error) {
 		root := r.actionRoots[dir]
 		if root == "" {
@@ -172,25 +166,27 @@ func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *defini
 		if entry == "" || path.IsAbs(entry) || !strings.HasPrefix(target, root+"/") {
 			return Result{}, fmt.Errorf("invalid JavaScript entry %q", entry)
 		}
-		e := maps.Clone(env)
+		e := maps.Clone(r.env)
+		maps.Copy(e, env)
+		if r.results != nil {
+			base := e["PATH"]
+			if base == "" {
+				base = "/usr/local/bin:/usr/bin:/bin:/sbin:/usr/sbin"
+			}
+			e["PATH"] = "/opt/actionlint/tools:" + base
+		}
 		for k, v := range state {
 			e["STATE_"+k] = v
 		}
 		e["LD_LIBRARY_PATH"] = guestBase + "/usr/lib/aarch64-linux-gnu"
 		argv := []string{guestBase + "/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", node, target}
-		res, err := r.execute(ctx, Command{ID: id, Directory: "/workspace", Shell: "sh", Argv: argv, Script: "exec " + words(argv...), Env: e})
+		res, err := r.execute(r.ctx, Command{ID: id, Directory: "/workspace", Shell: "sh", Argv: argv, Script: "exec " + words(argv...), Env: e})
 		maps.Copy(state, res.State)
 		return res, err
 	}
-	allow := func(expr string) (bool, error) {
-		if expr == "" {
-			return true, nil
-		}
-		return condition(&definition.String{Value: expr}, r.report.Code != 0, vars)
-	}
 	if meta.Post != "" {
 		r.posts = append(r.posts, func() error {
-			ok, err := allow(meta.PostIf)
+			ok, err := r.hookAllowed(meta.PostIf, vars)
 			if err != nil || !ok {
 				return err
 			}
@@ -203,7 +199,7 @@ func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *defini
 		})
 	}
 	if meta.Pre != "" {
-		ok, err := allow(meta.PreIf)
+		ok, err := r.hookAllowed(meta.PreIf, vars)
 		if err != nil {
 			return Result{}, err
 		}
@@ -216,4 +212,11 @@ func (r *run) javascript(ctx context.Context, meta actionmeta.Runs, step *defini
 		}
 	}
 	return exec(meta.Main, label)
+}
+
+func (r *run) hookAllowed(expr string, vars variables) (bool, error) {
+	if expr == "" {
+		return true, nil
+	}
+	return condition(&definition.String{Value: expr}, r.report.Code != 0, vars)
 }

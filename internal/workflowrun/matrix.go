@@ -16,7 +16,7 @@ func (v variables) matrixValue(raw definition.RawYAMLValue) (any, error) {
 			return x.ScalarValue(), nil
 		}
 		if strings.HasPrefix(strings.TrimSpace(x.Value), "${{") && strings.HasSuffix(strings.TrimSpace(x.Value), "}}") {
-			if result, err := v.expression(x.Value); err == nil {
+			if result, err := v.expression(strings.TrimSpace(x.Value)); err == nil {
 				return result, nil
 			}
 		}
@@ -63,6 +63,12 @@ func (v variables) computedMatrix(m *definition.Matrix) (matrix.Resolution, erro
 				if err != nil {
 					return matrix.Resolution{}, err
 				}
+				if _, expr := x.(*definition.RawYAMLString); expr {
+					if list, ok := item.([]any); ok {
+						a = append(a, list...)
+						continue
+					}
+				}
 				a = append(a, item)
 			}
 			items = a
@@ -96,7 +102,11 @@ func (v variables) computedMatrix(m *definition.Matrix) (matrix.Resolution, erro
 					if err != nil {
 						return matrix.Resolution{}, err
 					}
-					a = append(a, x)
+					if list, ok := x.([]any); ok {
+						a = append(a, list...)
+					} else {
+						a = append(a, x)
+					}
 					continue
 				}
 				obj := map[string]any{}

@@ -40,8 +40,12 @@ jobs:
 func TestEnvironmentRecords(t *testing.T) {
 	t.Parallel()
 	got, err := Records("A=x=y\r\nB<<END\r\none\r\n\r\nthree\r\nEND\r\n")
-	if err != nil || !maps.Equal(got, map[string]string{"A": "x=y", "B": "one\n\nthree"}) {
+	if err != nil || !maps.Equal(got, map[string]string{"A": "x=y", "B": "one\r\n\r\nthree"}) {
 		t.Fatalf("records: %v, %v", got, err)
+	}
+	got, err = Records("OUT<<END\none\r\ntwo\nEND\n")
+	if err != nil || got["OUT"] != "one\r\ntwo" {
+		t.Fatalf("mixed line endings: %q, %v", got["OUT"], err)
 	}
 	if _, err := Records("A<<EOF\nunterminated"); err == nil {
 		t.Fatal("accepted unterminated value")
@@ -75,7 +79,7 @@ jobs:
 		}
 		return Result{Stdout: c.Script}, nil
 	})
-	if err != nil || len(report.Jobs) != 3 || report.Jobs[1].Steps[0].Stdout != `echo "1"` || report.Jobs[2].Matrix["extra"] != "second" {
+	if err != nil || len(report.Jobs) != 3 || len(report.Jobs[1].Steps) == 0 || report.Jobs[1].Steps[0].Stdout != `echo "1"` || report.Jobs[2].Matrix["extra"] != "second" {
 		t.Fatalf("jobs %+v, err %v", report.Jobs, err)
 	}
 }
@@ -84,7 +88,11 @@ func TestParentCancellation(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := Run(ctx, "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps: [{run: echo}]\n", Request{}, func(context.Context, Command) (Result, error) { t.Fatal("cancelled row started"); return Result{}, nil })
+	called := false
+	_, err := Run(ctx, "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps: [{run: echo}]\n", Request{}, func(context.Context, Command) (Result, error) { called = true; return Result{}, nil })
+	if called {
+		t.Fatal("cancelled row started")
+	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}

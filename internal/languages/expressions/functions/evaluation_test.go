@@ -1,6 +1,7 @@
 package functions
 
 import (
+	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
 	"reflect"
 	"testing"
 
@@ -13,7 +14,8 @@ type recordedContext struct {
 	order     []int
 }
 
-func (context *recordedContext) ArgumentCount() int { return len(context.arguments) }
+func (*recordedContext) ObjectOrder() runnerjson.ObjectOrder { return nil }
+func (context *recordedContext) ArgumentCount() int          { return len(context.arguments) }
 func (context *recordedContext) Argument(index int) exprvalues.EvaluationResult {
 	if !context.seen[index] {
 		context.seen[index] = true

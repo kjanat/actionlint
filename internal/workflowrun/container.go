@@ -1,7 +1,6 @@
 package workflowrun
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,7 +94,11 @@ func (r *run) pull(name, user, password string) (rootImage, error) {
 		for _, w := range a.Remove {
 			cmd.WriteString(helper)
 			if w.Opaque {
-				fmt.Fprintf(&cmd, "find %s -mindepth 1 -maxdepth 1 ! -name .actionlint-unpack -exec /.actionlint-unpack/busybox rm -rf '{}' ';' 2>/dev/null || :\n", quote("/"+w.Path))
+				skip := ""
+				if w.Path == "." {
+					skip = " ! -name .actionlint-unpack"
+				}
+				fmt.Fprintf(&cmd, "find %s -mindepth 1 -maxdepth 1%s -exec /.actionlint-unpack/busybox rm -rf '{}' ';' 2>/dev/null || :\n", quote("/"+w.Path), skip)
 			} else {
 				fmt.Fprintf(&cmd, "rm -rf %s\n", quote("/"+w.Path))
 			}
@@ -209,7 +212,11 @@ func (r *run) start(id string, img rootImage, c containerConfig, detach bool) (s
 		return "", err
 	}
 	caps := []string{"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_KILL", "CAP_SETGID", "CAP_SETUID", "CAP_SETPCAP", "CAP_NET_BIND_SERVICE", "CAP_NET_RAW", "CAP_SYS_CHROOT", "CAP_MKNOD", "CAP_AUDIT_WRITE", "CAP_SETFCAP"}
-	ep, err := r.endpoint(id)
+	endpointID := id
+	if c.build {
+		endpointID = "build"
+	}
+	ep, err := r.endpoint(endpointID)
 	if err != nil {
 		return "", err
 	}
@@ -229,7 +236,7 @@ func (r *run) start(id string, img rootImage, c containerConfig, detach bool) (s
 }
 
 func (r *run) userIDs(root, user string) (int, int, error) {
-	if user == "" || user == "root" || user == "0" {
+	if user == "" {
 		return 0, 0, nil
 	}
 	// Resolve named users in the image, without executing image binaries.
@@ -267,22 +274,40 @@ func (r *run) containers(job *definition.Job, v variables) error {
 		return nil
 	}
 	var names []string
+	images := map[string]string{}
 	if job.Services != nil {
 		if job.Services.Expression != nil {
 			return errors.New("computed services mapping unavailable")
 		}
-		names = slices.Sorted(maps.Keys(job.Services.Value))
+		for _, id := range slices.Sorted(maps.Keys(job.Services.Value)) {
+			d := job.Services.Value[id].Container
+			name, err := containerImage("service-"+id, d, v)
+			if err != nil {
+				return err
+			}
+			if name != "" {
+				names = append(names, id)
+				images[id] = name
+			}
+		}
+	}
+	if len(names) == 0 && job.Container == nil {
+		return nil
 	}
 	if err := r.bootstrapHosts(names); err != nil {
 		return err
 	}
 	for _, id := range names {
-		if err := r.declaredContainer("service-"+id, job.Services.Value[id].Container, false, v); err != nil {
+		if err := r.declaredContainer("service-"+id, job.Services.Value[id].Container, images[id], false, v); err != nil {
 			return err
 		}
 	}
 	if job.Container != nil {
-		if err := r.declaredContainer("job", job.Container, true, v); err != nil {
+		name, err := containerImage("job", job.Container, v)
+		if err != nil {
+			return err
+		}
+		if err := r.declaredContainer("job", job.Container, name, true, v); err != nil {
 			return err
 		}
 		r.jobContainer = "job"
@@ -290,17 +315,15 @@ func (r *run) containers(job *definition.Job, v variables) error {
 	return nil
 }
 
-func (r *run) declaredContainer(id string, d *definition.Container, job bool, v variables) error {
+func containerImage(id string, d *definition.Container, v variables) (string, error) {
 	if d == nil || d.Image == nil || d.Expression != nil {
-		return fmt.Errorf("missing container image for %s", id)
+		return "", fmt.Errorf("missing container image for %s", id)
 	}
-	name, err := v.text(d.Image.Value)
-	if err != nil {
-		return err
-	}
-	if name == "" && !job {
-		return nil
-	}
+	return v.text(d.Image.Value)
+}
+
+func (r *run) declaredContainer(id string, d *definition.Container, name string, job bool, v variables) error {
+	var err error
 	var username, password string
 	if cred := d.Credentials; cred != nil {
 		if cred.Username == nil || cred.Password == nil {
@@ -477,33 +500,71 @@ func (c *containerConfig) options(opts string) error {
 }
 
 func (r *run) publishPort(id, s string, v variables) error {
-	host, guest, ok := strings.Cut(s, ":")
-	if !ok {
-		guest = host
-	}
-	guest, proto, _ := strings.Cut(guest, "/")
-	if proto != "" && proto != "tcp" {
+	ports, proto, hasProto := strings.Cut(s, "/")
+	if hasProto && proto != "tcp" {
 		return fmt.Errorf("unsupported port protocol %q", proto)
 	}
-	p, err := strconv.Atoi(host)
-	if err != nil || p < 1 || p > 65535 {
-		return fmt.Errorf("invalid port %q", s)
+	host, guest, fixed := strings.Cut(ports, ":")
+	port := 0
+	if fixed {
+		n, err := strconv.Atoi(host)
+		if err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("invalid port %q", s)
+		}
+		if r.ports[n] {
+			return fmt.Errorf("host port %d is already published", n)
+		}
+		port = n
+	} else {
+		guest = host
 	}
 	q, err := strconv.Atoi(guest)
 	if err != nil || q < 1 || q > 65535 {
 		return fmt.Errorf("invalid port %q", s)
 	}
-	ep := r.network[id]
-	relay := engine + "/forward-" + strconv.Itoa(p)
-	protocol := ""
-	if proto == "udp" {
-		protocol = " -u"
+	// Match the listener's own socket against /proc/net/tcp. Passing port zero
+	// lets the kernel select and reserve the port in one operation.
+	script := `relay=$(mktemp ` + engine + `/forward.XXXXXXXX)
+printf '%s\n' '#!/bin/sh' ` + quote("exec /bin/nc "+r.network[id].address+" "+strconv.Itoa(q)) + ` >"$relay"
+chmod +x "$relay"
+nc -lk -s 127.0.0.1 -p ` + strconv.Itoa(port) + ` -e "$relay" </dev/null >/dev/null 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || :; rm -f "$relay"' EXIT
+for i in $(seq 1 100); do
+	kill -0 "$pid" 2>/dev/null || exit 1
+	for fd in /proc/$pid/fd/*; do
+		socket=$(readlink "$fd") || continue
+		case "$socket" in socket:*);; *) continue;; esac
+		inode=${socket#*:}; inode=${inode#?}; inode=${inode%?}
+		addr=$(awk -v ino="$inode" '$4 == "0A" && $10 == ino {print $2; exit}' /proc/net/tcp)
+		if [ -n "$addr" ]; then
+			printf '%d\n' "0x${addr##*:}"
+			trap - EXIT
+			exit 0
+		fi
+	done
+	sleep .01
+done
+exit 1`
+	actual, err := r.guestText(script)
+	if err != nil {
+		return fmt.Errorf("bind service port %s: %w", s, err)
 	}
-	script := "#!/bin/sh\nexec /bin/nc" + protocol + " " + ep.address + " " + strconv.Itoa(q)
-	if err := r.system("printf '%s\\n' " + quote(script) + " > " + relay + "; chmod +x " + relay + "; nc -lk" + protocol + " -s 127.0.0.1 -p " + strconv.Itoa(p) + " -e " + relay + " </dev/null >/dev/null 2>&1 &"); err != nil {
-		return err
+	bound, err := strconv.Atoi(strings.TrimSpace(actual))
+	if err != nil || bound < 1 || bound > 65535 || (fixed && port != bound) {
+		return fmt.Errorf("unexpected bound port %q for %s", actual, s)
 	}
-	v["job.services."+strings.TrimPrefix(id, "service-")+".ports."+guest] = float64(p)
+	if r.ports == nil {
+		r.ports = map[int]bool{}
+	}
+	r.ports[bound] = true
+	key := "job.services." + strings.TrimPrefix(id, "service-") + ".ports"
+	mapping, _ := v[key].(map[string]any)
+	if mapping == nil {
+		mapping = map[string]any{}
+		v[key] = mapping
+	}
+	mapping[strconv.Itoa(q)] = float64(bound)
 	return nil
 }
 
@@ -534,7 +595,7 @@ func (r *run) inContainer(cmd Command) Command {
 	return cmd
 }
 
-func (r *run) dockerAction(ctx context.Context, meta actionmeta.Runs, step *definition.Step, label, dir string, inner, v variables, e *definition.ExecAction) (Result, error) {
+func (r *run) dockerAction(meta actionmeta.Runs, step *definition.Step, label, dir string, inner, v variables, e *definition.ExecAction) (Result, error) {
 	if !r.installed[engine] {
 		if err := r.bootstrapHosts(nil); err != nil {
 			return Result{}, err
@@ -616,26 +677,36 @@ func (r *run) dockerAction(ctx context.Context, meta actionmeta.Runs, step *defi
 		old := r.jobContainer
 		r.jobContainer = id
 		defer func() { r.jobContainer = old }()
-		return r.execute(ctx, Command{ID: label, Env: env, Directory: "/workspace", Shell: "sh", Argv: command, Script: "exec " + words(command...)})
-	}
-	if meta.PreEntrypoint != "" {
-		res, err := invoke(meta.PreEntrypoint)
-		if err != nil || res.Code != 0 {
-			return res, err
-		}
-		r.record(step, label+"/pre", "steps."+label, res, v)
-		for k, x := range res.State {
-			env["STATE_"+k] = x
-		}
+		return r.execute(r.ctx, Command{ID: label, Env: env, Directory: "/workspace", Shell: "sh", Argv: command, Script: "exec " + words(command...)})
 	}
 	if meta.PostEntrypoint != "" {
 		r.posts = append(r.posts, func() error {
+			ok, err := r.hookAllowed(meta.PostIf, v)
+			if err != nil || !ok {
+				return err
+			}
 			res, err := invoke(meta.PostEntrypoint)
 			if err == nil {
 				r.record(step, label+"/post", "steps."+label, res, v)
 			}
 			return err
 		})
+	}
+	if meta.PreEntrypoint != "" {
+		ok, err := r.hookAllowed(meta.PreIf, v)
+		if err != nil {
+			return Result{}, err
+		}
+		if ok {
+			res, err := invoke(meta.PreEntrypoint)
+			if err != nil || res.Code != 0 {
+				return res, err
+			}
+			r.record(step, label+"/pre", "steps."+label, res, v)
+			for k, x := range res.State {
+				env["STATE_"+k] = x
+			}
+		}
 	}
 	res, err := invoke(entry)
 	for k, x := range res.State {

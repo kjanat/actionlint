@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/evaluate"
 
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
+	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
 
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 )
@@ -367,7 +368,9 @@ func Condition(text string, origin Origin) Value {
 	return value
 }
 
-func FromJSON(input any, origin Origin) Value {
+func FromJSON(input any, origin Origin) Value { return FromOrderedJSON(input, origin, nil) }
+
+func FromOrderedJSON(input any, origin Origin, order runnerjson.ObjectOrder) Value {
 	switch value := input.(type) {
 	case nil:
 		return makeValue(Evaluated, Null, origin)
@@ -398,7 +401,7 @@ func FromJSON(input any, origin Origin) Value {
 	case []any:
 		items := make([]Value, len(value))
 		for i, item := range value {
-			items[i] = FromJSON(item, origin)
+			items[i] = FromOrderedJSON(item, origin, order)
 			if items[i].State() == Invalid {
 				return items[i]
 			}
@@ -406,14 +409,17 @@ func FromJSON(input any, origin Origin) Value {
 		return sequence(Evaluated, origin, items...)
 	case map[string]any:
 		props := make([]Prop, 0, len(value))
-		names := make([]string, 0, len(value))
-		for name := range value {
-			names = append(names, name)
+		names := order.Keys(value)
+		if names == nil {
+			names = make([]string, 0, len(value))
+			for name := range value {
+				names = append(names, name)
+			}
+			sort.Strings(names)
 		}
-		sort.Strings(names)
 		for _, name := range names {
 			item := value[name]
-			converted := FromJSON(item, origin)
+			converted := FromOrderedJSON(item, origin, order)
 			if converted.State() == Invalid {
 				return converted
 			}

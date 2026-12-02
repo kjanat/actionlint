@@ -12,10 +12,6 @@ import (
 )
 
 func (r *run) buildContext(dir, file string) (string, error) {
-	key := dir + "/" + file
-	if cached := r.contexts[key]; cached != "" {
-		return cached, nil
-	}
 	text, err := r.guestText("if [ -f " + quote(path.Join(dir, file+".dockerignore")) + " ]; then cat " + quote(path.Join(dir, file+".dockerignore")) + "; elif [ -f " + quote(path.Join(dir, ".dockerignore")) + " ]; then cat " + quote(path.Join(dir, ".dockerignore")) + "; fi")
 	if err != nil {
 		return "", err
@@ -40,7 +36,9 @@ func (r *run) buildContext(dir, file string) (string, error) {
 	}
 	dest := engine + "/contexts/" + strconv.Itoa(r.containerCount)
 	var script strings.Builder
-	fmt.Fprintf(&script, "mkdir -p %s; cd %s\n", dest, quote(dir))
+	setup := "set -e\ncd " + quote(dir) + "\n"
+	script.WriteString(setup)
+	fmt.Fprintf(&script, "mkdir -p %s\n", dest)
 	for p := range strings.SplitSeq(paths, "\x00") {
 		if p == "" || p == "." {
 			continue
@@ -53,6 +51,13 @@ func (r *run) buildContext(dir, file string) (string, error) {
 		if ignore {
 			continue
 		}
+		if script.Len() >= 32<<10 {
+			if err := r.system(script.String()); err != nil {
+				return "", err
+			}
+			script.Reset()
+			script.WriteString(setup)
+		}
 		target := path.Join(dest, p)
 		fmt.Fprintf(&script, "if [ -d %[1]s ] && [ ! -L %[1]s ]; then mkdir -p %[2]s; else mkdir -p %[3]s && cp -a %[4]s %[2]s; fi\n",
 			quote(p), quote(target), quote(path.Dir(target)), quote("./"+p))
@@ -60,9 +65,5 @@ func (r *run) buildContext(dir, file string) (string, error) {
 	if err = r.system(script.String()); err != nil {
 		return "", err
 	}
-	if r.contexts == nil {
-		r.contexts = map[string]string{}
-	}
-	r.contexts[key] = dest
 	return dest, nil
 }

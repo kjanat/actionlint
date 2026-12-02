@@ -17,7 +17,8 @@ type SubexpressionResults struct {
 
 func EvaluateSubexpressions(root syntax.Node) SubexpressionResults {
 	results := make(map[syntax.Node]exprvalues.EvaluationResult)
-	expressionResult(root, nil, nil, results)
+	ev := evaluation{constants: results}
+	ev.result(root)
 	skipped := make(map[syntax.Node]bool)
 	syntax.Visit(root, func(node, parent syntax.Node, entering bool) {
 		if !entering || parent == nil {
@@ -34,7 +35,7 @@ func EvaluateSubexpressions(root syntax.Node) SubexpressionResults {
 			skipped[node] = true
 			return
 		}
-		expressionResult(node, nil, nil, results)
+		ev.result(node)
 	})
 	return SubexpressionResults{root: root, byNode: results}
 }

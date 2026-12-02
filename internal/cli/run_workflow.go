@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/sandbox/unkernel"
 	"actionlint.kjanat.dev/v2/internal/workflowrun"
@@ -94,7 +95,7 @@ func workspaceFiles(ctx context.Context) (map[string]unkernel.File, error) {
 
 func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) {
 	if r.Timeout <= 0 {
-		return 0, errors.New("--timeout must be positive")
+		return 0, exitcode.UsageError{Cause: errors.New("--timeout must be positive")}
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
@@ -252,7 +253,7 @@ func (r workflowRequest) run(ctx context.Context, streams Command) (int, error) 
 		if err != nil {
 			return workflowrun.Result{}, err
 		}
-		return workflowrun.Result{Path: out.Path, State: state, Code: out.Code, Stdout: out.Stdout, Stderr: out.Stderr, Outputs: outputs, Environment: env}, nil
+		return workflowrun.Result{Path: out.Path, State: state, Code: out.Code, Stdout: out.Stdout, Stderr: out.Stderr, StdoutTruncated: out.StdoutTruncated, StderrTruncated: out.StderrTruncated, Outputs: outputs, Environment: env}, nil
 	})
 	if err != nil {
 		return 0, err

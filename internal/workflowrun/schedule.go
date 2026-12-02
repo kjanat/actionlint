@@ -8,7 +8,10 @@ import (
 	"strings"
 	"sync"
 
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/evaluate"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprvalues"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
+	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
@@ -83,6 +86,7 @@ func schedule(ctx context.Context, wf *definition.Workflow, target string, req R
 	report := Report{Steps: []Result{}, Jobs: []JobResult{}}
 	done := map[string]map[string]any{}
 	visiting := map[string]bool{}
+	ancestorFailure := map[string]bool{}
 	var visit func(string) error
 	visit = func(id string) error {
 		if _, ok := done[id]; ok {
@@ -97,6 +101,7 @@ func schedule(ctx context.Context, wf *definition.Workflow, target string, req R
 		}
 		visiting[id] = true
 		needs := map[string]any{}
+		success := true
 		failed := false
 		for _, dep := range job.Needs {
 			key := strings.ToLower(dep.Value)
@@ -104,11 +109,12 @@ func schedule(ctx context.Context, wf *definition.Workflow, target string, req R
 				return err
 			}
 			needs[key] = done[key]
-			failed = failed || done[key]["result"] != "success"
+			success = success && done[key]["result"] == "success"
+			failed = failed || ancestorFailure[key]
 		}
 		delete(visiting, id)
 		vars := variables{"needs": needs, "github.workspace": "/workspace", "github.job": id, "github.repository": "local/workspace", "github.run_id": "1", "github.ref": req.Ref, "runner.os": "Linux", "runner.arch": "ARM64"}
-		allowed, err := condition(job.If, failed, vars)
+		allowed, err := statusCondition(job.If, success, failed, vars)
 		if err != nil {
 			return err
 		}
@@ -118,7 +124,7 @@ func schedule(ctx context.Context, wf *definition.Workflow, target string, req R
 			status = "skipped"
 			report.Jobs = append(report.Jobs, JobResult{ID: id, Status: status})
 		} else {
-			rows, err := matrixJobs(ctx, wf, job, vars, req, invoke)
+			rows, err := matrixJobs(ctx, wf, job, vars, req, invoke, outputs)
 			if err != nil {
 				return err
 			}
@@ -131,13 +137,9 @@ func schedule(ctx context.Context, wf *definition.Workflow, target string, req R
 						report.Code = row.Code
 					}
 				}
-				for k, v := range row.Outputs {
-					if v != "" {
-						outputs[k] = v
-					}
-				}
 			}
 		}
+		ancestorFailure[id] = failed || status == "failure"
 		done[id] = map[string]any{"result": status, "outputs": outputs}
 		return nil
 	}
@@ -145,7 +147,7 @@ func schedule(ctx context.Context, wf *definition.Workflow, target string, req R
 	return report, err
 }
 
-func matrixJobs(ctx context.Context, wf *definition.Workflow, job *definition.Job, vars variables, req Request, invoke Executor) ([]JobResult, error) {
+func matrixJobs(ctx context.Context, wf *definition.Workflow, job *definition.Job, vars variables, req Request, invoke Executor, jobOutputs map[string]any) ([]JobResult, error) {
 	resolution := workflows.MatrixResolution(job.Strategy)
 	parallel, failFast := 2, true
 	if st := job.Strategy; st != nil {
@@ -153,11 +155,16 @@ func matrixJobs(ctx context.Context, wf *definition.Workflow, job *definition.Jo
 			return nil, fmt.Errorf("computed strategy mapping on %s", job.ID.Value)
 		}
 		if st.Matrix != nil && st.Matrix.Expression != nil {
-			x, err := vars.expression(st.Matrix.Expression.Value)
-			if err != nil {
-				return nil, err
+			expr, issue, _ := syntax.ParseConditionExpression(strings.TrimSpace(st.Matrix.Expression.Value))
+			if issue != nil {
+				return nil, issue
 			}
-			resolution = matrix.ResolveRuntime(value.FromJSON(x, value.Origin{}))
+			order := make(runnerjson.ObjectOrder)
+			x := evaluate.EvaluateWithObjectOrder(expr, vars.lookup, order)
+			if x.State != exprvalues.EvaluationKnown {
+				return nil, errors.New("matrix expression could not be resolved")
+			}
+			resolution = matrix.ResolveRuntime(value.FromOrderedJSON(x.Value, value.Origin{}, order))
 		}
 		var err error
 		failFast, err = vars.flag(st.FailFast, true)
@@ -204,6 +211,7 @@ func matrixJobs(ctx context.Context, wf *definition.Workflow, job *definition.Jo
 		queue <- i
 	}
 	close(queue)
+	var outputMu sync.Mutex
 	var workers sync.WaitGroup
 	for range min(parallel, len(rows)) {
 		workers.Go(func() {
@@ -228,11 +236,20 @@ func matrixJobs(ctx context.Context, wf *definition.Workflow, job *definition.Jo
 				}
 				key := fmt.Sprintf("%s/%d", job.ID.Value, i)
 				got, outputs, err := runRow(ctx, wf, job, key, v, req, invoke)
+				if err == nil {
+					outputMu.Lock()
+					for k, val := range outputs {
+						if val != "" {
+							jobOutputs[k] = val
+						}
+					}
+					outputMu.Unlock()
+				}
 				if req.End != nil {
 					req.End(key)
 				}
 				if err != nil {
-					if ctx.Err() == nil {
+					if ctx.Err() == nil || !errors.Is(err, ctx.Err()) {
 						errs[i] = err
 						cancel()
 					}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,8 @@ const (
 	bundleURL  = "https://cdn.jsdelivr.net/npm/unkernel@" + Version + "/dist/unkernel.wasm"
 )
 
+var errBundleChecksum = errors.New("unkernel " + Version + " checksum mismatch")
+
 func readBundle(r io.Reader) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, bundleSize+1))
 	if err != nil {
@@ -31,7 +34,7 @@ func readBundle(r io.Reader) ([]byte, error) {
 	}
 	sum := sha256.Sum256(data)
 	if len(data) != bundleSize || hex.EncodeToString(sum[:]) != Digest {
-		return nil, fmt.Errorf("unkernel %s checksum mismatch", Version)
+		return nil, errBundleChecksum
 	}
 	return data, nil
 }
@@ -55,7 +58,7 @@ func Bundle(ctx context.Context, local, cache string, offline bool, connections 
 	target := filepath.Join(dir, Digest+".wasm")
 	if data, err := bundleFile(ctx, target); err == nil {
 		return data, nil
-	} else if !os.IsNotExist(err) {
+	} else if !os.IsNotExist(err) && (offline || !errors.Is(err, errBundleChecksum)) {
 		return nil, fmt.Errorf("cached kernel %s: %w", target, err)
 	}
 	if offline {

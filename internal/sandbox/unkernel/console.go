@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
+	"math"
 	"sync"
 	"time"
 
@@ -67,7 +68,7 @@ func (c *consoleInput) poll(ctx context.Context, mod api.Module, s []uint64) {
 			errno := uint16(0)
 			switch tag {
 			case 0:
-				wait := time.Duration(binary.LittleEndian.Uint64(entry[24:]))
+				wait := time.Duration(min(binary.LittleEndian.Uint64(entry[24:]), math.MaxInt64))
 				if binary.LittleEndian.Uint16(entry[40:]) != 0 {
 					errno = 58
 					ready = true

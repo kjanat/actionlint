@@ -46,7 +46,13 @@ func (r *run) build(dir, file string) (rootImage, error) {
 		return stage, err
 	}
 	lex := shell.NewLex(ast.EscapeToken)
-	stages := map[string]rootImage{}
+	type buildStage struct {
+		rootImage
+		args map[string]string
+	}
+	stages := map[string]buildStage{}
+	var contextDir string
+	var cmdSet bool
 	var name string
 	count := 0
 	globals := map[string]string{}
@@ -66,9 +72,14 @@ func (r *run) build(dir, file string) (rootImage, error) {
 	run := func(cmd []string, m []mount, root bool) error {
 		r.containerCount++
 		id := "build-" + strconv.Itoa(r.containerCount)
-		cfg := containerConfig{build: true, args: cmd, env: args, mounts: m}
+		env := maps.Clone(args)
+		for _, pair := range stage.Config.Env {
+			key, _, _ := strings.Cut(pair, "=")
+			delete(env, key)
+		}
+		cfg := containerConfig{build: true, args: cmd, env: env, mounts: m}
 		if root {
-			cfg.user = "0"
+			cfg.user = "0:0"
 			cfg.cwd = "/"
 		}
 		start, err := r.start(id, stage, cfg, false)
@@ -95,7 +106,14 @@ func (r *run) build(dir, file string) (rootImage, error) {
 		if op == "ARG" {
 			for _, x := range values {
 				k, val, ok := strings.Cut(x, "=")
-				if !ok {
+				if ok {
+					val, err = expand(val)
+					if err != nil {
+						return fail(err)
+					}
+				} else if inherited, exists := args[k]; exists {
+					val = inherited
+				} else {
 					val = globals[k]
 				}
 				args[k] = val
@@ -110,9 +128,10 @@ func (r *run) build(dir, file string) (rootImage, error) {
 				return fail(errors.New("invalid FROM"))
 			}
 			if stage.Image != nil {
-				stages[strconv.Itoa(count-1)] = stage
+				saved := buildStage{stage, args}
+				stages[strconv.Itoa(count-1)] = saved
 				if name != "" {
-					stages[name] = stage
+					stages[name] = saved
 				}
 			}
 			args = maps.Clone(globals)
@@ -127,10 +146,12 @@ func (r *run) build(dir, file string) (rootImage, error) {
 				}
 			}
 			var parent rootImage
+			args = map[string]string{}
 			if image == "scratch" {
 				parent = rootImage{Image: &assets.Image{}}
 			} else if s, ok := stages[strings.ToLower(image)]; ok {
-				parent = s
+				parent = s.rootImage
+				args = maps.Clone(s.args)
 			} else {
 				parent, err = r.pull(image, "", "")
 				if err != nil {
@@ -154,7 +175,7 @@ func (r *run) build(dir, file string) (rootImage, error) {
 			stage = rootImage{&assets.Image{Config: parent.Config}, root}
 			stage.Config.Env = slices.Clone(parent.Config.Env)
 			shellCmd = []string{"/bin/sh", "-c"}
-			args = map[string]string{}
+			cmdSet = false
 			continue
 		}
 		if stage.Image == nil {
@@ -178,8 +199,11 @@ func (r *run) build(dir, file string) (rootImage, error) {
 			shellCmd = values
 		case "ENTRYPOINT":
 			stage.Config.Entrypoint = commands()
-			stage.Config.Cmd = nil
+			if !cmdSet {
+				stage.Config.Cmd = nil
+			}
 		case "CMD":
+			cmdSet = true
 			stage.Config.Cmd = commands()
 		case "WORKDIR":
 			val, e := expand(strings.Join(values, " "))
@@ -196,15 +220,17 @@ func (r *run) build(dir, file string) (rootImage, error) {
 				return fail(err)
 			}
 		case "ENV":
+			nextEnv := slices.Clone(stage.Config.Env)
 			for i := 0; i+2 < len(values); i += 3 {
 				k := values[i]
 				v, e := expand(values[i+1])
 				if e != nil {
 					return fail(e)
 				}
-				stage.Config.Env = slices.DeleteFunc(stage.Config.Env, func(x string) bool { return strings.HasPrefix(x, k+"=") })
-				stage.Config.Env = append(stage.Config.Env, k+"="+v)
+				nextEnv = slices.DeleteFunc(nextEnv, func(x string) bool { return strings.HasPrefix(x, k+"=") })
+				nextEnv = append(nextEnv, k+"="+v)
 			}
+			stage.Config.Env = nextEnv
 		case "COPY":
 			if len(values) < 2 {
 				return fail(errors.New("expected source and destination"))
@@ -218,14 +244,15 @@ func (r *run) build(dir, file string) (rootImage, error) {
 				}
 				switch k {
 				case "--from":
-					prior, ok := stages[strings.ToLower(v)]
-					if !ok {
-						prior, err = r.pull(v, "", "")
+					if prior, ok := stages[strings.ToLower(v)]; ok {
+						src = prior.root
+					} else {
+						prior, err := r.pull(v, "", "")
 						if err != nil {
 							return fail(err)
 						}
+						src = prior.root
 					}
-					src = prior.root
 				case "--chmod":
 					mode = v
 				case "--chown":
@@ -236,10 +263,13 @@ func (r *run) build(dir, file string) (rootImage, error) {
 			}
 			// BuildKit applies the context ignore rules before files become visible.
 			if src == dir {
-				src, err = r.buildContext(dir, file)
-				if err != nil {
-					return fail(err)
+				if contextDir == "" {
+					contextDir, err = r.buildContext(dir, file)
+					if err != nil {
+						return fail(err)
+					}
 				}
+				src = contextDir
 			}
 			dest, e := expand(values[len(values)-1])
 			if e != nil {

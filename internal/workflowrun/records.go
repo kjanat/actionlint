@@ -12,6 +12,7 @@ func Records(text string) (map[string]string, error) {
 	for text != "" {
 		var line string
 		line, text, _ = strings.Cut(text, "\n")
+		header := line
 		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			continue
@@ -26,18 +27,22 @@ func Records(text string) (map[string]string, error) {
 			return nil, errors.New("invalid environment file record")
 		}
 		var lines []string
+		crlf := strings.HasSuffix(header, "\r")
 		for {
 			if text == "" {
 				return nil, fmt.Errorf("unterminated environment file value %q", name)
 			}
 			line, text, _ = strings.Cut(text, "\n")
-			line = strings.TrimSuffix(line, "\r")
-			if line == delimiter {
+			if strings.TrimSuffix(line, "\r") == delimiter {
 				break
 			}
 			lines = append(lines, line)
 		}
-		result[name] = strings.Join(lines, "\n")
+		payload := strings.Join(lines, "\n")
+		if crlf {
+			payload = strings.TrimSuffix(payload, "\r")
+		}
+		result[name] = payload
 	}
 	return result, nil
 }

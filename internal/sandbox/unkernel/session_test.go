@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -24,7 +25,7 @@ func TestGuestSession(t *testing.T) {
 	}
 	parent, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	session, err := Open(parent, bundle, map[string]File{"input": {Data: []byte("workspace contents"), Mode: 0o600}})
+	session, err := Open(parent, bundle, map[string]File{`input\old`: {Data: []byte("workspace contents"), Mode: 0o600}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,7 @@ func TestGuestSession(t *testing.T) {
 		}
 	}
 
-	first, err := session.Exec(parent, Step{Directory: "/workspace", Script: "cat input > copy; echo created; echo diagnostic >&2; echo 'answer=42' >> \"$GITHUB_OUTPUT\"; exit 7"})
+	first, err := session.Exec(parent, Step{Directory: "/workspace", Script: "cat 'input\\old' > copy; echo created; echo diagnostic >&2; echo 'answer=42' >> \"$GITHUB_OUTPUT\"; exit 7"})
 	if err != nil || first.Code != 7 || first.Stdout != "created\n" || first.Stderr != "diagnostic\n" || first.Outputs != "answer=42\n" {
 		t.Fatalf("first command returned %#v, %v", first, err)
 	}
@@ -49,6 +50,24 @@ func TestGuestSession(t *testing.T) {
 	if err != nil || next.Stdout != "workspace contentsaarch64\n" {
 		t.Fatalf("second command returned %#v, %v", next, err)
 	}
+	_, err = session.Exec(parent, Step{Directory: "/", Script: `head -c 1048577 /dev/zero > "$GITHUB_OUTPUT"`})
+	if err == nil || !strings.Contains(err.Error(), "GITHUB_OUTPUT exceeds 1 MiB") {
+		t.Fatalf("oversized output: %v", err)
+	}
+	long := "#" + strings.Repeat("x", 140<<10) + "\necho long-script"
+	got, err := session.Exec(parent, Step{Directory: "/workspace", Script: long})
+	if err != nil || got.Code != 0 || got.Stdout != "long-script\n" {
+		t.Fatalf("long script: exit %d, output %q, error %v", got.Code, got.Stdout, err)
+	}
+	_, err = session.Exec(parent, Step{Directory: "/", Script: `(while [ ! -f /tmp/next ]; do sleep .02; done; echo from-old-step; touch /tmp/printed) </dev/null &`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = session.Exec(parent, Step{Directory: "/", Script: `touch /tmp/next; while [ ! -f /tmp/printed ]; do sleep .02; done; echo current`})
+	if err != nil || got.Stdout != "current\n" {
+		t.Fatalf("step capture: %q, %v", got.Stdout, err)
+	}
+
 	ctx, stop := context.WithTimeout(parent, 200*time.Millisecond)
 	defer stop()
 	if _, err := session.Exec(ctx, Step{Directory: "/workspace", Script: "while :; do :; done"}); err == nil {

@@ -3,6 +3,7 @@ package unkernel
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -36,6 +37,7 @@ type Step struct {
 	Env                      map[string]string
 }
 type Output struct {
+	StdoutTruncated, StderrTruncated                  bool
 	Code                                              int
 	Stdout, Stderr, Environment, Outputs, Path, State string
 }
@@ -146,6 +148,14 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 	}
 	var command strings.Builder
 	fmt.Fprintf(&command, "cd %s || exit 1\n", quote(step.Directory))
+	const scriptArgLimit = 32 << 10
+	if len(step.Script) > scriptArgLimit {
+		delimiter := "ACTIONLINT_SCRIPT"
+		for strings.Contains(step.Script, delimiter) {
+			delimiter = "ACTIONLINT_" + rand.Text()
+		}
+		fmt.Fprintf(&command, "cat > \"$1/script\" <<'%s'\n%s\n%s\ntruncate -s %d \"$1/script\" || exit 1\n", delimiter, step.Script, delimiter, len(step.Script))
+	}
 	command.WriteString("exec env ")
 	for _, key := range slices.Sorted(maps.Keys(step.Env)) {
 		if key == "" || strings.ContainsAny(key, "=\x00") {
@@ -157,13 +167,18 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 	command.WriteString("GITHUB_ENV=/run/actionlint-files/env GITHUB_OUTPUT=/run/actionlint-files/output GITHUB_PATH=/run/actionlint-files/path GITHUB_STATE=/run/actionlint-files/state GITHUB_WORKSPACE=/workspace ")
 	switch shell {
 	case "sh":
-		command.WriteString("/bin/sh -e -c ")
+		command.WriteString("/bin/sh -e ")
 	case "bash":
-		command.WriteString("bash --noprofile --norc -eo pipefail -c ")
+		command.WriteString("bash --noprofile --norc -eo pipefail ")
 	default:
 		return Output{}, fmt.Errorf("unsupported shell %q", shell)
 	}
-	command.WriteString(quote(step.Script))
+	if len(step.Script) > scriptArgLimit {
+		command.WriteString(`"$1/script"`)
+	} else {
+		command.WriteString("-c ")
+		command.WriteString(quote(step.Script))
+	}
 	if command.Len() > 1<<20 {
 		return Output{}, errors.New("step exceeds 1 MiB")
 	}
@@ -200,18 +215,33 @@ func (s *Session) Exec(ctx context.Context, step Step) (Output, error) {
 		return Output{}, errors.New("invalid guest exit status")
 	}
 	result := Output{Code: code}
-	for _, dst := range []*string{&result.Stdout, &result.Stderr, &result.Environment, &result.Outputs, &result.Path, &result.State} {
+	var overflow error
+	for i, dst := range []*string{&result.Stdout, &result.Stderr, &result.Environment, &result.Outputs, &result.Path, &result.State} {
 		line, err = s.line()
 		if err != nil {
 			return Output{}, err
 		}
-		raw, err := base64.StdEncoding.DecodeString(line)
+		payload, truncated := strings.CutPrefix(line, "!")
+		raw, err := base64.StdEncoding.DecodeString(payload)
 		if err != nil {
 			return Output{}, fmt.Errorf("invalid guest stream: %w", err)
 		}
 		*dst = string(raw)
+		if truncated {
+			if i < 2 {
+				if i == 0 {
+					result.StdoutTruncated = true
+				} else {
+					result.StderrTruncated = true
+				}
+				*dst += "\n[actionlint: log truncated at 1 MiB]\n"
+			} else {
+				name := [...]string{"GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH", "GITHUB_STATE"}[i-2]
+				overflow = fmt.Errorf("%s exceeds 1 MiB", name)
+			}
+		}
 	}
-	return result, nil
+	return result, overflow
 }
 
 // Put transfers an artifact through a private block device, keeping large

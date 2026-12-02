@@ -28,7 +28,14 @@ func (r *run) endpoint(id string) (networkEndpoint, error) {
 	ns := "/run/actionlint-net/" + dev
 	script := `unshare -n sleep 2147483647 </dev/null >/dev/null 2>&1 &
 pid=$!
-for i in $(seq 1 100); do [ "$(readlink /proc/$pid/ns/net)" != "$(readlink /proc/self/ns/net)" ] && break; sleep .01; done
+original=$(readlink /proc/self/ns/net)
+trap 'kill "$pid" 2>/dev/null || :' EXIT
+for i in $(seq 1 100); do
+	other=$(readlink "/proc/$pid/ns/net") || exit 1
+	[ "$other" = "$original" ] || break
+	sleep .01
+done
+[ "$other" != "$original" ] || exit 1
 touch "$namespace"; mount --bind "/proc/$pid/ns/net" "$namespace"
 ip link add "$dev" type veth
 peer=$(ip -o link show | awk -v host="$dev" -F': ' '$2 ~ "@" host "$" {split($2,a,"@");print a[1]}' )

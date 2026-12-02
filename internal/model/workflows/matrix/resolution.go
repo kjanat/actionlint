@@ -312,6 +312,13 @@ func resolveDeclaration(matrix *definition.Matrix) Resolution {
 }
 
 func resolveSemanticMatrix(matrix value.Value) Resolution {
+	r := ResolveRuntime(matrix)
+	slices.SortFunc(r.axes, func(a, b matrixAxis) int { return strings.Compare(a.Name, b.Name) })
+	return r
+}
+
+// ResolveRuntime preserves expression-provided axis order when source positions tie.
+func ResolveRuntime(matrix value.Value) Resolution {
 	r := Resolution{state: matrix.State(), filterKnown: matrix.Known(), includeKnown: matrix.Known(), excludeKnown: matrix.Known(), origin: matrix.Origin()}
 	if !matrix.Known() {
 		r.unknownKeys = true
@@ -355,7 +362,6 @@ func resolveSemanticMatrix(matrix value.Value) Resolution {
 		}
 		r.axes = append(r.axes, axis)
 	}
-	slices.SortFunc(r.axes, func(a, b matrixAxis) int { return strings.Compare(a.Name, b.Name) })
 	return r
 }
 
@@ -373,9 +379,6 @@ func (r Resolution) RuntimeCombinations(limit int) ([]Combination, bool) {
 	})
 	return r.combinations(limit, false)
 }
-
-// ResolveRuntime expands a matrix computed from job outputs.
-func ResolveRuntime(v value.Value) Resolution { return resolveSemanticMatrix(v) }
 
 func (r Resolution) Combinations(limit int) ([]Combination, bool) {
 	return r.combinations(limit, false)
