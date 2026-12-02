@@ -68,6 +68,9 @@ func InspectLayer(b []byte) (LayerArchive, error) {
 			return a, fmt.Errorf("invalid image entry %q", h.Name)
 		}
 		if leaf := path.Base(name); strings.HasPrefix(leaf, ".wh.") {
+			if h.Typeflag != tar.TypeReg || h.Size != 0 {
+				return a, fmt.Errorf("invalid whiteout %q: expected an empty regular file", name)
+			}
 			parent := path.Dir(name)
 			if leaf == ".wh..wh..opq" {
 				a.Remove = append(a.Remove, Whiteout{Path: parent, Opaque: true})

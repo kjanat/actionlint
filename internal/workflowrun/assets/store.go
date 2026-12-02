@@ -38,6 +38,10 @@ type Store struct {
 }
 
 func (s *Store) cached(ctx context.Context, key string, updated bool, load func() (data []byte, err error)) ([]byte, error) {
+	return s.cachedValidated(ctx, key, updated, nil, load)
+}
+
+func (s *Store) cachedValidated(ctx context.Context, key string, updated bool, verify func([]byte) error, load func() ([]byte, error)) ([]byte, error) {
 	hash := sha256.Sum256([]byte(key))
 	file := filepath.Join(s.Dir, "job-assets", hex.EncodeToString(hash[:]))
 	r := s.group.DoChan(key, func() (any, error) {
@@ -54,9 +58,16 @@ func (s *Store) cached(ctx context.Context, key string, updated bool, load func(
 			if s.Dir != "" {
 				data, err := files.New(ctx, nil, nil).ReadFile(file)
 				if err == nil {
-					return data, nil
-				}
-				if !errors.Is(err, os.ErrNotExist) {
+					if verify == nil {
+						return data, nil
+					}
+					if err = verify(data); err == nil {
+						return data, nil
+					}
+					if s.Offline {
+						return nil, err
+					}
+				} else if !errors.Is(err, os.ErrNotExist) {
 					return nil, err
 				}
 			}
@@ -68,16 +79,21 @@ func (s *Store) cached(ctx context.Context, key string, updated bool, load func(
 		if err != nil {
 			return nil, err
 		}
-		if s.Dir == "" || updated {
+		if verify != nil {
+			if err := verify(data); err != nil {
+				return nil, err
+			}
+		}
+		if updated || (s.Dir == "" && len(data) <= 64<<10) {
 			s.mu.Lock()
 			if s.memory == nil {
 				s.memory = map[string][]byte{}
 			}
 			s.memory[key] = data
 			s.mu.Unlock()
-			if s.Dir == "" {
-				return data, nil
-			}
+		}
+		if s.Dir == "" {
+			return data, nil
 		}
 		if err = os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			return nil, err

@@ -37,27 +37,26 @@ func (s *Store) runtime(ctx context.Context, name string) ([]byte, error) {
 		return nil, fmt.Errorf("unknown guest runtime %s", name)
 	}
 	key := p.SHA256 + p.SHA512
-	b, err := s.cached(ctx, "guest-runtime:"+key, false, func() ([]byte, error) {
+	verify := func(b []byte) error {
+		if p.SHA256 != "" {
+			if fmt.Sprintf("%x", sha256.Sum256(b)) != p.SHA256 {
+				return fmt.Errorf("invalid %s digest", name)
+			}
+		} else {
+			sum := sha512.Sum512(b)
+			if base64.StdEncoding.EncodeToString(sum[:]) != p.SHA512 {
+				return fmt.Errorf("invalid %s integrity", name)
+			}
+		}
+		return nil
+	}
+	return s.cachedValidated(ctx, "guest-runtime:"+key, false, verify, func() ([]byte, error) {
 		uri := p.URL
 		if s.FixedURL != nil {
 			uri = s.FixedURL(name)
 		}
 		return s.get(ctx, uri, "application/octet-stream", p.Limit)
 	})
-	if err != nil {
-		return nil, err
-	}
-	if p.SHA256 != "" {
-		if fmt.Sprintf("%x", sha256.Sum256(b)) != p.SHA256 {
-			return nil, fmt.Errorf("invalid %s digest", name)
-		}
-	} else {
-		sum := sha512.Sum512(b)
-		if base64.StdEncoding.EncodeToString(sum[:]) != p.SHA512 {
-			return nil, fmt.Errorf("invalid %s integrity", name)
-		}
-	}
-	return b, nil
 }
 
 func (s *Store) Debian(ctx context.Context) ([]byte, error) { return s.runtime(ctx, "debian.erofs") }

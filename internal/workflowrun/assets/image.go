@@ -36,12 +36,13 @@ func imageReference(name string) (oci.ImageReference, error) {
 }
 
 func (s *Store) Image(ctx context.Context, name, user, password string) (*Image, error) {
+	name = strings.TrimPrefix(name, "docker://")
 	ref, err := imageReference(name)
 	if err != nil {
 		return nil, err
 	}
 	if s.LocalImage != nil {
-		b, err := s.LocalImage(ctx, strings.TrimPrefix(name, "docker://"))
+		b, err := s.LocalImage(ctx, name)
 		if err != nil {
 			return nil, err
 		}
@@ -125,21 +126,25 @@ func (s *Store) blob(ctx context.Context, repo oci.ImageFetcher, d ociv1.Descrip
 	if d.Digest.Validate() != nil || !d.Digest.Algorithm().Available() || d.Size < 0 || d.Size > limit {
 		return nil, fmt.Errorf("invalid or oversized OCI descriptor %s", d.Digest)
 	}
-	var b []byte
-	var err error
+	verify := func(b []byte) error {
+		if int64(len(b)) != d.Size || d.Digest.Algorithm().FromBytes(b) != d.Digest {
+			return fmt.Errorf("corrupt OCI blob %s", d.Digest)
+		}
+		return nil
+	}
 	if files, ok := repo.(layoutFiles); ok {
-		// Imported blobs already occupy a slice of the archive. Verify that slice in place.
-		b, err = files.blob(d)
-	} else {
-		b, err = s.cached(ctx, "oci-blob:"+d.Digest.String(), false, func() ([]byte, error) { return oci.ReadImageBlob(ctx, repo, d) })
+		b, err := files.blob(d)
+		if err != nil {
+			return nil, err
+		}
+		if err := verify(b); err != nil {
+			return nil, err
+		}
+		return b, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) != d.Size || d.Digest.Algorithm().FromBytes(b) != d.Digest {
-		return nil, fmt.Errorf("corrupt OCI blob %s", d.Digest)
-	}
-	return b, nil
+	return s.cachedValidated(ctx, "oci-blob:"+d.Digest.String(), false, verify, func() ([]byte, error) {
+		return oci.ReadImageBlob(ctx, repo, d)
+	})
 }
 
 func (s *Store) Layer(ctx context.Context, img *Image, d ociv1.Descriptor) ([]byte, error) {
