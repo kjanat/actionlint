@@ -106,6 +106,67 @@ func TestRESTNamedSelectionUsesCacheAndRecoveredRawWithNoQuota(t *testing.T) {
 	}
 }
 
+func TestGitListedSelectionAfterRESTConfirmationCarriesNoBorrowedRepositoryID(t *testing.T) {
+	t.Parallel()
+	const repo = "example/action"
+	const api = "api.github.com/repos/" + repo
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.Path {
+		case "github.com/" + repo + ".git/info/refs":
+			body := listing(sha, gitwire.Ref{Name: "refs/heads/v2", Object: branchTip}, gitwire.Ref{Name: "refs/tags/v1", Object: tagObject, Peeled: sha})
+			return respond(r, http.StatusOK, gitwire.ContentType, body), nil
+		case "raw.githubusercontent.com/" + repo + "/" + sha + "/build/action.yml":
+			return respond(r, http.StatusServiceUnavailable, "", ""), nil
+		case api:
+			return respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`), nil
+		case api + "/git/commits/" + sha:
+			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q}`, sha)), nil
+		case api + "/contents/build/action.yml":
+			if r.URL.Query().Get("ref") == sha {
+				return respond(r, http.StatusOK, "", actionSource), nil
+			}
+		case "raw.githubusercontent.com/" + repo + "/" + branchTip + "/other/action.yml":
+			return respond(r, http.StatusOK, rawText, actionSource), nil
+		}
+		t.Errorf("unexpected request %s", r.URL)
+		return nil, errors.New("unexpected request")
+	}}
+	client, err := New(Options{Transport: hosts, CacheDir: t.TempDir(), Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
+		return resolveFunc(func(ctx context.Context, req references.Request) (references.ResolutionRecord, error) {
+			listed := refListingFromContext(ctx)
+			if listed == nil {
+				t.Errorf("resolver request without a Git listing: %+v", req)
+				return references.ResolutionRecord{}, errors.New("missing listing")
+			}
+			for _, name := range []string{"refs/tags/" + req.Ref, "refs/heads/" + req.Ref} {
+				if object, ok := listed.refs[name]; ok {
+					commit := object
+					if peeled, tag := listed.peeled[object]; tag {
+						commit = peeled
+					}
+					return references.ResolutionRecord{Version: 1, Repository: req.Repository, Commit: commit, SelectedObject: object, SelectedRef: name, ObservedAt: listed.observedAt, FetchLog: json.RawMessage(`{}`)}, nil
+				}
+			}
+			t.Errorf("unlisted ref %s", req.Ref)
+			return references.ResolutionRecord{}, errors.New("unlisted ref")
+		})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := client.Lookup(t.Context(), ref(t, repo+"/build@v1"))
+	if err != nil || !confirmed.Available() || confirmed.Identity().Commit() != sha || confirmed.Identity().RepositoryID() != knownRepositoryID(t, 42) {
+		t.Fatalf("REST lookup = %+v, %v", confirmed, err)
+	}
+	listed, err := client.Lookup(t.Context(), ref(t, repo+"/other@v2"))
+	if err != nil || !listed.Available() || listed.Identity().Commit() != branchTip {
+		t.Fatalf("Git-listed lookup = %+v, %v", listed, err)
+	}
+	if !listed.Identity().RepositoryID().IsZero() {
+		t.Errorf("Git-listed revision borrowed REST repository ID %v", listed.Identity().RepositoryID())
+	}
+}
+
 func TestNamedRESTRepositoryReplacementBlocksConcurrentAndLaterPublication(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

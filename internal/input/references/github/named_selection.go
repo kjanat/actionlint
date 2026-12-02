@@ -19,6 +19,7 @@ type namedSelectionKey struct {
 
 type namedSelection struct {
 	resolverRepositoryID       repository.ID
+	restConfirmedRepositoryID  repository.ID
 	commit, object, observedAt string
 	route                      actions.Route
 }
@@ -64,6 +65,18 @@ func (s *namedSelections) pin(ref actions.Reference, kind string, candidate name
 	return candidate, true
 }
 
+func (s *namedSelections) bindRESTConfirmedRepositoryToSelectedCommit(ref actions.Reference, kind, commit string, id repository.ID) {
+	key := selectionKey(ref, kind)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	chosen, ok := s.pinned[key]
+	if !ok || chosen.commit != commit || chosen.resolverRepositoryID.Conflicts(id) || chosen.restConfirmedRepositoryID.Conflicts(id) {
+		return
+	}
+	chosen.restConfirmedRepositoryID = id
+	s.pinned[key] = chosen
+}
+
 func (s *namedSelections) repository(name string) *repositoryEvidence {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -78,10 +91,9 @@ func (s *namedSelections) repository(name string) *repositoryEvidence {
 }
 
 type repositoryEvidence struct {
-	mu        sync.Mutex
-	observed  repository.ID
-	confirmed repository.ID
-	replaced  bool
+	mu       sync.Mutex
+	observed repository.ID
+	replaced bool
 }
 
 func (e *repositoryEvidence) observe(id repository.ID, sameName bool) bool {
@@ -95,16 +107,6 @@ func (e *repositoryEvidence) observe(id repository.ID, sameName bool) bool {
 	return true
 }
 
-func (e *repositoryEvidence) confirm(id repository.ID) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if !e.matches(id) {
-		return false
-	}
-	e.confirmed = id
-	return true
-}
-
 func (e *repositoryEvidence) compatible(id repository.ID) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -115,12 +117,6 @@ func (e *repositoryEvidence) isReplaced() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.replaced
-}
-
-func (e *repositoryEvidence) confirmedID() repository.ID {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.confirmed
 }
 
 func (e *repositoryEvidence) accept(file repositoryFile, err error) (repositoryFile, error) {

@@ -219,7 +219,7 @@ func (g *GitHub) fetchResolvedFile(ctx context.Context, ref actions.Reference, k
 		return unavailableFile(availability.Failed()), nil
 	}
 	if id.IsZero() {
-		id = evidence.confirmedID()
+		id = selection.restConfirmedRepositoryID
 	}
 	record, exists, err := g.cached(ctx, ref, id, selection.commit, filenames)
 	if err != nil && ctx.Err() != nil {
@@ -360,9 +360,10 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 			if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
 				return unavailable(missing, err)
 			}
-		} else if !g.selections.repository(ref.Repository()).confirm(repoID) {
+		} else if !g.selections.repository(ref.Repository()).compatible(repoID) {
 			return unavailableFile(availability.Failed()), nil
 		}
+		g.selections.bindRESTConfirmedRepositoryToSelectedCommit(ref, kind, commit, repoID)
 		file.filename, file.content = cached.Filename, cached.Content
 		return g.publishFile(ctx, file, true)
 	}
@@ -391,6 +392,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
 		return unavailable(missing, err)
 	}
+	g.selections.bindRESTConfirmedRepositoryToSelectedCommit(ref, kind, commit, repoID)
 	objects.remember()
 	file.filename, file.content = filename, string(content)
 	return g.publishFile(ctx, file, false)
@@ -461,7 +463,7 @@ func (g *GitHub) recheckRepository(ctx context.Context, ref actions.Reference, o
 	if err != nil || missing != nil {
 		return missing, err
 	}
-	if id != observed.id || !strings.EqualFold(name, observed.name) || !g.selections.repository(ref.Repository()).confirm(id) {
+	if id != observed.id || !strings.EqualFold(name, observed.name) || !g.selections.repository(ref.Repository()).compatible(id) {
 		failed := availability.Failed()
 		return &failed, nil
 	}
