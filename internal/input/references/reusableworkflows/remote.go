@@ -153,11 +153,9 @@ func (r *Remote) fetch(ctx context.Context, spec string) (reusableWorkflowMetada
 		return reusableWorkflowMetadataResult{}, err
 	}
 	result := parsed.resultFor(spec)
-	if result.metadata != nil {
-		result.revision = file.revision
-		if result.revision.ObservedAt == "" {
-			result.revision.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		}
+	result.revision = file.revision
+	if result.revision.ObservedAt == "" {
+		result.revision.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
 	return result, nil
 }

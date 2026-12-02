@@ -65,9 +65,15 @@ func TestCommitPinUsesTheRevisionCheckedForInputs(t *testing.T) {
 			manifest: "on: {workflow_call: {inputs: {token: {type: string}}}}\njobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}}\n",
 		},
 		{
-			name: "rejected action allows standalone resolution", path: "action.yml", uses: repo + "@v1", inputRule: "unknown-input",
+			name: "rejected action withholds its pin", path: "action.yml", uses: repo + "@v1", inputRule: "unknown-input",
 			jobs:     "  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: %s\n        with: {extra: value}\n",
 			manifest: "name: &label rejected\ndescription: rejected\ninputs: {token: {description: token}}\nruns: {using: node24, main: index.js}\n",
+			rejected: true,
+		},
+		{
+			name: "rejected workflow withholds its pin", path: ".github/workflows/build.yml", uses: repo + "/.github/workflows/build.yml@v1", inputRule: "workflow-call",
+			jobs:     "  test:\n    uses: %s\n    with: {extra: value}\n",
+			manifest: "on: push\njobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}}\n",
 			rejected: true,
 		},
 	} {
@@ -103,13 +109,11 @@ func TestCommitPinUsesTheRevisionCheckedForInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			var inputFinding, pinFinding, rejectionFinding bool
-			wantCommit, wantObservation, wantCalls := resolver.checked, "repository ID 42, observed "+resolver.stamp, int32(1)
-			if tc.rejected {
-				wantCommit, wantObservation, wantCalls = resolver.moved, "(observed "+resolver.stamp, 2
-			}
-			wantEdit := strconv.Quote(strings.TrimSuffix(tc.uses, "@v1") + "@" + wantCommit)
+			wantProvenance := "commit " + resolver.checked + " (repository ID 42, observed " + resolver.stamp + ")"
+			wantEdit := strconv.Quote(strings.TrimSuffix(tc.uses, "@v1") + "@" + resolver.checked)
 			for _, diagnostic := range result.Diagnostics {
-				if strings.Contains(diagnostic.Message, "has invalid metadata") && strings.Contains(diagnostic.Message, "anchor") {
+				if strings.Contains(diagnostic.Message, "has invalid metadata") && strings.Contains(diagnostic.Message, "anchor") ||
+					diagnostic.Rule == "workflow-call" && strings.Contains(diagnostic.Message, "error while parsing reusable workflow") {
 					rejectionFinding = true
 				}
 				if diagnostic.Rule == tc.inputRule && strings.Contains(diagnostic.Message, `input "extra" is not defined`) {
@@ -119,13 +123,26 @@ func TestCommitPinUsesTheRevisionCheckedForInputs(t *testing.T) {
 					continue
 				}
 				pinFinding = true
-				if diagnostic.Code != "pin-available" || !strings.Contains(diagnostic.Message, wantObservation) ||
+				if !strings.Contains(diagnostic.Message, wantProvenance) {
+					t.Errorf("pin provenance = %q, want %q", diagnostic.Message, wantProvenance)
+				}
+				if tc.rejected {
+					if diagnostic.Code != "pin-withheld" || len(diagnostic.Fixes) != 0 {
+						t.Errorf("rejected metadata generated a pin edit: %+v", diagnostic)
+					}
+				} else if diagnostic.Code != "pin-available" ||
 					len(diagnostic.Fixes) != 1 || len(diagnostic.Fixes[0].Edits) != 1 || diagnostic.Fixes[0].Edits[0].Replacement != wantEdit {
 					t.Errorf("pin diagnostic = %+v, want edit %s", diagnostic, wantEdit)
 				}
 			}
-			if !pinFinding || inputFinding == tc.rejected || rejectionFinding != tc.rejected || resolver.calls.Load() != wantCalls {
+			if !pinFinding || inputFinding == tc.rejected || rejectionFinding != tc.rejected || resolver.calls.Load() != 1 {
 				t.Errorf("resolver calls = %d, diagnostics = %+v", resolver.calls.Load(), result.Diagnostics)
+			}
+			if tc.rejected && tc.inputRule == "unknown-input" {
+				address := "https://github.com/" + repo + "/blob/" + resolver.checked + "/action.yml"
+				if got := string(result.CapturedSources[address].Content); got != tc.manifest {
+					t.Errorf("captured rejected action = %q", got)
+				}
 			}
 		})
 	}
@@ -294,6 +311,68 @@ func TestRepositoryIdentityRetainsPartialFindings(t *testing.T) {
 	}
 }
 
+func TestCheckedRepositoryIdentitiesPrecedeStandaloneResolution(t *testing.T) {
+	t.Parallel()
+	checked := facts.Dependency{Uses: "Owner/Repo/checked@v1", Kind: "action"}
+	gap := facts.Dependency{Uses: "owner/repo/gap@v2", Kind: "action"}
+	independent := facts.Dependency{Uses: "another/action@v3", Kind: "action"}
+	for _, tc := range []struct {
+		name         string
+		dependencies []facts.Dependency
+	}{
+		{"unchecked first", []facts.Dependency{gap, checked, independent}},
+		{"checked first", []facts.Dependency{checked, gap, independent}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			provider := &fakeResolver{ids: []repository.ID{knownRepositoryID(43)}}
+			check := newReferenceCheck(provider)
+			input := checkinputs.AnalyzerInput{Dependencies: tc.dependencies, ResolvedDependencies: []facts.ResolvedDependency{
+				checkedSelection(checked, "v1", 42),
+				checkedSelection(independent, "v3", 99),
+			}}
+			findings, err := check.AnalyzeDocument(t.Context(), input)
+			if err == nil || !strings.Contains(err.Error(), gap.Uses) || len(provider.requests) != 1 || provider.requests[0].ExpectedRepositoryID != knownRepositoryID(42) {
+				t.Fatalf("standalone resolution = %v, requests = %+v", err, provider.requests)
+			}
+			if len(findings) != 2 || !strings.Contains(findings[0].Message, checked.Uses) || !strings.Contains(findings[1].Message, independent.Uses) {
+				t.Errorf("expected both checked suggestions, got %+v", findings)
+			}
+		})
+	}
+}
+
+func TestCheckedRepositoryConflictAcrossDocuments(t *testing.T) {
+	t.Parallel()
+	provider := &fakeResolver{ids: []repository.ID{knownRepositoryID(43)}}
+	check := newReferenceCheck(provider)
+	gap := facts.Dependency{Uses: "owner/repo/gap@v2", Kind: "action"}
+	checked := facts.Dependency{Uses: "Owner/Repo/checked@v1", Kind: "action"}
+	independent := facts.Dependency{Uses: "another/action@v3", Kind: "action"}
+	standalone := checkinputs.AnalyzerInput{Dependencies: []facts.Dependency{gap}}
+	if findings, err := check.AnalyzeDocument(t.Context(), standalone); err != nil || len(findings) != 1 {
+		t.Fatalf("standalone document = %+v, %v", findings, err)
+	}
+	input := checkinputs.AnalyzerInput{Dependencies: []facts.Dependency{checked, independent}, ResolvedDependencies: []facts.ResolvedDependency{
+		checkedSelection(checked, "v1", 42),
+		checkedSelection(independent, "v3", 99),
+	}}
+	if findings, err := check.AnalyzeDocument(t.Context(), input); err == nil || !strings.Contains(err.Error(), checked.Uses) ||
+		len(findings) != 1 || !strings.Contains(findings[0].Message, independent.Uses) {
+		t.Errorf("conflicting checked document = %+v, %v", findings, err)
+	}
+	if findings, err := check.AnalyzeDocument(t.Context(), standalone); err == nil || len(findings) != 0 || len(provider.requests) != 1 {
+		t.Errorf("later standalone document = %+v, %v, requests = %+v", findings, err, provider.requests)
+	}
+}
+
+func checkedSelection(dependency facts.Dependency, ref string, id uint64) facts.ResolvedDependency {
+	return facts.ResolvedDependency{
+		Dependency: dependency, Ref: ref, RepositoryID: knownRepositoryID(id),
+		Commit: strings.Repeat("b", 40), ObservedAt: "2026-11-12T00:00:00Z",
+	}
+}
+
 type concurrentIdentityResolver struct {
 	started chan struct{}
 	release chan struct{}
@@ -415,7 +494,7 @@ func newReferenceCheck(provider references.Resolver) referenceCheck {
 }
 
 func (check referenceCheck) AnalyzeDocument(ctx context.Context, input checkinputs.AnalyzerInput) ([]results.Diagnostic, error) {
-	resolved, preparationErr := check.session.ResolveDependencies(ctx, input.Dependencies)
+	resolved, preparationErr := check.session.ResolveDependencies(ctx, input.Dependencies, input.ResolvedDependencies...)
 	input.ResolvedDependencies = resolved
 	findings, checkErr := check.rule.AnalyzeDocument(ctx, input)
 	return findings, errors.Join(preparationErr, checkErr)

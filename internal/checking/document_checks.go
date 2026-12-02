@@ -23,7 +23,8 @@ func admittedDependencySelections(dependencies []facts.Dependency, sources map[s
 		switch dependency.Kind {
 		case "action":
 			inspection := remoteActions.Inspect(dependency.Uses)
-			if !inspection.DockerfileOnly() {
+			rejected := inspection.Availability().State() == actions.MetadataInvalid
+			if !inspection.DockerfileOnly() && !rejected {
 				manifest, _ := inspection.Manifest()
 				if _, admitted := sources[manifest.URL()]; !admitted || inspection.Availability().State() != actions.MetadataAvailable {
 					continue
@@ -32,10 +33,10 @@ func admittedDependencySelections(dependencies []facts.Dependency, sources map[s
 			selection := inspection.Availability().Selection()
 			resolved = append(resolved, facts.ResolvedDependency{
 				Dependency: dependency, Ref: selection.Request().Ref(), RepositoryID: selection.Identity().RepositoryID(),
-				Commit: selection.Identity().Commit(), ObservedAt: selection.ObservedAt(),
+				Commit: selection.Identity().Commit(), ObservedAt: selection.ObservedAt(), MetadataRejected: rejected,
 			})
 		case "workflow":
-			revision := workflows.RemoteRevision(dependency.Uses)
+			revision, rejected := workflows.RemoteRevision(dependency.Uses)
 			if revision.Commit == "" {
 				continue
 			}
@@ -43,7 +44,7 @@ func admittedDependencySelections(dependencies []facts.Dependency, sources map[s
 			if ok {
 				resolved = append(resolved, facts.ResolvedDependency{
 					Dependency: dependency, Ref: target.Ref, RepositoryID: revision.RepositoryID,
-					Commit: revision.Commit, ObservedAt: revision.ObservedAt,
+					Commit: revision.Commit, ObservedAt: revision.ObservedAt, MetadataRejected: rejected,
 				})
 			}
 		}

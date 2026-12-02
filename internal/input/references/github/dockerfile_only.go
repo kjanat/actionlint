@@ -198,6 +198,10 @@ func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref act
 	if errors.Is(err, accounting.ErrQuotaHeadroom) {
 		return commitProbeResult{outcome: commitDeferredForTagQuota}
 	}
+	if g.selections.repository(ref.Repository()).isReplaced() {
+		failed := availability.Failed()
+		return commitProbeResult{outcome: commitRepositoryConflict, missing: &failed}
+	}
 	if err != nil || missing != nil {
 		return commitProbeResult{missing: missing, err: err}
 	}

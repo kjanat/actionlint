@@ -10,6 +10,9 @@ type repositoryBoundResolver struct {
 }
 
 func BindRepositoryAccess(provider Resolver, access RepositoryAccess) Resolver {
+	if bound, ok := provider.(repositoryBoundResolver); ok {
+		provider = bound.provider
+	}
 	return repositoryBoundResolver{provider: provider, access: access}
 }
 

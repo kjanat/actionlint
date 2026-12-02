@@ -125,11 +125,19 @@ func (g *GitHub) lookupFile(ctx context.Context, ref actions.Reference, kind str
 	if ref.Host() != "github.com" {
 		return unavailableFile(availability.UnsupportedHost()), nil
 	}
+	evidence := g.selections.repository(ref.Repository())
+	if evidence.isReplaced() {
+		return unavailableFile(availability.Failed()), nil
+	}
 	if g.mode == Offline || network.Settings(ctx).Offline {
+		var file repositoryFile
+		var err error
 		if !fullSHA1(ref.Ref()) {
-			return g.offlineNamed(ctx, ref, kind, filenames)
+			file, err = g.offlineNamed(ctx, ref, kind, filenames)
+		} else {
+			file, err = g.offline(ctx, ref, filenames)
 		}
-		return g.offline(ctx, ref, filenames)
+		return evidence.accept(file, err)
 	}
 	if fullSHA256(ref.Ref()) {
 		return unavailableFile(availability.UnsupportedObjectFormat()), nil
@@ -155,7 +163,7 @@ func (g *GitHub) lookupFile(ctx context.Context, ref actions.Reference, kind str
 	if err != nil && ctx.Err() == nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return unavailableFile(availability.Failed()), nil
 	}
-	return file, err
+	return evidence.accept(file, err)
 }
 
 func (g *GitHub) lookupCommitFile(ctx context.Context, ref actions.Reference, kind string, filenames []string) (repositoryFile, error) {
@@ -196,7 +204,7 @@ func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, k
 		return unavailableFile(*missing), nil
 	}
 	selection, compatible := g.selections.pin(ref, kind, namedSelection{
-		repositoryID: resolved.RepositoryID, commit: commit, object: object, observedAt: resolved.ObservedAt, route: route,
+		resolverRepositoryID: resolved.RepositoryID, commit: commit, object: object, observedAt: resolved.ObservedAt, route: route,
 	})
 	if !compatible {
 		return unavailableFile(availability.Failed()), nil
@@ -205,26 +213,30 @@ func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, k
 }
 
 func (g *GitHub) fetchResolvedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, selection namedSelection) (repositoryFile, error) {
-	record, exists, err := g.cached(ctx, ref, selection.repositoryID, selection.commit, filenames)
+	evidence := g.selections.repository(ref.Repository())
+	id := selection.resolverRepositoryID
+	if !evidence.compatible(id) {
+		return unavailableFile(availability.Failed()), nil
+	}
+	if id.IsZero() {
+		id = evidence.confirmedID()
+	}
+	record, exists, err := g.cached(ctx, ref, id, selection.commit, filenames)
 	if err != nil && ctx.Err() != nil {
 		return repositoryFile{}, ctx.Err()
 	}
 	if exists {
-		id := selection.repositoryID
 		if id.IsZero() {
 			id = record.RepositoryID
 		}
 		file, valid := selectedFile(ref, ref.Repository(), kind, id, selection.commit, selection.object, selection.route, selection.observedAt)
-		if !valid || !g.selections.confirmRepository(ref, kind, id) {
+		if !valid {
 			return unavailableFile(availability.Failed()), nil
 		}
 		file.filename, file.content = record.Filename, record.Content
-		if err := g.store(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
-			return repositoryFile{}, err
-		}
-		return file, nil
+		return g.publishFile(ctx, file, false)
 	}
-	return g.fetchSelectedFile(ctx, ref, kind, filenames, selection.repositoryID, selection.commit, selection.object, selection.route, selection.observedAt)
+	return g.fetchSelectedFile(ctx, ref, kind, filenames, id, selection.commit, selection.object, selection.route, selection.observedAt)
 }
 
 func selectResolution(ref actions.Reference, kind string, resolved references.ResolutionRecord, learned repository.ID) (string, string, actions.Route, *availability.Unavailability) {
@@ -284,14 +296,11 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 		return unavailable(missing, err)
 	}
 	file, valid := selectedFile(ref, ref.Repository(), kind, id, commit, object, route, observed)
-	if !valid || !g.selections.confirmRepository(ref, kind, id) {
+	if !valid {
 		return unavailableFile(availability.Failed()), nil
 	}
 	file.filename, file.content = filename, content
-	if err := g.store(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
-		return repositoryFile{}, err
-	}
-	return file, nil
+	return g.publishFile(ctx, file, false)
 }
 
 func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind string, filenames []string, fallback restFallbackAfterListingError) (repositoryFile, error) {
@@ -317,7 +326,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		observedRepo = verifiedActionRepository{id: id, name: name}
 	}
 	repoID, repoName := observedRepo.id, observedRepo.name
-	if fallback.expectedID.Conflicts(repoID) {
+	if fallback.expectedID.Conflicts(repoID) || !g.selections.repository(ref.Repository()).compatible(repoID) {
 		return unavailableFile(availability.Failed()), nil
 	}
 	selection, pinned := g.selections.lookup(ref, kind)
@@ -337,9 +346,8 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 			selection.observedAt = resolved.ObservedAt
 		}
 	}
-	selection.repositoryID = repoID
 	selection, compatible := g.selections.pin(ref, kind, selection)
-	if !compatible {
+	if !compatible || selection.resolverRepositoryID.Conflicts(repoID) {
 		return unavailableFile(availability.Failed()), nil
 	}
 	commit := selection.commit
@@ -352,12 +360,11 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 			if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
 				return unavailable(missing, err)
 			}
+		} else if !g.selections.repository(ref.Repository()).confirm(repoID) {
+			return unavailableFile(availability.Failed()), nil
 		}
 		file.filename, file.content = cached.Filename, cached.Content
-		if err := g.storeSelection(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
-			return repositoryFile{}, err
-		}
-		return file, nil
+		return g.publishFile(ctx, file, true)
 	}
 	var objects verifiedGitObjects
 	defer objects.release()
@@ -386,13 +393,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	}
 	objects.remember()
 	file.filename, file.content = filename, string(content)
-	if err := g.store(ctx, file); err != nil {
-		if ctx.Err() != nil || network.Settings(ctx).WarmCache {
-			return repositoryFile{}, err
-		}
-		// The network observation is usable even when the user's cache cannot be written.
-	}
-	return file, nil
+	return g.publishFile(ctx, file, false)
 }
 
 func admitBatch(ctx context.Context, session *accounting.RequestTracker, request *http.Request, units uint64) (*availability.Unavailability, error) {
@@ -444,13 +445,9 @@ func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (reposit
 	if err != nil || missing != nil {
 		return repository.ID{}, "", missing, err
 	}
-	var repo struct {
-		ID      uint64 `json:"id"`
-		Name    string `json:"full_name"`
-		Private *bool  `json:"private"`
-	}
-	if json.Unmarshal(content, &repo) == nil && strings.EqualFold(repo.Name, ref.Repository()) {
-		if id, err := repository.KnownID(repo.ID); err == nil {
+	var repo repositoryResponse
+	if json.Unmarshal(content, &repo) == nil {
+		if id, ok := g.observeRepository(ref.Repository(), repo); ok {
 			g.listings.observeVisibility(repo.Name, repo.Private)
 			return id, repo.Name, nil, nil
 		}
@@ -464,11 +461,20 @@ func (g *GitHub) recheckRepository(ctx context.Context, ref actions.Reference, o
 	if err != nil || missing != nil {
 		return missing, err
 	}
-	if id != observed.id || !strings.EqualFold(name, observed.name) {
+	if id != observed.id || !strings.EqualFold(name, observed.name) || !g.selections.repository(ref.Repository()).confirm(id) {
 		failed := availability.Failed()
 		return &failed, nil
 	}
 	return nil, nil
+}
+
+func (g *GitHub) observeRepository(requestedName string, repo repositoryResponse) (repository.ID, bool) {
+	id, err := repository.KnownID(repo.ID)
+	if _, _, valid := splitRepository(repo.Name); err != nil || !valid {
+		return repository.ID{}, false
+	}
+	evidence := g.selections.repository(requestedName)
+	return id, evidence.observe(id, strings.EqualFold(repo.Name, requestedName))
 }
 
 func repositoryURL(ref actions.Reference) string {
@@ -710,6 +716,26 @@ func (g *GitHub) store(ctx context.Context, manifest repositoryFile) error {
 		return err
 	}
 	return g.storeSelection(ctx, manifest)
+}
+
+func (g *GitHub) publishFile(ctx context.Context, file repositoryFile, selectionOnly bool) (repositoryFile, error) {
+	evidence := g.selections.repository(file.reference.Repository())
+	evidence.mu.Lock()
+	defer evidence.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return repositoryFile{}, err
+	}
+	if !evidence.matches(file.identity.RepositoryID()) {
+		return unavailableFile(availability.Failed()), nil
+	}
+	store := g.store
+	if selectionOnly {
+		store = g.storeSelection
+	}
+	if err := store(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
+		return repositoryFile{}, err
+	}
+	return file, nil
 }
 
 func (g *GitHub) storeSelection(ctx context.Context, manifest repositoryFile) error {

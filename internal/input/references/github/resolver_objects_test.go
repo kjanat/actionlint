@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
+	"actionlint.kjanat.dev/v2/internal/model/availability"
 )
 
 func TestResolverRepositoryRechecksReferences(t *testing.T) {
@@ -283,6 +284,9 @@ func TestResolverFinishRejectsReplacedRepositoryWithSameRef(t *testing.T) {
 	}
 	if _, err := session.Finish(t.Context()); err == nil || !strings.Contains(err.Error(), "identity") {
 		t.Fatalf("finish error = %v", err)
+	}
+	if manifest, err := g.Lookup(t.Context(), ref(t, "Example/Action@"+id)); err != nil || manifest.Reason() != availability.FailedReason {
+		t.Errorf("metadata lookup after resolver detected replacement = %+v, %v", manifest, err)
 	}
 }
 

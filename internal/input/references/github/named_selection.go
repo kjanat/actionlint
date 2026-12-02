@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
+	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
@@ -17,14 +18,15 @@ type namedSelectionKey struct {
 }
 
 type namedSelection struct {
-	repositoryID               repository.ID
+	resolverRepositoryID       repository.ID
 	commit, object, observedAt string
 	route                      actions.Route
 }
 
 type namedSelections struct {
-	mu     sync.Mutex
-	pinned map[namedSelectionKey]namedSelection
+	mu           sync.Mutex
+	pinned       map[namedSelectionKey]namedSelection
+	repositories map[string]*repositoryEvidence
 }
 
 func selectionKey(ref actions.Reference, kind string) namedSelectionKey {
@@ -46,11 +48,11 @@ func (s *namedSelections) pin(ref actions.Reference, kind string, candidate name
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if chosen, ok := s.pinned[key]; ok {
-		if chosen.repositoryID.Conflicts(candidate.repositoryID) {
+		if chosen.resolverRepositoryID.Conflicts(candidate.resolverRepositoryID) {
 			return namedSelection{}, false
 		}
-		if chosen.repositoryID.IsZero() && !candidate.repositoryID.IsZero() {
-			chosen.repositoryID = candidate.repositoryID
+		if chosen.resolverRepositoryID.IsZero() && !candidate.resolverRepositoryID.IsZero() {
+			chosen.resolverRepositoryID = candidate.resolverRepositoryID
 			s.pinned[key] = chosen
 		}
 		return chosen, true
@@ -62,23 +64,73 @@ func (s *namedSelections) pin(ref actions.Reference, kind string, candidate name
 	return candidate, true
 }
 
-// A cached manifest or a live Dockerfile check can supply a repository ID
-// that the original named resolver did not know.
-func (s *namedSelections) confirmRepository(ref actions.Reference, kind string, id repository.ID) bool {
-	if id.IsZero() || fullSHA1(ref.Ref()) {
-		return true
-	}
-	key := selectionKey(ref, kind)
+func (s *namedSelections) repository(name string) *repositoryEvidence {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if chosen, ok := s.pinned[key]; ok {
-		if chosen.repositoryID.Conflicts(id) {
-			return false
-		}
-		if chosen.repositoryID.IsZero() {
-			chosen.repositoryID = id
-			s.pinned[key] = chosen
-		}
+	key := strings.ToLower(name)
+	if s.repositories == nil {
+		s.repositories = make(map[string]*repositoryEvidence)
 	}
+	if s.repositories[key] == nil {
+		s.repositories[key] = &repositoryEvidence{}
+	}
+	return s.repositories[key]
+}
+
+type repositoryEvidence struct {
+	mu        sync.Mutex
+	observed  repository.ID
+	confirmed repository.ID
+	replaced  bool
+}
+
+func (e *repositoryEvidence) observe(id repository.ID, sameName bool) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.replaced = e.replaced || !sameName || e.observed.Conflicts(id)
+	if e.replaced {
+		return false
+	}
+	e.observed = id
 	return true
+}
+
+func (e *repositoryEvidence) confirm(id repository.ID) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.matches(id) {
+		return false
+	}
+	e.confirmed = id
+	return true
+}
+
+func (e *repositoryEvidence) compatible(id repository.ID) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.matches(id)
+}
+
+func (e *repositoryEvidence) isReplaced() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.replaced
+}
+
+func (e *repositoryEvidence) confirmedID() repository.ID {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.confirmed
+}
+
+func (e *repositoryEvidence) accept(file repositoryFile, err error) (repositoryFile, error) {
+	if err == nil && file.Available() && !e.compatible(file.identity.RepositoryID()) {
+		return unavailableFile(availability.Failed()), nil
+	}
+	return file, err
+}
+
+// matches runs with e.mu held.
+func (e *repositoryEvidence) matches(id repository.ID) bool {
+	return !e.replaced && !e.observed.Conflicts(id)
 }

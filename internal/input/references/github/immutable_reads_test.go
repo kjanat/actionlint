@@ -679,6 +679,13 @@ func TestImmutableDockerfileReadsRespectRepositoryIdentityAndAnalysis(t *testing
 		}
 		before := len(hosts.recorded())
 		result, err := provider.Lookup(t.Context(), spec)
+		if scenario == "same-name replacement" {
+			requests := hosts.recorded()[before:]
+			if err != nil || result.Reason() != availability.FailedReason || !slices.Equal(requests, []string{raw + "action.yml", raw + "action.yaml", repo}) {
+				t.Errorf("%s: manifest = %+v, %v, requests = %v", scenario, result, err, requests)
+			}
+			continue
+		}
 		if err != nil || !result.IsDockerfileOnly() || result.Identity().RepositoryID() != knownRepositoryID(t, id) {
 			t.Errorf("%s: manifest = %+v, %v", scenario, result, err)
 		}
@@ -754,6 +761,12 @@ func TestInvalidImmutableReadsDoNotPoisonLaterEvidence(t *testing.T) {
 			}
 			first = false
 			result, err = client.Lookup(t.Context(), spec)
+			if tc.failure == "repository changed after tree read" {
+				if err != nil || result.Reason() != availability.FailedReason || repoReads != 2 || commitReads != 1 || treeReads != 1 {
+					t.Errorf("replacement was reused: %+v, %v, requests = %v", result, err, hosts.recorded())
+				}
+				return
+			}
 			if err != nil || !result.IsDockerfileOnly() || result.Identity().RepositoryID() != knownRepositoryID(t, 42) ||
 				commitReads != 2 || treeReads != tc.firstTrees+1 {
 				t.Errorf("second lookup = %+v, %v, requests = %v", result, err, hosts.recorded())
