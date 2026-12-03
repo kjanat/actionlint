@@ -9,7 +9,7 @@ runner_package_dir=.review-artifacts/action-invocation-runner-15479062396
 mkdir -p "$runner_package_dir/layout"
 gh run download 46630374064 --repo actions/runner --name runner-package-linux-x64 --dir "$runner_package_dir"
 tar -xzf "$runner_package_dir/actions-runner-linux-x64-2.338.0.tar.gz" -C "$runner_package_dir/layout"
-TMPDIR=/var/tmp /home/kjanat/.local/bin/dev-launch bash internal/development/tests/conformance/testdata/action-invocation/capture.sh "$runner_package_dir/layout"
+bash internal/development/tests/conformance/testdata/action-invocation/capture.sh "$runner_package_dir/layout"
 ```
 
 The script verifies the four runner assembly hashes and builds only the driver. Each manifest goes through `ActionManifestManagerWrapper.Load` and its default `ActionManifestManagerLegacy.Load` path. The driver reads `HasPre` directly from the resulting Node or Docker execution data.
