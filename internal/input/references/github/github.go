@@ -51,6 +51,8 @@ type GitHub struct {
 	resolver                   func() references.Resolver
 	client                     *http.Client
 	listings                   *refListings
+	selections                 *namedSelections
+	immutable                  *immutableGitObjects
 	requests                   *semaphore.Weighted
 	mirrors                    references.MirrorAccess
 	excludedMirrorRepositories []string
@@ -79,7 +81,7 @@ func New(options Options) (*GitHub, error) {
 	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: &http.Client{
 		Transport: accounting.TrackHTTPRequests(options.Transport), Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, listings: newRefListings(), requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors}, nil
+	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors}, nil
 }
 
 func fullSHA1(value string) bool {
@@ -107,6 +109,9 @@ func (g *GitHub) Lookup(ctx context.Context, ref actions.Reference) (actions.Man
 	if !file.Available() {
 		return actions.UnavailableManifest(file.missing), nil
 	}
+	if file.dockerfileOnly() {
+		return actions.DockerfileOnly(file.selection)
+	}
 	return actions.NewManifestFile(file.selection, file.filename, []byte(file.content))
 }
 
@@ -120,11 +125,19 @@ func (g *GitHub) lookupFile(ctx context.Context, ref actions.Reference, kind str
 	if ref.Host() != "github.com" {
 		return unavailableFile(availability.UnsupportedHost()), nil
 	}
+	evidence := g.selections.repository(ref.Repository())
+	if evidence.isReplaced() {
+		return unavailableFile(availability.Failed()), nil
+	}
 	if g.mode == Offline || network.Settings(ctx).Offline {
+		var file repositoryFile
+		var err error
 		if !fullSHA1(ref.Ref()) {
-			return g.offlineNamed(ctx, ref, kind, filenames)
+			file, err = g.offlineNamed(ctx, ref, kind, filenames)
+		} else {
+			file, err = g.offline(ctx, ref, filenames)
 		}
-		return g.offline(ctx, ref, filenames)
+		return evidence.accept(file, err)
 	}
 	if fullSHA256(ref.Ref()) {
 		return unavailableFile(availability.UnsupportedObjectFormat()), nil
@@ -144,12 +157,13 @@ func (g *GitHub) lookupFile(ctx context.Context, ref actions.Reference, kind str
 		file, err = g.lookupNamedFile(budgeted, ref, kind, filenames)
 	}
 	if errors.Is(err, errEnvironment) {
-		file, err = g.lookupFileREST(budgeted, ref, kind, filenames)
+		fallback, _ := errors.AsType[restFallbackAfterListingError](err)
+		file, err = g.lookupFileREST(budgeted, ref, kind, filenames, fallback)
 	}
 	if err != nil && ctx.Err() == nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return unavailableFile(availability.Failed()), nil
 	}
-	return file, err
+	return evidence.accept(file, err)
 }
 
 func (g *GitHub) lookupCommitFile(ctx context.Context, ref actions.Reference, kind string, filenames []string) (repositoryFile, error) {
@@ -166,63 +180,75 @@ func (g *GitHub) lookupCommitFile(ctx context.Context, ref actions.Reference, ki
 			return file, nil
 		}
 	}
-	file, err := g.fetchSelectedFile(ctx, ref, kind, filenames, repository.ID{}, commit, commit, actions.ObjectRoute(), time.Now().UTC().Format(time.RFC3339Nano))
-	if err != nil || file.Available() || file.missing.Reason() != availability.InaccessibleReason || g.resolver == nil {
-		return file, err
-	}
-	return g.lookupTagObjectFile(ctx, ref, kind, filenames, commit, file)
-}
-
-// raw.githubusercontent.com serves files only at commit IDs, while GitHub runs
-// actions pinned to an annotated tag object ID.
-func (g *GitHub) lookupTagObjectFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, object string, inaccessible repositoryFile) (repositoryFile, error) {
-	listing, missing, err := g.listings.get(ctx, g, ref.Repository())
-	if err != nil || missing != nil {
-		return unavailable(missing, err)
-	}
-	if _, tag := listing.peeled[object]; !tag {
-		return inaccessible, nil
-	}
-	return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing)
+	return g.fetchSelectedFile(ctx, ref, kind, filenames, repository.ID{}, commit, commit, actions.ObjectRoute(), time.Now().UTC().Format(time.RFC3339Nano))
 }
 
 func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string) (repositoryFile, error) {
-	listing, missing, err := g.listings.get(ctx, g, ref.Repository())
+	if pinned, ok := g.selections.lookup(ref, kind); ok {
+		return g.fetchResolvedFile(ctx, ref, kind, filenames, pinned)
+	}
+	listing, missing, err := g.listings.get(ctx, g, ref.Repository(), requiredRefListing)
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
-	return g.resolveListedFile(ctx, ref, kind, filenames, listing)
+	return g.resolveListedFile(ctx, ref, kind, filenames, listing, repository.ID{})
 }
 
-func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, listing *refListing) (repositoryFile, error) {
-	resolved, err := g.resolver().Resolve(withRefListing(ctx, listing), references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind})
+func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, listing *refListing, expectedID repository.ID) (repositoryFile, error) {
+	resolved, err := g.resolver().Resolve(withRefListing(ctx, listing), references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: expectedID})
 	if err != nil {
 		return unavailableError(err)
 	}
-	commit, object, route, missing := selectResolution(ref, kind, resolved, repository.ID{})
+	commit, object, route, missing := selectResolution(ref, kind, resolved, expectedID)
 	if missing != nil {
 		return unavailableFile(*missing), nil
 	}
-	record, exists, err := g.cached(ctx, ref, resolved.RepositoryID, commit, filenames)
+	candidate := namedSelection{
+		resolverRepositoryID: resolved.RepositoryID, commit: commit, object: object, observedAt: resolved.ObservedAt, route: route,
+	}
+	if candidate.resolverRepositoryID.IsZero() && expectedID.IsZero() && g.selections.repository(ref.Repository()).hasObservedIdentity() {
+		verified, missing, err := g.admittedRESTRepositoryIdentity(withRESTMetadataRequestOptions(ctx, kind), ref)
+		if err != nil {
+			return unavailable(nil, err)
+		}
+		if missing == nil {
+			candidate.restConfirmedRepositoryID = verified.id
+		} else if g.selections.repository(ref.Repository()).isReplaced() {
+			return unavailableFile(availability.Failed()), nil
+		}
+	}
+	selection, compatible := g.selections.pin(ref, kind, candidate)
+	if !compatible {
+		return unavailableFile(availability.Failed()), nil
+	}
+	return g.fetchResolvedFile(ctx, ref, kind, filenames, selection)
+}
+
+func (g *GitHub) fetchResolvedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, selection namedSelection) (repositoryFile, error) {
+	evidence := g.selections.repository(ref.Repository())
+	id := selection.resolverRepositoryID
+	if !evidence.compatible(id) {
+		return unavailableFile(availability.Failed()), nil
+	}
+	if id.IsZero() {
+		id = selection.restConfirmedRepositoryID
+	}
+	record, exists, err := g.cached(ctx, ref, id, selection.commit, filenames)
 	if err != nil && ctx.Err() != nil {
 		return repositoryFile{}, ctx.Err()
 	}
 	if exists {
-		id := resolved.RepositoryID
 		if id.IsZero() {
 			id = record.RepositoryID
 		}
-		file, valid := selectedFile(ref, ref.Repository(), kind, id, commit, object, route, resolved.ObservedAt)
+		file, valid := selectedFile(ref, ref.Repository(), kind, id, selection.commit, selection.object, selection.route, selection.observedAt)
 		if !valid {
 			return unavailableFile(availability.Failed()), nil
 		}
 		file.filename, file.content = record.Filename, record.Content
-		if err := g.store(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
-			return repositoryFile{}, err
-		}
-		return file, nil
+		return g.publishFile(ctx, file, false)
 	}
-	return g.fetchSelectedFile(ctx, ref, kind, filenames, resolved.RepositoryID, commit, object, route, resolved.ObservedAt)
+	return g.fetchSelectedFile(ctx, ref, kind, filenames, id, selection.commit, selection.object, selection.route, selection.observedAt)
 }
 
 func selectResolution(ref actions.Reference, kind string, resolved references.ResolutionRecord, learned repository.ID) (string, string, actions.Route, *availability.Unavailability) {
@@ -260,6 +286,24 @@ func selectedFile(ref actions.Reference, repository, kind string, id repository.
 
 func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, id repository.ID, commit, object string, route actions.Route, observed string) (repositoryFile, error) {
 	filename, content, missing, err := g.fetchRawFile(ctx, ref, commit, kind, filenames)
+	if err == nil && missing != nil && missing.Reason() == availability.InaccessibleReason {
+		tagEligible := fullSHA1(ref.Ref()) && strings.EqualFold(commit, ref.Ref()) && g.resolver != nil && ctx.Value(rawNotFoundKey{}) == nil
+		if kind == "action" && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
+			var listing *refListing
+			filename, id, listing, missing, err = g.confirmDockerfileAfterRawManifestMisses(ctx, ref, commit, id, tagEligible)
+			if listing != nil {
+				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
+			}
+		} else if tagEligible {
+			listing, unavailableListing, listingErr := g.listings.get(ctx, g, ref.Repository(), optionalRefListing)
+			if listingErr != nil || unavailableListing != nil {
+				return unavailable(unavailableListing, listingErr)
+			}
+			if _, tag := listing.peeled[commit]; tag {
+				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
+			}
+		}
+	}
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
@@ -268,71 +312,91 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 		return unavailableFile(availability.Failed()), nil
 	}
 	file.filename, file.content = filename, content
-	if err := g.store(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
-		return repositoryFile{}, err
-	}
-	return file, nil
+	return g.publishFile(ctx, file, false)
 }
 
-func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind string, filenames []string) (repositoryFile, error) {
-	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: kind + "-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
+func withRESTMetadataRequestOptions(ctx context.Context, kind string) context.Context {
+	return accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: kind + "-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
+}
+
+func (g *GitHub) admittedRESTRepositoryIdentity(ctx context.Context, ref actions.Reference) (verifiedActionRepository, *availability.Unavailability, error) {
 	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
 		request, err := g.request(ctx, repositoryURL(ref), false)
 		if err != nil {
-			return repositoryFile{}, err
+			return verifiedActionRepository{}, nil, err
 		}
 		if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
-			return repositoryFile{}, err
+			return verifiedActionRepository{}, nil, err
 		}
 		if missing, err := admitBatch(ctx, session, request, 1); err != nil || missing != nil {
+			return verifiedActionRepository{}, missing, err
+		}
+	}
+	id, name, missing, err := g.repository(ctx, ref)
+	if err != nil || missing != nil {
+		return verifiedActionRepository{}, missing, err
+	}
+	return verifiedActionRepository{id: id, name: name}, nil, nil
+}
+
+func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind string, filenames []string, fallback restFallbackAfterListingError) (repositoryFile, error) {
+	ctx = withRESTMetadataRequestOptions(ctx, kind)
+	observedRepo := fallback.repository
+	if observedRepo.id.IsZero() {
+		var missing *availability.Unavailability
+		var err error
+		observedRepo, missing, err = g.admittedRESTRepositoryIdentity(ctx, ref)
+		if err != nil || missing != nil {
 			return unavailable(missing, err)
 		}
 	}
-	repoID, repoName, missing, err := g.repository(ctx, ref)
-	if err != nil || missing != nil {
-		return unavailable(missing, err)
+	repoID, repoName := observedRepo.id, observedRepo.name
+	if fallback.expectedID.Conflicts(repoID) || !g.selections.repository(ref.Repository()).compatible(repoID) {
+		return unavailableFile(availability.Failed()), nil
 	}
-	commit := strings.ToLower(ref.Ref())
-	object := commit
-	route := actions.ObjectRoute()
-	observed := time.Now().UTC().Format(time.RFC3339Nano)
-	if g.resolver != nil {
-		resolved, resolveErr := g.resolver().Resolve(ctx, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
-		if resolveErr != nil {
-			return unavailableError(resolveErr)
+	selection, pinned := g.selections.lookup(ref, kind)
+	if !pinned {
+		commit := strings.ToLower(ref.Ref())
+		selection = namedSelection{commit: commit, object: commit, route: actions.ObjectRoute(), observedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		if g.resolver != nil {
+			resolved, resolveErr := g.resolver().Resolve(ctx, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
+			if resolveErr != nil {
+				return unavailableError(resolveErr)
+			}
+			var invalid *availability.Unavailability
+			selection.commit, selection.object, selection.route, invalid = selectResolution(ref, kind, resolved, repoID)
+			if invalid != nil {
+				return unavailableFile(*invalid), nil
+			}
+			selection.observedAt = resolved.ObservedAt
 		}
-		var invalid *availability.Unavailability
-		if commit, object, route, invalid = selectResolution(ref, kind, resolved, repoID); invalid != nil {
-			return unavailableFile(*invalid), nil
-		}
-		observed = resolved.ObservedAt
 	}
-	file, valid := selectedFile(ref, repoName, kind, repoID, commit, object, route, observed)
+	selection, compatible := g.selections.pin(ref, kind, selection)
+	if !compatible || selection.resolverRepositoryID.Conflicts(repoID) {
+		return unavailableFile(availability.Failed()), nil
+	}
+	commit := selection.commit
+	file, valid := selectedFile(ref, repoName, kind, repoID, commit, selection.object, selection.route, selection.observedAt)
 	if !valid {
 		return unavailableFile(availability.Failed()), nil
 	}
 	if cached, exists, cacheErr := g.cached(ctx, ref, repoID, commit, filenames); cacheErr == nil && exists {
+		if !fallback.repository.id.IsZero() {
+			if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
+				return unavailable(missing, err)
+			}
+		} else if !g.selections.repository(ref.Repository()).compatible(repoID) {
+			return unavailableFile(availability.Failed()), nil
+		}
+		g.selections.bindRESTConfirmedRepositoryToSelectedCommit(ref, kind, commit, repoID)
 		file.filename, file.content = cached.Filename, cached.Content
-		if err := errors.Join(g.storeTagObject(ctx, file), g.storeNamed(ctx, file)); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
-			return repositoryFile{}, err
-		}
-		return file, nil
+		return g.publishFile(ctx, file, true)
 	}
-	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
-		request, err := g.request(ctx, repositoryURL(ref), false)
-		if err != nil {
-			return repositoryFile{}, err
-		}
-		if missing, err := admitBatch(ctx, session, request, uint64(2+len(filenames))); err != nil || missing != nil {
-			return unavailable(missing, err)
-		}
-	}
-	objectBytes, missing, err := g.get(ctx, repositoryURL(ref)+"/git/commits/"+commit, false)
+	var objects verifiedGitObjects
+	defer objects.release()
+	treeSHA, _, missing, err := g.readCommitTree(ctx, ref, repoID, commit, uint64(1+len(filenames)), &objects)
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
-	}
-	if !strings.EqualFold(commitObjectSHA(objectBytes), commit) {
-		return unavailableFile(availability.Failed()), nil
 	}
 	filename := filenames[0]
 	content, missing, err := g.get(ctx, manifestURL(ref, commit, filename), true)
@@ -343,34 +407,37 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		filename = filenames[1]
 		content, missing, err = g.get(ctx, manifestURL(ref, commit, filename), true)
 	}
+	if err == nil && kind == "action" && missing != nil && missing.Reason() == availability.InaccessibleReason {
+		filename, missing, err = g.confirmDockerfileOnly(ctx, ref, repoID, treeSHA, &objects)
+		content = nil
+	}
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
-	afterID, afterName, missing, err := g.repository(ctx, ref)
-	if err != nil || missing != nil {
+	if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
 		return unavailable(missing, err)
 	}
-	if afterID != repoID || !strings.EqualFold(afterName, repoName) {
-		return unavailableFile(availability.Failed()), nil
-	}
+	g.selections.bindRESTConfirmedRepositoryToSelectedCommit(ref, kind, commit, repoID)
+	objects.remember()
 	file.filename, file.content = filename, string(content)
-	if err := g.store(ctx, file); err != nil {
-		if ctx.Err() != nil || network.Settings(ctx).WarmCache {
-			return repositoryFile{}, err
-		}
-		// The network observation is usable even when the user's cache cannot be written.
-	}
-	return file, nil
+	return g.publishFile(ctx, file, false)
 }
 
 func admitBatch(ctx context.Context, session *accounting.RequestTracker, request *http.Request, units uint64) (*availability.Unavailability, error) {
-	err := session.CheckBatchQuota(request, units)
+	return unavailableBatch(ctx, session.CheckBatchQuota(request, units))
+}
+
+func isQuotaRejection(err error) bool {
+	return errors.Is(err, accounting.ErrBudget) || errors.Is(err, accounting.ErrRateLimited)
+}
+
+func unavailableBatch(ctx context.Context, err error) (*availability.Unavailability, error) {
 	switch {
 	case err == nil:
 		return nil, nil
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
-	case errors.Is(err, accounting.ErrBudget) || errors.Is(err, accounting.ErrRateLimited):
+	case isQuotaRejection(err):
 		reason := availability.Limit()
 		return &reason, nil
 	}
@@ -378,14 +445,26 @@ func admitBatch(ctx context.Context, session *accounting.RequestTracker, request
 	return &reason, nil
 }
 
-func commitObjectSHA(content []byte) string {
+// A manifest lookup needs the commit identity. Dockerfile-only confirmation
+// also needs its root tree to verify file modes and manifest absence.
+func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, commit string, transferReady chan<- struct{}) (treeSHA string, outcome commitProbeOutcome, missing *availability.Unavailability, err error) {
+	content, missing, err := g.getWithTransferReady(ctx, repositoryURL(ref)+"/git/commits/"+commit, false, transferReady)
+	if err != nil || missing != nil {
+		outcome := commitUnverified
+		if missing != nil && missing.Reason() == availability.InaccessibleReason {
+			outcome = commitObjectNotFound
+		}
+		return "", outcome, missing, err
+	}
 	var object struct {
-		SHA string `json:"sha"`
+		SHA  string
+		Tree struct{ SHA string }
 	}
-	if json.Unmarshal(content, &object) == nil {
-		return object.SHA
+	if json.Unmarshal(content, &object) == nil && strings.EqualFold(object.SHA, commit) {
+		return object.Tree.SHA, commitVerified, nil, nil
 	}
-	return ""
+	reason := availability.Failed()
+	return "", commitEvidenceInvalid, &reason, nil
 }
 
 func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (repository.ID, string, *availability.Unavailability, error) {
@@ -393,19 +472,36 @@ func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (reposit
 	if err != nil || missing != nil {
 		return repository.ID{}, "", missing, err
 	}
-	var repo struct {
-		ID      uint64 `json:"id"`
-		Name    string `json:"full_name"`
-		Private *bool  `json:"private"`
-	}
-	if json.Unmarshal(content, &repo) == nil && strings.EqualFold(repo.Name, ref.Repository()) {
-		if id, err := repository.KnownID(repo.ID); err == nil {
+	var repo repositoryResponse
+	if json.Unmarshal(content, &repo) == nil {
+		if id, ok := g.observeRepository(ref.Repository(), repo); ok {
 			g.listings.observeVisibility(repo.Name, repo.Private)
 			return id, repo.Name, nil, nil
 		}
 	}
 	failed := availability.Failed()
 	return repository.ID{}, "", &failed, nil
+}
+
+func (g *GitHub) recheckRepository(ctx context.Context, ref actions.Reference, observed verifiedActionRepository) (*availability.Unavailability, error) {
+	id, name, missing, err := g.repository(ctx, ref)
+	if err != nil || missing != nil {
+		return missing, err
+	}
+	if id != observed.id || !strings.EqualFold(name, observed.name) || !g.selections.repository(ref.Repository()).compatible(id) {
+		failed := availability.Failed()
+		return &failed, nil
+	}
+	return nil, nil
+}
+
+func (g *GitHub) observeRepository(requestedName string, repo repositoryResponse) (repository.ID, bool) {
+	id, err := repository.KnownID(repo.ID)
+	if _, _, valid := splitRepository(repo.Name); err != nil || !valid {
+		return repository.ID{}, false
+	}
+	evidence := g.selections.repository(requestedName)
+	return id, evidence.observe(id, strings.EqualFold(repo.Name, requestedName))
 }
 
 func repositoryURL(ref actions.Reference) string {
@@ -448,19 +544,32 @@ func (g *GitHub) request(ctx context.Context, address string, raw bool) (*http.R
 }
 
 func (g *GitHub) get(ctx context.Context, address string, raw bool) ([]byte, *availability.Unavailability, error) {
+	data, missing, err := g.getWithTransferReady(ctx, address, raw, nil)
+	missing, err = restReadUnavailability(ctx, missing, err)
+	return data, missing, err
+}
+
+func restReadUnavailability(ctx context.Context, missing *availability.Unavailability, err error) (*availability.Unavailability, error) {
+	if isQuotaRejection(err) && !errors.Is(err, accounting.ErrQuotaHeadroom) {
+		return unavailableBatch(ctx, err)
+	}
+	return missing, err
+}
+
+func (g *GitHub) getWithTransferReady(ctx context.Context, address string, raw bool, transferReady chan<- struct{}) ([]byte, *availability.Unavailability, error) {
 	request, err := g.request(ctx, address, raw)
 	if err != nil {
 		return nil, nil, err
 	}
-	response, err := g.exchange(ctx, request, maxBody)
+	response, err := g.exchangeWithTransferReady(ctx, request, maxBody, transferReady)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
-		reason := availability.Failed()
-		if errors.Is(err, accounting.ErrRateLimited) || errors.Is(err, accounting.ErrBudget) {
-			reason = availability.Limit()
+		if isQuotaRejection(err) {
+			return nil, nil, err
 		}
+		reason := availability.Failed()
 		return nil, &reason, nil
 	}
 	if response.status != http.StatusOK {
@@ -520,8 +629,10 @@ type cacheRecord struct {
 }
 
 const (
-	cacheVersion  = 2
-	cacheFilename = "metadata.json"
+	cacheVersion               = 2
+	cacheFilename              = "metadata.json"
+	dockerfileEvidenceVersion  = 1
+	dockerfileEvidenceFilename = "dockerfile-evidence-v1.json"
 )
 
 func (g *GitHub) bucket(ref actions.Reference, commit string) string {
@@ -535,16 +646,21 @@ func (g *GitHub) cached(ctx context.Context, ref actions.Reference, learned repo
 	if err := ctx.Err(); err != nil {
 		return cacheRecord{}, false, err
 	}
-	record, exists, err := g.readCacheRecord(ctx, ref, learned, object, filenames)
+	record, exists, err := g.readCacheRecord(ctx, ref, learned, object, filenames, cacheFilename)
+	// Earlier builds put Dockerfile evidence in the YAML cache slot. Only
+	// use the separate record, which an online lookup can renew.
+	if err == nil && (!exists || isDockerfileName(record.Filename)) && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
+		record, exists, err = g.readCacheRecord(ctx, ref, learned, object, []string{"Dockerfile", "dockerfile"}, dockerfileEvidenceFilename)
+	}
 	if ctx.Err() == nil {
 		accounting.RecordCacheLookup(ctx, "repository-metadata", exists && err == nil)
 	}
 	return record, exists, err
 }
 
-func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, learned repository.ID, object string, filenames []string) (cacheRecord, bool, error) {
+func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, learned repository.ID, object string, filenames []string, cacheFile string) (cacheRecord, bool, error) {
 	reader := files.New(ctx, nil, nil)
-	file, err := reader.Open(filepath.Join(g.bucket(ref, object), cacheFilename))
+	file, err := reader.Open(filepath.Join(g.bucket(ref, object), cacheFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return cacheRecord{}, false, nil
 	}
@@ -556,9 +672,20 @@ func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, lea
 	if err != nil {
 		return cacheRecord{}, false, err
 	}
+	version := cacheVersion
+	if cacheFile == dockerfileEvidenceFilename {
+		version = dockerfileEvidenceVersion
+	}
 	var record cacheRecord
-	if len(content) > maxCache || json.Unmarshal(content, &record) != nil || record.Version != cacheVersion || record.Host != ref.Host() || !strings.EqualFold(record.Repository, ref.Repository()) || record.RepositoryID.Conflicts(learned) || !record.selectedBy(object) || record.Directory != ref.Directory() || record.SHA256 != sha256hex.Digest([]byte(record.Content)) || len(record.Content) > maxBody || !slices.Contains(filenames, record.Filename) {
+	if len(content) > maxCache || json.Unmarshal(content, &record) != nil || record.Version != version || record.Host != ref.Host() || !strings.EqualFold(record.Repository, ref.Repository()) || record.RepositoryID.Conflicts(learned) || !record.selectedBy(object) || record.Directory != ref.Directory() || record.SHA256 != sha256hex.Digest([]byte(record.Content)) || len(record.Content) > maxBody {
 		return cacheRecord{}, false, errors.New("invalid repository metadata cache record")
+	}
+	legacyDockerfile := cacheFile == cacheFilename && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) && isDockerfileName(record.Filename)
+	if !legacyDockerfile && !slices.Contains(filenames, record.Filename) {
+		return cacheRecord{}, false, errors.New("invalid repository metadata cache record")
+	}
+	if (legacyDockerfile || cacheFile == dockerfileEvidenceFilename) && (record.Content != "" || record.RepositoryID.IsZero() || !fullSHA1(record.Commit) || (record.TagObject != "" && !fullSHA1(record.TagObject))) {
+		return cacheRecord{}, false, errors.New("invalid Dockerfile evidence cache record")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, record.ObservedAt); err != nil {
 		return cacheRecord{}, false, errors.New("invalid repository metadata cache observation")
@@ -612,8 +739,37 @@ func cachedRepositoryFile(ref actions.Reference, record cacheRecord) (repository
 }
 
 func (g *GitHub) store(ctx context.Context, manifest repositoryFile) error {
-	err := g.storeAt(ctx, manifest, "")
-	return errors.Join(err, g.storeTagObject(ctx, manifest), g.storeNamed(ctx, manifest))
+	if err := g.storeAt(ctx, manifest, ""); err != nil {
+		return err
+	}
+	return g.storeSelection(ctx, manifest)
+}
+
+func (g *GitHub) publishFile(ctx context.Context, file repositoryFile, selectionOnly bool) (repositoryFile, error) {
+	evidence := g.selections.repository(file.reference.Repository())
+	evidence.mu.Lock()
+	defer evidence.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return repositoryFile{}, err
+	}
+	if !evidence.matches(file.identity.RepositoryID()) {
+		return unavailableFile(availability.Failed()), nil
+	}
+	store := g.store
+	if selectionOnly {
+		store = g.storeSelection
+	}
+	if err := store(ctx, file); err != nil && (ctx.Err() != nil || network.Settings(ctx).WarmCache) {
+		return repositoryFile{}, err
+	}
+	return file, nil
+}
+
+func (g *GitHub) storeSelection(ctx context.Context, manifest repositoryFile) error {
+	if err := g.storeTagObject(ctx, manifest); err != nil {
+		return err
+	}
+	return g.storeNamed(ctx, manifest)
 }
 
 func (g *GitHub) storeTagObject(ctx context.Context, manifest repositoryFile) error {
@@ -632,7 +788,11 @@ func (g *GitHub) storeAt(ctx context.Context, manifest repositoryFile, tagObject
 		return err
 	}
 	i := manifest.Identity()
-	record := cacheRecord{Version: cacheVersion, Host: i.Host(), Repository: i.Repository(), RepositoryID: i.RepositoryID(), Commit: i.Commit(), TagObject: tagObject, Directory: i.Directory(), ObservedAt: manifest.observedAt, Filename: manifest.Filename(), Content: manifest.Content(), SHA256: sha256hex.Digest([]byte(manifest.Content()))}
+	version, cacheFile := cacheVersion, cacheFilename
+	if manifest.dockerfileOnly() {
+		version, cacheFile = dockerfileEvidenceVersion, dockerfileEvidenceFilename
+	}
+	record := cacheRecord{Version: version, Host: i.Host(), Repository: i.Repository(), RepositoryID: i.RepositoryID(), Commit: i.Commit(), TagObject: tagObject, Directory: i.Directory(), ObservedAt: manifest.observedAt, Filename: manifest.Filename(), Content: manifest.Content(), SHA256: sha256hex.Digest([]byte(manifest.Content()))}
 	content, err := json.Marshal(record)
 	if err != nil {
 		return err
@@ -657,5 +817,5 @@ func (g *GitHub) storeAt(ctx context.Context, manifest repositoryFile, tagObject
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(bucket, cacheFilename))
+	return os.Rename(file.Name(), filepath.Join(bucket, cacheFile))
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -343,7 +344,7 @@ func TestListingSessionFinishMakesNoRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, missing, err := client.listings.get(t.Context(), client, "example/action")
+	listed, missing, err := client.listings.get(t.Context(), client, "example/action", requiredRefListing)
 	if err != nil || missing != nil {
 		t.Fatalf("listing=%v,%v", missing, err)
 	}
@@ -500,7 +501,7 @@ func TestEnvironmentFailuresFallBackToAPI(t *testing.T) {
 	}
 }
 
-func TestDefiniteAnswersNeverReachAPI(t *testing.T) {
+func TestDockerfileConfirmationRequiresBothRawManifestMisses(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, spec  string
@@ -513,14 +514,16 @@ func TestDefiniteAnswersNeverReachAPI(t *testing.T) {
 		{"git 302", "example/action@v1", http.StatusFound, 0, availability.FailedReason, 1, false},
 		{"git 410", "example/action@v1", http.StatusGone, 0, availability.FailedReason, 1, false},
 		{"absent ref", "example/action@v9", http.StatusOK, 0, availability.FailedReason, 1, true},
-		{"raw 404", "example/action@" + sha, http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 3, true},
-		{"raw 404 and git 404", "example/action@" + sha, http.StatusNotFound, http.StatusNotFound, availability.InaccessibleReason, 3, false},
+		{"raw 404", "example/action@" + sha, http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 4, true},
 		{"raw 302", "example/action@" + sha, 0, http.StatusFound, availability.FailedReason, 1, false},
-		{"named raw 404", "example/action@v1", http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 3, true},
+		{"named raw 404", "example/action@v1", http.StatusOK, http.StatusNotFound, availability.InaccessibleReason, 4, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+				if tc.raw == http.StatusNotFound && r.URL.String() == "https://api.github.com/repos/example/action" {
+					return respond(r, 404, "", ""), nil
+				}
 				switch r.URL.Host {
 				case "github.com":
 					if tc.withListing {
@@ -542,10 +545,25 @@ func TestDefiniteAnswersNeverReachAPI(t *testing.T) {
 	}
 }
 
+func verifyTagIsNotCommit(t *testing.T, r *http.Request) (*http.Response, error) {
+	t.Helper()
+	if r.URL.Path == "/repos/example/action/git/commits/"+tagObject {
+		return respond(r, http.StatusNotFound, "", ""), nil
+	}
+	return restFallback(t, r)
+}
+
 func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 	t.Parallel()
 	cache := t.TempDir()
 	hosts := gitAndRawHosts(t, map[string]string{"/example/action/" + sha + "/action.yml": actionSource})
+	serveRawOrListing := hosts.handle
+	hosts.handle = func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "api.github.com" {
+			return verifyTagIsNotCommit(t, r)
+		}
+		return serveRawOrListing(r)
+	}
 	resolver := &listingResolver{}
 	client := newListingClient(t, Options{CacheDir: cache, Transport: hosts}, resolver)
 	for _, spec := range []string{"example/action@" + tagObject, "example/action@" + strings.ToUpper(tagObject)} {
@@ -555,14 +573,12 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 		}
 	}
 	tagManifest := "raw.githubusercontent.com/example/action/" + tagObject
-	want := []string{
-		tagManifest + "/action.yml",
-		tagManifest + "/action.yaml",
-		"github.com/example/action.git/info/refs?service=git-upload-pack",
-		"raw.githubusercontent.com/example/action/" + sha + "/action.yml",
-	}
-	if !slices.Equal(hosts.recorded(), want) || resolver.resolutions() != 1 {
-		t.Fatalf("requests=%v resolutions=%d", hosts.recorded(), resolver.resolutions())
+	before := []string{tagManifest + "/action.yml", tagManifest + "/action.yaml"}
+	rest := []string{"api.github.com/repos/example/action", "api.github.com/repos/example/action/git/commits/" + tagObject}
+	after := []string{"raw.githubusercontent.com/example/action/" + sha + "/action.yml"}
+	requests := hosts.recorded()
+	if !matchesPinnedProbeRequests(requests, before, rest, after, true, true) || resolver.resolutions() != 1 {
+		t.Fatalf("requests=%v resolutions=%d", requests, resolver.resolutions())
 	}
 	offline, err := New(Options{Mode: Offline, CacheDir: cache, Transport: hosts})
 	if err != nil {
@@ -574,7 +590,7 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 			t.Fatalf("cached tag object=%v,%v", manifest, err)
 		}
 	}
-	if !slices.Equal(hosts.recorded(), want) || resolver.resolutions() != 1 {
+	if !slices.Equal(hosts.recorded(), requests) || resolver.resolutions() != 1 {
 		t.Fatalf("cached tag object made requests=%v resolutions=%d", hosts.recorded(), resolver.resolutions())
 	}
 	commit, err := offline.Lookup(t.Context(), ref(t, "example/action@"+sha))
@@ -583,31 +599,98 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 	}
 }
 
-func TestMissingSHAWithUnavailableListingFallsBackToAPI(t *testing.T) {
+func TestMissingCommitForTagWithUnavailableListingFallsBackToAPI(t *testing.T) {
 	t.Parallel()
-	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		switch r.URL.Host {
-		case "raw.githubusercontent.com":
-			return respond(r, http.StatusNotFound, rawText, "404: Not Found"), nil
-		case "github.com":
-			return respond(r, http.StatusServiceUnavailable, "", ""), nil
-		}
-		return restFallback(t, r)
-	}}
-	client, err := New(Options{Transport: hosts, Resolver: func() references.Resolver {
-		return resolveFunc(func(ctx context.Context, r references.Request) (references.ResolutionRecord, error) {
-			if refListingFromContext(ctx) != nil || r.ExpectedRepositoryID != knownRepositoryID(t, 42) {
-				t.Fatalf("fallback resolution used the listing or lost the learned ID: %+v", r)
-			}
-			return references.ResolutionRecord{Version: 1, Repository: "example/action", Commit: sha, SelectedObject: sha, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
+	for _, tc := range []struct {
+		name                   string
+		quota, remaining       int
+		observedRepo, triedTag bool
+	}{
+		{name: "five requests and no repository observation", quota: 5},
+		{name: "four requests left after repository observation", quota: 66, observedRepo: true},
+		{name: "speculative commit returned 404", quota: 66, remaining: 60, observedRepo: true, triedTag: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				const repo = "api.github.com/repos/example/action"
+				const rateLimit = "api.github.com/rate_limit"
+				const listingURL = "github.com/example/action.git/info/refs?service=git-upload-pack"
+				raw := "raw.githubusercontent.com/example/action/" + tagObject + "/"
+				commit := repo + "/git/commits/" + sha
+				tagCommit := repo + "/git/commits/" + tagObject
+				yml, yaml := repo+"/contents/action.yml?ref="+sha, repo+"/contents/action.yaml?ref="+sha
+				start := time.Now()
+				reset := start.Add(time.Hour).Unix()
+				repoReads := 0
+				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Host + r.URL.RequestURI() {
+					case raw + "action.yml", raw + "action.yaml":
+						return respond(r, http.StatusNotFound, rawText, ""), nil
+					case listingURL:
+						time.Sleep(time.Second)
+						return respond(r, http.StatusServiceUnavailable, "", ""), nil
+					case rateLimit:
+						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"resources":{"core":{"remaining":%d,"reset":%d}}}`, tc.quota, reset)), nil
+					case repo:
+						repoReads++
+						response := respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`)
+						if repoReads == 1 {
+							if speculative := time.Since(start) < time.Second; speculative != tc.observedRepo {
+								t.Errorf("initial repository request was speculative = %t", speculative)
+							}
+							if tc.observedRepo && !tc.triedTag {
+								response.Header.Set("X-RateLimit-Remaining", "4")
+								response.Header.Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
+							}
+						}
+						return response, nil
+					case tagCommit, yml:
+						return respond(r, http.StatusNotFound, "", ""), nil
+					case commit:
+						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q}`, sha)), nil
+					case yaml:
+						return respond(r, http.StatusOK, "", actionSource), nil
+					default:
+						t.Errorf("unexpected request %s", r.URL)
+						return nil, errors.New("unexpected request")
+					}
+				}}
+				repoID := knownRepositoryID(t, 42)
+				resolutions := 0
+				client, err := New(Options{Transport: hosts, Resolver: func() references.Resolver {
+					return resolveFunc(func(ctx context.Context, r references.Request) (references.ResolutionRecord, error) {
+						resolutions++
+						if refListingFromContext(ctx) != nil || r.ExpectedRepositoryID != repoID || r.Ref != tagObject {
+							t.Errorf("REST resolver request = %+v", r)
+						}
+						return references.ResolutionRecord{Version: 1, Repository: "example/action", RepositoryID: repoID, Commit: sha, SelectedObject: tagObject, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
+					})
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, tracker := accounting.TrackRequests(t.Context())
+				manifest, err := client.Lookup(ctx, ref(t, "example/action@"+tagObject))
+				if err != nil || !manifest.Available() || manifest.Filename() != "action.yaml" || manifest.Content() != actionSource ||
+					manifest.Identity().RepositoryID() != repoID || manifest.Identity().Commit() != sha || manifest.Selection().Object() != tagObject ||
+					!manifest.Selection().Route().Object() || resolutions != 1 {
+					t.Errorf("manifest=%v,%v, resolver calls=%d", manifest, err, resolutions)
+				}
+				before := []string{raw + "action.yml", raw + "action.yaml"}
+				rest := []string{rateLimit, repo}
+				if tc.triedTag {
+					rest = append(rest, tagCommit)
+				}
+				if repoReads != 2 || !matchesPinnedProbeRequests(hosts.recorded(), before, rest, []string{commit, yml, yaml, repo}, true, false) {
+					t.Errorf("unexpected requests: %v", hosts.recorded())
+				}
+				quotas := tracker.Statistics().Quotas
+				if len(quotas) != 1 || quotas[0].Remaining == nil || *quotas[0].Remaining != uint64(tc.remaining) {
+					t.Errorf("quota = %+v, want %d remaining", quotas, tc.remaining)
+				}
+			})
 		})
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	manifest, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha))
-	if err != nil || !manifest.Available() || manifest.Identity().RepositoryID() != knownRepositoryID(t, 42) || hosts.count("raw.githubusercontent.com") != 2 || hosts.count("github.com") != 1 || hosts.count("api.github.com") != 4 {
-		t.Fatalf("manifest=%v,%v requests=%v", manifest, err, hosts.recorded())
 	}
 }
 
@@ -620,9 +703,15 @@ func TestRESTTagObjectCacheSupportsBothObjectAndCommit(t *testing.T) {
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Host {
 				case "raw.githubusercontent.com":
+					if strings.Contains(r.URL.Path, "/"+sha+"/") {
+						return respond(r, http.StatusServiceUnavailable, "", ""), nil
+					}
 					return respond(r, http.StatusNotFound, rawText, ""), nil
 				case "github.com":
 					return respond(r, http.StatusServiceUnavailable, "", ""), nil
+				}
+				if r.URL.Path == "/repos/example/action/git/commits/"+tagObject {
+					return verifyTagIsNotCommit(t, r)
 				}
 				return restFallback(t, r)
 			}}
@@ -660,6 +749,63 @@ func TestRESTTagObjectCacheSupportsBothObjectAndCommit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRESTFallbackRechecksReusedIdentityBeforePublishingCachedTag(t *testing.T) {
+	t.Parallel()
+	cache := t.TempDir()
+	const repo = "api.github.com/repos/example/action"
+	const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+	raw := "raw.githubusercontent.com/example/action/" + tagObject + "/"
+	tagCommit := repo + "/git/commits/" + tagObject
+	replaced := false
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.RequestURI() {
+		case raw + "action.yml", raw + "action.yaml":
+			return respond(r, http.StatusNotFound, rawText, ""), nil
+		case git:
+			return respond(r, http.StatusServiceUnavailable, "", ""), nil
+		case tagCommit:
+			replaced = true
+			return respond(r, http.StatusNotFound, "", ""), nil
+		case repo:
+			id := 42
+			if replaced {
+				id = 43
+			}
+			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"id":%d,"full_name":"example/action"}`, id)), nil
+		}
+		return restFallback(t, r)
+	}}
+	repoID := knownRepositoryID(t, 42)
+	client, err := New(Options{CacheDir: cache, Transport: hosts, Resolver: func() references.Resolver {
+		return resolveFunc(func(_ context.Context, request references.Request) (references.ResolutionRecord, error) {
+			if request.ExpectedRepositoryID != repoID {
+				t.Errorf("resolver expected repository ID = %v, want %v", request.ExpectedRepositoryID, repoID)
+			}
+			return references.ResolutionRecord{Version: 1, Repository: request.Repository, Commit: sha, SelectedObject: request.Ref, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
+		})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if warm, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha)); err != nil || !warm.Available() || warm.Identity().RepositoryID() != repoID {
+		t.Fatalf("warm commit = %+v, %v", warm, err)
+	}
+
+	before := len(hosts.recorded())
+	tag := ref(t, "example/action@"+tagObject)
+	manifest, err := client.Lookup(t.Context(), tag)
+	if err != nil || manifest.Available() || manifest.Reason() != availability.FailedReason {
+		t.Errorf("cached fallback after replacement = %+v, %v", manifest, err)
+	}
+	requests := hosts.recorded()[before:]
+	if !matchesPinnedProbeRequests(requests, []string{raw + "action.yml", raw + "action.yaml"}, []string{repo, tagCommit}, []string{repo}, true, false) {
+		t.Errorf("unexpected fallback requests: %v", requests)
+	}
+	if _, err := os.Stat(filepath.Join(client.bucket(tag, tagObject), cacheFilename)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("tag selection cache stat = %v, want absence", err)
 	}
 }
 
@@ -812,80 +958,50 @@ func TestCredentialsForGitRawAndJSDelivr(t *testing.T) {
 	}
 }
 
-func TestRefListingWaiterRetriesAfterCanceledInitiator(t *testing.T) {
+func TestRefListingWaitExcludesQueuedTransferFromLookupBudget(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		requests := 0
-		client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-			requests++
-			if requests == 1 {
-				<-r.Context().Done()
-				return nil, r.Context().Err()
-			}
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			time.Sleep(time.Second)
 			return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
-		})})
+		}}
+		client, err := New(Options{Transport: hosts})
 		if err != nil {
 			t.Fatal(err)
 		}
-		initiator, cancel := context.WithCancel(t.Context())
-		var initiatorErr, waiterErr error
-		var waiterListing *refListing
-		done := make(chan struct{}, 2)
-		go func() {
-			_, _, initiatorErr = client.listings.get(initiator, client, "example/action")
-			done <- struct{}{}
-		}()
-		synctest.Wait()
-		go func() {
-			waiterListing, _, waiterErr = client.listings.get(t.Context(), client, "Example/Action")
-			done <- struct{}{}
-		}()
-		synctest.Wait()
-		if requests != 1 {
-			t.Fatalf("waiter started its own listing: %d requests", requests)
-		}
-		cancel()
-		<-done
-		<-done
-		if !errors.Is(initiatorErr, context.Canceled) || waiterErr != nil || waiterListing == nil || waiterListing.refs["refs/tags/v1"] != tagObject || requests != 2 {
-			t.Fatalf("initiator=%v waiter=%v,%v requests=%d", initiatorErr, waiterListing, waiterErr, requests)
-		}
-		if cached, _, err := client.listings.get(t.Context(), client, "example/action"); err != nil || cached != waiterListing || requests != 2 {
-			t.Fatalf("listing not shared after retry: %v,%v requests=%d", cached, err, requests)
-		}
-		waiting, stop := context.WithCancel(t.Context())
-		blocked := make(chan struct{})
-		entry := &refListingEntry{ready: blocked}
-		client.listings.entries["blocked/action"] = entry
-		stop()
-		if _, _, err := client.listings.get(waiting, client, "blocked/action"); !errors.Is(err, context.Canceled) {
-			t.Fatalf("canceled waiter=%v", err)
-		}
-	})
-}
-
-func TestRefListingWaitIsOutsideLookupBudget(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-			time.Sleep(10 * time.Second)
-			return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
-		})})
-		if err != nil {
+		if err := client.requests.Acquire(t.Context(), concurrentTransfers); err != nil {
 			t.Fatal(err)
 		}
 		initiated := make(chan *refListing, 1)
 		go func() {
-			listed, _, _ := client.listings.get(t.Context(), client, "example/action")
+			listed, _, _ := client.listings.get(t.Context(), client, "example/action", requiredRefListing)
 			initiated <- listed
 		}()
 		synctest.Wait()
-		budgeted, stop := network.StartLookupBudget(t.Context(), time.Second)
+		const budget = 2 * time.Second
+		budgeted, stop := network.StartLookupBudget(t.Context(), budget)
 		defer stop()
-		listed, missing, err := client.listings.get(budgeted, client, "example/action")
-		shared := <-initiated
-		if err != nil || missing != nil || listed == nil || listed != shared || budgeted.Err() != nil {
-			t.Fatalf("listing=%v,%v,%v budget=%v", listed, missing, err, context.Cause(budgeted))
+		joined := make(chan *refListing, 1)
+		go func() {
+			listed, missing, err := client.listings.get(budgeted, client, "example/action", requiredRefListing)
+			if err != nil || missing != nil {
+				t.Errorf("joining listing = %v, %v, %v", listed, missing, err)
+			}
+			joined <- listed
+		}()
+		synctest.Wait()
+		time.Sleep(time.Minute)
+		if budgeted.Err() != nil || hosts.count("github.com") != 0 {
+			t.Errorf("queued listing consumed budget or started a request: %v, %v", context.Cause(budgeted), hosts.recorded())
+		}
+		start := time.Now()
+		client.requests.Release(concurrentTransfers)
+		if listed, shared := <-joined, <-initiated; listed == nil || listed != shared || hosts.count("github.com") != 1 {
+			t.Errorf("joining listing = %v, initial listing = %v, requests = %v", listed, shared, hosts.recorded())
+		}
+		<-budgeted.Done()
+		if elapsed := time.Since(start); elapsed != budget || !errors.Is(context.Cause(budgeted), network.ErrLookupBudgetExhausted) {
+			t.Errorf("budget expired %v after transfer started with %v, want %v", elapsed, context.Cause(budgeted), budget)
 		}
 	})
 }
@@ -916,7 +1032,370 @@ func TestEnvironmentListingFailureIsSharedPerAnalysis(t *testing.T) {
 	}
 }
 
-func blackholedRawHost(r *http.Request) (*http.Response, error) {
+func TestNamedLookupRetriesAfterSpeculativeListingOutage(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusNotFound, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				const repo = "api.github.com/repos/example/action"
+				const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+				const rateLimit = "api.github.com/rate_limit"
+				raw := "raw.githubusercontent.com/example/action/"
+				commit := repo + "/git/commits/" + branchTip
+				treeSHA := strings.Repeat("d", 40)
+				tree := repo + "/git/trees/" + treeSHA
+				reset := time.Now().Add(time.Hour).Unix()
+				listings, identities := 0, 0
+				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Host + r.URL.RequestURI() {
+					case raw + branchTip + "/action.yml", raw + branchTip + "/action.yaml":
+						return respond(r, http.StatusNotFound, rawText, ""), nil
+					case raw + sha + "/action.yml":
+						return respond(r, http.StatusOK, rawText, actionSource), nil
+					case git:
+						listings++
+						if listings == 1 {
+							return respond(r, status, "", ""), nil
+						}
+						return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
+					case rateLimit:
+						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"resources":{"core":{"remaining":66,"reset":%d}}}`, reset)), nil
+					case repo:
+						identities++
+						response := respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`)
+						if identities == 2 {
+							response.Header.Set("X-RateLimit-Remaining", "0")
+							response.Header.Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
+						}
+						return response, nil
+					case commit:
+						// Let the speculative listing return its failure before REST verifies the commit.
+						time.Sleep(time.Second)
+						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, branchTip, treeSHA)), nil
+					case tree:
+						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, treeSHA)), nil
+					default:
+						t.Errorf("unexpected request %s", r.URL)
+						return nil, errors.New("unexpected request")
+					}
+				}}
+				client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+				ctx, tracker := accounting.TrackRequests(t.Context())
+				pinned, err := client.Lookup(ctx, ref(t, "example/action@"+branchTip))
+				before := []string{raw + branchTip + "/action.yml", raw + branchTip + "/action.yaml"}
+				requests := hosts.recorded()
+				if err != nil || !pinned.IsDockerfileOnly() || pinned.Identity().Commit() != branchTip ||
+					pinned.Identity().RepositoryID() != knownRepositoryID(t, 42) ||
+					!matchesPinnedProbeRequests(requests, before, []string{rateLimit, repo, commit}, []string{tree, repo}, true, false) {
+					t.Fatalf("pinned lookup = %+v, %v, requests = %v", pinned, err, requests)
+				}
+				if quotas := tracker.Statistics().Quotas; len(quotas) != 1 || quotas[0].Remaining == nil || *quotas[0].Remaining != 0 {
+					t.Fatalf("expected exhausted REST quota before named lookup: %+v", quotas)
+				}
+				named, err := client.Lookup(ctx, ref(t, "example/action@v1"))
+				if err != nil || !named.Available() || named.Content() != actionSource || named.Identity().Commit() != sha ||
+					named.Selection().Object() != tagObject || named.Selection().Route().Reference() != "refs/tags/v1" {
+					t.Errorf("named lookup = %+v, %v", named, err)
+				}
+				if got, want := hosts.recorded()[len(requests):], []string{git, raw + sha + "/action.yml"}; !slices.Equal(got, want) {
+					t.Errorf("named requests = %v, want %v", got, want)
+				}
+			})
+		})
+	}
+}
+
+func TestNamedLookupRetriesJoinedOptionalListingFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		status    int
+		recovered bool
+	}{
+		{name: "404 recovers", status: http.StatusNotFound, recovered: true},
+		{name: "503 recovers", status: http.StatusServiceUnavailable, recovered: true},
+		{name: "404 on the required retry", status: http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				optional, optionalTracker := accounting.TrackRequests(t.Context())
+				required, requiredTracker := accounting.TrackRequests(t.Context())
+				started, release := make(chan struct{}), make(chan struct{})
+				listings := 0
+				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+					if r.URL.Host == "github.com" {
+						listings++
+						tracker := accounting.RequestTrackerFromContext(r.Context())
+						if listings == 1 {
+							if tracker != optionalTracker {
+								t.Error("initial listing lost its accounting")
+							}
+							close(started)
+							<-release
+							return respond(r, tc.status, "", ""), nil
+						}
+						if tracker != requiredTracker {
+							t.Error("retry did not use the required lookup's accounting")
+						}
+						if !tc.recovered {
+							return respond(r, http.StatusNotFound, "", ""), nil
+						}
+						return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
+					}
+					if r.URL.Host != "raw.githubusercontent.com" || r.URL.Path != "/example/action/"+sha+"/action.yml" {
+						t.Errorf("unexpected request %s", r.URL)
+					}
+					return respond(r, http.StatusOK, rawText, actionSource), nil
+				}}
+				client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+				optionalDone := make(chan struct{}, 2)
+				probe := func() {
+					listing, missing, err := client.listings.get(optional, client, "example/action", optionalRefListing)
+					if listing != nil || tc.status == http.StatusNotFound && (err != nil || missing == nil || missing.Reason() != availability.InaccessibleReason) ||
+						tc.status == http.StatusServiceUnavailable && !errors.Is(err, errEnvironment) {
+						t.Errorf("optional listing = %v, %v, %v", listing, missing, err)
+					}
+					optionalDone <- struct{}{}
+				}
+				go probe()
+				<-started
+				go probe()
+				namedDone := make(chan struct{})
+				namedRef := ref(t, "example/action@v1")
+				go func() {
+					defer close(namedDone)
+					manifest, err := client.Lookup(required, namedRef)
+					if !tc.recovered {
+						if err != nil || manifest.Reason() != availability.InaccessibleReason {
+							t.Errorf("named lookup after failed retry = %+v, %v", manifest, err)
+						}
+					} else if err != nil || !manifest.Available() || manifest.Content() != actionSource || manifest.Identity().Commit() != sha {
+						t.Errorf("named lookup = %+v, %v", manifest, err)
+					}
+				}()
+				synctest.Wait()
+				if got := hosts.count("github.com"); got != 1 {
+					t.Errorf("before releasing the first transfer: %d listings, want 1", got)
+				}
+				close(release)
+				<-optionalDone
+				<-optionalDone
+				<-namedDone
+				if got := hosts.count("github.com"); got != 2 {
+					t.Errorf("after the required retry: %d listings, want 2", got)
+				}
+			})
+		})
+	}
+}
+
+func TestRequiredListingRetryBypassesCompetingOptionalFlight(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusNotFound, http.StatusOK} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			testRequiredListingRetry(t, status)
+		})
+	}
+}
+
+func testRequiredListingRetry(t *testing.T, competingStatus int) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		const repo = "example/action"
+		optional, optionalTracker := accounting.TrackRequests(t.Context())
+		required, requiredTracker := accounting.TrackRequests(t.Context())
+		firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
+		secondStarted, releaseSecond := make(chan struct{}), make(chan struct{})
+		requiredStarted, releaseRequired := make(chan struct{}), make(chan struct{})
+		optionalRequests := 0
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			switch accounting.RequestTrackerFromContext(r.Context()) {
+			case optionalTracker:
+				optionalRequests++
+				if optionalRequests == 1 {
+					close(firstStarted)
+					<-releaseFirst
+					return respond(r, http.StatusNotFound, "", ""), nil
+				}
+				close(secondStarted)
+				<-releaseSecond
+				if competingStatus == http.StatusNotFound {
+					return respond(r, http.StatusNotFound, "", ""), nil
+				}
+				return respond(r, http.StatusOK, gitwire.ContentType, listing(branchTip, gitwire.Ref{Name: "refs/tags/v1", Object: branchTip})), nil
+			case requiredTracker:
+				close(requiredStarted)
+				<-releaseRequired
+				return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
+			default:
+				return nil, errors.New("unexpected request tracker")
+			}
+		}}
+		client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+		l := client.listings
+		firstDone := make(chan struct{})
+		go func() {
+			defer close(firstDone)
+			got, missing, err := l.get(optional, client, repo, optionalRefListing)
+			if got != nil || missing == nil || missing.Reason() != availability.InaccessibleReason || err != nil {
+				t.Errorf("first optional response = %v, %v, %v", got, missing, err)
+			}
+		}()
+		<-firstStarted
+		joined := make(chan *refListingEntry, 1)
+		go func() {
+			entry, err := l.wait(required, client, repo, requiredRefListing, true)
+			if err != nil {
+				t.Errorf("joining first optional transfer: %v", err)
+			}
+			joined <- entry
+		}()
+		synctest.Wait()
+		close(releaseFirst)
+		<-firstDone
+		failed := <-joined
+		if failed == nil || failed.purpose != optionalRefListing || failed.listing != nil {
+			t.Fatalf("required caller received %v, want the first optional failure", failed)
+		}
+
+		secondDone := make(chan struct{})
+		go func() {
+			defer close(secondDone)
+			got, missing, err := l.get(optional, client, repo, optionalRefListing)
+			if competingStatus == http.StatusNotFound {
+				if got != nil || missing == nil || missing.Reason() != availability.InaccessibleReason || err != nil {
+					t.Errorf("competing optional response = %v, %v, %v", got, missing, err)
+				}
+			} else if got == nil || got.refs["refs/tags/v1"] != branchTip || missing != nil || err != nil {
+				t.Errorf("competing optional response = %v, %v, %v", got, missing, err)
+			}
+		}()
+		<-secondStarted
+		requiredDone := make(chan struct{}, 2)
+		for range 2 {
+			go func() {
+				defer func() { requiredDone <- struct{}{} }()
+				got, missing, err := l.listingResult(required, client, repo, requiredRefListing, failed)
+				if got == nil || got.refs["refs/tags/v1"] != tagObject || missing != nil || err != nil {
+					t.Errorf("required retry = %v, %v, %v", got, missing, err)
+				}
+			}()
+		}
+		synctest.Wait()
+		select {
+		case <-requiredStarted:
+		default:
+			close(releaseSecond)
+			t.Fatal("recovery joined the competing optional flight")
+		}
+		close(releaseRequired)
+		<-requiredDone
+		<-requiredDone
+		close(releaseSecond)
+		<-secondDone
+		got, missing, err := l.get(required, client, repo, requiredRefListing)
+		if got == nil || got.refs["refs/tags/v1"] != tagObject || missing != nil || err != nil || len(hosts.recorded()) != 3 {
+			t.Errorf("cached required result = %v, %v, %v, requests = %v", got, missing, err, hosts.recorded())
+		}
+	})
+}
+
+func TestRefListingCacheBoundsCompletedListings(t *testing.T) {
+	t.Parallel()
+	body := actionListing()
+	listing, err := parseRefAdvertisement([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	twoDecodedListings := 2 * (&refListingEntry{listing: listing}).decodedSize()
+	if twoDecodedListings < 3*len(body) {
+		t.Fatal("fixture must fit three advertisements by wire size and only two decoded listings")
+	}
+	for _, tc := range []struct {
+		name     string
+		prefill  int
+		bytes    int
+		negative bool
+	}{
+		{name: "entry limit includes required misses", prefill: maxCachedRefListings - 2, bytes: maxCachedDecodedListingBytes, negative: true},
+		{name: "decoded byte limit", bytes: twoDecodedListings},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				started, release := make(chan struct{}), make(chan struct{})
+				startActive := sync.OnceFunc(func() { close(started) })
+				releaseActive := sync.OnceFunc(func() { close(release) })
+				defer releaseActive()
+				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+					switch r.URL.Path {
+					case "/example/active.git/info/refs":
+						startActive()
+						<-release
+					case "/example/second.git/info/refs":
+						if tc.negative {
+							return respond(r, http.StatusNotFound, "", ""), nil
+						}
+					}
+					return respond(r, http.StatusOK, gitwire.ContentType, body), nil
+				}}
+				client, err := New(Options{Transport: hosts})
+				if err != nil {
+					t.Fatal(err)
+				}
+				client.listings.maxCompletedBytes = tc.bytes
+				lookup := func(name string, purpose refListingPurpose) *refListing {
+					listing, missing, err := client.listings.get(t.Context(), client, "example/"+name, purpose)
+					if name == "second" && tc.negative {
+						if err != nil || listing != nil || missing == nil || missing.Reason() != availability.InaccessibleReason {
+							t.Errorf("%s = %v, %v, %v, want required miss", name, listing, missing, err)
+						}
+					} else if err != nil || missing != nil || listing == nil || listing.refs["refs/tags/v1"] != tagObject {
+						t.Errorf("%s = %v, %v, %v, want advertised tag", name, listing, missing, err)
+					}
+					return listing
+				}
+				active := make(chan *refListing, 2)
+				go func() { active <- lookup("active", optionalRefListing) }()
+				<-started
+				lookup("old", optionalRefListing)
+				for i := range tc.prefill {
+					lookup(fmt.Sprintf("fill-%d", i), optionalRefListing)
+				}
+				lookup("second", requiredRefListing)
+				recent := lookup("recent", requiredRefListing)
+				lookup("second", requiredRefListing)
+				if hit := lookup("recent", optionalRefListing); hit == nil || hit != recent {
+					t.Errorf("recent listing was not reused by the optional probe")
+				}
+				wantRequests := tc.prefill + 4
+				if got := hosts.count("github.com"); got != wantRequests {
+					t.Errorf("requests after cached lookups = %d, want %d", got, wantRequests)
+				}
+				lookup("old", requiredRefListing)
+				wantRequests++
+				if got := hosts.count("github.com"); got != wantRequests {
+					t.Errorf("requests after revisiting the oldest listing = %d, want %d", got, wantRequests)
+				}
+				go func() { active <- lookup("active", requiredRefListing) }()
+				synctest.Wait()
+				releaseActive()
+				first, second := <-active, <-active
+				if first == nil || second != first || lookup("active", requiredRefListing) != first {
+					t.Error("active transfer was not shared and retained")
+				}
+				if got := hosts.count("github.com"); got != wantRequests {
+					t.Errorf("requests after active waiters joined = %d, want %d", got, wantRequests)
+				}
+			})
+		})
+	}
+}
+
+func blackholedRawHost(r *http.Request, repositoryID uint64) (*http.Response, error) {
 	switch {
 	case r.URL.Host == "raw.githubusercontent.com":
 		<-r.Context().Done()
@@ -926,25 +1405,33 @@ func blackholedRawHost(r *http.Request) (*http.Response, error) {
 	case strings.HasSuffix(r.URL.Path, "/contents/action.yml"):
 		return respond(r, http.StatusOK, "", actionSource), nil
 	}
-	return respond(r, http.StatusOK, "", `{"id":42,"full_name":"`+strings.TrimPrefix(r.URL.Path, "/repos/")+`"}`), nil
+	return respond(r, http.StatusOK, "", fmt.Sprintf(`{"id":%d,"full_name":%q}`, repositoryID, strings.TrimPrefix(r.URL.Path, "/repos/"))), nil
 }
 
 func TestQueuedLookupsKeepTheirBudgetForAPIFallback(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		hosts := &recorder{handle: blackholedRawHost}
+		lookups := 5*concurrentTransfers/2 + 1
+		repositoryIDs := make(map[string]uint64, lookups)
+		for i := range lookups {
+			repositoryIDs[fmt.Sprintf("example/action%d", i)] = uint64(i + 1)
+		}
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			return blackholedRawHost(r, repositoryIDs[strings.TrimPrefix(r.URL.Path, "/repos/")])
+		}}
 		client, err := New(Options{Transport: hosts})
 		if err != nil {
 			t.Fatal(err)
 		}
-		lookups := 5*concurrentTransfers/2 + 1
 		var group sync.WaitGroup
-		for i := range lookups {
+		for repository, id := range repositoryIDs {
 			group.Go(func() {
-				spec := fmt.Sprintf("example/action%d@%s", i, sha)
+				spec := repository + "@" + sha
 				manifest, err := client.Lookup(t.Context(), ref(t, spec))
-				if err != nil || !manifest.Available() || manifest.Identity().RepositoryID() != knownRepositoryID(t, 42) {
-					t.Errorf("%s=%v,%v", spec, manifest, err)
+				identity := manifest.Identity()
+				if err != nil || !manifest.Available() || identity.RepositoryID() != knownRepositoryID(t, id) ||
+					identity.Repository() != repository || identity.Commit() != sha {
+					t.Errorf("%s=%v,%v, want repository ID %d at %s", spec, manifest, err, id, sha)
 				}
 			})
 		}
@@ -967,7 +1454,7 @@ func TestExhaustedLookupBudgetIsUnavailability(t *testing.T) {
 			if r.URL.Host == "raw.githubusercontent.com" {
 				return respond(r, http.StatusServiceUnavailable, "", ""), nil
 			}
-			return blackholedRawHost(r)
+			return blackholedRawHost(r, 42)
 		})})
 		if err != nil {
 			t.Fatal(err)

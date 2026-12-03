@@ -24,17 +24,17 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/workflows/mappings"
 )
 
-type ActionMetadataLookup interface {
-	FindMetadata(string) (*actionmeta.Metadata, bool, error)
+type ActionDefinitionLookup interface {
+	FindDefinition(string) (actionmeta.Definition, error)
 }
 
 type ActionMetadataDocumentLookup interface {
-	FindMetadataDocument(string) (*actionmeta.Metadata, bool, SourceDocument, error)
+	FindMetadataDocument(string) (MetadataResult, bool, SourceDocument, error)
 }
 
 // Resolver shares metadata and consulted sources with composite children and keeps checkout state per frame.
 type Resolver struct {
-	repositorySource     func(string) (RepositoryDocument, error)
+	repositorySource     func(string) MetadataResult
 	runners              *runners.Knowledge
 	base                 *ManifestCache
 	prepared             preparedAction
@@ -95,18 +95,23 @@ func (c *Resolver) sharedDocuments() *resolverDocuments {
 	return c.documents
 }
 
-func (c *Resolver) FindMetadata(spec string) (*actionmeta.Metadata, bool, error) {
-	metadata, cached, _, err := c.FindMetadataDocument(spec)
-	return metadata, cached, err
+func (c *Resolver) FindDefinition(spec string) (actionmeta.Definition, error) {
+	result, _, _, err := c.FindMetadataDocument(spec)
+	return result.Definition(), err
 }
 
-func (c *Resolver) FindMetadataDocument(spec string) (*actionmeta.Metadata, bool, SourceDocument, error) {
+func (c *Resolver) FindMetadata(spec string) (*actionmeta.Metadata, bool, error) {
+	result, cached, _, err := c.FindMetadataDocument(spec)
+	return result.Metadata(), cached, err
+}
+
+func (c *Resolver) FindMetadataDocument(spec string) (MetadataResult, bool, SourceDocument, error) {
 	result, cached := c.LookupMetadata(spec)
 	document, _ := c.SourceDocument(result)
 	if c == nil {
-		return result.Metadata(), cached, document, result.Err()
+		return result, cached, document, result.Err()
 	}
-	return result.Metadata(), cached, document, c.base.reportMetadataError(result)
+	return result, cached, document, c.base.reportMetadataError(result)
 }
 
 // LookupMetadata looks up action metadata without emitting validation diagnostics.
@@ -168,36 +173,19 @@ func (c *Resolver) SourceDocument(result MetadataResult) (SourceDocument, bool) 
 }
 
 // SetRepositorySource selects the repository for $/ references, and ./ references keep the caller's checkout.
-func (c *Resolver) SetRepositorySource(load func(string) (RepositoryDocument, error)) {
+func (c *Resolver) SetRepositorySource(load func(string) MetadataResult) {
 	c.repositorySource = load
 }
 
-type RepositoryDocument struct {
-	Parsed   parsing.Document
-	Captured capture.CapturedDocument
-	Valid    bool
-}
-
 func (c *Resolver) lookupRepositorySource(spec string) MetadataResult {
-	loaded, err := c.repositorySource(spec)
-	if err != nil {
-		return MetadataResult{status: MetadataReadFailed, cause: err}
+	result := c.repositorySource(spec)
+	if document := result.document; document.captured.Valid() {
+		shared := c.sharedDocuments()
+		shared.mu.Lock()
+		shared.used[document.path] = document
+		shared.mu.Unlock()
 	}
-	parsed, captured := loaded.Parsed, loaded.Captured
-	if !captured.Valid() {
-		return MetadataResult{status: MetadataNotFetched}
-	}
-	address := captured.Revision().Document()
-	document := SourceDocument{path: address, address: address, captured: captured, parsed: parsed.Parsed}
-	shared := c.sharedDocuments()
-	shared.mu.Lock()
-	shared.used[address] = document
-	shared.mu.Unlock()
-	status := MetadataResolved
-	if !loaded.Valid || !parsed.CanAnalyze() {
-		status = MetadataParseFailed
-	}
-	return MetadataResult{status: status, metadata: parsed.Metadata, cause: parsed.ParseError, document: document}
+	return result
 }
 
 func (c *Resolver) ApplyCheckout(paths execution.Paths) execution.Paths {

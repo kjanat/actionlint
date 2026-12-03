@@ -187,7 +187,8 @@ func (analysis *compositeAnalyzer) visitStep(step workflows.BoundStep) error {
 			scriptParticipants = append(scriptParticipants, participant)
 		}
 	}
-	return analysis.visitActionScripts(step, scriptParticipants, func() error { return analysis.visitStepPasses(step) })
+	_, err := analysis.visitActionScripts(step, scriptParticipants, func() error { return analysis.visitStepPasses(step) })
+	return err
 }
 
 func (analysis *compositeAnalyzer) visitStepPasses(step workflows.BoundStep) error {

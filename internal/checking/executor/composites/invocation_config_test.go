@@ -177,9 +177,12 @@ func (*ignoreProbeRule) VisitInvocationStep(workflows.BoundStep) error { return 
 
 func (*ignoreProbeRule) LeaveInvocation(invocation.Context) error { return nil }
 
-func (rule *ignoreProbeRule) VisitOpaqueAction(step workflows.BoundStep) error {
-	if _, action := step.Action(); action {
-		pos, _ := step.Position()
+func (rule *ignoreProbeRule) VisitActionInvocation(call workflowvisit.ActionInvocation) error {
+	if call.Expanded {
+		return nil
+	}
+	if _, action := call.Step.Action(); action {
+		pos, _ := call.Step.Position()
 		rule.Error(&pos, "probe")
 	}
 	return nil

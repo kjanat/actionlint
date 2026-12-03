@@ -38,9 +38,11 @@ func (r *preparationObserver) EnterInvocation(call workflowvisit.Invocation) err
 	return nil
 }
 
-func (*preparationObserver) LeaveInvocation(invocation.Context) error      { return nil }
+func (*preparationObserver) LeaveInvocation(invocation.Context) error { return nil }
+
 func (*preparationObserver) VisitInvocationStep(workflows.BoundStep) error { return nil }
-func (*preparationObserver) VisitOpaqueAction(workflows.BoundStep) error   { return nil }
+
+func (*preparationObserver) VisitActionInvocation(workflowvisit.ActionInvocation) error { return nil }
 
 func (r *preparationObserver) CheckStandaloneMetadata(_ *actionmeta.Metadata, snapshot parsing.SourceSnapshot, _ actionmeta.ReferencedFiles) error {
 	if !r.prepared[snapshot.Reference().Document] {

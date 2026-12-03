@@ -42,6 +42,7 @@ type ActionInspection struct {
 	availability actions.MetadataAvailability
 }
 
+func (r ActionInspection) DockerfileOnly() bool                       { return r.manifest.IsDockerfileOnly() }
 func (r ActionInspection) Definition() actionmeta.Definition          { return r.definition }
 func (r ActionInspection) Availability() actions.MetadataAvailability { return r.availability }
 func (r ActionInspection) Manifest() (actions.Manifest, bool)         { return r.manifest.Value() }
@@ -87,7 +88,7 @@ func (s *Service) fetch(ctx context.Context, reference actions.Reference) (Actio
 	if err := ctx.Err(); err != nil {
 		return ActionInspection{}, err
 	}
-	if missing, unavailable := result.Unavailability(); unavailable {
+	if missing, unavailable := result.Unavailability(); unavailable && missing.Reason() != availability.DockerfileOnlyReason {
 		return ActionInspection{availability: actions.MissingMetadata(missing)}, nil
 	}
 	manifest := result
@@ -101,11 +102,14 @@ func (s *Service) fetch(ctx context.Context, reference actions.Reference) (Actio
 	if err := s.admitRepository(identity); err != nil {
 		return ActionInspection{}, err
 	}
-	inspection, unchanged := s.store.Parse(remotecontent.Content{
-		Location: remotecontent.Location{Host: identity.Host(), Repository: identity.Repository(), Commit: identity.Commit(), Path: identity.Directory()},
-		Name:     manifest.Filename(),
-		Bytes:    manifest.Content(),
-	})
+	location := remotecontent.Location{Host: identity.Host(), Repository: identity.Repository(), Commit: identity.Commit(), Path: identity.Directory()}
+	if manifest.IsDockerfileOnly() {
+		if !s.store.ConfirmAbsent(location) {
+			return ActionInspection{}, errors.New("remote action provider changed content for one immutable identity")
+		}
+		return ActionInspection{manifest: manifest, definition: actionmeta.DockerfileOnlyDefinition(), availability: actions.ManifestMetadataAvailability(manifest)}, nil
+	}
+	inspection, unchanged := s.store.Parse(remotecontent.Content{Location: location, Name: manifest.Filename(), Bytes: manifest.Content()})
 	if !unchanged {
 		return ActionInspection{}, errors.New("remote action provider changed content for one immutable identity")
 	}
@@ -133,7 +137,7 @@ func (s *Service) admitRepository(identity actions.Identity) error {
 
 func inspected(manifest actions.Manifest, inspection actionmeta.DefinitionInspection) ActionInspection {
 	if definition, valid := inspection.Definition(); valid {
-		return ActionInspection{manifest: manifest, definition: allowReviewedAdditionalInputs(manifest, definition), availability: actions.AvailableMetadata(manifest)}
+		return ActionInspection{manifest: manifest, definition: allowReviewedAdditionalInputs(manifest, definition), availability: actions.ManifestMetadataAvailability(manifest)}
 	}
 	var problems []actionmeta.MetadataProblem
 	manifestPath := manifest.Filename()

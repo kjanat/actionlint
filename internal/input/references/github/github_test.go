@@ -154,7 +154,7 @@ func TestTransportFailuresNeverLeakCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 		m, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha))
-		if err != nil || m.Available() || m.Reason() != tc.want || strings.Contains(string(m.Reason()), "secret-token") || (hosts.count("api.github.com") != 0) != tc.api || (hosts.count("cdn.jsdelivr.net") != 0) != tc.api {
+		if err != nil || m.Available() || m.Reason() != tc.want || strings.Contains(string(m.Reason()), "secret-token") || (hosts.count("api.github.com") != 0) != (tc.api || tc.status == http.StatusNotFound) || (hosts.count("cdn.jsdelivr.net") != 0) != tc.api {
 			t.Fatalf("status %d: unsafe failure %v, %v requests=%v", tc.status, m, err, hosts.recorded())
 		}
 	}

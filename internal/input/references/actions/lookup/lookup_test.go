@@ -21,9 +21,9 @@ type localLookup struct {
 	calls    int
 }
 
-func (l *localLookup) FindMetadata(string) (*actionmeta.Metadata, bool, error) {
+func (l *localLookup) FindDefinition(string) (actionmeta.Definition, error) {
 	l.calls++
-	return l.metadata, false, l.err
+	return actionmeta.NewDefinition(l.metadata), l.err
 }
 
 type provider func(context.Context, actions.Reference) (actions.Manifest, error)

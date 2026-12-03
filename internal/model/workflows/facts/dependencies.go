@@ -20,4 +20,5 @@ type ResolvedDependency struct {
 	Ref                      string
 	RepositoryID             repository.ID
 	Commit, Tree, ObservedAt string
+	MetadataRejected         bool
 }

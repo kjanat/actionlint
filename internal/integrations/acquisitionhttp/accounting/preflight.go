@@ -21,32 +21,18 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 		return nil
 	}
 	_, key, _ := requestKeys(request)
-	s.mu.Lock()
-	prior := s.rateLimitLoads[key.credentialKey]
-	if prior != nil {
-		select {
-		case <-prior.done:
-			b := s.budgets[key]
-			if !b.known || b.reset.After(s.now()) {
-				s.mu.Unlock()
-				return ctx.Err()
-			}
-		default:
-			s.mu.Unlock()
-			return network.WaitOutsideLookupBudget(ctx, func() error {
-				select {
-				case <-prior.done:
-					return ctx.Err()
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			})
-		}
+	load, err := s.acquireRateLimitLoad(ctx, key)
+	if load == nil {
+		return err
 	}
-	current := &rateLimitLoad{done: make(chan struct{})}
-	s.rateLimitLoads[key.credentialKey] = current
-	s.mu.Unlock()
-	defer close(current.done)
+	defer func() {
+		s.mu.Lock()
+		if ctx.Err() != nil {
+			delete(s.rateLimitLoads, key.credentialKey)
+		}
+		close(load.done)
+		s.mu.Unlock()
+	}()
 	probeContext := WithRequestOptions(ctx, RequestOptions{Purpose: "quota-preflight", Priority: Control, RequestKind: REST, QuotaPool: "core"})
 	probeRequest, err := http.NewRequestWithContext(probeContext, http.MethodGet, "https://api.github.com/rate_limit", nil)
 	if err != nil {
@@ -78,6 +64,9 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	for resource, quota := range result.Resources {
 		if !quotaResource(resource) || quota.Remaining == nil || quota.Reset == nil {
 			continue
@@ -93,6 +82,45 @@ func (s *RequestTracker) LoadGitHubRateLimits(ctx context.Context, client *http.
 	return ctx.Err()
 }
 
+func (s *RequestTracker) acquireRateLimitLoad(ctx context.Context, key quotaKey) (*rateLimitLoad, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		prior := s.rateLimitLoads[key.credentialKey]
+		if prior != nil {
+			select {
+			case <-prior.done:
+				b := s.budgets[key]
+				if !b.known || b.reset.After(s.now()) {
+					s.mu.Unlock()
+					return nil, ctx.Err()
+				}
+			default:
+				s.mu.Unlock()
+				err := network.WaitOutsideLookupBudget(ctx, func() error {
+					select {
+					case <-prior.done:
+						return ctx.Err()
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				})
+				if err != nil {
+					return nil, err
+				}
+				// A canceled initiator removes its load before waking waiters.
+				continue
+			}
+		}
+		load := &rateLimitLoad{done: make(chan struct{})}
+		s.rateLimitLoads[key.credentialKey] = load
+		s.mu.Unlock()
+		return load, nil
+	}
+}
+
 // CheckBatchQuota spends no quota, and another operation can spend it first.
 func (s *RequestTracker) CheckBatchQuota(request *http.Request, cost uint64) error {
 	if err := validRequest(request); err != nil {
@@ -106,7 +134,8 @@ func (s *RequestTracker) CheckBatchQuota(request *http.Request, cost uint64) err
 	if reservation, _ := request.Context().Value(quotaReservationKey{}).(*QuotaReservation); reservation != nil && reservation.session == s && reservation.key == key && !reservation.closed {
 		protected -= reservation.remaining
 	}
-	err := s.checkBudget(group, key, b, cost, protected, s.now())
+	headroom, _ := request.Context().Value(quotaHeadroomKey{}).(uint64)
+	err := s.checkBudget(group, key, b, cost, protected, headroom, s.now())
 	if err != nil {
 		stats := s.groups[group]
 		stats.QuotaRejections++

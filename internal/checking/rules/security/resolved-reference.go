@@ -41,7 +41,10 @@ func (*ResolvedReferenceCheck) AnalyzeDocument(ctx context.Context, input checki
 			message = fmt.Sprintf("%s resolves to commit %s (repository ID %d, observed %s)", dep.Uses, result.Commit, id, result.ObservedAt)
 		}
 		d := results.Diagnostic{Rule: "remote-resolution", Code: "pin-available", Severity: severity.Info, Reference: &reference, Path: input.Path, Start: dep.Start, End: dep.End, Message: message}
-		if dep.End != dep.Start {
+		if result.MetadataRejected {
+			d.Code = "pin-withheld"
+			d.Message += ". The fetched metadata was rejected."
+		} else if dep.End != dep.Start {
 			d.Fixes = []results.Fix{{Description: "Pin " + name + " to resolved commit", Applicability: applicability.Suggested, Revisions: map[string]string{input.Path: input.Reference.Revision}, Edits: []results.Edit{{Path: input.Path, Start: dep.Start, End: dep.End, Replacement: strconv.Quote(name + "@" + result.Commit)}}}}
 		}
 		findings = append(findings, d)

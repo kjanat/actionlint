@@ -38,6 +38,7 @@ type flight[R any] struct {
 }
 
 type parsed[P any] struct {
+	absent bool
 	digest [sha256.Size]byte
 	value  P
 }
@@ -104,6 +105,18 @@ func (s *Store[K, R, P]) Results() map[K]R {
 	return maps.Clone(s.results)
 }
 
+// ConfirmAbsent records an immutable location known to contain no manifest.
+func (s *Store[K, R, P]) ConfirmAbsent(location Location) bool {
+	location.Repository = strings.ToLower(location.Repository)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if previous, exists := s.contents[location]; exists {
+		return previous.absent
+	}
+	s.contents[location] = parsed[P]{absent: true}
+	return true
+}
+
 // Parse reports false when the location was already seen with other content.
 func (s *Store[K, R, P]) Parse(content Content) (P, bool) {
 	location := content.Location
@@ -113,7 +126,7 @@ func (s *Store[K, R, P]) Parse(content Content) (P, bool) {
 	defer s.mu.Unlock()
 	if previous, exists := s.contents[location]; exists {
 		var zero P
-		if previous.digest != digest {
+		if previous.absent || previous.digest != digest {
 			return zero, false
 		}
 		return previous.value, true

@@ -50,7 +50,7 @@ func visitStandaloneAction(meta *actionmeta.Metadata, deployment scriptanalysis.
 		}
 	}
 	if strings.EqualFold(view.Using(), "composite") {
-		if err := analysis.visitMetadataScripts(meta, snapshot, deployment.Address(), analysis.invocations.RootContext(), scripts); err != nil {
+		if _, err := analysis.visitMetadataScripts(meta, snapshot, deployment.Address(), analysis.invocations.RootContext(), scripts); err != nil {
 			return err
 		}
 	}

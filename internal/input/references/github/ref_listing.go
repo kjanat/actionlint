@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,15 +17,16 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/sha256hex"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
-	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 )
 
 const (
-	maxListing          = 16 << 20
-	advertisementType   = "application/x-git-upload-pack-advertisement"
-	serviceAnnouncement = "# service=git-upload-pack\n"
-	emptyRepositoryRef  = "0000000000000000000000000000000000000000 capabilities^{}"
+	maxListing                   = 16 << 20
+	maxCachedDecodedListingBytes = 16 << 20
+	maxCachedRefListings         = 64
+	advertisementType            = "application/x-git-upload-pack-advertisement"
+	serviceAnnouncement          = "# service=git-upload-pack\n"
+	emptyRepositoryRef           = "0000000000000000000000000000000000000000 capabilities^{}"
 )
 
 var (
@@ -34,12 +36,13 @@ var (
 )
 
 type refListing struct {
-	repository string
-	observedAt string
-	digest     string
-	refs       map[string]string
-	objects    map[string]references.RepositoryObject
-	peeled     map[string]string
+	repository         string
+	observedAt         string
+	digest             string
+	advertisementBytes int
+	refs               map[string]string
+	objects            map[string]references.RepositoryObject
+	peeled             map[string]string
 }
 
 func splitRepository(name string) (string, string, bool) {
@@ -51,6 +54,10 @@ func splitRepository(name string) (string, string, bool) {
 }
 
 func (g *GitHub) fetchRefListing(ctx context.Context, name string) (*refListing, *availability.Unavailability, error) {
+	return g.readRefListing(ctx, name, nil)
+}
+
+func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady chan<- struct{}) (*refListing, *availability.Unavailability, error) {
 	owner, repo, ok := splitRepository(name)
 	if !ok {
 		reason := availability.Failed()
@@ -66,7 +73,12 @@ func (g *GitHub) fetchRefListing(ctx context.Context, name string) (*refListing,
 		request.SetBasicAuth("x-access-token", g.token)
 	}
 	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	response, err := g.exchange(ctx, request, maxListing)
+	if err := g.acquireTransfer(ctx, transferReady); err != nil {
+		return nil, nil, err
+	}
+	// Keep the slot while both the downloaded body and decoded maps are live.
+	defer g.requests.Release(1)
+	response, err := g.readResponse(request, maxListing)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
@@ -235,61 +247,182 @@ func parseRefAdvertisement(body []byte) (*refListing, error) {
 			objects[tag] = references.RepositoryPeeledTag{Commit: commit}
 		}
 	}
-	return &refListing{refs: refs, objects: objects, peeled: peeled, digest: sha256hex.Digest(body)}, nil
+	return &refListing{refs: refs, objects: objects, peeled: peeled, digest: sha256hex.Digest(body), advertisementBytes: len(body)}, nil
 }
 
+type refListingPurpose uint8
+
+const (
+	requiredRefListing refListingPurpose = iota
+	optionalRefListing
+)
+
 type refListings struct {
-	mu      sync.Mutex
-	entries map[string]*refListingEntry
-	private map[string]bool
+	mu                sync.Mutex
+	cached            map[string]*refListingEntry
+	flights           map[refListingFlight]*refListingEntry
+	private           map[string]bool
+	completed         []string
+	completedBytes    int
+	maxCompletedBytes int
+}
+
+type refListingFlight struct {
+	repository string
+	purpose    refListingPurpose
 }
 
 type refListingEntry struct {
-	ready     chan struct{}
-	abandoned bool
-	listing   *refListing
-	missing   *availability.Unavailability
-	err       error
+	purpose       refListingPurpose
+	ready         chan struct{}
+	transferReady chan struct{}
+	cancel        context.CancelFunc
+	consumers     int
+	complete      bool
+	listing       *refListing
+	missing       *availability.Unavailability
+	err           error
 }
 
 func newRefListings() *refListings {
-	return &refListings{entries: make(map[string]*refListingEntry), private: make(map[string]bool)}
+	return &refListings{
+		cached: make(map[string]*refListingEntry), private: make(map[string]bool),
+		flights:           make(map[refListingFlight]*refListingEntry),
+		maxCompletedBytes: maxCachedDecodedListingBytes,
+	}
 }
 
-func (l *refListings) get(ctx context.Context, g *GitHub, name string) (*refListing, *availability.Unavailability, error) {
-	key := strings.ToLower(name)
-	for {
-		l.mu.Lock()
-		entry, exists := l.entries[key]
-		if !exists {
-			entry = &refListingEntry{ready: make(chan struct{})}
-			l.entries[key] = entry
-			l.mu.Unlock()
-			listing, missing, err := g.fetchRefListing(ctx, name)
-			l.mu.Lock()
-			if err != nil && !errors.Is(err, errEnvironment) {
-				entry.abandoned = true
-				delete(l.entries, key)
-			}
-			entry.listing, entry.missing, entry.err = listing, missing, err
-			close(entry.ready)
-			l.mu.Unlock()
-			return listing, missing, err
-		}
-		l.mu.Unlock()
-		if err := network.WaitOutsideLookupBudget(ctx, func() error {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-entry.ready:
-				return nil
-			}
-		}); err != nil {
+func (l *refListings) get(ctx context.Context, g *GitHub, name string, purpose refListingPurpose) (*refListing, *availability.Unavailability, error) {
+	entry, err := l.wait(ctx, g, name, purpose, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	return l.listingResult(ctx, g, name, purpose, entry)
+}
+
+func (l *refListings) listingResult(ctx context.Context, g *GitHub, name string, purpose refListingPurpose, entry *refListingEntry) (*refListing, *availability.Unavailability, error) {
+	if purpose == requiredRefListing && entry.purpose == optionalRefListing && entry.listing == nil {
+		var err error
+		entry, err = l.wait(ctx, g, name, purpose, false)
+		if err != nil {
 			return nil, nil, err
 		}
-		if !entry.abandoned {
-			return entry.listing, entry.missing, entry.err
+	}
+	return entry.listing, entry.missing, entry.err
+}
+
+func (l *refListings) wait(ctx context.Context, g *GitHub, name string, purpose refListingPurpose, joinOptional bool) (*refListingEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	key := strings.ToLower(name)
+	l.mu.Lock()
+	if entry := l.cached[key]; entry != nil {
+		l.mu.Unlock()
+		return entry, ctx.Err()
+	}
+	flight := refListingFlight{repository: key, purpose: purpose}
+	entry := l.flights[flight]
+	if entry == nil && (joinOptional || purpose == optionalRefListing) {
+		other := refListingFlight{repository: key, purpose: requiredRefListing}
+		if purpose == requiredRefListing {
+			other.purpose = optionalRefListing
 		}
+		if joined := l.flights[other]; joined != nil {
+			flight, entry = other, joined
+		}
+	}
+	if entry == nil {
+		// Keep request attribution from the starter. Consumers control cancellation.
+		shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		entry = &refListingEntry{purpose: purpose, ready: make(chan struct{}), transferReady: make(chan struct{}), cancel: cancel}
+		l.flights[flight] = entry
+		go l.load(shared, g, flight, name, entry)
+	}
+	entry.consumers++
+	l.mu.Unlock()
+	defer l.release(flight, entry)
+
+	if err := waitForTransferResult(ctx, entry.transferReady, entry.ready); err != nil {
+		return nil, err
+	}
+	return entry, nil
+}
+
+func (l *refListings) load(ctx context.Context, g *GitHub, flight refListingFlight, name string, entry *refListingEntry) {
+	defer entry.cancel()
+	listing, missing, err := g.readRefListing(ctx, name, entry.transferReady)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if canceled := ctx.Err(); canceled != nil {
+		listing, missing, err = nil, nil, canceled
+	}
+	// An optional probe only caches usable listings. Required lookups keep
+	// their existing failure policy within the same cache limits.
+	discard := listing == nil && (entry.purpose == optionalRefListing || err != nil && !errors.Is(err, errEnvironment))
+	entry.listing, entry.missing, entry.err = listing, missing, err
+	entry.complete = true
+	entry.cancel = nil
+	if l.flights[flight] == entry {
+		delete(l.flights, flight)
+		if !discard {
+			l.rememberCompleted(flight.repository, entry)
+		}
+	}
+	close(entry.ready)
+}
+
+// rememberCompleted runs with l.mu held. The entry limit also counts
+// negative results, which hold no advertisement.
+func (l *refListings) rememberCompleted(key string, entry *refListingEntry) {
+	size := entry.decodedSize()
+	if size > l.maxCompletedBytes {
+		return
+	}
+	if previous := l.cached[key]; previous != nil {
+		if previous.listing != nil || entry.listing == nil {
+			return
+		}
+		// Usable data may replace a negative result from the other flight.
+		index := slices.Index(l.completed, key)
+		l.completed = slices.Delete(l.completed, index, index+1)
+	}
+	for len(l.completed) >= maxCachedRefListings || l.completedBytes+size > l.maxCompletedBytes {
+		oldest := l.completed[0]
+		l.completed[0] = ""
+		l.completed = l.completed[1:]
+		l.completedBytes -= l.cached[oldest].decodedSize()
+		// Current waiters keep their entry. Only completed keys join this queue.
+		delete(l.cached, oldest)
+	}
+	l.completed = append(l.completed, key)
+	l.completedBytes += size
+	l.cached[key] = entry
+}
+
+func (e *refListingEntry) decodedSize() int {
+	if e.listing == nil {
+		return 0
+	}
+	listing := e.listing
+	// Packet bytes cover retained strings. The object map reserves room for
+	// every ref and peeled tag.
+	const listingOverhead, mapEntryOverhead = 512, 128
+	mapCapacity := 2 * (len(listing.refs) + len(listing.peeled))
+	return listing.advertisementBytes + listingOverhead + mapEntryOverhead*mapCapacity
+}
+
+func (l *refListings) release(flight refListingFlight, entry *refListingEntry) {
+	l.mu.Lock()
+	entry.consumers--
+	last := entry.consumers == 0 && !entry.complete
+	if last {
+		delete(l.flights, flight)
+		entry.cancel()
+	}
+	l.mu.Unlock()
+	if last {
+		<-entry.ready
 	}
 }
 

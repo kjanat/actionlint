@@ -125,7 +125,7 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 	if callreferences.FormOf(displaySpec) == callreferences.FormSelfRepository {
 		localSpec = displaySpec
 	}
-	meta, _, source, err := rule.cache.FindMetadataDocument(localSpec)
+	result, _, source, err := rule.cache.FindMetadataDocument(localSpec)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
@@ -147,17 +147,14 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 		}
 		return nil
 	}
-	if meta == nil {
-		return nil
+	description := fmt.Sprintf("%q", displaySpec)
+	if meta := result.Metadata(); meta != nil {
+		if err := rule.replayMetadataFindings(meta, source, action, displaySpec); err != nil {
+			return err
+		}
+		description = fmt.Sprintf("%q defined at %q", meta.Name, displaySpec)
 	}
-
-	if err := rule.replayMetadataFindings(meta, source, action, displaySpec); err != nil {
-		return err
-	}
-
-	rule.Report(actioncheck.Inputs(meta, action, func(m *actionmeta.Metadata) string {
-		return fmt.Sprintf("%q defined at %q", m.Name, displaySpec)
-	})...)
+	rule.Report(actioncheck.Inputs(result.Definition(), action, description)...)
 	return nil
 }
 

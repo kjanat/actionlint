@@ -80,6 +80,16 @@ test('persisted action metadata accepts each availability state and zero manifes
 	assert.deepEqual(parseResult(value), value);
 });
 
+test('Dockerfile-only coverage carries a selection without a YAML manifest', () => {
+	const { manifest, ...pinned } = selection;
+	const record = { reference: 'owner/action@v1', state: 'unavailable', reason: 'not-found', dockerfile_only: true };
+	const value = { ...base, action_metadata: [{ ...record, ...pinned }] };
+	assert.deepEqual(parseResult(value), value);
+	for (const invalid of [record, { ...record, ...pinned, manifest }, { ...record, ...pinned, reason: 'denied' }]) {
+		assert.throws(() => parseResult({ ...base, action_metadata: [invalid] }));
+	}
+});
+
 test('persisted action metadata accepts a selection without a repository ID', () => {
 	const { repository_id: _, ...unidentified } = selection;
 	const value = {

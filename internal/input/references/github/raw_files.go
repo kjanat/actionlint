@@ -48,10 +48,52 @@ type exchanged struct {
 type rawNotFoundKey struct{}
 
 func (g *GitHub) exchange(ctx context.Context, request *http.Request, limit int) (exchanged, error) {
-	if err := network.WaitOutsideLookupBudget(ctx, func() error { return g.requests.Acquire(ctx, 1) }); err != nil {
+	return g.exchangeWithTransferReady(ctx, request, limit, nil)
+}
+
+func (g *GitHub) exchangeWithTransferReady(ctx context.Context, request *http.Request, limit int, transferReady chan<- struct{}) (exchanged, error) {
+	if err := g.acquireTransfer(ctx, transferReady); err != nil {
 		return exchanged{}, err
 	}
 	defer g.requests.Release(1)
+	return g.readResponse(request, limit)
+}
+
+// Callers of a shared transfer track their own queue wait with waitForTransferResult.
+func (g *GitHub) acquireTransfer(ctx context.Context, transferReady chan<- struct{}) error {
+	acquire := func() error { return g.requests.Acquire(ctx, 1) }
+	if transferReady == nil {
+		return network.WaitOutsideLookupBudget(ctx, acquire)
+	}
+	if err := acquire(); err != nil {
+		return err
+	}
+	// The transfer slot is ready. HTTP accounting can still reject the request.
+	close(transferReady)
+	return nil
+}
+
+// Each caller excludes the transfer queue from its lookup budget.
+func waitForTransferResult(ctx context.Context, transferReady, ready <-chan struct{}) error {
+	if err := network.WaitOutsideLookupBudget(ctx, func() error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ready:
+		case <-transferReady:
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+	case <-ready:
+	}
+	return ctx.Err()
+}
+
+func (g *GitHub) readResponse(request *http.Request, limit int) (exchanged, error) {
 	response, err := g.client.Do(request)
 	if err != nil {
 		return exchanged{}, err

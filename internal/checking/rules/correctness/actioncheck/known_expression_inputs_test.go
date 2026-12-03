@@ -43,7 +43,7 @@ jobs:
 				t.Fatal(parseErrors)
 			}
 			exec := workflow.Jobs["test"].Steps[0].Exec.(*definition.ExecAction)
-			errs := actioncheck.Inputs(meta, boundActionFixture(exec), func(*actionmeta.Metadata) string { return "example/action@v1" })
+			errs := actioncheck.Inputs(actionmeta.NewDefinition(meta), boundActionFixture(exec), "example/action@v1")
 			if tc.want == "" && len(errs) != 0 || tc.want != "" && (len(errs) != 1 || !strings.Contains(errs[0].Message, tc.want)) {
 				t.Fatalf("wanted %q, got %v", tc.want, errs)
 			}

@@ -59,8 +59,12 @@ func missingActionMetadata(step workflows.BoundStep, remote *remote.ResolvedActi
 	if availabilityFacts.State() == actions.MetadataInvalid {
 		reason = "invalid parse/schema metadata"
 	}
+	collector := reporting.Collector{Step: step}
 	help := ""
 	switch availabilityFacts.Reason() {
+	case availability.DockerfileOnlyReason:
+		collector.Error(action.Uses.Pos, "Dockerfile-only action "+spec+" has no YAML manifest (action.yml or action.yaml)")
+		return collector.Findings
 	case availability.UnsupportedHostReason:
 		help = "; the GitHub metadata provider only supports github.com"
 	case availability.UnsupportedObjectFormatReason:
@@ -72,7 +76,6 @@ func missingActionMetadata(step workflows.BoundStep, remote *remote.ResolvedActi
 		availability.UnsupportedReason, availability.ResolverNotConfiguredReason, availability.CacheMissReason,
 		availability.InaccessibleReason, availability.LimitReason:
 	}
-	collector := reporting.Collector{Step: step}
 	collector.Error(action.Uses.Pos, "could not inspect metadata for "+spec+" ("+reason+")"+help)
 	return collector.Findings
 }

@@ -11,6 +11,15 @@ type ResolvedWorkflows struct{ cache *MetadataCache }
 
 func (c *MetadataCache) Resolved() *ResolvedWorkflows { return &ResolvedWorkflows{cache: c} }
 
+// RemoteRevision reports the acquired selection and whether parsing rejected its contract.
+func (r *ResolvedWorkflows) RemoteRevision(spec string) (revision RemoteRevision, rejected bool) {
+	if r == nil || r.cache == nil || r.cache.remote == nil {
+		return RemoteRevision{}, false
+	}
+	result, _ := r.cache.remote.store.Lookup(spec)
+	return result.revision, result.failure.failed()
+}
+
 // LookupForCall returns nil when no definition was acquired for this call.
 func (r *ResolvedWorkflows) LookupForCall(spec string) (*calls.Metadata, error) {
 	if r == nil || r.cache == nil {

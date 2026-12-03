@@ -50,7 +50,9 @@ func TestDockerExpressionInsertedReservedInputs(t *testing.T) {
 	t.Parallel()
 	for _, scope := range []string{"with", "insert", "nested"} {
 		for _, tc := range []struct{ name, object, entrypoint, args, want string }{
-			{"empty entrypoint", `{"entrypoint":""}`, "", "", "string should not be empty"},
+			{"empty entrypoint", `{"entrypoint":"","args":""}`, "", "", ""},
+			{"array args", `{"args":[]}`, "", "", "with.args must be string but found array<any>"},
+			{"object entrypoint", `{"entrypoint":{}}`, "", "", "with.entrypoint must be string but found {}"},
 			{"constant fields", `{"ENTRYPOINT":"bash","args":"hello"}`, "bash", "hello", ""},
 			{"empty args", `{"entrypoint":"bash","args":""}`, "bash", "", ""},
 			{"evaluated strings", `{"entrypoint":"${{ missing }}","args":"${{ missing }}"}`, "${{ missing }}", "${{ missing }}", ""},
@@ -128,7 +130,7 @@ func TestDockerConstantInputKeys(t *testing.T) {
 	t.Parallel()
 	for _, scope := range []string{"with", "insert", "nested"} {
 		for _, tc := range []struct{ name, mapping, entrypoint, args, want string }{
-			{"empty entrypoint", `{"${{ 'entrypoint' }}": ''}`, "", "", "string should not be empty"},
+			{"empty entrypoint", `{"${{ 'entrypoint' }}": '', args: ''}`, "", "", ""},
 			{"constant keys", `{"${{ 'ENTRYPOINT' }}": bash, "${{ 'args' }}": hello}`, "bash", "hello", ""},
 			{"unknown key", `{'${{ vars.KEY }}': ''}`, "", "", ""},
 			{"key expression checked", `{"${{ case(true, 'entrypoint', missing) }}": bash}`, "", "", `undefined variable "missing"`},
@@ -152,7 +154,7 @@ func TestDockerConstantInputKeys(t *testing.T) {
 				}
 				workflow, _ := parser.ParseWorkflow([]byte(source))
 				action := workflow.Jobs["test"].Steps[0].Exec.(*definition.ExecAction)
-				if tc.entrypoint == "" {
+				if tc.name == "unknown key" {
 					if action.Entrypoint != nil || action.Args != nil {
 						t.Fatal("unknown input name was resolved as a reserved field")
 					}

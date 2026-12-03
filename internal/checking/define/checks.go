@@ -15,10 +15,11 @@ import (
 // and may run without any preceding or following callback. Findings may leave
 // Rule empty; the adapter attaches the rule's name.
 type Checks struct {
-	// WorkflowStepsOnly keeps step traversal in workflows even when a rule accepts action diagnostics.
+	// WorkflowStepsOnly restricts Step and ActionInvocation callbacks to workflow steps.
 	WorkflowStepsOnly bool
 	Workflow          func(workflows.BoundWorkflow) []reporting.StepFinding
 	Job               func(workflows.BoundJob) []reporting.StepFinding
+	ActionInvocation  func(workflowvisit.ActionInvocation) []reporting.StepFinding
 	Step              func(workflows.BoundStep) []reporting.StepFinding
 }
 
@@ -31,7 +32,8 @@ type checksVisitor struct {
 
 type invocationChecksVisitor struct {
 	*checksVisitor
-	contexts []invocation.Context
+	visitsCompositeSteps bool
+	contexts             []invocation.Context
 }
 
 func (r *invocationChecksVisitor) EnterInvocation(scope workflowvisit.Invocation) error {
@@ -51,20 +53,29 @@ func (r *invocationChecksVisitor) LeaveInvocation(scope invocation.Context) erro
 }
 
 func (r *invocationChecksVisitor) VisitInvocationStep(step workflows.BoundStep) error {
-	return r.VisitStep(step)
-}
-
-func (r *invocationChecksVisitor) VisitOpaqueAction(step workflows.BoundStep) error {
-	if len(r.contexts) == 0 {
+	if !r.visitsCompositeSteps {
 		return nil
 	}
 	return r.VisitStep(step)
 }
 
-// NewChecksVisitor invokes only the workflow, job and step checks supplied by
+func (r *invocationChecksVisitor) VisitActionInvocation(call workflowvisit.ActionInvocation) error {
+	if len(r.contexts) > 0 && !r.visitsCompositeSteps {
+		return nil
+	}
+	if r.checks.ActionInvocation != nil {
+		r.collect(r.checks.ActionInvocation(call), call.Step.DeclaringJob())
+	}
+	if call.Expanded || len(r.contexts) == 0 {
+		return nil
+	}
+	return r.VisitStep(call.Step)
+}
+
+// NewChecksVisitor invokes the declaration and action invocation checks supplied by
 // the named rule. The rule must be known to rules.
 func NewChecksVisitor(rules configuration.RuleSet, name string, checks Checks) workflowvisit.Rule {
-	if checks.Workflow == nil && checks.Job == nil && checks.Step == nil {
+	if checks.Workflow == nil && checks.Job == nil && checks.Step == nil && checks.ActionInvocation == nil {
 		panic("rule " + name + " supplies no declaration check")
 	}
 	metadata, found := rules.FindRule(name)
@@ -72,8 +83,9 @@ func NewChecksVisitor(rules configuration.RuleSet, name string, checks Checks) w
 		panic("unregistered rule: " + name)
 	}
 	adapter := &checksVisitor{Base: workflowvisit.NewBase(metadata.Name, metadata.Description), name: metadata.Name, rules: rules, checks: checks}
-	if metadata.SupportsActions && !checks.WorkflowStepsOnly {
-		return &invocationChecksVisitor{checksVisitor: adapter}
+	visitsCompositeSteps := metadata.SupportsActions && !checks.WorkflowStepsOnly
+	if visitsCompositeSteps || checks.ActionInvocation != nil {
+		return &invocationChecksVisitor{checksVisitor: adapter, visitsCompositeSteps: visitsCompositeSteps}
 	}
 	return adapter
 }

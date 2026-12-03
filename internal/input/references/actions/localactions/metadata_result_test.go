@@ -14,8 +14,10 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/base/capture"
 	"actionlint.kjanat.dev/v2/internal/base/files"
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
+	"actionlint.kjanat.dev/v2/internal/model/parsing"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/execution"
 )
 
@@ -426,5 +428,56 @@ func TestMetadataDiagnosticClaimIsConcurrentAndSeparateFromLookup(t *testing.T) 
 	cached, _ := cache.LookupMetadata("./broken")
 	if !errors.Is(cached.Err(), result.Err()) {
 		t.Fatal("reporting changed cached acquisition cause")
+	}
+}
+
+func TestRepositoryMetadataLookupRecordsOnlyCapturedManifests(t *testing.T) {
+	t.Parallel()
+	cache := newCapturedActionCache(t, t.TempDir(), nil)
+	resolver := NewResolver(cache, nil)
+	const address = "https://github.com/example/action/blob/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/nested/action.yml"
+	captured, err := cache.captures.CaptureRemote(t.Context(), address, []byte("name: &name invalid\nruns: {using: composite, steps: [{shell: bash, run: echo invalid}]}\n"), sourcetext.YAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed := parsing.Action(address, captured.Bytes())
+	registry, err := parsing.NewSourceSnapshots(cache.captures)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := registry.Admit(captured, parsed.Parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := map[string]MetadataResult{
+		"./docker": DockerfileOnlyMetadata(),
+		"./nested": CapturedRepositoryManifest(snapshot, parsed, actionmeta.Definition{}),
+	}
+	resolver.SetRepositorySource(func(spec string) MetadataResult { return repository[spec] })
+
+	docker, _ := resolver.LookupMetadata("$/docker")
+	if docker.Status() != MetadataDockerfileOnly {
+		t.Fatalf("Dockerfile-only lookup returned %v", docker.Status())
+	}
+	if _, found := resolver.SourceDocument(docker); found || len(resolver.SourceDocuments()) != 0 {
+		t.Fatal("Dockerfile-only lookup supplied a manifest source")
+	}
+
+	invalid, _ := resolver.LookupMetadata("$/nested")
+	if invalid.Status() != MetadataParseFailed || invalid.RepositorySnapshot() != snapshot {
+		t.Fatalf("invalid manifest lookup returned %v", invalid.Status())
+	}
+	document, found := resolver.SourceDocument(invalid)
+	consulted := resolver.SourceDocuments()
+	if !found || len(consulted) != 1 {
+		t.Fatalf("manifest source found=%t, consulted %d sources", found, len(consulted))
+	}
+	for _, source := range []SourceDocument{document, consulted[address]} {
+		if source.Address() != address || source.Capture().Revision() != captured.Revision() {
+			t.Fatalf("manifest source address=%q revision=%v, want %q at %v", source.Address(), source.Capture().Revision(), address, captured.Revision())
+		}
+		if err := cache.captures.VerifyHandle(source.Capture()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

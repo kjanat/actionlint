@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -123,6 +124,53 @@ func TestCacheWarmThenOfflineNamedAction(t *testing.T) {
 	}
 	if status != 1 || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Commit != sha || !strings.Contains(out, "unknown") || before != len(requests) {
 		t.Fatalf("offline status=%d stdout=%s stderr=%s requests=%v", status, out, log, requests[before:])
+	}
+}
+
+func TestCacheWarmThenOfflineDockerfileOnlyAction(t *testing.T) {
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	commit, tree := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	var gitRequests []string
+	git := actionMetadataFixture(t, commit, "", &gitRequests)
+	offline := false
+	transport := actionMetadataTransport(func(r *http.Request) (*http.Response, error) {
+		if offline {
+			t.Fatalf("offline request to %s", r.URL)
+		}
+		code, body := 200, ""
+		switch r.URL.Host + r.URL.Path {
+		case "github.com/example/action.git/info/refs":
+			return git(r)
+		case "raw.githubusercontent.com/example/action/" + commit + "/action.yml", "raw.githubusercontent.com/example/action/" + commit + "/action.yaml":
+			code = 404
+		case "api.github.com/rate_limit":
+			body = "{}"
+		case "api.github.com/repos/example/action":
+			body = `{"id":42,"full_name":"example/action"}`
+		case "api.github.com/repos/example/action/git/commits/" + commit:
+			body = fmt.Sprintf(`{"sha":%q,"tree":{"sha":%q}}`, commit, tree)
+		case "api.github.com/repos/example/action/git/trees/" + tree:
+			body = fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, tree)
+		default:
+			t.Fatalf("unexpected request to %s", r.URL)
+		}
+		return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})
+	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: transport}}
+	const input = "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@v1}]}}\n"
+	status, out, log := runOfflineCommand(t, acquisition, input, "cache", "warm", "--no-tool=shellcheck", "--no-tool=ruff", "--no-config", "--json", "-")
+	if status != 0 {
+		t.Fatalf("warm status=%d stdout=%s stderr=%s", status, out, log)
+	}
+	offline = true
+	status, out, log = runOfflineCommand(t, acquisition, input, "check", "--offline", "--no-tool=shellcheck", "--no-tool=ruff", "--no-config", "--verbose", "--json", "--summary=false", "-")
+	var result report.CheckResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("offline status=%d stdout=%s stderr=%s: %v", status, out, log, err)
+	}
+	if status != 0 || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Commit != commit || result.ActionMetadata[0].Reason != "not-found" || !result.ActionMetadata[0].DockerfileOnly || !strings.Contains(log, "remote metadata: 0 available, 1 unavailable (dockerfile-only 1)") {
+		t.Fatalf("offline status=%d stdout=%s stderr=%s", status, out, log)
 	}
 }
 

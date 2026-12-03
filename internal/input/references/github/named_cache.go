@@ -17,6 +17,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
+// cachedRef stores only the selection. A reader without Dockerfile evidence
+// support follows the same selection and misses the absent YAML cache record.
 type cachedRef struct {
 	Name         string        `json:"name"`
 	Commit       string        `json:"commit"`

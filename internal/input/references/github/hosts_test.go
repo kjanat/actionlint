@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -131,4 +132,27 @@ func newListingClient(t *testing.T, options Options, resolver references.Resolve
 		t.Fatal(err)
 	}
 	return client
+}
+
+// matchesPinnedProbeRequests checks the ordered requests in each branch. The
+// listing can interleave with REST, and a winning tag can cancel the REST tail.
+func matchesPinnedProbeRequests(requests, before, rest, after []string, requireListing, mayCancelREST bool) bool {
+	const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
+	if len(requests) < len(before)+len(after) || !slices.Equal(requests[:len(before)], before) ||
+		!slices.Equal(requests[len(requests)-len(after):], after) {
+		return false
+	}
+	middle := requests[len(before) : len(requests)-len(after)]
+	restCalls, listingCalls := 0, 0
+	for _, request := range middle {
+		if request == git {
+			listingCalls++
+			continue
+		}
+		if restCalls >= len(rest) || request != rest[restCalls] {
+			return false
+		}
+		restCalls++
+	}
+	return listingCalls <= 1 && (!requireListing || listingCalls == 1) && (mayCancelREST || restCalls == len(rest))
 }

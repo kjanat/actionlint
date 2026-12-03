@@ -332,17 +332,11 @@ func TestDockerInsertedReservedInputs(t *testing.T) {
 				}
 				source := strings.Replace(insertionSectionWorkflow("with", "{'${{ insert }}': "+mapping+"}"), "example/action@v1", "docker://alpine:3", 1)
 				workflow, errs := parser.ParseWorkflow([]byte(source))
-				if entrypoint == "" {
-					if len(errs) != 1 || !strings.Contains(errs[0].Message, "empty") {
-						t.Fatalf("empty entrypoint accepted: %v", errs)
-					}
-					return
-				}
 				if len(errs) != 0 {
 					t.Fatal(errs)
 				}
 				action := workflow.Jobs["test"].Steps[0].Exec.(*definition.ExecAction)
-				if action.Entrypoint == nil || action.Entrypoint.Value != "bash" || action.Args == nil || action.Args.Value != "hello" {
+				if action.Entrypoint == nil || action.Entrypoint.Value != entrypoint || action.Args == nil || action.Args.Value != "hello" {
 					t.Fatalf("reserved inputs lost: %+v", action)
 				}
 			})

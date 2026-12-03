@@ -135,10 +135,11 @@ func TestCallVisitPreservesExistingScriptStop(t *testing.T) {
 				t.Fatalf("setup script %d: %v", i, err)
 			}
 		}
-		return c.visitActionScripts(steps[2], nil, func() error {
+		_, err := c.visitActionScripts(steps[2], nil, func() error {
 			t.Fatal("validated call after a script stop")
 			return nil
 		})
+		return err
 	})
 	if !errors.Is(err, invocation.ErrScriptBudget) || errors.Is(err, invocation.ErrCallBudget) {
 		t.Fatalf("call visit replaced stop cause: %v", err)

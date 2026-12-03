@@ -17,6 +17,7 @@ const (
 	UnsupportedObjectFormatReason Reason = "unsupported-object-format"
 	InvalidResolverResultReason   Reason = "invalid-resolver-result"
 	CacheMissReason               Reason = "cache-miss"
+	DockerfileOnlyReason          Reason = "dockerfile-only"
 	InaccessibleReason            Reason = "not-found-or-inaccessible"
 	LimitReason                   Reason = "limit-exceeded"
 )
@@ -43,9 +44,10 @@ func UnsupportedObjectFormat() Unavailability {
 func InvalidResolverResult() Unavailability {
 	return Unavailability{cause: InvalidResolverResultReason}
 }
-func CacheMiss() Unavailability    { return Unavailability{cause: CacheMissReason} }
-func Inaccessible() Unavailability { return Unavailability{cause: InaccessibleReason} }
-func Limit() Unavailability        { return Unavailability{cause: LimitReason} }
+func CacheMiss() Unavailability      { return Unavailability{cause: CacheMissReason} }
+func DockerfileOnly() Unavailability { return Unavailability{cause: DockerfileOnlyReason} }
+func Inaccessible() Unavailability   { return Unavailability{cause: InaccessibleReason} }
+func Limit() Unavailability          { return Unavailability{cause: LimitReason} }
 func (u Unavailability) Reason() Reason {
 	if u.cause == "" {
 		return NotFetchedReason

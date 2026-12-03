@@ -146,11 +146,15 @@ func Check(ctx context.Context, options Options, input checkrequest.Request) (re
 		}
 	}
 	if options.Resolver != nil && options.SuggestCommitPins {
-		resolutions := references.NewResolutionSession(options.Resolver)
+		resolver := options.Resolver
+		if access, ok := options.RemoteActions.(references.RepositoryAccess); ok {
+			resolver = references.BindRepositoryAccess(resolver, access)
+		}
+		resolutions := references.NewResolutionSession(resolver)
 		options.Analyzers = append(slices.Clone(options.Analyzers), results.AnalyzerRegistration{
 			Analyzer: security.NewResolvedReferenceCheck(),
 			Prepare: func(ctx context.Context, input checkinputs.AnalyzerInput) (checkinputs.AnalyzerInput, error) {
-				resolved, err := resolutions.ResolveDependencies(ctx, input.Dependencies)
+				resolved, err := resolutions.ResolveDependencies(ctx, input.Dependencies, input.ResolvedDependencies...)
 				input.ResolvedDependencies = resolved
 				return input, err
 			},

@@ -210,7 +210,7 @@ function actionMetadataProblem(value: unknown): value is ActionMetadataProblem {
 
 function actionMetadata(value: unknown): value is ActionMetadata {
 	if (!object(value) || typeof value.reference !== 'string') return false;
-	if (value.state === 'unavailable') {
+	if (value.state === 'unavailable' && value.dockerfile_only === undefined) {
 		return typeof value.reason === 'string' && [
 			'not-fetched',
 			'offline',
@@ -227,10 +227,17 @@ function actionMetadata(value: unknown): value is ActionMetadata {
 	if (
 		typeof value.host !== 'string' || typeof value.repository !== 'string'
 		|| (value.repository_id !== undefined && !integer(value.repository_id, 1))
-		|| typeof value.commit !== 'string' || typeof value.manifest !== 'string'
-		|| typeof value.selected_object !== 'string' || value.reason !== undefined
+		|| typeof value.commit !== 'string'
+		|| typeof value.selected_object !== 'string'
 		|| !optionalStrings(value, ['directory', 'observed_at', 'selected_ref'])
 	) return false;
+	if (value.state === 'unavailable') {
+		return value.reason === 'not-found' && value.dockerfile_only === true
+			&& value.manifest === undefined && value.problems === undefined;
+	}
+	if (typeof value.manifest !== 'string' || value.reason !== undefined || value.dockerfile_only !== undefined) {
+		return false;
+	}
 	if (value.state === 'available') return value.problems === undefined;
 	return value.state === 'invalid' && Array.isArray(value.problems) && value.problems.length > 0
 		&& value.problems.every(actionMetadataProblem);

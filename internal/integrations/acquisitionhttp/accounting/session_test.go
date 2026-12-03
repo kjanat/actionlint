@@ -126,6 +126,60 @@ func TestReservationsProtectDependenciesAtomically(t *testing.T) {
 	}
 }
 
+func TestQuotaHeadroomProtectsPrimaryWorkAlongsideReservations(t *testing.T) {
+	t.Parallel()
+	ctx, tracker := TrackRequests(t.Context())
+	requests := 0
+	transport := TrackHTTPRequests(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		requests++
+		if requests == 1 {
+			return response(http.StatusOK, quota(5, time.Now().Add(time.Hour), "core"), ""), nil
+		}
+		return response(http.StatusOK, http.Header{}, ""), nil
+	}))
+	send := func(r *http.Request) error {
+		got, err := transport.RoundTrip(r)
+		if got != nil {
+			got.Body.Close()
+		}
+		return err
+	}
+	primary := request(t, ctx, "/repos/example/action", "token")
+	optional := request(t, WithQuotaHeadroom(ctx, 2), "/repos/example/action/git/commits/optional", "token")
+	if err := send(optional); !errors.Is(err, ErrQuotaHeadroom) || requests != 0 {
+		t.Fatalf("optional request with unknown quota: requests=%d error=%v", requests, err)
+	}
+	if err := send(primary); err != nil {
+		t.Fatal(err)
+	}
+	reservation, err := tracker.ReserveQuota(primary, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reservation.Close()
+	if err := tracker.CheckBatchQuota(optional, 2); !errors.Is(err, ErrQuotaHeadroom) {
+		t.Fatalf("optional batch with reserved quota: %v", err)
+	}
+	if err := tracker.CheckBatchQuota(optional, 1); err != nil {
+		t.Fatalf("single optional request should fit: %v", err)
+	}
+	if err := send(optional); err != nil {
+		t.Fatal(err)
+	}
+	if err := send(optional); !errors.Is(err, ErrQuotaHeadroom) {
+		t.Fatalf("second optional request spent protected quota: %v", err)
+	}
+	for range 2 {
+		if err := send(primary); err != nil {
+			t.Fatalf("primary request lost quota: %v", err)
+		}
+	}
+	snapshot := tracker.Statistics().Quotas
+	if requests != 4 || len(snapshot) != 1 || snapshot[0].Remaining == nil || *snapshot[0].Remaining != 2 || snapshot[0].Reserved != 2 {
+		t.Fatalf("requests=%d quota=%+v", requests, snapshot)
+	}
+}
+
 func TestQuotaPoolsAndSecondaryBackoff(t *testing.T) {
 	t.Parallel()
 	ctx, _ := TrackRequests(t.Context())
@@ -392,4 +446,96 @@ func TestRequestKeysUseCanonicalAuthority(t *testing.T) {
 	if len(hosts) != 2 || hosts["example.test"] != 4 || hosts["under_score.example"] != 1 {
 		t.Fatalf("request hosts = %v, want 4 attempts for example.test and 1 for under_score.example", hosts)
 	}
+}
+
+func TestPreflightRetriesAfterCanceledInitiator(t *testing.T) {
+	t.Parallel()
+	for _, waiting := range []bool{false, true} {
+		t.Run(fmt.Sprintf("waiting=%t", waiting), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, tracker := TrackRequests(t.Context())
+				first, cancel := context.WithCancel(ctx)
+				defer cancel()
+				firstStarted := make(chan struct{})
+				var calls atomic.Int32
+				client := &http.Client{Transport: TrackHTTPRequests(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if calls.Add(1) == 1 {
+						close(firstStarted)
+						<-r.Context().Done()
+						return nil, r.Context().Err()
+					}
+					return response(http.StatusOK, quota(20, time.Now().Add(time.Hour), "core"), "{}"), nil
+				}))}
+				firstDone := make(chan error, 1)
+				go func() {
+					firstDone <- tracker.LoadGitHubRateLimits(first, client, request(t, first, "/repos/example/action", "token"))
+				}()
+				<-firstStarted
+
+				budgeted, stop := network.StartLookupBudget(ctx, time.Second)
+				defer stop()
+				secondRequest := request(t, budgeted, "/repos/example/other", "token")
+				secondDone := make(chan error, 1)
+				runSecond := func() { secondDone <- tracker.LoadGitHubRateLimits(budgeted, client, secondRequest) }
+				if waiting {
+					go runSecond()
+					synctest.Wait()
+					time.Sleep(10 * time.Second)
+					if calls.Load() != 1 || budgeted.Err() != nil {
+						t.Fatalf("waiting lookup started a duplicate probe or spent its budget: calls=%d err=%v", calls.Load(), budgeted.Err())
+					}
+				}
+
+				cancel()
+				if err := <-firstDone; !errors.Is(err, context.Canceled) {
+					t.Fatalf("first preflight returned %v", err)
+				}
+				if !waiting {
+					runSecond()
+				}
+				if err := <-secondDone; err != nil || calls.Load() != 2 {
+					t.Fatalf("second preflight returned %v with %d calls", err, calls.Load())
+				}
+				if err := tracker.CheckBatchQuota(secondRequest, 21); !errors.Is(err, ErrBudget) {
+					t.Fatalf("second preflight failed to establish quota: %v", err)
+				}
+			})
+		})
+	}
+}
+
+func TestPreflightSharesHTTPTimeoutWithLiveWaiters(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, tracker := TrackRequests(t.Context())
+		started := make(chan struct{})
+		var calls atomic.Int32
+		client := &http.Client{Timeout: time.Second, Transport: TrackHTTPRequests(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if calls.Add(1) == 1 {
+				close(started)
+			}
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}))}
+		req := request(t, ctx, "/repos/example/action", "token")
+		var users sync.WaitGroup
+		acquire := func() {
+			if err := tracker.LoadGitHubRateLimits(ctx, client, req); err != nil {
+				t.Errorf("live lookup got preflight error %v", err)
+			}
+		}
+		users.Go(acquire)
+		<-started
+		for range 8 {
+			users.Go(acquire)
+		}
+		synctest.Wait()
+		time.Sleep(2 * time.Second)
+		users.Wait()
+		acquire()
+		if ctx.Err() != nil || calls.Load() != 1 || len(tracker.Statistics().Quotas) != 0 {
+			t.Fatalf("shared timeout = %d requests, caller error=%v, quotas=%v", calls.Load(), ctx.Err(), tracker.Statistics().Quotas)
+		}
+	})
 }

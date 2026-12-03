@@ -126,7 +126,7 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		if c.Offline && (reason == availability.OfflineReason || reason == availability.CacheMissReason) {
 			network.Warn(ctx, "Skipping unavailable metadata for "+item.Reference+" because it is not cached. Run actionlint cache warm while online.")
 		}
-		if c.WarmCache && item.Availability.State() != "available" {
+		if c.WarmCache && item.Availability.State() != "available" && reason != availability.DockerfileOnlyReason {
 			return 0, &checkAnalysisError{result: result, err: fmt.Errorf("could not load metadata for %s: %s", item.Reference, reason)}
 		}
 	}

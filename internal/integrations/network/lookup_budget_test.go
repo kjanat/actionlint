@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -260,4 +261,51 @@ func TestLookupBudgetOverlappingWaits(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestForkedLookupBudgetChargesOnlyWhileABranchIsActive(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := StartLookupBudget(t.Context(), 5*time.Second)
+		defer stop()
+		first, finishFirst := ForkLookupBudget(ctx)
+		second, finishSecond := ForkLookupBudget(ctx)
+		resume := make(chan struct{})
+		var workers sync.WaitGroup
+		workers.Go(func() {
+			defer finishFirst()
+			_ = WaitOutsideLookupBudget(first, func() error {
+				<-resume
+				return nil
+			})
+			<-first.Done()
+		})
+		workers.Go(func() {
+			defer finishSecond()
+			_ = WaitOutsideLookupBudget(second, func() error {
+				<-second.Done()
+				return second.Err()
+			})
+		})
+		_ = WaitOutsideLookupBudget(ctx, func() error {
+			synctest.Wait()
+			time.Sleep(time.Minute)
+			if ctx.Err() != nil {
+				t.Error("both waiting forks spent the lookup budget")
+			}
+			close(resume)
+			synctest.Wait()
+			time.Sleep(4 * time.Second)
+			if ctx.Err() != nil {
+				t.Error("budget expired before five seconds of active work")
+			}
+			time.Sleep(2 * time.Second)
+			if !errors.Is(context.Cause(ctx), ErrLookupBudgetExhausted) {
+				t.Error("the active fork did not spend the lookup budget")
+				stop()
+			}
+			workers.Wait()
+			return nil
+		})
+	})
 }

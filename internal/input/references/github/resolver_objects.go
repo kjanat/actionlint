@@ -14,8 +14,9 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
-	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
+
+const resolverRepositoryRequestLimit = 64
 
 type resolverRepository struct {
 	g             *GitHub
@@ -39,12 +40,18 @@ type repositoryResponse struct {
 }
 
 func (g *GitHub) Open(ctx context.Context, request references.Request) (references.RepositorySession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if g.mode != Online {
 		return nil, errors.New("GitHub repository access is unavailable while network access is off or offline")
 	}
 	owner, name, valid := splitRepository(request.Repository)
 	if request.Version != 1 || !valid {
 		return nil, errors.New("invalid GitHub repository request")
+	}
+	if g.selections.repository(request.Repository).isReplaced() {
+		return nil, errors.New("GitHub repository identity or default branch is invalid")
 	}
 	if listing := refListingFromContext(ctx); listing != nil && strings.EqualFold(listing.repository, request.Repository) {
 		return newListingSession(g, listing, request), nil
@@ -54,8 +61,8 @@ func (g *GitHub) Open(ctx context.Context, request references.Request) (referenc
 	if err != nil {
 		return nil, err
 	}
-	id, err := repository.KnownID(repo.ID)
-	if err != nil || !strings.EqualFold(repo.Name, request.Repository) || id.Conflicts(request.ExpectedRepositoryID) || repo.DefaultBranch == "" {
+	id, observed := g.observeRepository(request.Repository, repo)
+	if !observed || id.Conflicts(request.ExpectedRepositoryID) || repo.DefaultBranch == "" {
 		return nil, errors.New("GitHub repository identity or default branch is invalid")
 	}
 	s.identity = references.RepositoryIdentity{Host: "github.com", ID: id, Name: repo.Name, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
@@ -69,7 +76,7 @@ func (g *GitHub) Open(ctx context.Context, request references.Request) (referenc
 }
 func (s *resolverRepository) Repository() references.RepositoryIdentity { return s.identity }
 func (s *resolverRepository) get(ctx context.Context, suffix string) ([]byte, bool, error) {
-	if s.requests >= 64 {
+	if s.requests >= resolverRepositoryRequestLimit {
 		return nil, false, errors.New("GitHub repository request limit exceeded")
 	}
 	s.requests++
@@ -312,7 +319,8 @@ func (s *resolverRepository) Finish(ctx context.Context) (json.RawMessage, error
 	if err != nil {
 		return nil, err
 	}
-	if id, _ := s.identity.ID.Value(); repo.ID != id || !strings.EqualFold(repo.Name, s.identity.Name) || repo.DefaultBranch != s.defaultBranch {
+	id, observed := s.g.observeRepository(s.identity.Name, repo)
+	if !observed || id != s.identity.ID || repo.DefaultBranch != s.defaultBranch {
 		return nil, errors.New("GitHub repository identity or default branch changed during resolution")
 	}
 	s.g.listings.observeVisibility(repo.Name, repo.Private)

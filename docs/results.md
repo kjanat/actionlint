@@ -22,7 +22,7 @@ CLI `check --json`, Action `format: json` and the Action `result-file` use the s
 | `invalid-options` | `false`   | 2         | Rejected arguments or inputs |
 | `failure`         | `false`   | 3         | Could not complete the check |
 
-An empty `diagnostics` list on a failed run says nothing about the inputs. `error` explains the failure. `file_count` is `null` when the count is unknown. The Action includes a `sarif` report only when `format: sarif` or `sarif: true` requests it. `action_metadata` records [remote action metadata](remote-actions.md#coverage-and-enforcement) coverage.
+An empty `diagnostics` list on a failed run says nothing about the inputs. `error` explains the failure. `file_count` is `null` when the count is unknown. The Action includes a `sarif` report only when `format: sarif` or `sarif: true` requests it. `action_metadata` records [remote action metadata](remote-actions.md#coverage-and-enforcement) coverage. A confirmed Dockerfile-only action has `state: "unavailable"`, `reason: "not-found"`, and the optional `dockerfile_only: true` field. The pinned selection identifies the directory that lacks a YAML manifest.
 
 Diagnostics contain `rule`, `message`, `path`, `start` and `end`. Each entry in `fixes` is an alternative whose edits apply together. The CLI skips fixes that edit remote files. Findings with `non_blocking: true` leave the exit code unchanged. Positions count Unicode code points from one, and ends are exclusive.
 

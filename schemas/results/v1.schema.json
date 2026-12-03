@@ -89,6 +89,10 @@
         "directory": {
           "type": "string"
         },
+        "dockerfile_only": {
+          "description": "A verified Dockerfile exists and the pinned directory contains neither YAML manifest filename.",
+          "const": true
+        },
         "host": {
           "type": "string"
         },
@@ -156,6 +160,26 @@
             "state": {
               "const": "unavailable"
             }
+          },
+          "if": {
+            "required": [
+              "dockerfile_only"
+            ]
+          },
+          "then": {
+            "required": [
+              "commit",
+              "host",
+              "repository",
+              "selected_object"
+            ],
+            "properties": {
+              "manifest": false,
+              "problems": false,
+              "reason": {
+                "const": "not-found"
+              }
+            }
           }
         },
         {
@@ -167,6 +191,7 @@
             "selected_object"
           ],
           "properties": {
+            "dockerfile_only": false,
             "problems": false,
             "reason": false,
             "state": {
@@ -184,6 +209,7 @@
             "selected_object"
           ],
           "properties": {
+            "dockerfile_only": false,
             "reason": false,
             "state": {
               "const": "invalid"

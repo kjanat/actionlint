@@ -100,12 +100,12 @@ func (r *ruleExpression) VisitExpandedAction(step workflows.BoundStep) error {
 	return r.VisitInvocationStep(step)
 }
 
-func (r *ruleExpression) VisitOpaqueAction(step workflows.BoundStep) error {
-	if len(r.frames) == 0 {
+func (r *ruleExpression) VisitActionInvocation(call workflowvisit.ActionInvocation) error {
+	if call.Expanded || len(r.frames) == 0 {
 		// Workflow steps already receive the full expression pass before resolution.
 		return nil
 	}
-	return r.VisitInvocationStep(step)
+	return r.VisitInvocationStep(call.Step)
 }
 
 func (r *ruleExpression) VisitWorkflowPre(view workflows.BoundWorkflow) error {
@@ -128,7 +128,7 @@ func (r *ruleExpression) VisitJobPost(view workflows.BoundJob) error {
 	return r.collect(mark, r.Visitor.VisitJobPost(view))
 }
 
-func NewExpressionRule(ctx context.Context, base workflowvisit.Base, actionsCache localactions.ActionMetadataLookup, workflowCache *reusableworkflows.ResolvedWorkflows, runners *runners.Knowledge, remote *remote.ResolvedActions) *ruleExpression {
+func NewExpressionRule(ctx context.Context, base workflowvisit.Base, actionsCache localactions.ActionDefinitionLookup, workflowCache *reusableworkflows.ResolvedWorkflows, runners *runners.Knowledge, remote *remote.ResolvedActions) *ruleExpression {
 	r := &ruleExpression{Tag: base.Name(), name: base.Name(), description: base.Description(), ctx: ctx, remote: remote}
 	r.Visitor = NewVisitor(Dependencies{
 		Runners:  runners,

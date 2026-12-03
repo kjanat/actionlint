@@ -15,7 +15,7 @@ Each workflow or action allows 10 nested calls and 10,000 call occurrences. Acqu
 
 Online mode sends `GH_TOKEN`, or `GITHUB_TOKEN` when `GH_TOKEN` is unset. Without either it makes unauthenticated requests.
 
-Online mode reads each repository's Git reference list once per analysis from `github.com`. It then fetches `action.yml`, or `action.yaml` after a `404`, from `raw.githubusercontent.com` at the selected commit. A cached full SHA-1 reference makes no request. If the raw host fails, actionlint tries jsDelivr for public repositories and then the GitHub REST API. `--network-stats` lists the requests by host and kind.
+Online mode pins each named ref to one selected revision per repository and resolver request kind for the analysis. It can reload a repository's Git reference list from `github.com` after eviction to resolve other refs. It fetches `action.yml`, or `action.yaml` after a `404`, from `raw.githubusercontent.com` at the selected commit. A cached full SHA-1 reference makes no request. If both raw filenames return 404 for a full SHA-1, actionlint checks the exact commit. With a resolver configured, it also looks for an annotated tag in parallel. If the raw host fails, actionlint tries jsDelivr for public repositories and then the GitHub REST API. `--network-stats` lists the requests by host and kind.
 
 actionlint refuses redirects. It limits each manifest to 1 MiB, each reference list to 16 MiB, each HTTP request to 15 seconds and each lookup to 30 seconds.
 
@@ -33,7 +33,11 @@ allow-unknown-repositories = false
 
 ## Cache and offline checks
 
-The cache lives in `actionlint/action-metadata/v2` under the user cache directory. Run `actionlint cache warm .github/workflows` before you disconnect. The command also caches remote configuration and plugins for those workflows.
+The cache lives in `actionlint/action-metadata/v2` under the user cache directory. Run `actionlint cache warm .github/workflows` before you disconnect. The command also caches remote configuration and plugins for those workflows. Verified Dockerfile-only directories use a separate evidence record. Older binaries see a YAML cache miss for those directories in a fresh cache.
+
+Preview builds of this change stored Dockerfile evidence in the shared YAML cache slot. A current `cache warm` publishes separate evidence and leaves the shared slot alone so a concurrent writer can publish YAML safely.
+
+Before rolling back to a binary that predates Dockerfile-only evidence, stop every actionlint process or CI job that uses the cache. Use `actionlint cache dir` to locate the active cache directory. Move its `action-metadata/v2` directory to an unused sibling name such as `v2-preview-backup` and keep it for recovery. Start the older binary with a fresh `v2` directory and warm the cache online if you need offline access. Restore the backup only with a compatible binary and while all writers are stopped.
 
 ## Reference resolution
 
@@ -50,12 +54,12 @@ To replace the bundled resolver, load a component that implements `kjanat:action
 Version-1 JSON results list each distinct static remote reference that an active check requested in `action_metadata`:
 
 - `available` means actionlint parsed the manifest and its structural checks passed.
-- `unavailable` gives a reason and supplies no metadata.
+- `unavailable` gives a reason and supplies no YAML metadata. When actionlint verifies a Dockerfile and the absence of both manifest filenames, it reports `reason: "not-found"`, `dockerfile_only: true`, and the pinned repository selection.
 - `invalid` includes the manifest's parse or schema diagnostics. actionlint also reports them at the calling `uses`.
 
 The list excludes local actions, Docker references, dynamic references, reusable workflows and transitive dependencies. An omitted `outputs` declaration leaves output names unknown.
 
-Enable `missing-action-metadata` to turn lookup failures into findings. The recommended preset leaves it off. Offline cache misses and disabled lookups never produce findings.
+Enable `missing-action-metadata` to report lookup failures and confirmed Dockerfile-only actions that lack a YAML manifest. The recommended preset leaves it off. Offline cache misses and disabled lookups never produce findings.
 
 ```yaml
 lint:

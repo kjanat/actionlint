@@ -27,6 +27,14 @@ func (f repositoryFile) Identity() actions.Identity { return f.identity }
 func (f repositoryFile) Content() string            { return f.content }
 func (f repositoryFile) Filename() string           { return f.filename }
 
+func (f repositoryFile) dockerfileOnly() bool {
+	return isDockerfileName(f.filename)
+}
+
+func isDockerfileName(filename string) bool {
+	return filename == "Dockerfile" || filename == "dockerfile"
+}
+
 func (g *GitHub) LookupWorkflow(ctx context.Context, spec string) (reusableworkflows.RemoteFile, error) {
 	if !reusableworkflows.IsRemoteReference(spec) {
 		return reusableworkflows.RemoteFile{}, nil
@@ -52,5 +60,7 @@ func (g *GitHub) LookupWorkflow(ctx context.Context, spec string) (reusableworkf
 		}
 		return reusableworkflows.UnavailableRemoteFile(file.missing), nil
 	}
-	return reusableworkflows.NewRemoteFile(spec, file.Identity().Commit(), []byte(file.Content()))
+	return reusableworkflows.NewObservedRemoteFile(spec, reusableworkflows.RemoteRevision{
+		Commit: file.Identity().Commit(), RepositoryID: file.Identity().RepositoryID(), ObservedAt: file.observedAt,
+	}, []byte(file.Content()))
 }

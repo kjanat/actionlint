@@ -13,8 +13,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/files"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/capturefixture/actions"
 
-	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
-
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/localactions"
 
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
@@ -61,8 +59,8 @@ func TestMetadataParseFindingCarriesItsLookupRevision(t *testing.T) {
 
 type metadataParseFailureLookup struct{ cause error }
 
-func (lookup metadataParseFailureLookup) FindMetadataDocument(string) (*actionmeta.Metadata, bool, localactions.SourceDocument, error) {
-	return nil, false, localactions.SourceDocument{}, localactions.NewParseError("broken/action.yml", lookup.cause)
+func (lookup metadataParseFailureLookup) FindMetadataDocument(string) (localactions.MetadataResult, bool, localactions.SourceDocument, error) {
+	return localactions.MetadataResult{}, false, localactions.SourceDocument{}, localactions.NewParseError("broken/action.yml", lookup.cause)
 }
 
 func TestMetadataParseFindingRejectsMissingCaptureAndInterruption(t *testing.T) {
