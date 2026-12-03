@@ -3,6 +3,7 @@ package actions_test
 import (
 	"fmt"
 	"maps"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -105,7 +106,7 @@ func TestLocalActionPreHookInvocation(t *testing.T) {
 				t.Errorf("severity %s", d.Severity)
 			}
 			file := "workflow"
-			if strings.HasSuffix(d.Path, "workspace-child/action.yml") {
+			if strings.HasSuffix(filepath.ToSlash(d.Path), "workspace-child/action.yml") {
 				file = "workspace-child"
 			}
 			got[file+" "+d.Message]++
@@ -145,10 +146,11 @@ func TestLocalActionPreHookSourceAndSuppressions(t *testing.T) {
 				if d.Rule != "local-action-pre-hook" {
 					continue
 				}
+				path := filepath.ToSlash(d.Path)
 				switch {
-				case strings.HasSuffix(d.Path, ".github/workflows/composite.yml") && d.Start.Line == 10 && d.Start.Column == 15:
+				case strings.HasSuffix(path, ".github/workflows/composite.yml") && d.Start.Line == 10 && d.Start.Column == 15:
 					workflow++
-				case strings.HasSuffix(d.Path, "wrapper/action.yml") && d.Start.Line == 6 && d.Start.Column == 13:
+				case strings.HasSuffix(path, "wrapper/action.yml") && d.Start.Line == 6 && d.Start.Column == 13:
 					composite++
 				default:
 					t.Errorf("unexpected call site %s:%d:%d", d.Path, d.Start.Line, d.Start.Column)
