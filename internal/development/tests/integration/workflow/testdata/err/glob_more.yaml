@@ -24,8 +24,15 @@ on:
       - '/foo/**'
       - '!/foo/**/*test.go'
   pull_request:
+    branches:
+      - '!/release'
+      - 'feature..x'
     paths-ignore:
       - /foo/**
+      - 'docs/'
+      - 'src/../lib/**'
+      - 'src//lib'
+      - 'a[_.]b'
   image_version:
     versions:
       - '!'
