@@ -405,9 +405,8 @@ func (e *refListingEntry) decodedSize() int {
 		return 0
 	}
 	listing := e.listing
-	// Packet bytes cover retained strings. Allow separately for the maps,
-	// allocator overhead and boxed objects. The object map is allocated with
-	// room for every ref and peeled tag, even when some have no known type.
+	// Packet bytes cover retained strings. The object map reserves room for
+	// every ref and peeled tag.
 	const listingOverhead, mapEntryOverhead = 512, 128
 	mapCapacity := 2 * (len(listing.refs) + len(listing.peeled))
 	return listing.advertisementBytes + listingOverhead + mapEntryOverhead*mapCapacity

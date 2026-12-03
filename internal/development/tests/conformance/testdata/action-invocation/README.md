@@ -1,6 +1,6 @@
 # Action invocation capture
 
-`reference.json` contains the driver’s stdout for six action manifests. The driver loads the shipped assemblies from the official Linux x64 package built at [actions/runner commit a5af204a857807848fd3e6c2a52da83ede3095d9](https://github.com/actions/runner/commit/a5af204a857807848fd3e6c2a52da83ede3095d9). The package comes from [CI run 46630374064, artifact 15479062396](https://github.com/actions/runner/actions/runs/46630374064/artifacts/15479062396).
+`reference.json` contains the driver's stdout for six action manifests. The driver loads the shipped assemblies from the official Linux x64 package built at [actions/runner commit a5af204a857807848fd3e6c2a52da83ede3095d9](https://github.com/actions/runner/commit/a5af204a857807848fd3e6c2a52da83ede3095d9). The package comes from [CI run 46630374064, artifact 15479062396](https://github.com/actions/runner/actions/runs/46630374064/artifacts/15479062396).
 
 On Linux with the .NET 10 SDK, run these commands from the repository root to download the runner package, extract it, and regenerate `reference.json`.
 
