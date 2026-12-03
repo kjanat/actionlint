@@ -18,7 +18,7 @@ func evaluateFromJSON(context EvaluationContext) exprvalues.EvaluationResult {
 	if !known {
 		return unknownValue()
 	}
-	switch read := readFunctionJSON(text).(type) {
+	switch read := classifyFunctionJSON(runnerjson.ParseJSONWithOrder(text, context.ObjectOrder())).(type) {
 	case InvalidJSON:
 		return invalidValue()
 	case unsupportedFunctionJSON:
@@ -48,7 +48,10 @@ func (unsupportedFunctionJSON) functionJSONRead() {}
 func (InvalidJSON) functionJSONRead() {}
 
 func readFunctionJSON(text string) functionJSONRead {
-	parsed, err := runnerjson.ParseJSON(text)
+	return classifyFunctionJSON(runnerjson.ParseJSON(text))
+}
+
+func classifyFunctionJSON(parsed runnerjson.ReadResult, err error) functionJSONRead {
 	if errors.Is(err, runnerjson.ErrUnsupportedValue) {
 		return unsupportedFunctionJSON{parsed: parsed}
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	"reflect"
 	"strconv"
 	"strings"
 	"unicode"
@@ -26,7 +27,15 @@ type ReadError struct {
 
 func (e *ReadError) Error() string { return e.Reason }
 
+// ObjectOrder tracks JSON member order during one expression evaluation. Map
+// identity lets a property or index expression select a nested object without
+// changing the map values consumed by the expression builtins.
+type ObjectOrder map[reflect.Value][]string
+
+func (order ObjectOrder) Keys(object map[string]any) []string { return order[reflect.ValueOf(object)] }
+
 type fromJSONReader struct {
+	order               ObjectOrder
 	source              string
 	pos                 int
 	Collisions          []MemberCollision
@@ -49,7 +58,11 @@ func Read(source string) (any, []MemberCollision, error) {
 }
 
 func ParseJSON(source string) (ReadResult, error) {
-	r := fromJSONReader{source: source}
+	return ParseJSONWithOrder(source, nil)
+}
+
+func ParseJSONWithOrder(source string, order ObjectOrder) (ReadResult, error) {
+	r := fromJSONReader{source: source, order: order}
 	value, err := r.value(0, true)
 	if err == nil && r.unsupported {
 		err = ErrUnsupportedValue
@@ -334,6 +347,10 @@ func (r *fromJSONReader) member() (string, error) {
 func (r *fromJSONReader) object(depth int) (any, error) {
 	r.pos++
 	object := map[string]any{}
+	var keys []string
+	if r.order != nil {
+		defer func() { r.order[reflect.ValueOf(object)] = keys }()
+	}
 	seen := map[string]string{}
 	for {
 		if err := r.trivia(); err != nil {
@@ -352,6 +369,9 @@ func (r *fromJSONReader) object(depth int) (any, error) {
 			r.Collisions = append(r.Collisions, MemberCollision{first, key, int64(r.pos)})
 		} else {
 			seen[folded] = key
+			if r.order != nil {
+				keys = append(keys, key)
+			}
 		}
 		r.whitespace()
 		if r.char() != ':' {

@@ -1,4 +1,5 @@
 import {
+	CancellationTokenSource,
 	type CodeAction,
 	type CodeActionParams,
 	type Command,
@@ -51,7 +52,48 @@ export {
 	RunToolRequest,
 } from '#host';
 
+export interface WorkflowStepResult {
+	ID: string;
+	Status: string;
+	Code: number;
+	Stdout: string;
+	Stderr: string;
+	StdoutTruncated?: boolean;
+	StderrTruncated?: boolean;
+	Environment: Record<string, string>;
+	Outputs: Record<string, string>;
+}
+export interface WorkflowReport {
+	Code: number;
+	Steps: WorkflowStepResult[];
+	Artifacts?: {
+		ID: string;
+		Name: string;
+		Filename: string;
+		ContentType: string;
+		Digest: string;
+		Size: number;
+		Location: string;
+	}[];
+	Jobs: {
+		ID: string;
+		Index: number;
+		Matrix: Record<string, unknown> | null;
+		Status: string;
+		Code: number;
+		Outputs: Record<string, string> | null;
+		Steps: WorkflowStepResult[] | null;
+	}[];
+}
 export interface BrowserLanguageClient {
+	runJob(
+		uri: string,
+		version: number,
+		job?: string,
+		files?: Record<string, string>,
+		signal?: AbortSignal,
+		images?: Record<string, Uint8Array>,
+	): Promise<WorkflowReport>;
 	discover(paths: string[], noIgnore?: boolean): Promise<string[]>;
 	connection: ProtocolConnection;
 	initialize(): Promise<InitializeResult>;
@@ -66,6 +108,8 @@ export interface BrowserLanguageClient {
 }
 
 export interface BrowserClientOptions {
+	/** Trusted Git smart HTTP base for public GitHub repositories, accessible from the worker. */
+	gitBaseURL?: string;
 	platform?: 'windows' | 'darwin' | 'linux';
 	/** Absolute workspace URI, which may use a virtual scheme such as vscode-vfs. */
 	rootURI: string;
@@ -119,7 +163,11 @@ export function createBrowserLanguageClient(
 						},
 						workspace: { workspaceEdit: { documentChanges: true } },
 					},
-					initializationOptions: { tools: options.tools ?? [], platform: options.platform },
+					initializationOptions: {
+						tools: options.tools ?? [],
+						platform: options.platform,
+						gitBaseURL: options.gitBaseURL,
+					},
 				});
 				await connection.sendNotification(InitializedNotification.type, {});
 				initialized = true;
@@ -127,6 +175,38 @@ export function createBrowserLanguageClient(
 			} catch (error) {
 				dispose();
 				throw error;
+			}
+		},
+		async runJob(uri, version, job = '', files = {}, signal, images = {}) {
+			signal?.throwIfAborted();
+			const cancellation = new CancellationTokenSource();
+			const abort = () => cancellation.cancel();
+			signal?.addEventListener('abort', abort, { once: true });
+			try {
+				const actions: Record<string, string> = Object.create(null);
+				const dockerfiles: string[] = [];
+				for (const [name, text] of Object.entries(files)) {
+					const slash = name.lastIndexOf('/');
+					const base = name.slice(slash + 1);
+					const key = slash < 0 ? './.' : `./${name.slice(0, slash)}`;
+					if (base === 'action.yml' || (base === 'action.yaml' && !Object.hasOwn(actions, key))) {
+						actions[key] = text;
+					} else if (base === 'Dockerfile') {
+						dockerfiles.push(key);
+					}
+				}
+				for (const key of dockerfiles) {
+					actions[key] ??=
+						'name: Dockerfile action\ndescription: Run the action Dockerfile\nruns:\n  using: docker\n  image: Dockerfile\n';
+				}
+				return await connection.sendRequest<WorkflowReport>(
+					'actionlint/runJob',
+					{ uri, version, job, actions, files, images },
+					cancellation.token,
+				);
+			} finally {
+				signal?.removeEventListener('abort', abort);
+				cancellation.dispose();
 			}
 		},
 		discover(paths: string[], noIgnore = false): Promise<string[]> {

@@ -312,6 +312,13 @@ func resolveDeclaration(matrix *definition.Matrix) Resolution {
 }
 
 func resolveSemanticMatrix(matrix value.Value) Resolution {
+	r := ResolveRuntime(matrix)
+	slices.SortFunc(r.axes, func(a, b matrixAxis) int { return strings.Compare(a.Name, b.Name) })
+	return r
+}
+
+// ResolveRuntime preserves expression-provided axis order when source positions tie.
+func ResolveRuntime(matrix value.Value) Resolution {
 	r := Resolution{state: matrix.State(), filterKnown: matrix.Known(), includeKnown: matrix.Known(), excludeKnown: matrix.Known(), origin: matrix.Origin()}
 	if !matrix.Known() {
 		r.unknownKeys = true
@@ -355,8 +362,22 @@ func resolveSemanticMatrix(matrix value.Value) Resolution {
 		}
 		r.axes = append(r.axes, axis)
 	}
-	slices.SortFunc(r.axes, func(a, b matrixAxis) int { return strings.Compare(a.Name, b.Name) })
 	return r
+}
+
+// RuntimeCombinations enumerates rows in declared axis order for the runner.
+func (r Resolution) RuntimeCombinations(limit int) ([]Combination, bool) {
+	r.axes = slices.Clone(r.axes)
+	slices.SortStableFunc(r.axes, func(a, b matrixAxis) int {
+		if a.Origin.Span.Start.IsBefore(b.Origin.Span.Start) {
+			return -1
+		}
+		if b.Origin.Span.Start.IsBefore(a.Origin.Span.Start) {
+			return 1
+		}
+		return 0
+	})
+	return r.combinations(limit, false)
 }
 
 func (r Resolution) Combinations(limit int) ([]Combination, bool) {

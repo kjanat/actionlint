@@ -1,10 +1,14 @@
 package functions
 
-import "actionlint.kjanat.dev/v2/internal/languages/expressions/exprvalues"
+import (
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprvalues"
+	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
+)
 
 // EvaluationContext evaluates each source argument at most once and returns the
 // same observation for repeated requests.
 type EvaluationContext interface {
+	ObjectOrder() runnerjson.ObjectOrder
 	ArgumentCount() int
 	Argument(int) exprvalues.EvaluationResult
 }

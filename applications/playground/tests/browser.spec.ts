@@ -138,3 +138,11 @@ test('startup failures are visible and never display a clean analysis', async ({
 	await expect(page.locator('#error-msg')).toContainText('HTTP 503');
 	await expect(page.locator('#success-msg')).toBeHidden();
 });
+
+test('Run job locally displays the Linux shell output and exit code', async ({ page }) => {
+	await open(page, workflow('      - shell: sh\n        run: uname -m && exit 7'));
+	await expect(page.locator('#success-msg')).toBeVisible();
+	await page.getByRole('button', { name: 'Run job locally' }).click();
+	await expect(page.locator('#run-output')).toContainText('aarch64', { timeout: 30_000 });
+	await expect(page.locator('#run-output')).toContainText('Exit 7');
+});

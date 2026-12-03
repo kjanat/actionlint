@@ -56,6 +56,25 @@ cat path/to/workflow.yaml | actionlint -
 `actionlint --help` lists common options. `actionlint check --help` lists all checking options. See
 [the online command manual][cmd-manual] for the full reference.
 
+### Run a job locally
+
+`actionlint run` executes the selected job and its `needs` dependencies. Each matrix row gets a fresh ARM64 Linux guest. Steps in a row share its workspace, `GITHUB_ENV`, `GITHUB_PATH` and step outputs. Job outputs can generate downstream matrices with `fromJSON`.
+
+```sh
+actionlint run .github/workflows/ci.yml --job test
+actionlint run .github/workflows/ci.yml --job test --offline --json
+```
+
+A single-job workflow needs no `--job`. The CLI uses Git to collect tracked and non-ignored untracked regular files, up to 32 MiB and 32,768 files. Guest writes disappear when the row ends. The runner captures the first 1 MiB of each output stream and marks truncated logs. A workflow command file over 1 MiB fails the step. The default shell is BusyBox `sh`. A job container supplies its own userland.
+
+Local and GitHub-hosted actions can use composite steps, Node 12/16/20/24, a registry image, or a Dockerfile. The CLI resolves action tags and branches through Git smart HTTP. A full commit SHA skips ref discovery. The host verifies runtime and OCI content before execution. Node and container processes execute inside the guest. The first native run downloads the assets it needs. `--offline` reuses the local cache. `--kernel PATH` supplies the pinned kernel from disk.
+
+Job and service containers use Linux namespaces, separate writable image layers and a private network inside the guest. Job containers can reach a service by its workflow ID. Published TCP ports are reachable from shell jobs at guest loopback. A service declaration such as `6379/tcp` lets the kernel assign a host port, available as `${{ job.services.redis.ports[6379] }}` for a service named `redis`. OCI images must supply a Linux ARM64 variant. Dockerfile actions support multi-stage builds, build arguments, local `COPY`, `COPY --from`, `.dockerignore`, `RUN`, environment variables, entrypoints and commands. Unsupported Dockerfile instructions and container options produce a diagnostic. Reusable workflow jobs, snapshots, public network access from guest processes and hosted runner images remain outside this runtime.
+
+The local playground relays Git smart HTTP to GitHub. A static playground can set `VITE_ACTIONLINT_GIT_BASE_URL` at build time to the base URL of a trusted GitHub smart HTTP relay. The official Pages build uses `https://git-remote-refs.kaj-kowalski.workers.dev` by default. Set the `ACTIONLINT_GIT_BASE_URL` repository variable to override the relay or configure one for a fork. Without a relay, the static playground uses the GitHub commits API. The browser caches public action trees by commit and can reuse a previously resolved ref if GitHub rate-limits a later run. The CLI and browser expose a private Actions Results service to each job. `actions/cache` stores immutable entries for later runs in the same workspace and ref. The CLI uses the actionlint cache directory and the browser uses IndexedDB under the workspace URI. Artifacts belong to one workflow invocation and can be downloaded by later jobs. After the run, the CLI prints the saved artifact paths and includes them in the JSON report. The playground offers a download link for each artifact until the next run. The service accepts up to 128 MiB per blob and 256 MiB of combined stored data per invocation.
+
+The default workflow deadline is five minutes. Use `--timeout` for longer jobs. `--json` includes a `Jobs` array with matrix values, status, outputs and per-step results. `Steps` provides the ordered, flattened view. A failed run preserves the first failing exit code in report order.
+
 ### Commands and compatibility
 
 Options may come before or after filenames. Legacy single-dash names such as `-format` still work.

@@ -9,9 +9,9 @@ export default defineConfig({
 	dts: true,
 	clean: true,
 	deps: {
-		alwaysBundle: [/^vscode-/],
+		alwaysBundle: [/^vscode-/, /^unkernel(?:\/|$)/],
 		neverBundle: ['./wasm_exec.js'],
-		onlyBundle: [/^vscode-/],
+		onlyBundle: [/^vscode-/, /^unkernel(?:\/|$)/],
 		dts: { neverBundle: true },
 	},
 });

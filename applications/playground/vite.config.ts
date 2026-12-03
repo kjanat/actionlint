@@ -2,7 +2,8 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, realpath } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, realpath } from 'node:fs/promises';
+import { globalAgent as httpsAgent } from 'node:https';
 import { resolve } from 'node:path';
 
 import { defaultClientConditions, defineConfig, searchForWorkspaceRoot } from 'vite';
@@ -43,6 +44,17 @@ function sitePages(): import('vite').Plugin {
 		apply: 'build',
 		async writeBundle() {
 			await copyFile(resolve(outDir, 'index.html'), resolve(outDir, '404.html'));
+			for (const name of ['unkernel-LICENSE', 'unkernel-LICENSE-MIT', 'unkernel-THIRD-PARTY.md']) {
+				await copyFile(resolve(repositoryRoot, 'libraries/browser-lsp/dist', name), resolve(outDir, name));
+			}
+			const manifest: Record<string, unknown> = JSON.parse(
+				await readFile(resolve(repositoryRoot, 'internal/workflowrun/assets/runtime.json'), 'utf8'),
+			);
+			// Copy Linux runtime data directly; the worker downloads individual files on demand.
+			await mkdir(resolve(outDir, 'assets'), { recursive: true });
+			for (const name of Object.keys(manifest)) {
+				await copyFile(resolve(repositoryRoot, 'libraries/browser-lsp/dist', name), resolve(outDir, 'assets', name));
+			}
 			await writeGoImportPage(outDir, metadata);
 
 			if (!existsSync(manual)) {
@@ -83,7 +95,34 @@ export default defineConfig({
 	resolve: {
 		conditions: ['source', ...defaultClientConditions],
 	},
-	server: { fs: { allow: [searchForWorkspaceRoot(here)] } },
+	server: {
+		fs: { allow: [searchForWorkspaceRoot(here)] },
+		proxy: {
+			'/github-git/': {
+				target: 'https://github.com',
+				agent: httpsAgent,
+				changeOrigin: true,
+				rewrite: path => path.slice('/github-git'.length),
+				bypass(req) {
+					const path = req.url ?? '';
+					const match =
+						/^\/github-git\/[a-z\d-]+\/[a-z\d_.-]+\.git\/(info\/refs\?service=git-upload-pack|git-upload-pack)$/i.exec(
+							path,
+						);
+					if (!match) return false;
+					const list = match[1] === 'info/refs?service=git-upload-pack';
+					if (req.method !== (list ? 'GET' : 'POST')) return false;
+					const length = req.headers['content-length'];
+					req.headers = { 'git-protocol': 'version=2' };
+					if (!list) {
+						req.headers['content-type'] = 'application/x-git-upload-pack-request';
+						if (length) req.headers['content-length'] = length;
+					}
+					return undefined;
+				},
+			},
+		},
+	},
 	build: {
 		outDir,
 		emptyOutDir: true,

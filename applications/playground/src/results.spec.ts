@@ -33,6 +33,7 @@ vi.mock('#client', () => ({
 		});
 		return Promise.resolve({
 			open: callbacks.open,
+			runJob: vi.fn<PlaygroundClient['runJob']>().mockResolvedValue({ Code: 0, Steps: [], Jobs: [] }),
 			change: callbacks.change,
 			codeActions: callbacks.actions,
 			complete: vi.fn().mockResolvedValue(null),
@@ -58,6 +59,9 @@ beforeAll(async () => {
 		['div', 'success-msg'],
 		['button', 'check-url-btn'],
 		['button', 'permalink-btn'],
+		['button', 'run-job'],
+		['input', 'run-job-id'],
+		['pre', 'run-output'],
 		['input', 'check-url-input'],
 		['p', 'invalid-input'],
 		['a', 'shellcheck-license'],

@@ -26,6 +26,7 @@
     "prepack": "bun run build"
   },
   "dependencies": {
+    "unkernel": "0.3.0-261130-3ef745b",
     "vscode-jsonrpc": "^10.0.0",
     "vscode-languageserver-protocol": "^3.18.5"
   },

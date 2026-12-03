@@ -155,7 +155,11 @@ func (a *commandApp) help(c *cobra.Command, _ []string) {
 			_, _ = fmt.Fprintf(out, "\n%s\n%s", heading.Sprint(group+":"), styleHelpFlags(usage, option))
 		}
 	}
-	_, _ = fmt.Fprintf(out, "\n%s\n  0  No findings   1  Findings   2  Invalid arguments   3  Could not complete\n", heading.Sprint("Exit status:"))
+	if c.Name() == "run" {
+		_, _ = fmt.Fprintf(out, "\n%s\n  0  Job succeeded. A failed job returns the failing step's exit code. Invalid arguments return 2 and host errors return 3.\n", heading.Sprint("Exit status:"))
+	} else {
+		_, _ = fmt.Fprintf(out, "\n%s\n  0  No findings   1  Findings   2  Invalid arguments   3  Could not complete\n", heading.Sprint("Exit status:"))
+	}
 	writeHelpDestinations(out, heading, links)
 }
 

@@ -1,0 +1,32 @@
+on: push
+jobs:
+  produce:
+    runs-on: ubuntu-latest
+    steps:
+      - run: mkdir -p saved; printf 'cache-payload\n' > saved/data; printf 'artifact-payload\n' > note
+      - uses: actions/cache/save@v6
+        with:
+          path: saved
+          key: test-local-v1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: payload
+          path: note
+  consume:
+    needs: produce
+    runs-on: ubuntu-latest
+    steps:
+      - id: restore
+        uses: actions/cache/restore@v6
+        with:
+          key: test-local-v1
+          path: saved
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: payload
+          path: fetched
+      - run: |
+          test "$(cat saved/data)" = cache-payload
+          test "$(cat fetched/note)" = artifact-payload
+          echo "both round trips passed"

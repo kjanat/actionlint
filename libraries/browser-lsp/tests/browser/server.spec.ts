@@ -1,6 +1,9 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 import { expect, type Page, test } from '@playwright/test';
 
@@ -28,6 +31,7 @@ declare global {
 let server: Server;
 let origin: string;
 const assets = resolve(import.meta.dirname, '../../dist');
+const postgresArchive = process.env.ACTIONLINT_TEST_POSTGRES_OCI;
 const types: Record<string, string> = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html' };
 
 test.beforeAll(async () => {
@@ -45,8 +49,9 @@ test.beforeAll(async () => {
 				return;
 			}
 			try {
+				await stat(file);
 				response.setHeader('Content-Type', types[extname(file)] ?? 'application/octet-stream');
-				response.end(await readFile(file));
+				await pipeline(createReadStream(file), response);
 			} catch {
 				response.writeHead(404).end();
 			}
@@ -64,9 +69,14 @@ test.afterAll(async () => {
 	await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 });
 
-async function start(page: Page, root = 'file:///workspace', files: Record<string, string> = {}) {
+async function start(
+	page: Page,
+	root = 'file:///workspace',
+	files: Record<string, string> = {},
+	gitBaseURL = process.env.ACTIONLINT_TEST_GIT_BASE_URL,
+) {
 	await page.goto(origin);
-	return page.evaluate(async ({ origin, root, files }) => {
+	return page.evaluate(async ({ origin, root, files, gitBaseURL }) => {
 		function isClientModule(
 			value: unknown,
 		): value is { createBrowserLanguageClient: typeof createBrowserLanguageClient } {
@@ -96,6 +106,7 @@ async function start(page: Page, root = 'file:///workspace', files: Record<strin
 			},
 		}, {
 			rootURI: root,
+			gitBaseURL,
 			onDiagnostics: params => publications.push(params),
 			onError: message => errors.push(message),
 		});
@@ -112,7 +123,7 @@ async function start(page: Page, root = 'file:///workspace', files: Record<strin
 			cancelledReads: 0,
 		};
 		return (await client.initialize()).capabilities;
-	}, { origin, root, files });
+	}, { origin, root, files, gitBaseURL });
 }
 
 async function check(page: Page, source: string) {
@@ -326,4 +337,403 @@ test('virtual workspace URIs survive diagnostics, completion and versioned quick
 	expect(
 		completions && !Array.isArray(completions) ? completions.items.some(item => item.label === 'repository') : false,
 	).toBe(true);
+});
+
+test('runs a composite and shell steps in the Linux guest', async ({ page }) => {
+	const workflow = await readFile(
+		new URL('../../../../internal/workflowrun/testdata/job.yml', import.meta.url),
+		'utf8',
+	);
+	const action = await readFile(
+		new URL('../../../../internal/workflowrun/testdata/action.yml', import.meta.url),
+		'utf8',
+	);
+	await start(page);
+	await check(page, workflow);
+	const report = await page.evaluate(async action => {
+		const session = window.browserSession;
+		if (!session) throw new Error('No browser session');
+		return session.client.runJob(session.uri, session.version, 'test', { '.github/actions/emit/action.yml': action });
+	}, action);
+	expect(report.Code).toBe(7);
+	expect(report.Steps.map(step => step.Status)).toEqual(['success', 'skipped', 'success', 'failure', 'skipped']);
+	expect(report.Steps[2]?.Stdout).toBe('dist:shared:built:aarch64\n');
+	expect(report.Steps[3]?.Stderr).toBe('deliberate-failure\n');
+});
+
+test('retains command outputs when a successful step exceeds the log limit', async ({ page }) => {
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  verbose:
+    runs-on: ubuntu-latest
+    steps:
+      - id: emit
+        run: |
+          head -c 2097152 /dev/zero | tr '\\000' x
+          echo diagnostic >&2
+          echo answer=42 >> "$GITHUB_OUTPUT"
+`,
+	);
+	const actual = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		const report = await s.client.runJob(s.uri, s.version, 'verbose');
+		const step = report.Steps[0];
+		if (!step) throw new Error('Missing step result');
+		return {
+			code: report.Code,
+			size: step.Stdout.length,
+			notice: step.Stdout.slice(1048576),
+			truncated: [step.StdoutTruncated, step.StderrTruncated ?? false],
+			output: step.Outputs.answer,
+			stderr: step.Stderr,
+		};
+	});
+	expect(actual.code).toBe(0);
+	expect(actual.size).toBeLessThan(1048704);
+	expect(actual.notice).toContain('log truncated');
+	expect(actual.truncated).toEqual([true, false]);
+	expect(actual.output).toBe('42');
+	expect(actual.stderr).toBe('diagnostic\n');
+});
+
+test('runs a root action at document version zero and rejects a missing version', async ({ page }) => {
+	await start(page);
+	await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		await s.client.open(s.uri, 'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps: [{uses: ./.}]\n', 0);
+	});
+	await page.waitForFunction(() => window.browserSession?.publications.some(p => p.version === 0));
+	const missing = page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.connection.sendRequest('actionlint/runJob', { uri: s.uri, job: 'test' });
+	});
+	await expect(missing).rejects.toThrow(/requested version/);
+
+	const output = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		const docker = { Dockerfile: 'FROM scratch\nENTRYPOINT ["/run/actionlint/busybox","echo","docker"]\n' };
+		const manifest = {
+			'action.yml':
+				'name: root\ndescription: fixture\nruns:\n  using: composite\n  steps: [{shell: sh, run: echo manifest}]\n',
+			'action.yaml': 'invalid manifest',
+		};
+		const first = await s.client.runJob(s.uri, 0, 'test', { ...manifest, ...docker });
+		const second = await s.client.runJob(s.uri, 0, 'test', docker);
+		return [first, second].map(report => ({ code: report.Code, output: report.Steps[0]?.Stdout }));
+	});
+	expect(output).toEqual([{ code: 0, output: 'manifest\n' }, { code: 0, output: 'docker\n' }]);
+});
+
+test('cancels a running guest and starts a fresh job in the same worker', async ({ page }) => {
+	await start(page);
+	const source =
+		'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: while true; do :; done\n';
+	await check(page, source);
+	const failure = await page.evaluate(async () => {
+		const session = window.browserSession;
+		if (!session) throw new Error('No session');
+		try {
+			await session.client.runJob(session.uri, session.version, 'test', {}, AbortSignal.timeout(1500));
+		} catch (error) {
+			return String(error);
+		}
+		return '';
+	});
+	expect(failure).toMatch(/cancel|abort/i);
+	await check(page, source.replace('while true; do :; done', 'echo fresh'));
+	const next = await page.evaluate(async () => {
+		const session = window.browserSession;
+		if (!session) throw new Error('No session');
+		return session.client.runJob(session.uri, session.version);
+	});
+	expect(next.Code).toBe(0);
+	expect(next.Steps[0]?.Stdout).toBe('fresh\n');
+});
+
+test('runs a generated matrix in separate guests', async ({ page }) => {
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      rows: \${{ steps.data.outputs.rows }}
+    steps:
+      - id: data
+        run: echo 'rows={"include":[{"name":"one"},{"name":"two"}]}' >> "$GITHUB_OUTPUT"
+  test:
+    runs-on: ubuntu-latest
+    needs: plan
+    strategy:
+      max-parallel: 1
+      matrix: \${{ fromJSON(needs.plan.outputs.rows) }}
+    steps:
+      - run: test ! -e marker && touch marker && echo \${{ matrix.name }}
+`,
+	);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version, 'test');
+	});
+	expect(report.Code).toBe(0);
+	expect(report.Jobs.map(job => job.Steps?.[0]?.Stdout)).toEqual(['', 'one\n', 'two\n']);
+});
+
+test('runs an ARM64 Node action with state and outputs', async ({ page }) => {
+	test.setTimeout(180000);
+	await start(page);
+	await check(
+		page,
+		'on: push\njobs:\n  js:\n    runs-on: ubuntu-latest\n    steps:\n      - id: node\n        uses: ./action\n      - run: echo "${{ steps.node.outputs.value }}"\n',
+	);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version, 'js', {
+			'action/action.yml':
+				'name: node\ndescription: guest Node\nruns:\n  using: node24\n  pre: pre.js\n  main: main.js\n  post: post.js\n',
+			'action/pre.js': "require('node:fs').appendFileSync(process.env.GITHUB_STATE,'key=from-pre\\n')",
+			'action/main.js':
+				"require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT,'value='+process.env.STATE_key+'\\n');console.log(process.platform,process.arch,process.versions.node)",
+			'action/post.js': 'console.log(process.env.STATE_key)',
+		});
+	});
+	expect(report.Code).toBe(0);
+	expect(report.Steps.map(s => s.Stdout.trim())).toEqual(['', 'linux arm64 24.13.0', 'from-pre', 'from-pre']);
+});
+
+test('runs job, service and action containers from an OCI layout', async ({ page }) => {
+	test.setTimeout(120000);
+	const { serviceImage } = await import('./image');
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: fixture:latest
+    services:
+      web:
+        image: fixture:latest
+        ports: ['18080:8080']
+    steps:
+      - run: |
+          echo service-ok > message
+          /run/actionlint/busybox wget -qO- http://web:8080/message
+      - uses: docker://fixture:latest
+        with:
+          entrypoint: /run/actionlint/busybox
+          args: echo docker-action-ok
+      - id: build
+        uses: ./build
+      - run: echo "\${{ steps.build.outputs.value }}"
+`,
+	);
+	const report = await page.evaluate(async bytes => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(
+			s.uri,
+			s.version,
+			'test',
+			{
+				'build/action.yml': 'name: build\ndescription: build an image\nruns:\n  using: docker\n  image: Dockerfile\n',
+				'build/Dockerfile':
+					'FROM fixture:latest AS build\nWORKDIR /build\nCOPY . .\nRUN test ! -e ignored && /run/actionlint/busybox chmod +x entry\nFROM fixture:latest\nCOPY --from=build /build/entry /entry\nENTRYPOINT ["/entry"]\n',
+				'build/.dockerignore': 'ignored\n',
+				'build/ignored': 'excluded',
+				'build/entry': '#!/bin/sh\necho built\necho value=from-built-image >> "$GITHUB_OUTPUT"\n',
+			},
+			undefined,
+			{ 'fixture:latest': Uint8Array.from(bytes) },
+		);
+	}, Array.from(await serviceImage()));
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps.map(s => s.Stdout.trim())).toEqual([
+		'service-ok',
+		'docker-action-ok',
+		'built',
+		'from-built-image',
+	]);
+});
+
+test('queries PostgreSQL by service name from a job container', async ({ page }) => {
+	if (!postgresArchive) return test.skip(true, 'Requires a Linux ARM64 postgres:17-alpine OCI layout tar');
+	test.setTimeout(360_000);
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    container: postgres:17-alpine
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: local-test
+          POSTGRES_INITDB_ARGS: --no-sync --locale=C -c shared_buffers=8MB -c max_connections=12
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1"
+          --health-interval 1s --health-retries 300
+    steps:
+      - run: PGPASSWORD=local-test psql -h db -U postgres -Atc 'SELECT 42'
+`,
+	);
+	await page.evaluate(() => {
+		const input = document.createElement('input');
+		input.type = 'file';
+		input.id = 'postgres-fixture';
+		document.body.append(input);
+	});
+	await page.locator('#postgres-fixture').setInputFiles(postgresArchive);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		const file = document.querySelector<HTMLInputElement>('#postgres-fixture')?.files?.[0];
+		if (!file) throw new Error('Missing PostgreSQL fixture');
+		const images = { 'postgres:17-alpine': new Uint8Array(await file.arrayBuffer()) };
+		return s.client.runJob(s.uri, s.version, 'sql', {}, undefined, images);
+	});
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps[0]?.Stdout).toBe('42\n');
+});
+
+test('runs a cold remote action with Git ref discovery while the commits API is unavailable', async ({ page }) => {
+	const commit = '1234567890123456789012345678901234567890';
+	const manifest =
+		'name: git ref\ndescription: fixture\nruns:\n  using: composite\n  steps:\n    - shell: sh\n      run: echo resolved-through-git\n';
+	const sha = createHash('sha1').update(`blob ${Buffer.byteLength(manifest)}\0${manifest}`).digest('hex');
+	const packet = (text: string) => (text.length + 4).toString(16).padStart(4, '0') + text;
+	const advertisement = packet('# service=git-upload-pack\n') + '0000'
+		+ packet(`${commit} HEAD\0symref=HEAD:refs/heads/main object-format=sha1\n`)
+		+ packet(`${commit} refs/heads/main\n`) + '0000';
+	let discoveries = 0;
+	let restRefs = 0;
+	await page.context().route(`${origin}/github-git/fixture/action.git/info/refs?service=git-upload-pack`, route => {
+		discoveries++;
+		return route.fulfill({ contentType: 'application/x-git-upload-pack-advertisement', body: advertisement });
+	});
+	await page.context().route('https://api.github.com/repos/fixture/action/commits/**', route => {
+		restRefs++;
+		return route.fulfill({ status: 429 });
+	});
+	await page.context().route(
+		`https://api.github.com/repos/fixture/action/git/trees/${commit}?recursive=1`,
+		route =>
+			route.fulfill({
+				json: { tree: [{ path: 'action.yml', type: 'blob', mode: '100644', sha, size: Buffer.byteLength(manifest) }] },
+			}),
+	);
+	await page.context().route(
+		`https://raw.githubusercontent.com/fixture/action/${commit}/action.yml`,
+		route => route.fulfill({ body: manifest }),
+	);
+	await start(page, 'file:///workspace', {}, `${origin}/github-git`);
+	await check(
+		page,
+		'on: push\njobs:\n  demo:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: fixture/action@main\n',
+	);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version);
+	});
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps[0]?.Stdout.trim()).toBe('resolved-through-git');
+	expect(discoveries).toBe(1);
+	expect(restRefs).toBe(0);
+});
+
+test('resolves and executes a public GitHub JavaScript action', async ({ page }) => {
+	test.skip(!process.env.ACTIONLINT_LIVE_REMOTE, 'Requires access to GitHub');
+	test.setTimeout(180_000);
+	await start(page);
+	await check(
+		page,
+		`on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/hello-world-javascript-action@main
+        with:
+          who-to-greet: Kaj
+`,
+	);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version);
+	});
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps[0]?.Stdout).toContain('Hello, Kaj!');
+});
+
+test('official actions share an artifact and cache across isolated guests', async ({ page }) => {
+	test.skip(!process.env.ACTIONLINT_LIVE_REMOTE, 'Requires access to GitHub');
+	test.setTimeout(400_000);
+	await start(page);
+	const workflow = await readFile(
+		new URL('../../../../internal/workflowrun/testdata/results.yml', import.meta.url),
+		'utf8',
+	);
+	await check(page, workflow);
+	const report = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version, 'consume');
+	});
+	expect(report.Code, JSON.stringify(report)).toBe(0);
+	expect(report.Steps.at(-1)?.Stdout).toBe('both round trips passed\n');
+	const artifact = report.Artifacts?.[0];
+	expect(artifact?.Filename).toBe('payload.zip');
+	const digest = await page.evaluate(async location => {
+		const res = await fetch(location);
+		if (!res.ok) throw new Error('Cannot download artifact');
+		const bytes = await res.arrayBuffer();
+		const hash = await crypto.subtle.digest('SHA-256', bytes);
+		return `sha256:${Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')}`;
+	}, artifact?.Location ?? '');
+	expect(digest).toBe(artifact?.Digest);
+	await check(
+		page,
+		`on: push
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v6
+        with:
+          key: test-local-v1
+          path: saved
+          fail-on-cache-miss: true
+      - run: cat saved/data
+`,
+	);
+	// The second invocation must be able to restore while GitHub is rate limiting.
+	await page.context().route('https://api.github.com/**', route => route.fulfill({ status: 429 }));
+	if (process.env.ACTIONLINT_TEST_GIT_BASE_URL) {
+		const base = process.env.ACTIONLINT_TEST_GIT_BASE_URL.replace(/\/$/, '');
+		await page.context().route(`${base}/**`, route => route.fulfill({ status: 429 }));
+	}
+	const restored = await page.evaluate(async () => {
+		const s = window.browserSession;
+		if (!s) throw new Error('No browser session');
+		return s.client.runJob(s.uri, s.version);
+	});
+	expect(restored.Code, JSON.stringify(restored)).toBe(0);
+	expect(restored.Steps.at(-1)?.Stdout).toBe('cache-payload\n');
 });

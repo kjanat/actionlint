@@ -51,6 +51,28 @@ Other bundlers must copy `worker.js`, its JavaScript imports, `wasm_exec.js` and
 
 `filesystem` supplies directory entries, metadata and canonical paths. `gitQuery` runs read-only Git queries. Set the client's `platform` to `windows`, `darwin` or `linux`. The host must enforce its own filesystem scope and Git permissions.
 
+## Run a job in the browser
+
+After opening a document, pass its URI and current version to `runJob`. The worker loads the Linux guest on the first executable step. Each matrix row gets its own filesystem and container network. Supply workspace text files by repository-relative path, including local action manifests and entry scripts.
+
+```ts
+const report = await client.runJob(uri, version, 'test', {
+  'message.txt': 'hello',
+  '.github/actions/emit/action.yml': actionSource,
+});
+console.log(report.Code, report.Steps);
+```
+
+Serve the full `dist` directory, including the lazy-loaded JavaScript chunks, `unkernel.wasm` and `server.wasm`. The guest requires a browser with WebAssembly JSPI. The native CLI and browser share the scheduler, action loader and OCI runner. Node and Debian sidecars load on demand. Set `gitBaseURL` in the client options to a trusted, browser-accessible Git smart HTTP base that serves `OWNER/REPO.git`. The worker resolves named action refs there. With no relay configured, the worker uses the GitHub commits API. On a cold action download the worker reads the recursive tree from the GitHub API and verifies each downloaded blob. Browser registry requests require CORS support. For registries such as Docker Hub, supply an OCI image-layout tar in the sixth argument. The keys are the image references used by the workflow.
+
+```ts
+const archive = new Uint8Array(await file.arrayBuffer());
+const report = await client.runJob(uri, version, 'test', files, signal, {
+  'busybox:1.36': archive,
+});
+console.log(report.Jobs);
+```
+
 ## Connect a VS Code web extension
 
 Pass the worker to [`vscode-languageclient/browser`](https://github.com/microsoft/vscode-languageserver-node/tree/main/client) directly:

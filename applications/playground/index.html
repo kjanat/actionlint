@@ -52,6 +52,20 @@
 					</div>
 				</div>
 			</section>
+			<section class="section" aria-label="Local workflow execution">
+				<label for="run-job-id">Job ID</label>
+				<input id="run-job-id" type="text" placeholder="Optional for one job">
+				<button id="run-job" disabled class="button" type="button">Run job locally</button>
+				<details>
+					<summary>Local container images</summary>
+					<label for="run-image-ref">Workflow image reference</label>
+					<input id="run-image-ref" type="text" placeholder="busybox:1.36">
+					<label for="run-image-file">OCI image-layout tar</label>
+					<input id="run-image-file" type="file" accept=".tar">
+					<output id="run-images"></output>
+				</details>
+				<pre id="run-output" aria-live="polite" hidden></pre>
+			</section>
 			<section id="resources" class="section">
 				<div class="container content">
 					<h2>

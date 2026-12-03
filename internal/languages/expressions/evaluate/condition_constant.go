@@ -28,7 +28,7 @@ func ExpressionValue(expr syntax.Node, variables func(string) (any, bool)) (any,
 
 // Evaluate performs no name or type checks.
 func Evaluate(expr syntax.Node, variables func(string) (any, bool)) exprvalues.EvaluationResult {
-	return expressionResult(expr, variables, nil, nil)
+	return evaluation{variables: variables}.result(expr)
 }
 
 // ExpressionValueWithLookup looks up qualified context paths such as runner.os
@@ -39,7 +39,17 @@ func ExpressionValueWithLookup(expr syntax.Node, lookup func(string) (any, bool)
 }
 
 func EvaluateWithLookup(expr syntax.Node, lookup func(string) (any, bool)) exprvalues.EvaluationResult {
-	return expressionResult(expr, lookup, lookup, nil)
+	return evaluation{variables: lookup, properties: lookup}.result(expr)
+}
+
+// EvaluateWithNodeValues evaluates an expression with caller-supplied runtime values
+// for individual nodes, such as a runner's status-check functions.
+func EvaluateWithNodeValues(expr syntax.Node, lookup func(string) (any, bool), values map[syntax.Node]any) exprvalues.EvaluationResult {
+	cache := make(map[syntax.Node]exprvalues.EvaluationResult, len(values))
+	for node, value := range values {
+		cache[node] = knownResult(value)
+	}
+	return evaluation{variables: lookup, properties: lookup, constants: cache}.result(expr)
 }
 
 func knownResult(value any) exprvalues.EvaluationResult {
@@ -57,38 +67,49 @@ func observedResult(value any, known bool) exprvalues.EvaluationResult {
 	return unknownResult()
 }
 
-func expressionResult(expr syntax.Node, variables, properties func(string) (any, bool), constants map[syntax.Node]exprvalues.EvaluationResult) (result exprvalues.EvaluationResult) {
-	if constants != nil {
-		if cached, exists := constants[expr]; exists {
+// EvaluateWithObjectOrder retains the order of object members produced by fromJSON.
+func EvaluateWithObjectOrder(expr syntax.Node, lookup func(string) (any, bool), order runnerjson.ObjectOrder) exprvalues.EvaluationResult {
+	return evaluation{variables: lookup, properties: lookup, order: order}.result(expr)
+}
+
+type evaluation struct {
+	variables, properties func(string) (any, bool)
+	constants             map[syntax.Node]exprvalues.EvaluationResult
+	order                 runnerjson.ObjectOrder
+}
+
+func (e evaluation) result(expr syntax.Node) (result exprvalues.EvaluationResult) {
+	if e.constants != nil {
+		if cached, exists := e.constants[expr]; exists {
 			return cached
 		}
-		defer func() { constants[expr] = result }()
+		defer func() { e.constants[expr] = result }()
 	}
-	if properties != nil {
+	if e.properties != nil {
 		if reference := syntax.StaticReference(expr); strings.Contains(reference, ".") {
-			if result, known := properties(reference); known {
+			if result, known := e.properties(reference); known {
 				return knownResult(result)
 			}
 		}
 	}
 	switch n := expr.(type) {
 	case *syntax.VariableNode:
-		if variables == nil {
+		if e.variables == nil {
 			return unknownResult()
 		}
-		return observedResult(variables(n.Name))
+		return observedResult(e.variables(n.Name))
 	case *syntax.ObjectDerefNode:
-		receiver := expressionResult(n.Receiver, variables, properties, constants)
+		receiver := e.result(n.Receiver)
 		if receiver.State != exprvalues.EvaluationKnown {
 			return receiver
 		}
 		return observedResult(constantProperty(receiver.Value, n.Property))
 	case *syntax.IndexAccessNode:
-		receiver := expressionResult(n.Operand, variables, properties, constants)
+		receiver := e.result(n.Operand)
 		if receiver.State != exprvalues.EvaluationKnown {
 			return receiver
 		}
-		index := expressionResult(n.Index, variables, properties, constants)
+		index := e.result(n.Index)
 		if index.State != exprvalues.EvaluationKnown {
 			return index
 		}
@@ -98,6 +119,11 @@ func expressionResult(expr syntax.Node, variables, properties func(string) (any,
 				return observedResult(constantProperty(receiver.Value, name))
 			default:
 				return unknownResult()
+			}
+		}
+		if _, object := receiver.Value.(map[string]any); object {
+			if name, ok := exprvalues.PredicateString(index.Value); ok {
+				return observedResult(constantProperty(receiver.Value, name))
 			}
 		}
 		if items, ok := receiver.Value.([]any); ok {
@@ -123,26 +149,26 @@ func expressionResult(expr syntax.Node, variables, properties func(string) (any,
 	case *syntax.StringNode:
 		return knownResult(n.Value)
 	case *syntax.NotOpNode:
-		value := expressionResult(n.Operand, variables, properties, constants)
+		value := e.result(n.Operand)
 		if value.State != exprvalues.EvaluationKnown {
 			return value
 		}
 		return knownResult(!exprvalues.ExpressionTruthy(value.Value))
 	case *syntax.LogicalOpNode:
-		left := expressionResult(n.Left, variables, properties, constants)
+		left := e.result(n.Left)
 		if left.State != exprvalues.EvaluationKnown {
 			return left
 		}
 		if exprvalues.ExpressionTruthy(left.Value) == (n.Kind == syntax.LogicalOpNodeKindOr) {
 			return left
 		}
-		return expressionResult(n.Right, variables, properties, constants)
+		return e.result(n.Right)
 	case *syntax.CompareOpNode:
-		left := expressionResult(n.Left, variables, properties, constants)
+		left := e.result(n.Left)
 		if left.State != exprvalues.EvaluationKnown {
 			return left
 		}
-		right := expressionResult(n.Right, variables, properties, constants)
+		right := e.result(n.Right)
 		if right.State != exprvalues.EvaluationKnown {
 			return right
 		}
@@ -152,7 +178,7 @@ func expressionResult(expr syntax.Node, variables, properties func(string) (any,
 		if !found {
 			return unknownResult()
 		}
-		context := &functionContext{call: n, variables: variables, properties: properties, constants: constants, results: make([]exprvalues.EvaluationResult, len(n.Args)), observed: make([]bool, len(n.Args))}
+		context := &functionContext{call: n, evaluation: e, results: make([]exprvalues.EvaluationResult, len(n.Args)), observed: make([]bool, len(n.Args))}
 		return function.Evaluate(context)
 	}
 	return unknownResult()
@@ -179,18 +205,18 @@ func constantProperty(receiver any, name string) (any, bool) {
 }
 
 type functionContext struct {
-	call       *syntax.FuncCallNode
-	variables  func(string) (any, bool)
-	properties func(string) (any, bool)
-	constants  map[syntax.Node]exprvalues.EvaluationResult
-	results    []exprvalues.EvaluationResult
-	observed   []bool
+	call *syntax.FuncCallNode
+	evaluation
+	results  []exprvalues.EvaluationResult
+	observed []bool
 }
 
-func (context *functionContext) ArgumentCount() int { return len(context.call.Args) }
+func (context *functionContext) ObjectOrder() runnerjson.ObjectOrder { return context.order }
+func (context *functionContext) ArgumentCount() int                  { return len(context.call.Args) }
+
 func (context *functionContext) Argument(index int) exprvalues.EvaluationResult {
 	if !context.observed[index] {
-		context.results[index] = expressionResult(context.call.Args[index], context.variables, context.properties, context.constants)
+		context.results[index] = context.result(context.call.Args[index])
 		context.observed[index] = true
 	}
 	return context.results[index]
