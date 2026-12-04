@@ -381,6 +381,9 @@ func (rule *ExecutableChecker) redirectsKnown(redirects []*syntax.Redirect, dire
 			return false
 		}
 		snapshot := rule.index()
+		if snapshot == nil || snapshot.Err() != nil {
+			return false
+		}
 		switch snapshot.Mode(name) {
 		case "100644", "100755":
 		case "":
@@ -590,7 +593,7 @@ func (rule *ExecutableChecker) checkInvocation(run *definition.ExecRun, runText 
 	}
 	name := location.repository
 	snapshot := rule.index()
-	if snapshot.Mode(name) != "100644" {
+	if snapshot == nil || snapshot.Err() != nil || snapshot.Mode(name) != "100644" {
 		return
 	}
 	pos := run.RunPos

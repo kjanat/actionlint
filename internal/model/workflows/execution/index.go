@@ -21,12 +21,27 @@ func NewIndexSnapshot(path string, modes map[string]string, err error) *IndexSna
 	return &IndexSnapshot{modes: modes, path: path, err: err}
 }
 
-// Mode returns "" when the path is not tracked.
-func (snapshot *IndexSnapshot) Mode(name string) string { return snapshot.modes[name] }
+// Mode returns "" when the snapshot is nil or the path is not tracked.
+func (snapshot *IndexSnapshot) Mode(name string) string {
+	if snapshot == nil {
+		return ""
+	}
+	return snapshot.modes[name]
+}
 
-func (snapshot *IndexSnapshot) Path() string { return snapshot.path }
+func (snapshot *IndexSnapshot) Path() string {
+	if snapshot == nil {
+		return ""
+	}
+	return snapshot.path
+}
 
-func (snapshot *IndexSnapshot) Err() error { return snapshot.err }
+func (snapshot *IndexSnapshot) Err() error {
+	if snapshot == nil {
+		return nil
+	}
+	return snapshot.err
+}
 
 func (snapshot *IndexSnapshot) prepareDirectories() {
 	snapshot.dirsOnce.Do(func() {
@@ -66,6 +81,9 @@ func (snapshot *IndexSnapshot) prepareFoldedPaths() {
 
 // CaseFoldedPath resolves path components against the index before collapsing '..' and returns false for ambiguous case matches.
 func (snapshot *IndexSnapshot) CaseFoldedPath(runnerPath, checkout string) (string, bool) {
+	if snapshot == nil {
+		return "", false
+	}
 	snapshot.prepareFoldedPaths()
 	parts := strings.Split(runnerPath, "/")
 	location := ""
@@ -139,6 +157,9 @@ func ASCIIPath(value string) bool {
 }
 
 func (snapshot *IndexSnapshot) OrdinaryTraversal(runnerPath, checkout string) bool {
+	if snapshot == nil {
+		return false
+	}
 	parts := strings.Split(runnerPath, "/")
 	location := ""
 	checkout = path.Clean(checkout)
@@ -169,6 +190,9 @@ func (snapshot *IndexSnapshot) OrdinaryTraversal(runnerPath, checkout string) bo
 }
 
 func (snapshot *IndexSnapshot) DirectoryExists(name string) bool {
+	if snapshot == nil {
+		return false
+	}
 	if name == "" || name == "." {
 		return true
 	}

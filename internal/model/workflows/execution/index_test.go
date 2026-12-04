@@ -123,3 +123,20 @@ func TestExecutableBitIndexTraversal(t *testing.T) {
 		}
 	}
 }
+
+func TestNilIndexSnapshotSafe(t *testing.T) {
+	t.Parallel()
+	var snapshot *execution.IndexSnapshot
+	if snapshot.Err() != nil {
+		t.Fatalf("nil Err() = %v, want nil", snapshot.Err())
+	}
+	if snapshot.Mode("script.sh") != "" || snapshot.Path() != "" {
+		t.Fatal("nil Mode/Path returned non-empty string")
+	}
+	if _, ok := snapshot.CaseFoldedPath("script.sh", ""); ok {
+		t.Fatal("nil CaseFoldedPath returned ok=true")
+	}
+	if snapshot.OrdinaryTraversal("script.sh", "") || snapshot.DirectoryExists("scripts") {
+		t.Fatal("nil OrdinaryTraversal/DirectoryExists returned true")
+	}
+}
