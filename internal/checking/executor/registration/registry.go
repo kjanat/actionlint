@@ -34,6 +34,7 @@ var All = []*define.Rule{
 	suspicious.StringConditionsRule,
 	suspicious.JoinLiteralRule,
 	suspicious.CollectionComparisonRule,
+	suspicious.StepLocalEnvReferenceRule,
 	suspicious.CoercionRule,
 	suspicious.MixedTypeComparisonsRule,
 	suspicious.CaseInsensitiveConditionsRule,

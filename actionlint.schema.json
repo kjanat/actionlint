@@ -550,6 +550,12 @@
           "const": "shellcheck"
         },
         {
+          "description": "Detect env references to variables that only an earlier step declares",
+          "markdownDescription": "Detect env references to variables that only an earlier step declares",
+          "type": "string",
+          "const": "step-local-env-reference"
+        },
+        {
           "description": "Flag string conditions whose truthiness may be misleading",
           "markdownDescription": "Flag string conditions whose truthiness may be misleading",
           "type": "string",
@@ -692,6 +698,7 @@
         "script-interpolation",
         "shell-name",
         "shellcheck",
+        "step-local-env-reference",
         "string-conditions",
         "suspicious-coercion",
         "syntax-check",
@@ -1642,6 +1649,7 @@
                                 "string-conditions",
                                 "join-literal",
                                 "collection-comparison",
+                                "step-local-env-reference",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2237,6 +2245,7 @@
                                 "string-conditions",
                                 "join-literal",
                                 "collection-comparison",
+                                "step-local-env-reference",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2556,6 +2565,7 @@
                                 "string-conditions",
                                 "join-literal",
                                 "collection-comparison",
+                                "step-local-env-reference",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2734,6 +2744,16 @@
                               "title": "preset",
                               "description": "Baseline selection within this group: recommended or all or none.",
                               "markdownDescription": "Baseline selection within this group: recommended or all or none."
+                            },
+                            "step-local-env-reference": {
+                              "title": "step-local-env-reference",
+                              "description": "Detect env references to variables that only an earlier step declares",
+                              "markdownDescription": "Detect env references to variables that only an earlier step declares",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             },
                             "string-conditions": {
                               "title": "string-conditions",
@@ -3749,6 +3769,7 @@
                                           "string-conditions",
                                           "join-literal",
                                           "collection-comparison",
+                                          "step-local-env-reference",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4344,6 +4365,7 @@
                                           "string-conditions",
                                           "join-literal",
                                           "collection-comparison",
+                                          "step-local-env-reference",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4663,6 +4685,7 @@
                                           "string-conditions",
                                           "join-literal",
                                           "collection-comparison",
+                                          "step-local-env-reference",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4841,6 +4864,16 @@
                                         "title": "preset",
                                         "description": "Baseline selection within this group: recommended or all or none.",
                                         "markdownDescription": "Baseline selection within this group: recommended or all or none."
+                                      },
+                                      "step-local-env-reference": {
+                                        "title": "step-local-env-reference",
+                                        "description": "Detect env references to variables that only an earlier step declares",
+                                        "markdownDescription": "Detect env references to variables that only an earlier step declares",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       },
                                       "string-conditions": {
                                         "title": "string-conditions",

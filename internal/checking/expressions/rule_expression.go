@@ -189,5 +189,6 @@ func workflowExpressionOptionsWithFacts(scope *rulebinding.Scope, host repositor
 		JobReferences:             func(job workflows.BoundJob) ReferenceNames { return jobReferenceNames(facts, job) },
 		UnsoundTernary:            level("unsound-ternary") != "off",
 		ScriptInjectionDisabled:   level("script-injection") == "off",
+		StepLocalEnvReference:     level("step-local-env-reference") != "off",
 	}
 }

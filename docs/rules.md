@@ -1025,6 +1025,41 @@ Correct the reported shell construct; inspect suggested edits before applying th
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.shellcheck`
 
+## step-local-env-reference
+
+Report env.<name> in a step when only the env of an earlier step in the same job declares <name>. The runner scopes a step's env to that step. Without a GITHUB_ENV write in an earlier step, the reference evaluates to an empty string.
+
+Declare the variable in the job or workflow env, or write it to GITHUB_ENV in the earlier step.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.step-local-env-reference`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - env: { FILE: artifact.txt }
+        run: printf 'artifact\n' > "${FILE}"
+      - name: Show ${{ env.FILE }}
+        run: cat "${FILE}"
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env: { FILE: artifact.txt }
+    steps:
+      - run: printf 'artifact\n' > "${FILE}"
+      - name: Show ${{ env.FILE }}
+        run: cat "${FILE}"
+```
+
 ## string-conditions
 
 Flag string conditions whose truthiness may be misleading.

@@ -505,6 +505,34 @@
 	{
 		"descriptor": {
 			"default_level": "warn",
+			"name": "step-local-env-reference",
+			"description": "Detect env references to variables that only an earlier step declares",
+			"category": "suspicious",
+			"subcategory": "environment",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report env.\u003cname\u003e in a step when only the env of an earlier step in the same job declares \u003cname\u003e. The runner scopes a step's env to that step. Without a GITHUB_ENV write in an earlier step, the reference evaluates to an empty string.",
+			"help": "Declare the variable in the job or workflow env, or write it to GITHUB_ENV in the earlier step.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#step-local-env-reference",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - env: { FILE: artifact.txt }\n        run: printf 'artifact\\n' \u003e \"${FILE}\"\n      - name: Show ${{ env.FILE }}\n        run: cat \"${FILE}\"\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    env: { FILE: artifact.txt }\n    steps:\n      - run: printf 'artifact\\n' \u003e \"${FILE}\"\n      - name: Show ${{ env.FILE }}\n        run: cat \"${FILE}\"\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
 			"name": "coercion",
 			"aliases": [
 				{

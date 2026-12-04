@@ -201,6 +201,9 @@ func (rule *Visitor) VisitJobPre(n workflows.BoundJob) error {
 	}
 	rule.checkWorkflowCall(n.WorkflowCall)
 	rule.stepsTy = new(exprtypes.NewEmptyStrictObjectType())
+	if rule.options.StepLocalEnvReference {
+		rule.stepEnvironment = newStepEnvironmentScope(rule.workflow.Workflow, n.Job)
+	}
 	return nil
 }
 
@@ -221,12 +224,17 @@ func (rule *Visitor) VisitJobPost(n workflows.BoundJob) error {
 		rule.checkString(output.Value, "jobs.<job_id>.outputs.<output_id>")
 	}
 	rule.matrixTy, rule.matrixScriptSafe, rule.stepsTy, rule.needsTy = nil, nil, nil, nil
+	rule.stepEnvironment = nil
 	return nil
 }
 
 func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 	rule.scriptEnv = n.Env
-	defer func() { rule.scriptEnv = nil }()
+	rule.stepLocalEnv = rule.stepEnvironment.candidates(n)
+	defer func() {
+		rule.scriptEnv, rule.stepLocalEnv = nil, nil
+		rule.stepEnvironment.record(n)
+	}()
 	rule.checkString(n.Name, "jobs.<job_id>.steps.name")
 	rule.checkIfCondition(n.If, "jobs.<job_id>.steps.if")
 	var spec *definition.String

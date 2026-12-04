@@ -1670,6 +1670,44 @@ test.yaml:7:7: environment variable name "FOO BAR" is invalid. '&', '=' and spac
 
 [Playground](https://kjanat.github.io/actionlint/#eNpUjDGqAkEQRPM5RWUbzQUafvANTBe8gSstszJ2D1vTJuLdZRQRo4L3qspN0IIlXXyhJKAr+0hgC2MePpawHrkeh3sptdu7A+zn+W/3fxCc3b8IP4hdGz+DPI4FeiqOqWitPqWm23UlVzcK7o/nAHd8Kt8=)
 
+<a id="check-step-local-env-reference"></a>
+
+## Step-local environment variables
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build
+        env:
+          FILE: artifact.txt
+        run: printf 'artifact\n' > "${FILE}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:12:21: "FILE" is declared only at line 8, in the env of an earlier step. The runner scopes a step's env to that step. env.FILE is empty here unless an earlier step writes FILE to GITHUB_ENV [step-local-env-reference]
+   |
+12 |           name: ${{ env.FILE }}
+   |                     ^~~~~~~~
+test.yaml:13:21: "FILE" is declared only at line 8, in the env of an earlier step. The runner scopes a step's env to that step. env.FILE is empty here unless an earlier step writes FILE to GITHUB_ENV [step-local-env-reference]
+   |
+13 |           path: ${{ env.FILE }}
+   |                     ^~~~~~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNpkjsFKQzEQRff9ikspdJW6FLIQERQEP8FNXpvyIq+TkJmpQsi/y1gbCt0lc+6dOZk8ivK8+soT+xUwaVoO9gCqEjsL6KQk6pYgkeUPscTClxTgQOEUPV6s+j8DIp39+ABv7x+vHqFKOoa97ORHBqxqEjWRHLG9Jj5piyesN82KfT1OKUf2CHtJmfhBy5LDwV1Lz+fHsfU7yXwrcHHctGZmO9uK3m94CTLf8xLrKTHbMY/WfwcA5F9WRQ==)
+
 <a id="cache-mode"></a>
 
 ## Cache access
