@@ -75,6 +75,63 @@ func TestMetadataCoercionReportsCoercionRule(t *testing.T) {
 	}
 }
 
+func TestInputDefaultReportsUnknownProperty(t *testing.T) {
+	t.Parallel()
+	const source = "name: example\ndescription: example\ninputs:\n  autofix:\n    description: value\n    default: ${{ contains(github.workflow_names, 'autofix') }}\nruns: {using: composite, steps: []}\n"
+	meta, err := actionmeta.ParseActionMetadata("action.yml", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings := actioncheck.Standalone(meta, actionmeta.ReferencedFiles{})
+	if len(findings) != 1 {
+		t.Fatalf("want one finding, got %+v", findings)
+	}
+	got := findings[0]
+	if got.Rule != "expression-reference" || got.Code != "unknown-property" || got.Start.Line != 6 || got.Start.Column != 27 {
+		t.Fatalf("unknown property finding has the wrong rule or position: %+v", got)
+	}
+	const want = `default value of input "autofix" in metadata of "example" action references an unknown property: property "workflow_names" is not defined in github`
+	if got.Message != want {
+		t.Fatalf("message = %q, want %q", got.Message, want)
+	}
+}
+
+func TestInputDefaultAcceptsKnownProperties(t *testing.T) {
+	t.Parallel()
+	for _, expression := range []string{
+		"${{ github.workflow }}",
+		"${{ github.event.inputs.anything }}",
+		"${{ matrix.os }}",
+		"${{ job.status }}",
+		"${{ runner.temp }}",
+		"${{ strategy.job-index }}",
+	} {
+		t.Run(expression, func(t *testing.T) {
+			t.Parallel()
+			source := "name: example\ndescription: example\ninputs:\n  value:\n    description: value\n    default: " + expression + "\nruns: {using: composite, steps: []}\n"
+			meta, err := actionmeta.ParseActionMetadata("action.yml", []byte(source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if findings := actioncheck.Standalone(meta, actionmeta.ReferencedFiles{}); len(findings) != 0 {
+				t.Fatalf("known property reported: %+v", findings)
+			}
+		})
+	}
+}
+
+func TestCompositeStepUnknownPropertyIsLeftToExpressionVisitor(t *testing.T) {
+	t.Parallel()
+	const source = "name: example\ndescription: example\nruns:\n  using: composite\n  steps:\n    - name: ${{ github.workflow_names }}\n      run: echo ok\n      shell: bash\n"
+	meta, err := actionmeta.ParseActionMetadata("action.yml", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findings := actioncheck.Standalone(meta, actionmeta.ReferencedFiles{}); len(findings) != 0 {
+		t.Fatalf("composite step property reported twice: %+v", findings)
+	}
+}
+
 func TestFindingsShareManifestContent(t *testing.T) {
 	t.Parallel()
 	const source = "name: example\ndescription: example\nruns: {using: composite, steps: [{run: echo ok}, {run: echo ok, shell: bash, continue-on-error: []}]}\n"
