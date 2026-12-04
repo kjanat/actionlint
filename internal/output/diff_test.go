@@ -88,7 +88,7 @@ func TestUnifiedDiffAppliesWithGit(t *testing.T) {
 			if err := WriteUnifiedDiff(&patch, "a/f", "b/f", tc.before, tc.after); err != nil {
 				t.Fatal(err)
 			}
-			apply := gitcommand.Command(t.Context(), git, dir, "apply", "-")
+			apply := gitcommand.Command(t.Context(), git, dir, "-c", "core.autocrlf=false", "apply", "-")
 			apply.Stdin = strings.NewReader(patch.String())
 			if output, err := apply.CombinedOutput(); err != nil {
 				t.Fatalf("git apply: %v\n%s\npatch:\n%s", err, output, patch.String())
