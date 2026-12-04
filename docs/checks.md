@@ -1617,6 +1617,47 @@ Output:
 
 <!-- Skip playground link -->
 
+<a id="check-step-name-truncated-in-job-log"></a>
+
+## Step names cut short in the job log
+
+GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. The nursery rule `step-name-truncated-in-job-log` reports step names wider than 73 columns. Enable it with `lint.rules.conventions.step-name-truncated-in-job-log: on` or `--experimental`.
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # INFO: GitHub's job log page may cut this name short
+      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+        run: echo ok
+      - name: Select checks from build dependencies and PR head commit trailers
+        run: echo ok
+      - name: Select the checks to run from the build dependencies and the commit trailers of ${{ github.ref_name }}
+        run: echo ok
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+test.yaml:7:15: step name is 101 columns wide. GitHub's job log page may end names wider than 73 columns with an ellipsis [step-name-truncated-in-job-log]
+  |
+7 |       - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+  |               ^~~~~~
+```
+
+<!-- Skip playground link -->
+
+The rule measures the name after HTML collapses whitespace runs into one space. It counts each grapheme cluster as one column, and East Asian wide characters and emoji as two columns. It skips names that contain `${{ }}`. The width of those names is known only at run time.
+
+In a 1012 px wide browser window, GitHub's job log page gives a signed-in user about 506 px for a step name. Step names in prose measure between 6.1 and 6.9 px per column in GitHub's 14 px font stack, so about 73 columns fill the line. Wider windows show longer names.
+
 <a id="check-hardcoded-credentials"></a>
 
 ## Hardcoded credentials
