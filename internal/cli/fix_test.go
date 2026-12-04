@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -158,26 +159,29 @@ func TestSkippedFixReasons(t *testing.T) {
 	t.Parallel()
 	position := func(line, column int) sourcetext.Position { return sourcetext.Position{Line: line, Column: column} }
 	const remote = "https://github.com/owner/action/blob/v1/action.yml"
+	root := t.TempDir()
+	file := filepath.Join(root, "dir", "my file.yml")
+	display := filepath.Join("dir", "my file.yml")
 	var b strings.Builder
-	writeSkippedFixes(&b, "/work", []edits.Skipped{
+	writeSkippedFixes(&b, root, []edits.Skipped{
 		{
 			Rule: "rule", Path: "ci.yml", Start: position(2, 3), Reason: edits.SkipRemoteSource, Applicability: applicability.Safe, Description: "Rename the input",
 			Edits: []results.Edit{{Path: remote, Start: position(4, 5), End: position(4, 9), Replacement: "new\n"}},
 		},
 		{
-			Rule: "rule", Code: "code", Path: "/work/dir/my file.yml", Start: position(1, 1), Reason: edits.SkipReviewRequired, Applicability: applicability.Unsafe, Description: "Delete the key",
-			Edits: []results.Edit{{Path: "/work/dir/my file.yml", Start: position(1, 1), End: position(2, 1)}},
+			Rule: "rule", Code: "code", Path: file, Start: position(1, 1), Reason: edits.SkipReviewRequired, Applicability: applicability.Unsafe, Description: "Delete the key",
+			Edits: []results.Edit{{Path: file, Start: position(1, 1), End: position(2, 1)}},
 		},
 	})
-	const want = "Skipped 2 fixes:\n" +
+	want := "Skipped 2 fixes:\n" +
 		"  ci.yml:2:3 rule: Rename the input\n" +
 		"    replace " + remote + ":4:5-4:9 with \"new\\n\"\n" +
 		"    reason: the fix edits a remote source\n" +
-		"  dir/my file.yml:1:1 rule/code: Delete the key\n" +
+		"  " + display + ":1:1 rule/code: Delete the key\n" +
 		"    replace 1:1-2:1 with \"\"\n" +
 		"    reason: the fix is unsafe and needs review\n" +
-		"    preview: actionlint fix --diff --include-suggested 'dir/my file.yml'\n" +
-		"    apply: actionlint fix --include-suggested 'dir/my file.yml'\n"
+		"    preview: actionlint fix --diff --include-suggested '" + display + "'\n" +
+		"    apply: actionlint fix --include-suggested '" + display + "'\n"
 	if b.String() != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", b.String(), want)
 	}
