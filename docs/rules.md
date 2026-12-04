@@ -1254,6 +1254,49 @@ jobs:
       - run: echo ok
 ```
 
+## unencoded-workflow-command-value
+
+Detect untrusted values written into workflow commands without encoding.
+
+Encode % as %25, \r as %0D and \n as %0A in the value before the script writes it into a workflow command. See https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.security.unencoded-workflow-command-value`
+
+Bash parameter expansion encodes the commit message before the notice command prints it.
+
+```yaml
+# wrong: raw value in the command
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: echo "::notice::${MESSAGE}"
+```
+
+```yaml
+# correct: encoded value in the command
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          MESSAGE="${MESSAGE//'%'/'%25'}"
+          MESSAGE="${MESSAGE//$'\r'/'%0D'}"
+          MESSAGE="${MESSAGE//$'\n'/'%0A'}"
+          echo "::notice::${MESSAGE}"
+```
+
 ## unknown-input
 
 Report action inputs absent from the available input declaration.
