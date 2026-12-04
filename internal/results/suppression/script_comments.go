@@ -15,20 +15,27 @@ import (
 
 var javaScriptRuntimes = []string{"node", "nodejs", "deno", "bun", "tsx", "ts-node"}
 
-var operandKeywords = []string{"await", "case", "delete", "in", "instanceof", "new", "of", "return", "throw", "typeof", "void", "yield"}
+var operandKeywords = []string{"await", "delete", "in", "instanceof", "new", "of", "return", "throw", "typeof", "void", "yield"}
 
-var regexKeywords = append([]string{"do", "else"}, operandKeywords...)
+var statementKeywords = []string{"do", "else", "finally", "try"}
 
 var controlKeywords = []string{"for", "if", "while", "with"}
-
-const operatorPunctuators = ",=:[!&|?+-*%<>~^"
 
 type braceKind uint8
 
 const (
 	blockBrace braceKind = iota
 	objectBrace
+	functionExpressionBrace
 	templateBrace
+)
+
+type tokenPosition uint8
+
+const (
+	statementPosition tokenPosition = iota
+	operandPosition
+	operatorPosition
 )
 
 func identifierByte(c byte) bool {
@@ -214,13 +221,15 @@ func javaScriptComments(script string) []scriptComment {
 	var comments []scriptComment
 	var braces []braceKind
 	var parentheses []bool
-	regex, previous := true, ""
-	value := func() { regex, previous = false, "value" }
+	position, previous := statementPosition, ""
+	var pendingBody *braceKind
+	ternaries, caseLabel, label := 0, false, false
+	value := func() { position, previous, label = operatorPosition, "", false }
 	template := func(i int) int {
 		next, expression := skipTemplate(script, i)
 		if expression {
 			braces = append(braces, templateBrace)
-			regex, previous = true, "${"
+			position, previous = operandPosition, "${"
 		} else {
 			value()
 		}
@@ -235,9 +244,15 @@ func javaScriptComments(script string) []scriptComment {
 		case strings.HasPrefix(script[i:], "++"), strings.HasPrefix(script[i:], "--"):
 			i += 2
 			value()
-		case strings.HasPrefix(script[i:], "=>"):
+		case strings.HasPrefix(script[i:], "=>"), strings.HasPrefix(script[i:], "??"):
+			position, previous = operandPosition, script[i:i+2]
 			i += 2
-			regex, previous = true, "=>"
+		case strings.HasPrefix(script[i:], "..."):
+			position, previous = operandPosition, "..."
+			i += 3
+		case strings.HasPrefix(script[i:], "?."), c == '.':
+			i += strings.IndexByte(script[i:], '.') + 1
+			position, previous = operatorPosition, "."
 		case strings.HasPrefix(script[i:], "//"):
 			end := i + strings.IndexByte(script[i:]+"\n", '\n')
 			comments = append(comments, scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end])})
@@ -254,17 +269,23 @@ func javaScriptComments(script string) []scriptComment {
 			value()
 		case c == '`':
 			i = template(i + 1)
-		case c == '/' && regex:
+		case c == '/' && position != operatorPosition:
 			i = skipRegex(script, i+1)
 			value()
 		case c == '{':
 			kind := blockBrace
-			if len(previous) == 1 && strings.IndexByte("("+operatorPunctuators, previous[0]) >= 0 || previous == "${" || slices.Contains(operandKeywords, previous) {
+			switch {
+			case pendingBody != nil && (previous == ")" || previous != "" && identifierByte(previous[0])):
+				kind, pendingBody = *pendingBody, nil
+			case position == operandPosition && previous != "=>":
 				kind = objectBrace
 			}
 			braces = append(braces, kind)
 			i++
-			regex, previous = true, "{"
+			position, previous, label = statementPosition, "{", false
+			if kind == objectBrace {
+				position = operandPosition
+			}
 		case c == '}':
 			kind := blockBrace
 			if len(braces) > 0 {
@@ -274,40 +295,84 @@ func javaScriptComments(script string) []scriptComment {
 			switch kind {
 			case templateBrace:
 				i = template(i + 1)
-			case objectBrace:
+			case objectBrace, functionExpressionBrace:
 				i++
 				value()
 			case blockBrace:
 				i++
-				regex, previous = true, "}"
+				position, previous = statementPosition, "}"
 			}
 		case c == '(':
 			parentheses = append(parentheses, slices.Contains(controlKeywords, previous))
 			i++
-			regex, previous = true, "("
+			position, previous = operandPosition, "("
 		case c == ')':
-			control := len(parentheses) > 0 && parentheses[len(parentheses)-1]
+			position = operatorPosition
+			if len(parentheses) > 0 && parentheses[len(parentheses)-1] {
+				position = statementPosition
+			}
 			if len(parentheses) > 0 {
 				parentheses = parentheses[:len(parentheses)-1]
 			}
 			i++
-			regex, previous = control, ")"
+			previous = ")"
+		case c == ':':
+			switch {
+			case ternaries > 0:
+				ternaries--
+				position = operandPosition
+			case caseLabel || label:
+				caseLabel = false
+				position = statementPosition
+			default:
+				position = operandPosition
+			}
+			i++
+			previous, label = ":", false
+		case c == '?':
+			ternaries++
+			i++
+			position, previous = operandPosition, "?"
+		case c == ';':
+			i++
+			position, previous = statementPosition, ";"
 		case identifierByte(c):
 			end := i + 1
 			for end < len(script) && identifierByte(script[end]) {
 				end++
 			}
-			if previous == "." {
+			word := script[i:end]
+			statement := position == statementPosition
+			switch {
+			case previous == ".":
 				value()
-			} else {
-				regex, previous = slices.Contains(regexKeywords, script[i:end]), script[i:end]
+			case word == "function" || word == "class":
+				body := blockBrace
+				if !statement {
+					body = functionExpressionBrace
+				}
+				pendingBody = &body
+				position, previous = operatorPosition, word
+			case slices.Contains(statementKeywords, word):
+				position, previous = statementPosition, word
+			case word == "case" || word == "default":
+				caseLabel = true
+				position, previous = operandPosition, word
+			case slices.Contains(operandKeywords, word):
+				position, previous = operandPosition, word
+			default:
+				value()
+				previous, label = word, statement
 			}
 			i = end
 		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
 			i++
-		default:
-			regex, previous = strings.IndexByte(operatorPunctuators+";", c) >= 0, string(c)
+		case strings.IndexByte(",=[!&|+-*%<>~^", c) >= 0:
 			i++
+			position, previous = operandPosition, string(c)
+		default:
+			i++
+			value()
 		}
 	}
 	return comments
