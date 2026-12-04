@@ -10,6 +10,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/evaluate"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/events"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
@@ -173,10 +175,11 @@ func supersededPullRequestRuns(workflow workflows.BoundWorkflow, event *definiti
 }
 
 func matrixAboveMacOSJobLimit(candidate macOSJob, triggers []string, limit int) (reporting.StepFinding, bool) {
-	if len(candidate.runners) <= limit || neverRuns(candidate.job) {
+	job := candidate.job
+	triggers = conditions.ReachableEvents(triggers, job.If.Text())
+	if len(candidate.runners) <= limit || len(triggers) == 0 || neverRuns(job) {
 		return reporting.StepFinding{}, false
 	}
-	job := candidate.job
 	position := job.Pos
 	if job.Strategy != nil {
 		position = job.Strategy.Pos
@@ -225,10 +228,23 @@ func mayCancelInProgress(concurrency *definition.Concurrency) bool {
 		return false
 	}
 	if concurrency.Expression != nil {
-		return true
+		return expressionMayCancelInProgress(concurrency.Expression.Value)
 	}
 	cancel := concurrency.CancelInProgress
 	return cancel != nil && (cancel.Expression != nil || cancel.Value)
+}
+
+func expressionMayCancelInProgress(text string) bool {
+	var resolved any
+	known := false
+	if expression := syntax.ParseAssignedExpression(text); expression != nil {
+		resolved, known = evaluate.ConditionConstantValue(expression)
+	}
+	if !known {
+		return true
+	}
+	mapping, object := resolved.(map[string]any)
+	return object && mapping["cancel-in-progress"] == true
 }
 
 func alwaysRuns(job workflows.BoundJob) bool {

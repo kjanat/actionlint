@@ -63,6 +63,13 @@ func TestExcessiveMacOSRunnerUsage(t *testing.T) {
 		{"matrix above the limit on push", "on: push\npermissions: {}\njobs:\n  test:\n" + sixMacOSJobs, []string{"6:error:matrix-above-macos-job-limit"}},
 		{"matrix at the limit", "on: push\npermissions: {}\njobs:\n  test:\n    strategy:\n      matrix:\n        os: [macos-15, macos-26]\n        go: ['1.24', '1.25', '1.26']\n        exclude: [{os: macos-15, go: '1.24'}]\n    runs-on: ${{ matrix.os }}\n" + steps, nil},
 		{"job that never runs", "on: push\npermissions: {}\njobs:\n  test:\n    if: false\n" + sixMacOSJobs, nil},
+		{"job limited to an absent trigger", "on: push\npermissions: {}\njobs:\n  test:\n    if: github.event_name == 'schedule'\n" + sixMacOSJobs, nil},
+		{"job limited to one of the triggers", "on: {push: null, schedule: [{cron: '0 0 * * *'}]}\npermissions: {}\njobs:\n  test:\n    if: github.event_name == 'schedule'\n" + sixMacOSJobs, []string{"7:error:matrix-above-macos-job-limit"}},
+		{"concurrency group name from an expression", "on: pull_request\npermissions: {}\nconcurrency: ${{ 'ci' }}\njobs:\n  test:\n" + macOSMatrix, []string{"1:warning:superseded-pull-request-runs"}},
+		{"concurrency mapping from an expression without cancellation", "on: pull_request\npermissions: {}\nconcurrency: ${{ fromJSON('{\"group\":\"ci\",\"cancel-in-progress\":false}') }}\njobs:\n  test:\n" + macOSMatrix, []string{"1:warning:superseded-pull-request-runs"}},
+		{"concurrency mapping from an expression with cancellation", "on: pull_request\npermissions: {}\nconcurrency: ${{ fromJSON('{\"group\":\"ci\",\"cancel-in-progress\":true}') }}\njobs:\n  test:\n" + macOSMatrix, nil},
+		{"job concurrency group name from an expression", "on: pull_request\npermissions: {}\njobs:\n  test:\n    concurrency: ${{ format('test-{0}', github.ref) }}\n" + macOSMatrix, nil},
+		{"concurrency from an unknown expression", "on: pull_request\npermissions: {}\nconcurrency: ${{ fromJSON(vars.CONCURRENCY) }}\njobs:\n  test:\n" + macOSMatrix, nil},
 		{"reusable workflow call", "on: pull_request\npermissions: {}\njobs:\n  call:\n    uses: octo-org/example/.github/workflows/test.yml@v1\n", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,6 +99,15 @@ func TestExcessiveMacOSRunnerUsageMessages(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("messages:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestExcessiveMacOSRunnerUsageNamesReachableTriggers(t *testing.T) {
+	t.Parallel()
+	source := "on: {push: null, schedule: [{cron: '0 0 * * *'}], workflow_dispatch: null}\npermissions: {}\njobs:\n  test:\n    if: github.event_name != 'push'\n    strategy:\n      matrix:\n        os: [macos-15, macos-26]\n        go: ['1.24', '1.25', '1.26']\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n"
+	findings := excessiveMacOSRunnerUsageFindings(t, source, excessiveMacOSRunnerUsageEnabled)
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, `in each "schedule" or "workflow_dispatch" run`) {
+		t.Fatalf("findings = %+v, want the reachable triggers in the message", findings)
 	}
 }
 

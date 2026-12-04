@@ -1425,7 +1425,8 @@ test.yaml:5:7: matrix-above-macos-job-limit: job "test" starts 6 macOS jobs in e
 Each new commit on a pull request starts another run. The superseded run keeps its macOS jobs until they finish unless a
 concurrency group cancels it. The rule warns when a `pull_request` or `pull_request_target` workflow that runs on
 `synchronize` starts two or more macOS jobs per run without `cancel-in-progress` on the workflow or on those jobs. A
-`cancel-in-progress` expression counts as cancellation. This workflow-level group cancels the superseded run of the
+`cancel-in-progress` expression counts as cancellation. A `concurrency:` expression counts as cancellation when its
+value depends on runtime data or evaluates to a mapping with `cancel-in-progress: true`. This workflow-level group cancels the superseded run of the
 same pull request:
 
 ```yaml
@@ -1442,7 +1443,8 @@ is the concurrent macOS job limit of the GitHub Free, Pro and Team plans in
 
 The rule counts the jobs whose runner labels and matrix combinations actionlint can resolve. It skips a job with a
 `runs-on:` expression that depends on runtime values or a matrix built with `fromJSON()`. The pull request warning also
-skips a job whose `if:` condition can be false.
+skips a job whose `if:` condition can be false. The matrix error skips a job whose `if:` condition excludes every
+workflow trigger, and it names the triggers that can start the job.
 
 <a id="check-action-format"></a>
 
