@@ -1,0 +1,11 @@
+on: push
+permissions: {}
+jobs:
+  build:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        id: co
+        background: true
+      - run: echo hi > file.txt

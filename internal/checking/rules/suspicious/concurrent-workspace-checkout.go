@@ -10,63 +10,93 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
+	"actionlint.kjanat.dev/v2/internal/model/runners"
+	"actionlint.kjanat.dev/v2/internal/model/scripts"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/conditions"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/execution"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 var ConcurrentWorkspaceCheckoutRule = &define.Rule{
 	Name:         "concurrent-workspace-checkout",
-	Description:  "Report workspace checkouts that run at the same time as another checkout",
+	Description:  "Report workspace checkouts that run at the same time as another step writing into the workspace",
 	Category:     "suspicious",
 	Subcategory:  "steps",
 	Maturity:     rule.NurseryMaturity,
 	DefaultLevel: "warn",
-	Explanation: "Report actions/checkout steps without a path that run at the same time as another actions/checkout step. " +
+	Explanation: "Report actions/checkout steps without a path that run at the same time as a step writing into the workspace. " +
+		"Such a step is another actions/checkout step, or a Bash or sh run step that redirects output to a literal path in the workspace. " +
 		"A checkout without a path writes into $GITHUB_WORKSPACE. " +
-		"When that directory holds no clone of the same repository, the checkout deletes everything in it, including the files of the other checkout. " +
+		"When that directory holds no clone of the same repository, the checkout deletes everything in it, including the files of the other step. " +
 		"The clean input does not prevent the deletion. " +
 		"Two steps run at the same time when they share a parallel group, or when the first has background: true and no wait or wait-all step for it comes before the second.",
-	Help: "Run the checkouts one after another, or give each checkout its own path.",
+	Help: "Run the steps one after another, or give each checkout its own path.",
 	Examples: []rule.Example{rule.WorkflowExample("",
 		"    steps:\n      - parallel:\n          - uses: actions/checkout@v6\n          - uses: actions/checkout@v6\n            with: { repository: octo-org/wiki, path: wiki }\n",
 		"    steps:\n      - uses: actions/checkout@v6\n      - uses: actions/checkout@v6\n        with: { repository: octo-org/wiki, path: wiki }\n")},
-	Checks: define.Fixed(define.Checks{Job: ConcurrentWorkspaceCheckout}),
+	Checks: func(c define.RuleInputs) define.Checks {
+		return define.Checks{Job: func(job workflows.BoundJob) []reporting.StepFinding {
+			return ConcurrentWorkspaceCheckout(job, c.Runners.Job(job))
+		}}
+	},
 }
 
-type checkoutStep struct {
+type workspaceWriter struct {
 	step      workflows.BoundStep
-	uses      *definition.String
+	pos       *sourcetext.Position
+	checkout  bool
 	workspace bool
 }
 
-type backgroundCheckout struct {
-	checkoutStep
+type backgroundWriter struct {
+	workspaceWriter
 	id string
 }
 
-func ConcurrentWorkspaceCheckout(job workflows.BoundJob) []reporting.StepFinding {
+type workspaceWriters struct {
+	platform                runners.Platform
+	jobDir, workflowDir     execution.Directory
+	jobShell, workflowShell value.Value
+	runnerShell             value.Value
+}
+
+func ConcurrentWorkspaceCheckout(job workflows.BoundJob, knowledge runners.JobKnowledge) []reporting.StepFinding {
+	jobDefaults := workflows.DefaultsRun(job.Defaults)
+	workflowDefaults := workflows.DefaultsRun(job.Workflow().Defaults)
+	writers := workspaceWriters{
+		platform: knowledge.Platform,
+		jobDir:   execution.DefaultDirectory(jobDefaults), workflowDir: execution.DefaultDirectory(workflowDefaults),
+		jobShell: execution.DefaultShell(jobDefaults), workflowShell: execution.DefaultShell(workflowDefaults),
+		runnerShell: scripts.DefaultShell(workflows.Container(job.Container), knowledge.Shell),
+	}
 	var findings []reporting.StepFinding
 	reported := map[sourcetext.Reference]struct{}{}
-	report := func(owner, other checkoutStep) {
+	report := func(owner, other workspaceWriter) {
 		if _, done := reported[owner.step.Reference()]; done {
 			return
 		}
 		reported[owner.step.Reference()] = struct{}{}
-		finding := reporting.Warning("concurrent-workspace-checkout", "", owner.uses.Pos,
-			"actions/checkout without \"path\" runs at the same time as the checkout at line %d. "+
-				"It deletes the contents of $GITHUB_WORKSPACE when the workspace holds no clone of the same repository, including that checkout's files",
-			other.uses.Pos.Line)
+		noun := "checkout"
+		if !other.checkout {
+			noun = "run step"
+		}
+		finding := reporting.Warning("concurrent-workspace-checkout", "", owner.pos,
+			"actions/checkout into the workspace root runs at the same time as the %s at line %d. "+
+				"It deletes the contents of $GITHUB_WORKSPACE when the workspace holds no clone of the same repository, including that %s's files",
+			noun, other.pos.Line, noun)
 		finding.Step = owner.step
 		findings = append(findings, finding)
 	}
-	var running []backgroundCheckout
+	var running []backgroundWriter
 	forget := func(name *definition.String) {
 		switch {
 		case name == nil:
 		case name.ContainsExpression():
 			running = nil
 		default:
-			running = slices.DeleteFunc(running, func(b backgroundCheckout) bool { return b.id == strings.ToLower(name.Value) })
+			running = slices.DeleteFunc(running, func(b backgroundWriter) bool { return b.id == strings.ToLower(name.Value) })
 		}
 	}
 	for step := range job.Steps() {
@@ -83,58 +113,144 @@ func ConcurrentWorkspaceCheckout(job workflows.BoundJob) []reporting.StepFinding
 			forget(cancel.Name)
 			continue
 		}
-		var started []checkoutStep
-		single, isCheckout := checkoutOf(step)
+		var started []workspaceWriter
+		single, isWriter := writers.of(step)
 		if children, ok := step.ParallelSteps(); ok {
 			for child := range children {
-				if checkout, ok := checkoutOf(child); ok {
-					started = append(started, checkout)
+				if writer, ok := writers.of(child); ok {
+					started = append(started, writer)
 				}
 			}
-		} else if isCheckout {
+		} else if isWriter {
 			started = append(started, single)
 		}
-		for i, checkout := range started {
+		for i, writer := range started {
 			concurrent := slices.Concat(started[:i], started[i+1:])
 			for _, background := range running {
-				concurrent = append(concurrent, background.checkoutStep)
+				concurrent = append(concurrent, background.workspaceWriter)
 			}
 			for _, other := range concurrent {
-				if checkout.workspace {
-					report(checkout, other)
+				if writer.workspace {
+					report(writer, other)
 				}
 				if other.workspace {
-					report(other, checkout)
+					report(other, writer)
 				}
 			}
 		}
-		if isCheckout && step.Background != nil && step.Background.Expression == nil && step.Background.Value {
+		if isWriter && step.Background != nil && step.Background.Expression == nil && step.Background.Value {
 			switch {
 			case step.ID == nil:
-				running = append(running, backgroundCheckout{checkoutStep: single})
+				running = append(running, backgroundWriter{workspaceWriter: single})
 			case !step.ID.ContainsExpression():
-				running = append(running, backgroundCheckout{checkoutStep: single, id: strings.ToLower(step.ID.Value)})
+				running = append(running, backgroundWriter{workspaceWriter: single, id: strings.ToLower(step.ID.Value)})
 			}
 		}
 	}
 	return findings
 }
 
-func checkoutOf(step workflows.BoundStep) (checkoutStep, bool) {
+func neverRuns(step workflows.BoundStep) bool {
+	enabled, known := conditions.Condition(step.Condition())
+	return known && !enabled
+}
+
+func (w workspaceWriters) of(step workflows.BoundStep) (workspaceWriter, bool) {
+	if neverRuns(step) {
+		return workspaceWriter{}, false
+	}
+	if run, ok := step.Run(); ok {
+		if w.runWritesWorkspace(run) {
+			pos := run.RunPos
+			if pos == nil {
+				pos = step.Pos
+			}
+			return workspaceWriter{step: step, pos: pos}, pos != nil
+		}
+		return workspaceWriter{}, false
+	}
 	action, ok := step.Action()
 	if !ok || action.Uses == nil || action.Uses.Pos == nil || action.Uses.ContainsExpression() {
-		return checkoutStep{}, false
+		return workspaceWriter{}, false
 	}
 	name, ref, versioned := strings.Cut(action.Uses.Value, "@")
 	if !versioned || ref == "" || !strings.EqualFold(name, "actions/checkout") {
-		return checkoutStep{}, false
+		return workspaceWriter{}, false
 	}
-	checkout := checkoutStep{step: step, uses: action.Uses}
+	checkout := workspaceWriter{step: step, pos: action.Uses.Pos, checkout: true}
 	target := workflows.ResolvedInputs(action).Lookup("path")
 	if target.State() == value.Missing {
 		checkout.workspace = true
-	} else if text, known := target.ScalarString(); known {
-		checkout.workspace = path.Clean(strings.TrimSpace(text)) == "."
+		return checkout, true
+	}
+	directory := execution.Paths{Platform: w.platform}.WorkingDirectory(target)
+	if directory.Kind != execution.DirectoryKnown {
+		return checkout, true
+	}
+	if relative, known := execution.RunnerRelativePath(strings.TrimSpace(directory.Path), w.platform); known {
+		checkout.workspace = path.Clean(relative) == "."
 	}
 	return checkout, true
+}
+
+func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
+	shell := execution.ResolveShell(workflows.Scalar(run.Shell), w.jobShell, w.workflowShell, w.runnerShell)
+	var variant syntax.LangVariant
+	switch scripts.ShellExecutableName(shell.Name) {
+	case "bash":
+		variant = syntax.LangBash
+	case "sh":
+		variant = syntax.LangPOSIX
+	default:
+		return false
+	}
+	script := workflows.Scalar(run.Run)
+	text, known := script.Text()
+	if !known || script.State() == value.Dynamic || script.State() == value.Invalid {
+		return false
+	}
+	file, err := syntax.NewParser(syntax.Variant(variant)).Parse(strings.NewReader(text), "")
+	if err != nil {
+		return false
+	}
+	directory := execution.Paths{Platform: w.platform}.EffectiveDirectory(workflows.Scalar(run.WorkingDirectory), w.jobDir, w.workflowDir)
+	if directory.Kind != execution.DirectoryKnown {
+		return false
+	}
+	base, relative := execution.RunnerRelativePath(directory.Path, w.platform)
+	if !relative || inParent(path.Clean(base)) {
+		return false
+	}
+	writes, moves := false, false
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch node := node.(type) {
+		case *syntax.CallExpr:
+			if len(node.Args) == 0 {
+				break
+			}
+			switch command, literal := scripts.LiteralShellWord(node.Args[0].Parts); {
+			case !literal, command == "cd", command == "pushd", command == "popd":
+				moves = true
+			}
+		case *syntax.Redirect:
+			switch node.Op {
+			case syntax.RdrOut, syntax.AppOut, syntax.RdrAll, syntax.AppAll, syntax.RdrClob:
+			default:
+				return true
+			}
+			if node.Word == nil {
+				break
+			}
+			target, literal := scripts.LiteralShellWord(node.Word.Parts)
+			if literal && target != "" && !strings.HasPrefix(target, "/") && !inParent(path.Join(base, target)) {
+				writes = true
+			}
+		}
+		return true
+	})
+	return writes && !moves
+}
+
+func inParent(relative string) bool {
+	return relative == ".." || strings.HasPrefix(relative, "../")
 }

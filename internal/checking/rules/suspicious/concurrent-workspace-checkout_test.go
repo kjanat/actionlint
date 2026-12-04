@@ -4,7 +4,9 @@ import (
 	"slices"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/suspicious"
+	"actionlint.kjanat.dev/v2/internal/model/runners"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
 )
@@ -153,23 +155,121 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
         background: true
       - uses: actions/checkout@v6
         with: { repository: octo-org/wiki, path: wiki }`, nil},
+		{"github.workspace paths own the workspace", `
+      - parallel:
+          - uses: actions/checkout@v6
+            with: { path: "${{ github.workspace }}" }
+          - uses: actions/checkout@v6
+            with: { path: "${{ GITHUB.WORKSPACE }}/" }
+          - uses: actions/checkout@v6
+            with: { path: "${{github.workspace}}/." }`, []int{8, 10, 12}},
+		{"github.workspace subdirectory", `
+      - parallel:
+          - uses: actions/checkout@v6
+            with: { path: "${{ github.workspace }}/app" }
+          - uses: actions/checkout@v6
+            with: { repository: octo-org/wiki, path: wiki }`, nil},
+		{"literal GITHUB_WORKSPACE variable", `
+      - parallel:
+          - uses: actions/checkout@v6
+            with: { path: $GITHUB_WORKSPACE }
+          - uses: actions/checkout@v6
+            with: { repository: octo-org/wiki, path: wiki }`, nil},
+		{"constant false checkout in a group", `
+      - parallel:
+          - uses: actions/checkout@v6
+            if: false
+          - uses: actions/checkout@v6
+            with: { repository: octo-org/wiki, path: wiki }`, nil},
+		{"constant false path checkout in a group", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - uses: actions/checkout@v6
+            if: ${{ false }}
+            with: { repository: octo-org/wiki, path: wiki }`, nil},
+		{"constant false background checkout", `
+      - uses: actions/checkout@v6
+        if: false
+        background: true
+      - uses: actions/checkout@v6
+        with: { repository: octo-org/wiki, path: wiki }`, nil},
+		{"dynamic condition", `
+      - parallel:
+          - uses: actions/checkout@v6
+            if: github.event_name == 'push'
+          - uses: actions/checkout@v6
+            with: { repository: octo-org/wiki, path: wiki }`, []int{8}},
+		{"background checkout before a run step writing the workspace", `
+      - uses: actions/checkout@v6
+        id: repository
+        background: true
+      - run: echo hi > file.txt`, []int{7}},
+		{"run step writing the workspace in one group", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: |
+              mkdir -p out
+              date >> out/log.txt 2>&1`, []int{8}},
+		{"background run step before a workspace checkout", `
+      - id: build
+        run: make &> build.log
+        background: true
+      - uses: actions/checkout@v6`, []int{10}},
+		{"sh run step in a workspace subdirectory", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi >| out.txt
+            shell: sh
+            working-directory: sub`, []int{8}},
+		{"run steps that write elsewhere", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > /tmp/out.txt
+          - run: echo hi > ../out.txt
+          - run: echo hi > "$RUNNER_TEMP/out.txt"
+          - run: echo hi > ~/out.txt
+          - run: echo hi 2>&1 > /dev/null
+          - run: cat < input.txt
+          - run: echo hi > out.txt
+            working-directory: /tmp
+          - run: echo hi > out.txt
+            working-directory: ${{ runner.temp }}
+          - run: echo hi > ../out.txt
+            working-directory: sub/..`, nil},
+		{"run steps whose directory changes", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd /tmp && echo hi > out.txt
+          - run: |
+              pushd /tmp
+              echo hi > out.txt
+          - run: $COMMAND && echo hi > out.txt`, nil},
+		{"run steps in other shells", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > out.txt
+            shell: pwsh
+          - run: open('out.txt', 'w')
+            shell: python
+          - run: echo hi > out.txt
+            shell: ${{ inputs.shell }}`, nil},
+		{"run steps with unknown scripts", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > ${{ inputs.file }}
+          - run: echo hi > out.txt ${{ inputs.rest }}
+          - run: echo hi > "out.txt`, nil},
+		{"constant false run step", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > out.txt
+            if: false`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			source := "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:" + tc.steps + "\n"
-			parsed, errs := parser.ParseWorkflow([]byte(source))
-			if len(errs) != 0 {
-				t.Fatal(errs)
-			}
-			job, found := workflows.Bind("test", source, parsed, false, "").Workflow().Job("build")
-			if !found {
-				t.Fatal("fixture job is missing")
-			}
 			var lines []int
-			for _, finding := range suspicious.ConcurrentWorkspaceCheckout(job) {
-				if finding.Rule != "concurrent-workspace-checkout" || finding.Severity != "warning" || !finding.Step.Present() {
-					t.Fatalf("unexpected finding: %+v", finding)
-				}
+			for _, finding := range concurrentWorkspaceCheckoutFindings(t, source, linuxBash) {
 				lines = append(lines, finding.Start.Line)
 			}
 			slices.Sort(lines)
@@ -180,17 +280,81 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
 	}
 }
 
-func TestConcurrentWorkspaceCheckoutMessage(t *testing.T) {
-	t.Parallel()
-	const source = "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - parallel:\n          - uses: actions/checkout@v6\n          - uses: actions/checkout@v6\n            with: { path: wiki }\n"
+var linuxBash = runners.JobKnowledge{Platform: runners.MacOrLinux, Shell: "bash"}
+
+func concurrentWorkspaceCheckoutFindings(t *testing.T, source string, knowledge runners.JobKnowledge) []reporting.StepFinding {
+	t.Helper()
 	parsed, errs := parser.ParseWorkflow([]byte(source))
 	if len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	job, _ := workflows.Bind("test", source, parsed, false, "").Workflow().Job("build")
-	findings := suspicious.ConcurrentWorkspaceCheckout(job)
-	const want = `actions/checkout without "path" runs at the same time as the checkout at line 9. It deletes the contents of $GITHUB_WORKSPACE when the workspace holds no clone of the same repository, including that checkout's files`
-	if len(findings) != 1 || findings[0].Message != want || findings[0].Start.Line != 8 || findings[0].Start.Column != 19 {
-		t.Fatalf("findings=%+v", findings)
+	job, found := workflows.Bind("test", source, parsed, false, "").Workflow().Job("build")
+	if !found {
+		t.Fatal("fixture job is missing")
+	}
+	findings := suspicious.ConcurrentWorkspaceCheckout(job, knowledge)
+	for _, finding := range findings {
+		if finding.Rule != "concurrent-workspace-checkout" || finding.Severity != "warning" || !finding.Step.Present() {
+			t.Fatalf("unexpected finding: %+v", finding)
+		}
+	}
+	return findings
+}
+
+func TestConcurrentWorkspaceCheckoutRunStepDefaults(t *testing.T) {
+	t.Parallel()
+	const steps = "    steps:\n      - parallel:\n          - uses: actions/checkout@v6\n          - run: echo hi > out.txt\n"
+	for _, tc := range []struct {
+		name, workflow, job string
+		knowledge           runners.JobKnowledge
+		lines               []int
+	}{
+		{"runner bash", "", "", linuxBash, []int{8}},
+		{"unknown runner shell", "", "", runners.JobKnowledge{}, nil},
+		{"runner pwsh", "", "", runners.JobKnowledge{Platform: runners.Windows, Shell: "pwsh"}, nil},
+		{"job bash default", "", "    defaults: { run: { shell: bash } }\n", runners.JobKnowledge{}, []int{9}},
+		{"workflow sh default", "defaults: { run: { shell: sh } }\n", "", runners.JobKnowledge{}, []int{9}},
+		{"job directory outside the workspace", "", "    defaults: { run: { working-directory: /tmp } }\n", linuxBash, nil},
+		{"workflow directory in the workspace", "defaults: { run: { working-directory: app } }\n", "", linuxBash, []int{9}},
+		{"job directory expression", "", "    defaults: { run: { working-directory: \"${{ inputs.dir }}\" } }\n", linuxBash, nil},
+		{"job container shell", "", "    container: node:24\n", runners.JobKnowledge{}, []int{9}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := "on: push\npermissions: {}\n" + tc.workflow + "jobs:\n  build:\n    runs-on: ubuntu-latest\n" + tc.job + steps
+			var lines []int
+			for _, finding := range concurrentWorkspaceCheckoutFindings(t, source, tc.knowledge) {
+				lines = append(lines, finding.Start.Line)
+			}
+			if !slices.Equal(lines, tc.lines) {
+				t.Fatalf("finding lines=%v, want %v", lines, tc.lines)
+			}
+		})
+	}
+}
+
+func TestConcurrentWorkspaceCheckoutMessage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, other, want string
+		line, column      int
+	}{
+		{
+			"checkout", "          - uses: actions/checkout@v6\n            with: { path: wiki }\n",
+			`actions/checkout into the workspace root runs at the same time as the checkout at line 9. It deletes the contents of $GITHUB_WORKSPACE when the workspace holds no clone of the same repository, including that checkout's files`, 8, 19,
+		},
+		{
+			"run step", "          - run: echo hi > out.txt\n",
+			`actions/checkout into the workspace root runs at the same time as the run step at line 9. It deletes the contents of $GITHUB_WORKSPACE when the workspace holds no clone of the same repository, including that run step's files`, 8, 19,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - parallel:\n          - uses: actions/checkout@v6\n" + tc.other
+			findings := concurrentWorkspaceCheckoutFindings(t, source, linuxBash)
+			if len(findings) != 1 || findings[0].Message != tc.want || findings[0].Start.Line != tc.line || findings[0].Start.Column != tc.column {
+				t.Fatalf("findings=%+v", findings)
+			}
+		})
 	}
 }
