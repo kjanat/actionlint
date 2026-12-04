@@ -1,6 +1,7 @@
 package suppression_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -33,10 +34,12 @@ func scriptCommentFindings(diagnostics []results.Diagnostic) map[string][]int {
 func TestJavaScriptCommentSuppressionInWorkflow(t *testing.T) {
 	t.Parallel()
 	source := "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      " +
-		indent(scriptCommentSteps, "      ") + "      - shell: node {0}\n        run: |\n          f(); // actionlint:ignore script-interpolation\n"
+		indent(scriptCommentSteps, "      ") + "      - shell: node {0}\n        run: |\n          f(); // actionlint:ignore script-interpolation\n" +
+		"          const a = '${{ github.ref_name }}'; // ignore script-interpolation/unknown-script-value\n" +
+		"          const b = '${{ github.ref_name }}'; // ignore script-interpolation/other-code\n"
 	got := scriptCommentFindings(testutil.WorkflowDiagnostics(t, source, ""))
-	if len(got) != 2 || len(got["script-interpolation"]) != 1 || got["script-interpolation"][0] != 12 || len(got["unused-suppression"]) != 1 || got["unused-suppression"][0] != 15 {
-		t.Fatalf("want only the unsuppressed interpolation and the unused directive: %v", got)
+	if want := map[string][]int{"script-interpolation": {12, 17}, "unused-suppression": {15, 17}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 

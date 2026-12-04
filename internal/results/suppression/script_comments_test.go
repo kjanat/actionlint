@@ -45,7 +45,7 @@ func TestScriptSuppressionLines(t *testing.T) {
     run: |
       // actionlint:ignore-next-line expression -- reviewed
       import { input } from 'https://example.com/${{ github.sha }}/lib.ts';
-      const ref = '${{ github.ref }}'; // ignore[expression, shellcheck]
+      const ref = '${{ github.ref }}'; // ignore[expression, shellcheck/SC2086]
       console.log('${{ github.workflow }}');
 `, "\n", ending)
 				directives, findings := ParseInlineSuppressions([]byte(source), []string{"expression", "shellcheck"}, rule.Names{})
@@ -53,8 +53,8 @@ func TestScriptSuppressionLines(t *testing.T) {
 					t.Fatalf("unexpected grammar diagnostics: %+v", findings)
 				}
 				want := []Directive{
-					{Position: sourcetext.Position{Line: 5, Column: 7}, Lines: sourcetext.LineRange{First: 6, Last: 6}, Rules: []string{"expression"}, Reason: "reviewed"},
-					{Position: sourcetext.Position{Line: 7, Column: 40}, Lines: sourcetext.LineRange{First: 7, Last: 7}, Rules: []string{"expression", "shellcheck"}},
+					{Position: sourcetext.Position{Line: 5, Column: 7}, Lines: sourcetext.LineRange{First: 6, Last: 6}, Selectors: []Selector{{RuleName: "expression"}}, Reason: "reviewed"},
+					{Position: sourcetext.Position{Line: 7, Column: 40}, Lines: sourcetext.LineRange{First: 7, Last: 7}, Selectors: []Selector{{RuleName: "expression"}, {RuleName: "shellcheck", DiagnosticCode: "SC2086"}}},
 				}
 				if diff := cmp.Diff(want, directives); diff != "" {
 					t.Fatal(diff)
@@ -62,6 +62,10 @@ func TestScriptSuppressionLines(t *testing.T) {
 				result, _ := Evaluate(directives, nil, rule.Names{})
 				if result.Suppresses("expression", sourcetext.LineRange{First: 8, Last: 8}) || result.Suppresses("expression", sourcetext.LineRange{First: 4, Last: 4}) {
 					t.Fatalf("directives cover lines outside their script lines: %+v", directives)
+				}
+				line := sourcetext.LineRange{First: 7, Last: 7}
+				if !result.SuppressesDiagnostic("shellcheck", "SC2086", line) || result.SuppressesDiagnostic("shellcheck", "SC2016", line) {
+					t.Fatalf("code selector must cover only SC2086 on its script line: %+v", directives)
 				}
 			})
 		}
@@ -178,6 +182,8 @@ func TestScriptSuppressionProblems(t *testing.T) {
 		{"standalone same line", "node {0}", "// actionlint:ignore expression\nf();", `use "ignore-next-line", "actionlint-ignore-next-line" or "actionlint:ignore-next-line" in a comment before the declaration`, sourcetext.Position{Line: 5, Column: 7}},
 		{"trailing next line", "node {0}", "f(); // actionlint:ignore-next-line expression\nf();", `"actionlint:ignore-next-line" must be on its own line immediately before the declaration`, sourcetext.Position{Line: 5, Column: 12}},
 		{"unknown rule", "node {0}", "f(); // actionlint:ignore expresion", `unknown inline suppression rule "expresion". Did you mean "expression"? Run actionlint rules to list available rules.`, sourcetext.Position{Line: 5, Column: 12}},
+		{"empty diagnostic code", "node {0}", "f(); // ignore expression/", `inline suppression selector "expression/" needs a diagnostic code after "/", as in "expression/CODE"`, sourcetext.Position{Line: 5, Column: 12}},
+		{"text after bracket", "node {0}", "f(); //  ignore[expression] reviewed", `unexpected text "reviewed" after the closing bracket. Put a reason after " -- ", as in "ignore[expression] -- reviewed"`, sourcetext.Position{Line: 5, Column: 35}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

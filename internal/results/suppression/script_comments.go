@@ -169,7 +169,8 @@ func scriptSuppressionComments(source *definition.ScriptSource, javaScript bool,
 		case !mapped && strings.HasSuffix(command, "ignore-next-line"):
 			problem = strconv.Quote(command) + " must be immediately followed by a script line"
 		}
-		comments = append(comments, inlineSuppressionComment{pos: *pos, text: text, standalone: standalone, startLine: first, endLine: last, problem: problem})
+		textColumn := pos.Column + utf8.RuneCountInString(source.Value[comment.offset:comment.offset+strings.Index(source.Value[comment.offset:], text)])
+		comments = append(comments, inlineSuppressionComment{pos: *pos, text: text, textColumn: textColumn, standalone: standalone, startLine: first, endLine: last, problem: problem})
 	}
 	return comments
 }
