@@ -1190,6 +1190,79 @@
         }
       }
     },
+    "providers": {
+      "description": "Plugins and external tools selected for the analysis, sorted by kind and name. An idle provider carries its reason in inactive. When a provider's checks stop early, incomplete lists why. When projects configure a provider differently, the provider appears once per state.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name"
+        ],
+        "properties": {
+          "digest": {
+            "description": "Lowercase hexadecimal SHA-256 digest of the plugin artifact.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "inactive": {
+            "type": "string",
+            "minLength": 1
+          },
+          "incomplete": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "kind": {
+            "enum": [
+              "plugin",
+              "tool"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "on_demand": {
+            "description": "The plugin loads only when a script needs it.",
+            "const": true
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "rules": {
+      "description": "Rules that ran, sorted by name. Collected counts findings before inline suppressions, rule levels and ignore settings. Completed counts the analyzed documents on which the rule finished.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "collected",
+          "completed",
+          "rule"
+        ],
+        "properties": {
+          "collected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "sarif": {
       "description": "Optional SARIF report. Availability depends on the producer.",
       "type": "object",
