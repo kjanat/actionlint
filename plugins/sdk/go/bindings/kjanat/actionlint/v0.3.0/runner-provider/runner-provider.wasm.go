@@ -5,7 +5,6 @@ package runnerprovider
 // This file contains wasmimport and wasmexport declarations for "kjanat:actionlint@0.3.0".
 
 //go:wasmexport kjanat:actionlint/runner-provider@0.3.0#describe
-//export kjanat:actionlint/runner-provider@0.3.0#describe
 func wasmexport_Describe() (result *Descriptor) {
 	result_ := Exports.Describe()
 	result = &result_
@@ -13,7 +12,6 @@ func wasmexport_Describe() (result *Descriptor) {
 }
 
 //go:wasmexport kjanat:actionlint/runner-provider@0.3.0#resolve
-//export kjanat:actionlint/runner-provider@0.3.0#resolve
 func wasmexport_Resolve(request *Request) (result *Outcome) {
 	request_ := *request
 	result_ := Exports.Resolve(request_)
