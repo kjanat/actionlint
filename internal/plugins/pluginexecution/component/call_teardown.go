@@ -33,19 +33,32 @@ func (c *callScope) finish(ctx context.Context, result *error) {
 			}
 		}
 	}()
+	world, hostInstance := c.world, c.host
+	c.world, c.host = nil, nil
 	defer func() {
-		if err := c.discardImports(cleanup); err != nil {
+		if hostInstance == nil {
+			return
+		}
+		if err := hostInstance.Close(cleanup); err != nil {
 			*result = errors.Join(*result, fmt.Errorf("plugin %s: close host imports: %w", c.plugin.path, err))
 		}
 	}()
 	if output != nil {
 		defer func() {
-			output.flush()
-			if output.err != nil {
-				*result = errors.Join(*result, c.plugin.failure(ctx, output.err))
+			if err := output.flushPendingLineAndReportWriteError(); err != nil {
+				*result = errors.Join(*result, c.plugin.failure(ctx, err))
 			}
 		}()
 	}
+	defer func() {
+		if world == nil {
+			return
+		}
+		// wacogo stops the goroutines that drain guest stdout and stderr when the WASI world closes.
+		if err := world.Close(cleanup); err != nil {
+			*result = errors.Join(*result, fmt.Errorf("plugin %s: close WASI world: %w", c.plugin.path, err))
+		}
+	}()
 	if input != nil {
 		defer c.closeResource(cleanup, "stdin", input, result)
 	}
