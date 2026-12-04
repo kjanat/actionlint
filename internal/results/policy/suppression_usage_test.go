@@ -92,8 +92,14 @@ func TestIncompleteRuleKeepsItsCodeSelectorsUnproven(t *testing.T) {
 	candidate := func(selector string) *finding.Finding {
 		return &finding.Finding{Rule: "unused-suppression", Reference: &ref, UnusedSuppressionRule: selector}
 	}
-	files := []evaluatedBatch{{Findings: []*finding.Finding{candidate("shellcheck/SC2086"), candidate("expression/invalid-syntax")}}}
-	usage.discardUnproven(files, []report.IncompleteCheck{{Source: ref, Rule: "shellcheck", Reason: "tool unavailable"}})
+	files := []evaluatedBatch{{
+		Policy:   DocumentInputs{AdditionalRules: []string{"shellcheck", "expression", "custom/check"}},
+		Findings: []*finding.Finding{candidate("shellcheck/SC2086"), candidate("custom/check/CODE"), candidate("expression/invalid-syntax")},
+	}}
+	usage.discardUnproven(files, []report.IncompleteCheck{
+		{Source: ref, Rule: "shellcheck", Reason: "tool unavailable"},
+		{Source: ref, Rule: "custom/check", Reason: "tool unavailable"},
+	})
 	if len(files[0].Findings) != 1 || files[0].Findings[0].UnusedSuppressionRule != "expression/invalid-syntax" {
 		t.Fatalf("incomplete rule reported its code selector as unused: %+v", files[0].Findings)
 	}

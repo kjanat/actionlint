@@ -37,7 +37,7 @@ func TestInlineSuppressionSpellings(t *testing.T) {
 					directives, findings := ParseInlineSuppressions([]byte(source), []string{"expression", "shellcheck"}, rule.Names{})
 					want := []Directive{{
 						Position: sourcetext.Position{Line: 1, Column: 8}, Lines: sourcetext.LineRange{First: 1, Last: 3},
-						Rules: []string{"expression", "shellcheck"}, Reason: "reviewed -- input",
+						Selectors: []Selector{{RuleName: "expression"}, {RuleName: "shellcheck"}}, Reason: "reviewed -- input",
 					}}
 					if len(findings) != 0 {
 						t.Fatalf("unexpected grammar diagnostics: %+v", findings)
@@ -65,7 +65,7 @@ func TestInlineSuppressionNextLineSpellings(t *testing.T) {
 				t.Parallel()
 				source := "# " + command + " " + selectors + "\nrun: |\n  echo ok\nnext: value\n"
 				directives, findings := ParseInlineSuppressions([]byte(source), []string{"expression", "shellcheck"}, rule.Names{})
-				want := []Directive{{Position: sourcetext.Position{Line: 1, Column: 1}, Lines: sourcetext.LineRange{First: 2, Last: 3}, Rules: []string{"expression", "shellcheck"}}}
+				want := []Directive{{Position: sourcetext.Position{Line: 1, Column: 1}, Lines: sourcetext.LineRange{First: 2, Last: 3}, Selectors: []Selector{{RuleName: "expression"}, {RuleName: "shellcheck"}}}}
 				if len(findings) != 0 {
 					t.Fatalf("unexpected grammar diagnostics: %+v", findings)
 				}
@@ -219,7 +219,7 @@ run-name: |
 	}
 	want := Directive{
 		Position: sourcetext.Position{Line: 2, Column: 7}, Lines: sourcetext.LineRange{First: 2, Last: 2},
-		Rules: []string{"cache-operation"}, Reason: "reviewed -- intentionally unused",
+		Selectors: []Selector{{RuleName: "cache-operation"}}, Reason: "reviewed -- intentionally unused",
 	}
 	if diff := cmp.Diff(want, directive, cmp.AllowUnexported(Directive{})); diff != "" {
 		t.Fatal(diff)
@@ -237,7 +237,7 @@ func TestRuleAndDiagnosticCodeSelectors(t *testing.T) {
 			t.Run(declaration+"/"+next, func(t *testing.T) {
 				t.Parallel()
 				directives, findings := ParseInlineSuppressions([]byte("run: echo ok # "+declaration+"\n"+next+"\n"), []string{"expression", "shellcheck"}, rule.Names{})
-				if len(findings) != 0 || len(directives) != 1 || !slices.Equal(directives[0].Rules, []string{"expression/code-a", "shellcheck"}) {
+				if len(findings) != 0 || len(directives) != 1 || !slices.Equal(directives[0].Selectors, []Selector{{RuleName: "expression", DiagnosticCode: "code-a"}, {RuleName: "shellcheck"}}) {
 					t.Fatalf("directives=%+v findings=%+v", directives, findings)
 				}
 				var policyRules []string
@@ -277,19 +277,46 @@ func TestRuleAndDiagnosticCodeSelectors(t *testing.T) {
 func TestSelectorMatchesDiagnostic(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		selector, ruleName, diagnosticCode string
-		want                               bool
+		selector                 Selector
+		ruleName, diagnosticCode string
+		want                     bool
 	}{
-		{"expression", "expression", "code-a", true},
-		{"expression", "expression", "", true},
-		{"expression/code-a", "expression", "code-a", true},
-		{"expression/code-a", "expression", "code-b", false},
-		{"expression/code-a", "expression", "", false},
-		{"expression/code-a", "shellcheck", "code-a", false},
+		{Selector{RuleName: "expression"}, "expression", "code-a", true},
+		{Selector{RuleName: "expression"}, "expression", "", true},
+		{Selector{RuleName: "expression", DiagnosticCode: "code-a"}, "expression", "code-a", true},
+		{Selector{RuleName: "expression", DiagnosticCode: "code-a"}, "expression", "code-b", false},
+		{Selector{RuleName: "expression", DiagnosticCode: "code-a"}, "expression", "", false},
+		{Selector{RuleName: "expression", DiagnosticCode: "code-a"}, "shellcheck", "code-a", false},
 	} {
-		if got := SelectorMatchesDiagnostic(rule.Names{}, tc.selector, tc.ruleName, tc.diagnosticCode); got != tc.want {
-			t.Errorf("SelectorMatchesDiagnostic(%q, %q, %q) = %v, want %v", tc.selector, tc.ruleName, tc.diagnosticCode, got, tc.want)
+		if got := tc.selector.MatchesDiagnostic(rule.Names{}, tc.ruleName, tc.diagnosticCode); got != tc.want {
+			t.Errorf("%+v.MatchesDiagnostic(%q, %q) = %v, want %v", tc.selector, tc.ruleName, tc.diagnosticCode, got, tc.want)
 		}
+	}
+}
+
+func TestSelectorsForPluginRuleNamesWithSlashes(t *testing.T) {
+	t.Parallel()
+	allowed := []string{"expression", "custom", "custom/check"}
+	for _, tc := range []struct {
+		declaration string
+		want        Selector
+	}{
+		{"ignore[custom/check]", Selector{RuleName: "custom/check"}},
+		{"ignore[custom/check/CODE]", Selector{RuleName: "custom/check", DiagnosticCode: "CODE"}},
+		{"ignore[custom/CODE]", Selector{RuleName: "custom", DiagnosticCode: "CODE"}},
+		{"actionlint:ignore custom/check -- reviewed", Selector{RuleName: "custom/check"}},
+		{"ignore custom/check", Selector{RuleName: "custom/check"}},
+		{"ignore custom/check/CODE", Selector{RuleName: "custom/check", DiagnosticCode: "CODE"}},
+	} {
+		directives, findings := ParseInlineSuppressions([]byte("run: echo ok # "+tc.declaration+"\n"), allowed, rule.Names{})
+		if len(findings) != 0 || len(directives) != 1 || !slices.Equal(directives[0].Selectors, []Selector{tc.want}) {
+			t.Errorf("%s: directives=%+v findings=%+v, want %+v", tc.declaration, directives, findings, tc.want)
+		}
+	}
+	_, findings := ParseInlineSuppressions([]byte("run: echo ok # ignore[custom/check/]\n"), allowed, rule.Names{})
+	const want = `inline suppression selector "custom/check/" needs a diagnostic code after "/", as in "custom/check/CODE"`
+	if len(findings) != 1 || findings[0].Message != want {
+		t.Fatalf("findings=%+v, want %q", findings, want)
 	}
 }
 

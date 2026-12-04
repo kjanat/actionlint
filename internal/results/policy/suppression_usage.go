@@ -94,12 +94,14 @@ func (u *suppressionUses) discardUnproven(files []evaluatedBatch, checks []repor
 		}
 	}
 	for index := range files {
-		files[index].Findings = slices.DeleteFunc(files[index].Findings, func(finding *finding.Finding) bool {
+		file := &files[index]
+		isKnownRule := suppression.KnownRulePredicate(file.Processor.SuppressionRules(file.Policy.AdditionalRules...), file.Processor.RuleSet.Names())
+		file.Findings = slices.DeleteFunc(file.Findings, func(finding *finding.Finding) bool {
 			ref := finding.Reference
 			if finding.UnusedSuppressionRule == "" || ref == nil {
 				return false
 			}
-			selectedRule, _ := suppression.SplitSelectorIntoRuleAndDiagnosticCode(finding.UnusedSuppressionRule)
+			selectedRule := suppression.ParseSelector(finding.UnusedSuppressionRule, isKnownRule).RuleName
 			skipped := unavailable[checkRule{ref.Document, ref.Revision, selectedRule}]
 			return (incomplete[checkRevision{ref.Document, ref.Revision}] ||
 				skipped ||

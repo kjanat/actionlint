@@ -33,7 +33,7 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 	directives, invalid := suppression.ParseInlineSuppressions(source, allowedRules, processor.RuleSet.Names())
 	if audit != nil && audit.declared != nil {
 		for _, directive := range directives {
-			for _, name := range directive.Rules {
+			for _, name := range directive.SelectorTexts() {
 				audit.declared(directive.Position, name)
 			}
 		}
@@ -51,7 +51,7 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 	filtered := make([]*finding.Finding, 0, len(findings)+len(reports))
 	type selector struct {
 		directive int
-		rule      string
+		selected  suppression.Selector
 	}
 	used := make(map[selector]bool)
 	for _, finding := range findings {
@@ -63,13 +63,13 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 		}
 		if audit != nil && applies && audit.level(finding.Rule) != "off" && finding.Rule != "unused-suppression" {
 			for index, directive := range directives {
-				for _, selected := range directive.Rules {
-					if !lines.Overlaps(directive.Lines) || !suppression.SelectorMatchesDiagnostic(processor.RuleSet.Names(), selected, finding.Rule, finding.Code) {
+				for _, selected := range directive.Selectors {
+					if !lines.Overlaps(directive.Lines) || !selected.MatchesDiagnostic(processor.RuleSet.Names(), finding.Rule, finding.Code) {
 						continue
 					}
 					used[selector{index, selected}] = true
 					if audit.used != nil {
-						audit.used(directive.Position, selected)
+						audit.used(directive.Position, selected.String())
 					}
 					break
 				}
@@ -93,13 +93,13 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 	}
 	if audit != nil {
 		for index, directive := range directives {
-			for _, name := range directive.Rules {
-				if !used[selector{index, name}] && !evaluation.Suppresses("unused-suppression", sourcetext.LineRange{First: directive.Position.Line, Last: directive.Position.Line}) {
+			for _, selected := range directive.Selectors {
+				if !used[selector{index, selected}] && !evaluation.Suppresses("unused-suppression", sourcetext.LineRange{First: directive.Position.Line, Last: directive.Position.Line}) {
 					finding := findingAddedDuringSuppressionEvaluation(results.Diagnostic{
 						Rule: "unused-suppression", Start: directive.Position,
-						Message: fmt.Sprintf("inline suppression of %q did not match any findings", name),
+						Message: fmt.Sprintf("inline suppression of %q did not match any findings", selected.String()),
 					})
-					finding.UnusedSuppressionRule = name
+					finding.UnusedSuppressionRule = selected.String()
 					filtered = append(filtered, finding)
 				}
 			}
