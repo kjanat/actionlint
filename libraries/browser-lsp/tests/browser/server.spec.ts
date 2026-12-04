@@ -4,7 +4,17 @@ import { extname, resolve, sep } from 'node:path';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import type { BrowserLanguageClient, createBrowserLanguageClient, PublishDiagnosticsParams } from '#index';
+import type {
+	BrowserHost,
+	BrowserLanguageClient,
+	createBrowserLanguageClient,
+	FilesystemResponse,
+	PublishDiagnosticsParams,
+} from '#index';
+
+interface VirtualDiscoveryFilesystem {
+	directoryResponses: Record<string, FilesystemResponse>;
+}
 
 interface BrowserSession {
 	client: BrowserLanguageClient;
@@ -64,9 +74,14 @@ test.afterAll(async () => {
 	await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 });
 
-async function start(page: Page, root = 'file:///workspace', files: Record<string, string> = {}) {
+async function start(
+	page: Page,
+	root = 'file:///workspace',
+	files: Record<string, string> = {},
+	discovery?: VirtualDiscoveryFilesystem,
+) {
 	await page.goto(origin);
-	return page.evaluate(async ({ origin, root, files }) => {
+	return page.evaluate(async ({ origin, root, files, discovery }) => {
 		function isClientModule(
 			value: unknown,
 		): value is { createBrowserLanguageClient: typeof createBrowserLanguageClient } {
@@ -79,7 +94,7 @@ async function start(page: Page, root = 'file:///workspace', files: Record<strin
 		const errors: string[] = [];
 		const worker = new Worker(`${origin}/worker.js`, { type: 'module' });
 		const reads: string[] = [];
-		const client = module.createBrowserLanguageClient(worker, {
+		const host: BrowserHost = {
 			async readFile(uri, cancellation) {
 				reads.push(uri);
 				const session = window.browserSession;
@@ -94,7 +109,20 @@ async function start(page: Page, root = 'file:///workspace', files: Record<strin
 				}
 				return files[uri] ?? null;
 			},
-		}, {
+		};
+		if (discovery) {
+			host.filesystem = async ({ operation, uri }) => {
+				const directory = discovery.directoryResponses[uri];
+				const file = files[uri];
+				if (operation === 'readDirectory') return directory ?? null;
+				if (directory === undefined && file === undefined) return null;
+				if (operation === 'realpath') return { kind: 'path', path: uri };
+				const name = uri.slice(uri.lastIndexOf('/') + 1);
+				const kind = directory === undefined ? 'file' : 'directory';
+				return { kind: 'metadata', info: { name, kind, size: file?.length ?? 0, modified: 0 } };
+			};
+		}
+		const client = module.createBrowserLanguageClient(worker, host, {
 			rootURI: root,
 			onDiagnostics: params => publications.push(params),
 			onError: message => errors.push(message),
@@ -112,7 +140,15 @@ async function start(page: Page, root = 'file:///workspace', files: Record<strin
 			cancelledReads: 0,
 		};
 		return (await client.initialize()).capabilities;
-	}, { origin, root, files });
+	}, { origin, root, files, discovery });
+}
+
+function discoverWorkspaceFiles(page: Page, paths: string[], noIgnore: boolean) {
+	return page.evaluate(async ({ paths, noIgnore }) => {
+		const session = window.browserSession;
+		if (!session) throw new Error('No browser language-server session');
+		return session.client.discover(paths, noIgnore);
+	}, { paths, noIgnore });
 }
 
 async function check(page: Page, source: string) {
@@ -326,4 +362,54 @@ test('virtual workspace URIs survive diagnostics, completion and versioned quick
 	expect(
 		completions && !Array.isArray(completions) ? completions.items.some(item => item.label === 'repository') : false,
 	).toBe(true);
+});
+
+const discoveryRoot = 'file:///workspace';
+const discoveryManifest = `${discoveryRoot}/b/action.yml`;
+const discoveryFiles = {
+	[discoveryManifest]: 'name: B\ndescription: Fixture\nruns: {using: composite, steps: []}\n',
+};
+
+function directoryListingResponse(...entries: [string, 'file' | 'directory'][]): FilesystemResponse {
+	return { kind: 'directory', entries: entries.map(([name, kind]) => ({ name, kind, size: 0, modified: 0 })) };
+}
+
+const responseWithoutEntries: FilesystemResponse = JSON.parse('{"kind":"directory"}');
+const malformedDirectoryResponses: [string, FilesystemResponse, RegExp][] = [
+	[
+		'a metadata response',
+		{ kind: 'metadata', info: { name: 'a', kind: 'directory', size: 0, modified: 0 } },
+		/filesystem response kind is "metadata", want "directory"/,
+	],
+	['a missing entries array', responseWithoutEntries, /filesystem response contains no directory entries/],
+	[
+		'an entry name with a slash',
+		directoryListingResponse(['nested/action.yml', 'file']),
+		/"nested\/action\.yml" is not a single child name/,
+	],
+	['a parent entry name', directoryListingResponse(['..', 'directory']), /"\.\." is not a single child name/],
+];
+
+for (const [name, response, rejection] of malformedDirectoryResponses) {
+	test(`discovery rejects ${name} beside a valid subtree`, async ({ page }) => {
+		await start(page, discoveryRoot, discoveryFiles, {
+			directoryResponses: {
+				[discoveryRoot]: directoryListingResponse(['a', 'directory'], ['b', 'directory']),
+				[`${discoveryRoot}/a`]: response,
+				[`${discoveryRoot}/b`]: directoryListingResponse(['action.yml', 'file']),
+			},
+		});
+		await expect(discoverWorkspaceFiles(page, [discoveryRoot], true)).rejects.toThrow(rejection);
+	});
+}
+
+test('discovery accepts an empty directory listing beside a valid subtree', async ({ page }) => {
+	await start(page, discoveryRoot, discoveryFiles, {
+		directoryResponses: {
+			[discoveryRoot]: directoryListingResponse(['a', 'directory'], ['b', 'directory']),
+			[`${discoveryRoot}/a`]: directoryListingResponse(),
+			[`${discoveryRoot}/b`]: directoryListingResponse(['action.yml', 'file']),
+		},
+	});
+	expect(await discoverWorkspaceFiles(page, [discoveryRoot], true)).toEqual([discoveryManifest]);
 });
