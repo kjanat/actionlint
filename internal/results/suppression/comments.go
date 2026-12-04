@@ -20,6 +20,7 @@ type inlineSuppressionComment struct {
 	standalone bool
 	startLine  int
 	endLine    int
+	problem    string
 }
 
 func directiveTextAndColumnAfterCommentMarker(commentStartingWithMarker string, markerColumn int) (string, int) {
@@ -167,7 +168,7 @@ func collectInlineSuppressionComments(source []byte) []inlineSuppressionComment 
 		comments[i].endLine = blockEnds[target]
 		comments[i].startLine = blockStarts[comments[i].endLine]
 	}
-	return comments
+	return append(comments, collectScriptSuppressionComments(root, scalarParser)...)
 }
 
 func inlineSuppressionScalarEnd(p *parser.Parser, node *codec.Node, endLine int) (int, int) {

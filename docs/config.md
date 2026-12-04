@@ -564,6 +564,26 @@ sourced scripts suppress nothing.
 Malformed directives report `inline-suppression`. To suppress a rule in a whole file, use `lint.rules.disable` in an
 [override](#file-selection). Configuration, I/O and tool-launch failures cannot be suppressed.
 
+### Script line suppressions
+
+In a JavaScript or TypeScript `run` script, a `//` comment suppresses findings on one script line:
+
+```yaml
+- shell: deno run {0}
+  run: |
+    // actionlint:ignore-next-line script-interpolation -- import from the workflow commit
+    import { input } from 'https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/lib.ts';
+    const ref = '${{ github.ref_name }}'; // actionlint:ignore script-interpolation
+```
+
+A trailing comment covers its own line. An `ignore-next-line` comment on its own line covers the line directly below
+it. The comments accept the same spellings, rule lists and reasons as YAML directives.
+
+actionlint reads these comments when the step `shell`, or the inherited `defaults.run.shell`, runs `node`, `deno`,
+`bun`, `tsx` or `ts-node`, directly or through `actions-shell`. `inline-suppression` reports a `//` directive in any
+other script, a directive in a `/* */` comment, and an `ignore-next-line` comment before a blank line or at the end of
+the script.
+
 ---
 
 [Checks](checks.md) | [Installation](install.md) | [Usage](usage.md) | [Integration interfaces](api.md) | [References](reference.md)

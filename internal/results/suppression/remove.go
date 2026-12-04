@@ -55,14 +55,13 @@ func Remove(content []byte, position sourcetext.Position, rules, allowed []strin
 			if position.Line > 1 {
 				previous, _ = document.Line(position.Line - 2)
 			}
-			previous = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(previous), "#"))
-			if !isInlineSuppressionComment(previous) {
+			if !isInlineSuppressionComment(commentBody(previous)) {
 				edit.End = sourcetext.Position{Line: position.Line + 1, Column: 1}
 			}
 		}
 	} else {
 		declarationText, _, _ := strings.Cut(comment, " -- ")
-		start := strings.Index(comment, strings.TrimSpace(strings.TrimPrefix(comment, "#")))
+		start := strings.Index(comment, commentBody(comment))
 		selectorEnd := len(declarationText)
 		selectorStart := start
 		if strings.HasPrefix(comment[start:], "ignore[") {
