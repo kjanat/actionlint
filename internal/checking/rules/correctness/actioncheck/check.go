@@ -251,8 +251,9 @@ func (rule *validator) checkActionInputDefaults(meta *actionmeta.Metadata) {
 			switch {
 			case v.Context != "":
 				message = fmt.Sprintf(
-					`uses context %q which is not available in input defaults. available contexts are %s`,
+					`uses context %q which is not available in input defaults. available contexts are %s%s`,
 					v.Context, messages.Quotes(actionmeta.AllowedContexts(inputDefaultField)),
+					compositeStepFallbackHint(meta, kv, v.Context),
 				)
 			case v.Code == actionmeta.CodeUnknownProperty:
 				message = "references an unknown property: " + v.Message
@@ -261,6 +262,12 @@ func (rule *validator) checkActionInputDefaults(meta *actionmeta.Metadata) {
 				meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, &kv.Value, v), v.Code,
 				`default value of input %q in metadata of %q action %s`, kv.Name, meta.Name, message,
 			)
+			if v.Context == "" {
+				continue
+			}
+			if fix, ok := compositeStepFallbackFix(meta, kv); ok {
+				rule.errs[len(rule.errs)-1].Fixes = []results.Fix{fix}
+			}
 		}
 	}
 }

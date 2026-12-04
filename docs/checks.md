@@ -2576,6 +2576,12 @@ test.yaml:7:15: runtime-deprecated: runtime "node16" is deprecated; current GitH
   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
+An input default can read the `github`, `job`, `matrix`, `runner` and `strategy` contexts. actionlint reports any other context in an input default, and it reports an unknown property of these contexts.
+
+Composite action steps can read the `env`, `inputs` and `steps` contexts. When a composite action input default uses one of them, the diagnostic shows a step-level fallback such as `${{ inputs.endpoint || env.DEFAULT_ENDPOINT }}`. The runner applies an input default only when the caller omits the input. The step-level fallback also applies when the caller passes an empty input.
+
+`actionlint fix --apply --include-suggested` applies the fallback when the default is one `env` property and one step `env` or `with` value is the only reader of the input. The fix removes the default and appends the fallback to that value.
+
 <!-- Skip playground link -->
 
 In a composite step, actionlint infers the type of an expression at `continue-on-error`, `env` and `with`. It reports a string or another known type that differs from the boolean or mapping the field requires.
