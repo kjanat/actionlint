@@ -65,6 +65,7 @@ type ruleState struct {
 	ruleSet         RuleSet `clone:"shared"`
 	resolved        map[string]ruleconfig.Level
 	resolvedFixed   map[string]bool
+	resolvedSources map[string]string
 	boundCategories map[string]string
 	boundSettings   map[string]boundSetting
 	bindingSources  []bindingSource

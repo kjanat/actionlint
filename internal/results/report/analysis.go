@@ -37,6 +37,7 @@ type Analysis struct {
 	InlineSuppressions []InlineSuppression        `merge:"append"`
 	configuredIgnores  []ConfiguredIgnoreEvidence `merge:"append"`
 	Providers          []ProviderStatus           `merge:"append"`
+	RuleSelections     []RuleSelection            `merge:"append"`
 }
 
 // LintedFile identifies one entry document by its selected path and the
@@ -105,4 +106,11 @@ type CapturedSource struct {
 	Coordinates          sourcetext.Coordinates
 	CoordinatesAvailable bool
 	Content              []byte
+}
+
+type RuleSelection struct {
+	Rule     string
+	Maturity string
+	Level    string
+	Source   string
 }

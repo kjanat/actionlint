@@ -13,6 +13,7 @@ func deepCopyruleState(in ruleState) ruleState {
 	out := in
 	out.resolved = maps.Clone(in.resolved)
 	out.resolvedFixed = maps.Clone(in.resolvedFixed)
+	out.resolvedSources = maps.Clone(in.resolvedSources)
 	out.boundCategories = maps.Clone(in.boundCategories)
 	out.boundSettings = maps.Clone(in.boundSettings)
 	out.bindingSources = deepCopyValue_80276ba9563d54f0e7f21456230a44d2(in.bindingSources)

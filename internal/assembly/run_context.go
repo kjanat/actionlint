@@ -19,6 +19,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
+	"actionlint.kjanat.dev/v2/internal/model/rule"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
@@ -33,6 +34,7 @@ type RunContext struct {
 	Network        NetworkState
 	Flags          ResultFlags
 	RulesRun       int
+	RuleSelections []RuleSelectionGroup
 	Rules          []RuleOutcome
 }
 
@@ -105,9 +107,22 @@ type ReasonCount struct {
 
 // ResultFlags leaves Experimental nil when neither a flag nor the environment selected it.
 type ResultFlags struct {
-	Strict       bool
-	Experimental *bool
-	NoIgnore     bool
+	Strict                bool
+	Experimental          *bool
+	EffectiveExperimental []ExperimentalSetting
+	NoIgnore              bool
+}
+
+type ExperimentalSetting struct {
+	Value      bool
+	Configured bool
+}
+
+type RuleSelectionGroup struct {
+	Maturity string
+	Level    string
+	Source   string
+	Rules    []string
 }
 
 // RuleOutcome counts Collected findings before publication policy and Reported diagnostics after suppressions, levels and ignores.
@@ -154,9 +169,62 @@ func NewRunContext(ctx context.Context, inputs RunContextInputs) RunContext {
 	run.Flags = ResultFlags{Strict: options.Presets.Strict, NoIgnore: options.NoIgnore}
 	if experimental := options.Presets.Experimental; experimental != nil {
 		run.Flags.Experimental = new(*experimental)
+	} else {
+		run.Flags.EffectiveExperimental = effectiveExperimental(result.Configurations)
 	}
 	run.RulesRun, run.Rules = ruleOutcomes(result)
+	run.RuleSelections = ruleSelectionGroups(result.RuleSelections)
 	return run
+}
+
+func effectiveExperimental(configurations []configreport.Report) []ExperimentalSetting {
+	seen := map[ExperimentalSetting]bool{}
+	for _, configuration := range configurations {
+		setting := ExperimentalSetting{}
+		if origin, found := configuration.Inspection.Origins["/lint/experimental"]; found && origin.Source != "default" {
+			value, _ := settingValue(configuration.Inspection.Config, "/lint/experimental")
+			setting.Value, _ = value.(bool)
+			setting.Configured = true
+		}
+		seen[setting] = true
+	}
+	if len(seen) == 0 {
+		seen[ExperimentalSetting{}] = true
+	}
+	return slices.SortedFunc(maps.Keys(seen), func(a, b ExperimentalSetting) int {
+		return cmp.Or(compareBool(a.Configured, b.Configured), compareBool(a.Value, b.Value))
+	})
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	default:
+		return -1
+	}
+}
+
+func ruleSelectionGroups(selections []report.RuleSelection) []RuleSelectionGroup {
+	type key struct{ maturity, level, source string }
+	rules := map[key][]string{}
+	for _, selection := range selections {
+		k := key{selection.Maturity, selection.Level, selection.Source}
+		rules[k] = append(rules[k], selection.Rule)
+	}
+	groups := make([]RuleSelectionGroup, 0, len(rules))
+	for k, names := range rules {
+		slices.Sort(names)
+		groups = append(groups, RuleSelectionGroup{Maturity: k.maturity, Level: k.level, Source: k.source, Rules: slices.Compact(names)})
+	}
+	maturities, levels := rule.Maturities(), []string{"on", "error", "warn", "info", "off"}
+	slices.SortFunc(groups, func(a, b RuleSelectionGroup) int {
+		return cmp.Or(cmp.Compare(slices.Index(maturities, a.Maturity), slices.Index(maturities, b.Maturity)), strings.Compare(a.Maturity, b.Maturity),
+			cmp.Compare(slices.Index(levels, a.Level), slices.Index(levels, b.Level)), strings.Compare(a.Level, b.Level), strings.Compare(a.Source, b.Source))
+	})
+	return groups
 }
 
 func relativePath(workingDir, path string) string {
