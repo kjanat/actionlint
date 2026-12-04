@@ -4,6 +4,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -173,9 +174,7 @@ func (s *Service) Coverage() []actions.Coverage {
 	results := s.store.Results()
 	s.mu.Lock()
 	specs := make(map[actions.Reference]string, len(s.specs))
-	for ref, spec := range s.specs {
-		specs[ref] = spec
-	}
+	maps.Copy(specs, s.specs)
 	s.mu.Unlock()
 	coverage := make([]actions.Coverage, 0, len(results))
 	for ref, result := range results {
