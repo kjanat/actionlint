@@ -84,7 +84,7 @@ func (d Document) ParseStatus() string {
 		if d.Workflow == nil {
 			return "failed"
 		}
-		if len(d.SyntaxErrors) != 0 {
+		if d.HasPartialSyntaxErrors() {
 			return "partial"
 		}
 	case KindAction:
@@ -98,6 +98,15 @@ func (d Document) ParseStatus() string {
 		return "failed"
 	}
 	return "complete"
+}
+
+func (d Document) HasPartialSyntaxErrors() bool {
+	for _, issue := range d.SyntaxErrors {
+		if !issue.Complete {
+			return true
+		}
+	}
+	return false
 }
 
 func (d Document) CanAnalyze() bool { return d.Facts != nil }

@@ -12,6 +12,7 @@ type SyntaxError struct {
 	Kind     string
 	// Code is empty outside the workflow parser.
 	Code        Code
+	Complete    bool
 	Replacement *sourcetext.Replacement
 }
 
