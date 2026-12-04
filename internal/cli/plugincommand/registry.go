@@ -1,13 +1,16 @@
 package plugincommand
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
 
+	"actionlint.kjanat.dev/v2/internal/base/displaypath"
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
@@ -47,8 +50,9 @@ type RegistryRequest struct {
 	Options   RegistryOptions
 	Paths     []string
 
-	Config configuration.ConfigFileSelection
-	JSON   bool
+	Config  configuration.ConfigFileSelection
+	JSON    bool
+	Verbose bool
 }
 
 func (r RegistryRequest) Run(ctx context.Context, streams output.Streams, acquisition dependencycache.Acquisition) (int, error) {
@@ -93,6 +97,7 @@ func (r RegistryRequest) Run(ctx context.Context, streams output.Streams, acquis
 		}
 		project.StatusOptions.Network = grant
 	}
+	declared, content := slices.Clone(project.Manifest.References), project.Manifest.OriginalBytes()
 	var selected pluginregistry.ResolvedPlugins
 	switch r.Operation {
 	case Install:
@@ -133,6 +138,12 @@ func (r RegistryRequest) Run(ctx context.Context, streams output.Streams, acquis
 		return 0, r.discover(ctx, streams, registry, name, acquisition)
 	default:
 		return 0, fmt.Errorf("unsupported plugin operation %q", r.Operation)
+	}
+	if r.Verbose {
+		changed := !bytes.Equal(content, project.Manifest.OriginalBytes())
+		if err := writeDeclarationChanges(streams.Stderr, displaypath.FromDirectory(cwd, project.Manifest.Path), declared, project.Manifest.References, changed); err != nil {
+			return 0, err
+		}
 	}
 	if r.JSON {
 		return 0, output.WriteJSONRecord(streams.Stdout, struct {
@@ -373,6 +384,48 @@ func DeclaredPlugin(ctx context.Context, project *installation.Project, refs []p
 		return -1, undeclaredPluginError{name: name}
 	}
 	return index, nil
+}
+
+func writeDeclarationChanges(w io.Writer, path string, before, after []pluginreference.Reference, changed bool) error {
+	identity := func(ref pluginreference.Reference) string {
+		if source := ref.DirectSource(); source != "" {
+			return source
+		}
+		return ref.Name() + "\x00" + ref.Registry()
+	}
+	previous := make(map[string]pluginreference.Reference, len(before))
+	for _, ref := range before {
+		previous[identity(ref)] = ref
+	}
+	lines := []string{"configuration: " + path}
+	for _, ref := range after {
+		old, found := previous[identity(ref)]
+		delete(previous, identity(ref))
+		switch {
+		case !found:
+			lines = append(lines, "added "+ref.String())
+		case old == ref:
+			lines = append(lines, "kept "+ref.String())
+		default:
+			lines = append(lines, "updated "+old.String()+" to "+ref.String())
+		}
+	}
+	for _, ref := range before {
+		if _, removed := previous[identity(ref)]; removed {
+			lines = append(lines, "removed "+ref.String())
+		}
+	}
+	if changed {
+		lines = append(lines, path+" changed")
+	} else {
+		lines = append(lines, path+" unchanged")
+	}
+	for _, line := range lines {
+		if _, err := fmt.Fprintln(w, "verbose: "+line); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r RegistryRequest) discover(ctx context.Context, streams output.Streams, registry, name string, acquisition dependencycache.Acquisition) error {

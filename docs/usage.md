@@ -908,6 +908,16 @@ registry's import and export lists only rule out releases before the download. I
 and sync fail on a component that this actionlint cannot load, and install and update then leave
 the config unchanged.
 
+`plugin install`, `plugin update` and `plugin remove` accept `--verbose`. It writes the
+configuration path, each added, kept, updated or removed declaration, and whether the file
+changed to stderr:
+
+```text
+verbose: configuration: .github/actionlint.yaml
+verbose: updated github.com/kjanat/actionlint-plugin-ruff@v0.1.0 to github.com/kjanat/actionlint-plugin-ruff@v0.2.0
+verbose: .github/actionlint.yaml changed
+```
+
 `--plugin PATH` loads a WebAssembly plugin or a replacement resolver component. A `.json` path
 loads a [local tool provider manifest](plugins.md#local-tool-provider-manifests) that runs a
 native command.
