@@ -44,7 +44,7 @@ func (selector Selector) MatchesDiagnostic(names rule.Names, ruleName, diagnosti
 	return names.ResolveAlias(selector.RuleName) == names.ResolveAlias(ruleName) && (selector.DiagnosticCode == "" || selector.DiagnosticCode == diagnosticCode)
 }
 
-// Plugin rule names can contain "/".
+// ParseSelector accepts plugin rule names that contain "/".
 func ParseSelector(text string, isKnownRule func(string) bool) Selector {
 	if isKnownRule(text) {
 		return Selector{RuleName: text}
