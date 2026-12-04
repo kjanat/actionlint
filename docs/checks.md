@@ -1288,6 +1288,11 @@ List self-hosted runner labels and [larger runner][larger-runner] names in `repo
 [`actionlint.yaml`](config.md). actionlint reports unknown labels only when that list exists. The examples assume
 `repository: {runners: []}`.
 
+actionlint checks each result of a `runs-on:` expression as a label when every result is a known string. It skips an
+expression when one of its results depends on runtime values, such as `${{ vars.RUNNER || 'ubuntu-latest' }}`. It
+also skips a choice with a condition that reads the `matrix` or `strategy` context, such as
+`${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}`.
+
 Example input:
 
 ```yaml
@@ -1315,6 +1320,12 @@ jobs:
     runs-on: macos-10.13
     steps:
       - run: echo ...
+
+  test3:
+    # ERROR: The expression can produce unknown label "linux-latest"
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'linux-latest' }}
+    steps:
+      - run: echo ...
 permissions: {}
 ```
 
@@ -1333,9 +1344,13 @@ test.yaml:22:14: label "macos-10.13" is unknown. available labels are "windows-l
    |
 22 |     runs-on: macos-10.13
    |              ^~~~~~~~~~~
+test.yaml:28:14: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+   |
+28 |     runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'linux-latest' }}
+   |              ^~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqEj81qxCAUhfc+xVl0OUqnHWbhq5QubHqbWOIPXoWUkHcvoqEIhVnJ8d57+L7gNWLhRXyHD9YCyMS5vgDnZDLNPy0BzuRktzMBqXhP6S8DEs5MgeVqasswWK0v23+DN6b1Sy6BM31e2toF2/32PmyZ5O634WeORXQKltXiad87ompkOI7uQZFPTFkPNGhaApRSohu/6LGseVyf1fX1cUek5CyzDZ419uN3AMzLWyg=)
+[Playground](https://kjanat.github.io/actionlint/#eNqMkMFqwzAQRO/+ijmU6BKJpgk5CPIlpRQl3doqlmS0UnFx/O9FWKE17SEnMdrdYd4ErzFk7pqPcGbdAIk4lRfgFE2i9mtRgDMp2vGmgJi9p/ijAQlnLoFlb4rLatBbn8f/Bs9M/bvsAid62y5rW4zHw8tqy0R3PKx+2iE3NQXLQvEwTTWiWpJhnisHDXyLKcuBBl26AKVUU4mf9Nps4dg9qt3+bo+9/huotanLZ0Wf5NOrN45wOkGUwgU2G4h8zj7l2ovA9QrxuylxF8NA0VlmGzxrTPP3AKwugfc=)
 
 actionlint reports conflicting labels in one `runs-on:` list.
 
