@@ -106,7 +106,10 @@ func (ruleSet RuleSet) parseOverlay(input string, content []byte, bindRules bool
 }
 
 func (ruleSet RuleSet) ResolveBeforePlugins(node any, overlays []Overlay) (ResolvedConfig, error) {
-	inputs := make(map[string]document.Location)
+	var inputs map[string]document.Location
+	if located, ok := node.(*document.Node); ok {
+		node, inputs = located.Value(), located.Origins()
+	}
 	names := make([]string, 0, len(overlays))
 	for _, overlay := range overlays {
 		merged := document.Merge(document.Capture(node, inputs), document.Capture(overlay.node, overlay.inputs), MergePlan())

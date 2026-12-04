@@ -469,6 +469,9 @@ func ruleOutcomes(result *report.Analysis) (int, []RuleOutcome) {
 	reported := map[string]int{}
 	for _, diagnostic := range result.Diagnostics {
 		reported[diagnostic.Rule]++
+		if diagnostic.ConfiguredIgnoreNotice {
+			addedDuringSuppressionEvaluation[diagnostic.Rule]++
+		}
 	}
 	names := map[string]bool{}
 	for name := range collected {

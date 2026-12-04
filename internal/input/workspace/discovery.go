@@ -21,7 +21,11 @@ func PartitionFiles(found FileSelection) []FileSelection {
 		if !exists {
 			index = len(batches)
 			indices[root] = index
-			batches = append(batches, FileSelection{})
+			var batch FileSelection
+			if found.IncludesCompleteRepository(root) {
+				batch.CompleteRepositories = []string{fileIdentity(files.DiskFilesystem{}, root)}
+			}
+			batches = append(batches, batch)
 		}
 		batches[index].Files = append(batches[index].Files, file)
 	}

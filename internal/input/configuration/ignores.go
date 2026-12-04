@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configdecode"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/document"
 
 	"actionlint.kjanat.dev/v2/internal/input/selection"
 )
@@ -28,6 +29,10 @@ type IgnoreConfig struct {
 }
 
 type IgnoreConfigs []IgnoreConfig
+
+func (cfg *Config) IgnoreLocation(index int) document.Location {
+	return cfg.Lint.locations[document.Index("/ignores", index)]
+}
 
 func (c *IgnoreConfigs) DecodeConfig(value any) error {
 	if value == nil {

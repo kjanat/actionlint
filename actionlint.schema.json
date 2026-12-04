@@ -618,8 +618,8 @@
           "const": "unsound-ternary"
         },
         {
-          "description": "Report unused inline suppression selectors",
-          "markdownDescription": "Report unused inline suppression selectors",
+          "description": "Report unused inline and configured suppressions",
+          "markdownDescription": "Report unused inline and configured suppressions",
           "type": "string",
           "const": "unused-suppression"
         },
@@ -2225,8 +2225,8 @@
                             },
                             "unused-suppression": {
                               "title": "unused-suppression",
-                              "description": "Report unused inline suppression selectors",
-                              "markdownDescription": "Report unused inline suppression selectors",
+                              "description": "Report unused inline and configured suppressions",
+                              "markdownDescription": "Report unused inline and configured suppressions",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -4384,8 +4384,8 @@
                                       },
                                       "unused-suppression": {
                                         "title": "unused-suppression",
-                                        "description": "Report unused inline suppression selectors",
-                                        "markdownDescription": "Report unused inline suppression selectors",
+                                        "description": "Report unused inline and configured suppressions",
+                                        "markdownDescription": "Report unused inline and configured suppressions",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"

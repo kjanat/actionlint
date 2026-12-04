@@ -446,7 +446,10 @@ its body.
 cache-mode: write # actionlint:ignore cache-write-untrusted -- this job runs reviewed default-branch code only
 ```
 
-`unused-suppression` reports selectors that match no findings. `actionlint fix` removes them.
+`unused-suppression` reports inline selectors and configured ignores that match no findings.
+To audit all configured ignores, check the whole repository. A partial run reports an ignore
+only if it covers every file the ignore could select. `actionlint fix` removes unused inline
+selectors.
 
 Local actions need their `action.yml` or `action.yaml` at lint time. For generated actions,
 [map the runtime path to its source](config.md#local-action-source-mappings) or suppress the

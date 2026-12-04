@@ -112,7 +112,7 @@ func TestNewRunContextAccountsRulesAndIgnores(t *testing.T) {
 			{Rule: "inline-suppression", Findings: 2},
 			{Rule: "unused-suppression", Findings: 1},
 		},
-		Diagnostics: []results.PublishedDiagnostic{{Rule: "shellcheck"}, {Rule: "inline-suppression"}, {Rule: "inline-suppression"}, {Rule: "inline-suppression"}},
+		Diagnostics: []results.PublishedDiagnostic{{Rule: "shellcheck"}, {Rule: "inline-suppression"}, {Rule: "inline-suppression"}, {Rule: "inline-suppression"}, {Rule: "unused-suppression", ConfiguredIgnoreNotice: true}},
 		Configurations: []configreport.Report{{
 			Project: dir, File: config, FileDigests: map[string]string{config: loadedDigest},
 			Inspection: configreport.Inspection{
@@ -148,7 +148,7 @@ func TestNewRunContextAccountsRulesAndIgnores(t *testing.T) {
 		{Rule: "inline-suppression", AddedDuringSuppressionEvaluation: 3, Reported: 3},
 		{Rule: "shellcheck", Collected: 1, Reported: 1},
 		{Rule: "unpinned-reference", Collected: 3, Reported: 0},
-		{Rule: "unused-suppression", AddedDuringSuppressionEvaluation: 1, Reported: 0},
+		{Rule: "unused-suppression", AddedDuringSuppressionEvaluation: 2, Reported: 1},
 	}
 	if !slices.Equal(run.Rules, wantRules) {
 		t.Errorf("Rules = %+v, want %+v", run.Rules, wantRules)

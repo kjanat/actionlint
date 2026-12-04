@@ -36,5 +36,6 @@ func Merge(parts ...Analysis) (Analysis, error) {
 		maps.Copy(combined.CapturedSources, part.CapturedSources)
 		appendAnalysis(&combined, part)
 	}
+	combined.projectConfiguredIgnores()
 	return combined, nil
 }

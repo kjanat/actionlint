@@ -31,9 +31,10 @@ type InputFile struct {
 }
 
 type PreparedBatch struct {
-	Sources        []InputFile
-	Inputs         []string
-	Configurations []configreport.Report
+	Sources             []InputFile
+	Inputs              []string
+	Configurations      []configreport.Report
+	FailedSourceConfigs []*configuration.Config
 }
 
 type Options struct {
@@ -276,6 +277,8 @@ func (a *InputPreparer) ReadFiles(paths []string, project *Project) (*PreparedBa
 func (a *InputPreparer) readFiles(paths []string, project *Project, explicit map[string]bool) (*PreparedBatch, error) {
 	sources := make([]InputFile, 0, len(paths))
 	configProjects := make([]*Project, 0, len(paths))
+	var failedSourceConfigs []*configuration.Config
+	var readErrors []error
 	for _, path := range paths {
 		inputPath := path
 		proj := project
@@ -301,7 +304,9 @@ func (a *InputPreparer) readFiles(paths []string, project *Project, explicit map
 		}
 		content, err := a.readFile(inputPath)
 		if err != nil {
-			return nil, fmt.Errorf("could not read %q: %w", path, err)
+			failedSourceConfigs = append(failedSourceConfigs, cfg)
+			readErrors = append(readErrors, fmt.Errorf("could not read %q: %w", path, err))
+			continue
 		}
 		displayPath := displaypath.FromDirectory(a.cwd, fullPath)
 		if !filepath.IsAbs(path) && filepath.Clean(path) == displayPath {
@@ -312,7 +317,11 @@ func (a *InputPreparer) readFiles(paths []string, project *Project, explicit map
 		source.ExplicitFile = explicit[fullPath]
 		sources = append(sources, source)
 	}
-	return a.prepare(sources, configProjects...)
+	result, err := a.prepare(sources, configProjects...)
+	if result != nil {
+		result.FailedSourceConfigs = failedSourceConfigs
+	}
+	return result, errors.Join(errors.Join(readErrors...), err)
 }
 
 func (a *InputPreparer) ReadStdin(stdin io.Reader, normalizePath bool) (*PreparedBatch, error) {

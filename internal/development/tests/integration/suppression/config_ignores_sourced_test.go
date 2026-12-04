@@ -2,6 +2,7 @@ package suppression_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/fixturefiles"
 	"actionlint.kjanat.dev/v2/internal/integrations/hostprocess"
+	"actionlint.kjanat.dev/v2/internal/results"
 )
 
 func TestReusableIgnoreSourcedFile(t *testing.T) {
@@ -17,15 +19,15 @@ func TestReusableIgnoreSourcedFile(t *testing.T) {
 	command := testutil.RequireTool(t, "shellcheck")
 	for _, composite := range []bool{false, true} {
 		for _, tc := range []struct {
-			selector string
-			want     int
+			selector                string
+			workflow, withComposite []string
 		}{
-			{"file: scripts/check.sh", 0},
-			{"file: scripts/check.sh, step: lint", 0},
-			{"file: scripts/check.sh, step: other", 1},
-			{"file: scripts/other.sh", 1},
-			{"file: '.github/workflows/**'", 1},
-			{"file: local/action.yml", 1},
+			{"file: scripts/check.sh", nil, nil},
+			{"file: scripts/check.sh, step: lint", nil, nil},
+			{"file: scripts/check.sh, step: other", []string{"shellcheck", "unused-suppression"}, []string{"shellcheck"}},
+			{"file: scripts/other.sh", []string{"shellcheck", "unused-suppression"}, []string{"shellcheck"}},
+			{"file: '.github/workflows/**'", []string{"shellcheck", "unused-suppression"}, []string{"shellcheck", "unused-suppression"}},
+			{"file: local/action.yml", []string{"shellcheck", "unused-suppression"}, []string{"shellcheck"}},
 		} {
 			t.Run(fmt.Sprintf("composite=%t/%s", composite, tc.selector), func(t *testing.T) {
 				t.Parallel()
@@ -38,10 +40,22 @@ func TestReusableIgnoreSourcedFile(t *testing.T) {
 					steps = "- uses: ./local"
 				}
 				result := testutil.Composite(t, root, steps, checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
-				if len(result.Diagnostics) != tc.want {
-					t.Fatalf("want %d findings, got %+v", tc.want, result.Diagnostics)
+				want := tc.workflow
+				if composite {
+					want = tc.withComposite
+				}
+				if got := diagnosticRules(result.Diagnostics); !slices.Equal(got, want) {
+					t.Fatalf("got %v, want %v: %+v", got, want, result.Diagnostics)
 				}
 			})
 		}
 	}
+}
+
+func diagnosticRules(diagnostics []results.PublishedDiagnostic) []string {
+	rules := make([]string, len(diagnostics))
+	for i, diagnostic := range diagnostics {
+		rules[i] = diagnostic.Rule
+	}
+	return rules
 }
