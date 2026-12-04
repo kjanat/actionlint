@@ -48,6 +48,9 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 			line, applies = origin.Lines.First, origin.Path == path || !policy.foreign && origin.Path == ""
 			column = 0
 		}
+		if policy.foreign && finding.MetadataDeclarationSuppressionOrigin != nil {
+			applies = false
+		}
 		var first *configuration.IgnoreConfig
 		if applies {
 			for index, ignore := range cfg.Ignores {
