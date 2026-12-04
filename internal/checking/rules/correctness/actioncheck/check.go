@@ -170,16 +170,7 @@ func (rule *validator) checkLocalCompositeActionRuns(meta *actionmeta.Metadata, 
 
 // https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#outputsoutput_idvalue
 func (rule *validator) checkCompositeActionOutputValues(meta *actionmeta.Metadata, pos *sourcetext.Position) {
-	root := actionmeta.Node(meta.Root)
-	if root == nil || root.Kind != codec.MappingNode {
-		return
-	}
-	var outputs *codec.Node
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if strings.EqualFold(actionmeta.Key(root.Content[i]), "outputs") {
-			outputs = actionmeta.Node(root.Content[i+1])
-		}
-	}
+	outputs := metadataMappingValue(actionmeta.Node(meta.Root), "outputs")
 	if outputs == nil || outputs.Kind != codec.MappingNode {
 		return
 	}
@@ -402,6 +393,39 @@ func (rule *validator) checkLocalJavaScriptActionRuns(r *actionmeta.Runs, dir, n
 	rule.checkInvalidRunsProps(pos, r, "JavaScript", name, dir, []string{"steps", "image", "pre-entrypoint", "entrypoint", "post-entrypoint", "args", "env"})
 }
 
+func (rule *validator) checkLifecycleConditions(meta *actionmeta.Metadata) {
+	runs := metadataMappingValue(actionmeta.Node(meta.Root), "runs")
+	for _, condition := range [...]struct{ key, schemaPath string }{{"pre-if", actionmeta.PreIfField}, {"post-if", actionmeta.PostIfField}} {
+		schemaPath := condition.schemaPath
+		node := metadataMappingValue(runs, condition.key)
+		if node == nil || node.Kind != codec.ScalarNode || node.Tag != "!!str" || node.Value == "" {
+			continue
+		}
+		value := &actionmeta.ExprString{Value: node.Value, Position: sourcetext.Position{Line: node.Line, Column: node.Column}}
+		for _, v := range rule.expressionFindings(value.Value, true, schemaPath, meta.Inputs) {
+			pos := actionmeta.ExpressionPosition(meta, value, v.Offset)
+			message := v.Message
+			if v.Context != "" {
+				message = fmt.Sprintf("uses context %q which is not available. available contexts are %s", v.Context, messages.Quotes(actionmeta.AllowedContexts(schemaPath)))
+			}
+			rule.metadataErrorfAt(meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, value, v), v.Code, "%s at %q in action metadata", message, schemaPath)
+		}
+	}
+}
+
+func metadataMappingValue(node *codec.Node, key string) *codec.Node {
+	if node == nil || node.Kind != codec.MappingNode {
+		return nil
+	}
+	var value *codec.Node
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if strings.EqualFold(actionmeta.Key(node.Content[i]), key) {
+			value = actionmeta.Node(node.Content[i+1])
+		}
+	}
+	return value
+}
+
 func (rule *validator) checkLocalActionInputs(meta *actionmeta.Metadata, pos *sourcetext.Position) {
 	for _, i := range meta.Inputs {
 		if i.Deprecated && i.DeprecationMessage == "" {
@@ -453,6 +477,7 @@ func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, pos *sour
 		}
 	case "docker":
 		rule.checkLocalDockerActionRuns(r, meta.Dir(), meta.Name, pos)
+		rule.checkLifecycleConditions(meta)
 	case "composite":
 		rule.checkLocalCompositeActionRuns(meta, pos)
 	default:
@@ -465,6 +490,7 @@ func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, pos *sour
 		// Validate JavaScript fields even when the runtime declaration has a finding.
 		if strings.HasPrefix(using, "node") {
 			rule.checkLocalJavaScriptActionRuns(r, meta.Dir(), meta.Name, pos)
+			rule.checkLifecycleConditions(meta)
 		}
 	}
 }

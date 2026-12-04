@@ -54,7 +54,7 @@ func ValidateExpression(s string, bare bool, field string, inputs calls.Inputs) 
 
 func ReadExpressions(s string, bare bool, field string, inputs calls.Inputs) ExpressionReadResult {
 	var parsed []ParsedExpression
-	avail, ok := actionMetadataAvailability[field]
+	avail, ok := expressionAvailability(field)
 	if !ok {
 		return ExpressionReadResult{}
 	}
@@ -213,7 +213,8 @@ func actionFunctionArityMatches(signatures []*functions.FuncSignature, count int
 }
 
 func AllowedContexts(field string) []string {
-	return slices.Clone(actionMetadataAvailability[field].contexts)
+	availability, _ := expressionAvailability(field)
+	return slices.Clone(availability.contexts)
 }
 
 func StepKeys(kind string) []string { return slices.Clone(actionMetadataKeys[kind]) }
