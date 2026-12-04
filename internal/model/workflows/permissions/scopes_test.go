@@ -8,7 +8,7 @@ func TestScopesIsACopy(t *testing.T) {
 	first["contents"][0] = "mutated"
 	delete(first, "issues")
 	second := Scopes()
-	if second["contents"][0] != "read" || len(second["issues"]) != 3 || len(second) != len(scopes) {
+	if second["contents"][0] != "read" || len(second["issues"]) != 3 || len(second) != len(accessLevelsByPermissionScope) {
 		t.Fatalf("catalogue aliased: %+v", second)
 	}
 }

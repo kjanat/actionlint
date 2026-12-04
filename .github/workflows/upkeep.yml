@@ -41,7 +41,7 @@ jobs:
       - name: Install catalogue generator dependencies
         run: bun install --frozen-lockfile --ignore-scripts
       - name: Refresh upstream action and workflow metadata
-        run: mise run generate:rules generate:contexts generate:events generate:actions
+        run: mise run generate:rules generate:contexts generate:events generate:permission-scopes generate:actions
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: peter-evans/create-pull-request@15733dbdfeedb4f7fdb73d13c6f5ac83b710fab8 # v8.1.2
         with:
@@ -56,7 +56,7 @@ jobs:
           commit-message: "Update the generated Go tables"
           title: "Update the generated Go tables"
           body: |
-            `go generate` refreshed webhook events, workflow availability, runner action-metadata tables, or JavaScript runtime lifecycle.
+            `go generate` refreshed webhook events, workflow availability, token permission scopes, runner action-metadata tables, or JavaScript runtime lifecycle.
 
             Created by [this Upkeep run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
           labels: |
