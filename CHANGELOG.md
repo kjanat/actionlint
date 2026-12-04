@@ -12,6 +12,12 @@
 
 - Remove the retired GitHub-hosted `macos-14`, `macos-14-large`, and `macos-14-xlarge` labels. Custom self-hosted labels can still be configured explicitly. (kjanat/actionlint#216)
 
+- Report `paths` and `paths-ignore` entries that start or end with `/`, contain `//`, or contain a `.` or `..` directory, including negated entries. GitHub accepts these entries and matches nothing with them. Write `docs/**` for `/docs/**` and `docs/`.
+
+- Report branch and tag filters that only invalid Git ref names could match: `..`, `@{`, `//`, `\`, ASCII control characters, a `/`-separated part that starts with `.` or ends with `.lock`, and negated filters that start with `/`.
+
+- Validate character matches in branch, tag, path and `workflow_run` workflow-name filters the way GitHub does. `[A-z]` and `[^a-z]` are valid. Inside `[]`, actionlint reports every character outside `a-z`, `A-Z` and `0-9` except a leading `^`. An error for an escaped `\[`, `\?` or `\*` in a ref filter now names that character.
+
 - Name larger runners in the `runner-label` message for unknown labels. A larger runner's label is the runner name chosen in organization settings, including for Red Hat Enterprise Linux images. Add those names to `repository.runners`. (kjanat/actionlint#496)
 
 - **Breaking:** `actionlint fix` writes safe fixes, checks the files again and exits with status 1 when findings remain. stderr lists each skipped fix with its location, edits, reason and the command that applies it. `--diff` prints a unified diff and writes no files. `--diff --json` prints the edit plan, and its `skipped` field is now a list of fixes. `--apply` is deprecated. (kjanat/actionlint#546)

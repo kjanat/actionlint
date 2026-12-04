@@ -20,7 +20,7 @@ func TestWorkflowRunGlobDiagnostics(t *testing.T) {
 		{"Build [", "Build", "glob"},
 		{"?Build", "Build", "glob"},
 		{"Build [z-a]", "Build", "glob"},
-		{"Build [A-z]", "Build", "glob"},
+		{"Build [A-z]", "Build", "workflow-run-names"},
 		{"Build [ab_]", "Build", "glob"},
 		{"!Build [", "Build", "glob"},
 		{"Build*", "Build CI", ""},

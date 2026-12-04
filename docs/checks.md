@@ -1204,6 +1204,7 @@ on:
       - "v[9-1]"
     paths:
       - ./foo/bar.txt
+      - /docs/**
 
 jobs:
   test:
@@ -1232,9 +1233,13 @@ test.yaml:9:9: '.' and '..' are not allowed in glob path. note: filter pattern s
   |
 9 |       - ./foo/bar.txt
   |         ^~~~~~~~~~~~~
+test.yaml:10:9: leading '/' is not allowed in glob path. paths are relative to the repository root. note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
+   |
+10 |       - /docs/**
+   |         ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpMjEEKAjEMRfc9RZil0g4u7VVEoR06dkST0iQiiHeXaTddhZf3+ITeABTlvF+AWAMuOXEnAAvTbSWyU2MJ99G8D8dpoMvZnq79UYLkoXTzSjTHUJ18xJgHxSYlsfSoKrIl9KBRUdQ+w+6aYkllmKqKHtKSCZxzpqT62pg3Qvbw/f0HAFv0NkQ=)
+[Playground](https://kjanat.github.io/actionlint/#eNpMjNHKwjAMhe/7FGGX+2nLf2lfRRTa2dmJJqVJRBDfXbaB9Cp85zs5hMEAVOWyXoDUIk4l804AFobzTGSHjSVee/Mc/4aOjgf7f9qDGqV0TednIp9ic/KSX+ovNLEfR2NulLa2ZJb9qymyJQygSVHU3uPqNsWSa7fdFAPkqRA450zN7bEwL4Qc4P35DgB3Ljm2)
 
 <a id="check-cron-syntax-and-timezone"></a>
 
