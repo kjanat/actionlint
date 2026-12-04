@@ -518,6 +518,11 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 			problems = append(problems, problem)
 		}
 	}
+	for _, requirement := range validation.ExpressionResultTypeRequirements {
+		if expressionResultTypeMismatch(requirement) {
+			problems = append(problems, actionmeta.MetadataProblem{Path: meta.Path(), Code: actionmeta.CodeInvalidFieldType, Message: fmt.Sprintf("%s at \"%s\" in action metadata", requirement.Message, requirement.FieldPath), Start: requirement.Start})
+		}
+	}
 	for _, problem := range problems {
 		ruleName, diagnosticCode := ProblemRule(problem.Code)
 		item := finding.FromDiagnostic(results.Diagnostic{

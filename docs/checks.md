@@ -2516,6 +2516,8 @@ test.yaml:7:15: runtime-deprecated: runtime "node16" is deprecated; current GitH
 
 <!-- Skip playground link -->
 
+In a composite step, actionlint infers the type of an expression at `continue-on-error`, `env` and `with`. It reports a string or another known type that differs from the boolean or mapping the field requires.
+
 <a id="deprecated-inputs-usage"></a>
 
 ## Deprecated inputs usage
