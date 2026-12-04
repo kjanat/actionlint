@@ -15,13 +15,13 @@ The generator follows `permissions` to `permissions-mapping`. Each property of `
 
 ## Source evaluation
 
-| Source                                                                                                                                                              | Format                                                        | Scopes on 2026-12-04                                        | Use      |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------- | -------- |
-| [`actions/languageservices` `workflow-parser/src/workflow-v1.0.json`](https://github.com/actions/languageservices/blob/main/workflow-parser/src/workflow-v1.0.json) | JSON with one level definition per scope                      | 20, with `copilot-requests`, `drives` and `code-quality`    | Source   |
-| [`actions/runner` `src/Sdk/WorkflowParser/workflow-v1.0.json`](https://github.com/actions/runner/blob/main/src/Sdk/WorkflowParser/workflow-v1.0.json)               | The same JSON format                                          | 17, without `code-quality`, `copilot-requests` and `drives` | Rejected |
-| [GitHub docs token scope table](https://github.com/github/docs/blob/main/data/reusables/actions/github-token-scope-descriptions.md)                                 | Markdown with Liquid conditions. Levels appear only in prose. | 17, without `drives`, `models` and `repository-projects`    | Rejected |
+| Source                                                                                                                                                              | Format                                                                                  | Scopes on 2026-12-04                                        | Use      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------- |
+| [`actions/languageservices` `workflow-parser/src/workflow-v1.0.json`](https://github.com/actions/languageservices/blob/main/workflow-parser/src/workflow-v1.0.json) | JSON with one level definition per scope                                                | 20, with `copilot-requests`, `drives` and `code-quality`    | Source   |
+| [`actions/runner` `src/Sdk/WorkflowParser/workflow-v1.0.json`](https://github.com/actions/runner/blob/main/src/Sdk/WorkflowParser/workflow-v1.0.json)               | The same JSON format                                                                    | 17, without `code-quality`, `copilot-requests` and `drives` | Rejected |
+| [GitHub docs `github-token-available-permissions.md`](https://github.com/github/docs/blob/main/data/reusables/actions/github-token-available-permissions.md)        | YAML example with one `read\|write\|none` value per scope, wrapped in Liquid conditions | 17, without `drives`, `models` and `repository-projects`    | Rejected |
 
-On 2026-12-04 the `permissions-mapping` definition at the pinned commit matched `actions/languageservices` `main`.
+On 2026-12-04 the `permissions-mapping` definition at the pinned commit matched `actions/languageservices` `main`. The docs file listed the same levels as the schema for each of its 17 scopes. The docs render that file under [Defining access for the `GITHUB_TOKEN` scopes](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#defining-access-for-the-github_token-scopes).
 
 ## Update the pinned schema
 
@@ -43,6 +43,7 @@ The generator stops with an error and leaves `scopes.gen.go` unchanged in these 
 - The schema digest differs from `manifest.json`.
 - `permissions` stops listing `permissions-mapping`, or `permissions-mapping` has no properties.
 - A scope refers to a missing definition, or a definition has neither a string constant nor a `one-of` list.
+- `permissions-mapping`, a scope property or a level definition has a member outside the set the generator reads, such as `loose-key-type`. Errors name the first failing scope in sorted order.
 - A level constant is outside `read`, `write` and `none`.
 - A level definition lists a level twice or refers to itself.
 

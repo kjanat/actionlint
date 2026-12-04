@@ -27,14 +27,28 @@ type pinnedRunnerWorkflowSchema struct {
 	Contents  []byte
 }
 
-type runnerWorkflowSchemaDefinition struct {
-	OneOf  []string `json:"one-of"`
-	String *struct {
-		Constant string `json:"constant"`
-	} `json:"string"`
-	Mapping *struct {
+type permissionsMappingDefinition struct {
+	Description string `json:"description"`
+	Mapping     *struct {
 		Properties map[string]jsontext.Value `json:"properties"`
 	} `json:"mapping"`
+}
+
+type permissionLevelDefinition struct {
+	Description string   `json:"description"`
+	OneOf       []string `json:"one-of"`
+	String      *struct {
+		Constant string `json:"constant"`
+	} `json:"string"`
+}
+
+type permissionScopeProperty struct {
+	Description string `json:"description"`
+	Type        string `json:"type"`
+}
+
+func decodeEveryMember(contents jsontext.Value, target any) error {
+	return json.Unmarshal(contents, target, json.RejectUnknownMembers(true))
 }
 
 func loadPinnedRunnerWorkflowSchema(pinnedUpstreamFiles fs.FS) (pinnedRunnerWorkflowSchema, error) {
@@ -71,10 +85,8 @@ func definitionReference(property jsontext.Value) (string, error) {
 	if err := json.Unmarshal(property, &name); err == nil {
 		return name, nil
 	}
-	var object struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(property, &object); err != nil {
+	var object permissionScopeProperty
+	if err := decodeEveryMember(property, &object); err != nil {
 		return "", err
 	}
 	if object.Type == "" {
@@ -85,27 +97,47 @@ func definitionReference(property jsontext.Value) (string, error) {
 
 func parsePermissionScopesFromRunnerWorkflowSchema(schemaContents []byte) (map[string][]string, error) {
 	var schema struct {
-		Definitions map[string]runnerWorkflowSchemaDefinition `json:"definitions"`
+		Definitions map[string]jsontext.Value `json:"definitions"`
 	}
 	if err := json.Unmarshal(schemaContents, &schema); err != nil {
 		return nil, fmt.Errorf("parse runner workflow schema: %w", err)
 	}
 	definitions := schema.Definitions
-	if !slices.Contains(definitions["permissions"].OneOf, "permissions-mapping") {
+	var permissions struct {
+		OneOf []string `json:"one-of"`
+	}
+	if contents, ok := definitions["permissions"]; ok {
+		if err := json.Unmarshal(contents, &permissions); err != nil {
+			return nil, fmt.Errorf(`runner workflow schema definition "permissions": %w`, err)
+		}
+	}
+	if !slices.Contains(permissions.OneOf, "permissions-mapping") {
 		return nil, errors.New(`runner workflow schema path changed: definition "permissions" no longer accepts "permissions-mapping"`)
 	}
-	permissionsMapping := definitions["permissions-mapping"].Mapping
-	if permissionsMapping == nil || len(permissionsMapping.Properties) == 0 {
+	permissionsMappingContents, ok := definitions["permissions-mapping"]
+	if !ok {
+		return nil, errors.New(`runner workflow schema has no definition "permissions-mapping"`)
+	}
+	var permissionsMapping permissionsMappingDefinition
+	if err := decodeEveryMember(permissionsMappingContents, &permissionsMapping); err != nil {
+		return nil, fmt.Errorf(`runner workflow schema definition "permissions-mapping": %w`, err)
+	}
+	if permissionsMapping.Mapping == nil || len(permissionsMapping.Mapping.Properties) == 0 {
 		return nil, errors.New(`runner workflow schema definition "permissions-mapping" has no scope properties`)
 	}
+	scopeProperties := permissionsMapping.Mapping.Properties
 	var resolveAccessLevels func(definitionName string, visiting []string) ([]string, error)
 	resolveAccessLevels = func(definitionName string, visiting []string) ([]string, error) {
 		if slices.Contains(visiting, definitionName) {
 			return nil, fmt.Errorf("permission level definition %q refers to itself", definitionName)
 		}
-		definition, ok := definitions[definitionName]
+		definitionContents, ok := definitions[definitionName]
 		if !ok {
 			return nil, fmt.Errorf("unknown permission level definition %q", definitionName)
+		}
+		var definition permissionLevelDefinition
+		if err := decodeEveryMember(definitionContents, &definition); err != nil {
+			return nil, fmt.Errorf("permission level definition %q: %w", definitionName, err)
 		}
 		switch {
 		case definition.String != nil && len(definition.OneOf) == 0:
@@ -133,9 +165,9 @@ func parsePermissionScopesFromRunnerWorkflowSchema(schemaContents []byte) (map[s
 			return nil, fmt.Errorf("permission level definition %q is neither a string constant nor a one-of list", definitionName)
 		}
 	}
-	accessLevelsByPermissionScope := make(map[string][]string, len(permissionsMapping.Properties))
-	for scopeName, property := range permissionsMapping.Properties {
-		definitionName, err := definitionReference(property)
+	accessLevelsByPermissionScope := make(map[string][]string, len(scopeProperties))
+	for _, scopeName := range slices.Sorted(maps.Keys(scopeProperties)) {
+		definitionName, err := definitionReference(scopeProperties[scopeName])
 		if err != nil {
 			return nil, fmt.Errorf("permission scope %q: %w", scopeName, err)
 		}

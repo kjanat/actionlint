@@ -135,6 +135,10 @@ func TestGeneratorRejectsUnavailableOrIncompatibleUpstreamFiles(t *testing.T) {
 		{"missing schema", withoutFile("workflow-v1.0.json"), "workflow-v1.0.json"},
 		{"schema digest mismatch", withChangedSchemaBytes(), "pinned source digest mismatch: workflow-v1.0.json"},
 		{"malformed schema", pinnedUpstreamFilesWithSchema("{"), "parse runner workflow schema"},
+		{"missing permissions definition", replaceInSchema(`"permissions": {"one-of": ["permissions-mapping", "permission-level-shorthand-read-all"]},`, ``), `definition "permissions" no longer accepts "permissions-mapping"`},
+		{"malformed permissions definition", replaceInSchema(`"permissions": {"one-of": ["permissions-mapping", "permission-level-shorthand-read-all"]}`, `"permissions": {"one-of": 1}`), `runner workflow schema definition "permissions": `},
+		{"scope with an unknown member", replaceInSchema(`{"type": "permission-level-any"}`, `{"type": "permission-level-any", "required": true}`), `unknown object member name "required"`},
+		{"level definition with an unknown member", replaceInSchema(`"permission-level-read": {"string": {"constant": "read"}}`, `"permission-level-read": {"string": {"constant": "read"}, "sequence": {}}`), `unknown object member name "sequence"`},
 		{"permissions without mapping", replaceInSchema(`["permissions-mapping", `, `[`), `definition "permissions" no longer accepts "permissions-mapping"`},
 		{"mapping without scopes", replaceInSchema(`"contents": {"type": "permission-level-any"},
 		"id-token": "permission-level-write-or-no-access"`, ``), `"permissions-mapping" has no scope properties`},
@@ -144,7 +148,7 @@ func TestGeneratorRejectsUnavailableOrIncompatibleUpstreamFiles(t *testing.T) {
 		{"unsupported level constant", replaceInSchema(`{"constant": "write"}`, `{"constant": "admin"}`), `"permission-level-write" has unsupported constant "admin"`},
 		{"duplicate level", replaceInSchema(`["permission-level-write", "permission-level-no-access"]`, `["permission-level-write", "permission-level-write"]`), `"permission-level-write-or-no-access" lists "write" twice`},
 		{"self reference", replaceInSchema(`["permission-level-write", "permission-level-no-access"]`, `["permission-level-write-or-no-access"]`), `"permission-level-write-or-no-access" refers to itself`},
-		{"neither constant nor one-of", replaceInSchema(`{"string": {"constant": "none"}}`, `{"mapping": {}}`), `"permission-level-no-access" is neither a string constant nor a one-of list`},
+		{"neither constant nor one-of", replaceInSchema(`{"string": {"constant": "none"}}`, `{"description": "No access."}`), `"permission-level-no-access" is neither a string constant nor a one-of list`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
