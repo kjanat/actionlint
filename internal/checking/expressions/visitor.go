@@ -6,6 +6,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/suspicious"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/ruleconfig"
 
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprtypes"
 
@@ -84,6 +85,7 @@ type Options struct {
 	CaseInsensitiveConditions          bool
 	ScriptInjectionDisabled            bool
 	StepLocalEnvReference              bool
+	ScriptInterpolation                *ruleconfig.ScriptInterpolationOptions
 	JobReferences                      func(workflows.BoundJob) ReferenceNames
 }
 

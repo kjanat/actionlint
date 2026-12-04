@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/checking/define"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/ruleconfig"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/evaluate"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprtypes"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprvalues"
@@ -27,6 +28,7 @@ var ScriptInterpolationRule = &define.Rule{
 		"    steps:\n      - run: echo \"${{ vars.MESSAGE }}\"\n",
 		"    steps:\n      - env: { MESSAGE: \"${{ vars.MESSAGE }}\" }\n        run: echo \"${MESSAGE}\"\n")},
 	SupportsActions: true,
+	Options:         define.Options[ruleconfig.ScriptInterpolationOptions](),
 	DeclaredBy:      "expression",
 }
 

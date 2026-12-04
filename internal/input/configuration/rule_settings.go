@@ -13,6 +13,20 @@ func loadOptions(s ruleconfig.Setting, dst any) bool {
 
 // RuleOptions returns nil when the rule has no options and a new map on each call.
 func (c *LintRulesConfig) RuleOptions(name string) (map[string]any, error) {
+	name = c.ruleSet.ResolveAlias(name)
+	var options map[string]any
+	if _, err := c.canonicalRuleSetting(name).LoadOptions(&options); err != nil {
+		return nil, fmt.Errorf("options for analyzer %q: %w", name, err)
+	}
+	return options, nil
+}
+
+func (c *LintRulesConfig) LoadRuleOptions(name string, destination any) error {
+	_, err := c.canonicalRuleSetting(name).LoadOptions(destination)
+	return err
+}
+
+func (c *LintRulesConfig) canonicalRuleSetting(name string) ruleconfig.Setting {
 	ruleSet := c.ruleSet
 
 	name = ruleSet.ResolveAlias(name)
@@ -29,11 +43,7 @@ func (c *LintRulesConfig) RuleOptions(name string) (map[string]any, error) {
 	if !found {
 		setting, _ = ruleSet.canonicalSetting(c.Plugins, name)
 	}
-	var options map[string]any
-	if _, err := setting.LoadOptions(&options); err != nil {
-		return nil, fmt.Errorf("options for analyzer %q: %w", name, err)
-	}
-	return options, nil
+	return setting
 }
 
 func (ruleSet RuleSet) canonicalSetting(group ruleconfig.Group, name string) (ruleconfig.Setting, bool) {

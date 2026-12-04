@@ -2144,7 +2144,56 @@
                               "markdownDescription": "Detect template values that may change script syntax",
                               "allOf": [
                                 {
-                                  "$ref": "#/$defs/rule-setting"
+                                  "$ref": "#/$defs/plugin-setting"
+                                },
+                                {
+                                  "properties": {
+                                    "options": {
+                                      "title": "options",
+                                      "description": "Options specific to this rule; null resets to defaults.",
+                                      "markdownDescription": "Options specific to this rule; null resets to defaults.",
+                                      "anyOf": [
+                                        {
+                                          "type": "null"
+                                        },
+                                        {
+                                          "allOf": [
+                                            {
+                                              "type": "object",
+                                              "additionalProperties": true
+                                            },
+                                            {
+                                              "description": "Interpolated expressions exempt from script-interpolation.",
+                                              "markdownDescription": "Interpolated expressions exempt from script-interpolation.",
+                                              "type": "object",
+                                              "properties": {
+                                                "allow-expressions": {
+                                                  "title": "allow-expressions",
+                                                  "description": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                  "markdownDescription": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                  "oneOf": [
+                                                    {
+                                                      "type": "array",
+                                                      "uniqueItems": true,
+                                                      "items": {
+                                                        "type": "string",
+                                                        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(?:\\.[A-Za-z_][A-Za-z0-9_-]*)+$"
+                                                      }
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                }
+                                              },
+                                              "additionalProperties": false
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "additionalProperties": true
                                 }
                               ]
                             },
@@ -4277,7 +4326,56 @@
                                         "markdownDescription": "Detect template values that may change script syntax",
                                         "allOf": [
                                           {
-                                            "$ref": "#/$defs/rule-setting"
+                                            "$ref": "#/$defs/plugin-setting"
+                                          },
+                                          {
+                                            "properties": {
+                                              "options": {
+                                                "title": "options",
+                                                "description": "Options specific to this rule; null resets to defaults.",
+                                                "markdownDescription": "Options specific to this rule; null resets to defaults.",
+                                                "anyOf": [
+                                                  {
+                                                    "type": "null"
+                                                  },
+                                                  {
+                                                    "allOf": [
+                                                      {
+                                                        "type": "object",
+                                                        "additionalProperties": true
+                                                      },
+                                                      {
+                                                        "description": "Interpolated expressions exempt from script-interpolation.",
+                                                        "markdownDescription": "Interpolated expressions exempt from script-interpolation.",
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "allow-expressions": {
+                                                            "title": "allow-expressions",
+                                                            "description": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                            "markdownDescription": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                            "oneOf": [
+                                                              {
+                                                                "type": "array",
+                                                                "uniqueItems": true,
+                                                                "items": {
+                                                                  "type": "string",
+                                                                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(?:\\.[A-Za-z_][A-Za-z0-9_-]*)+$"
+                                                                }
+                                                              },
+                                                              {
+                                                                "type": "null"
+                                                              }
+                                                            ]
+                                                          }
+                                                        },
+                                                        "additionalProperties": false
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "additionalProperties": true
                                           }
                                         ]
                                       },
