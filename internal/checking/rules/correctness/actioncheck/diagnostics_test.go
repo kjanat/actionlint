@@ -130,3 +130,24 @@ func TestMisspelledStepKeyFindingKeepsStepOriginAndSafeFix(t *testing.T) {
 		t.Fatalf("fix = %+v", fix)
 	}
 }
+
+func TestMisspelledLooseKeyIsAdvisoryWithSuggestedFix(t *testing.T) {
+	t.Parallel()
+	const source = "name: example\ndescription: example\noutputz: {}\nruns: {using: composite, steps: []}\n"
+	meta, err := actionmeta.ParseActionMetadata("action.yml", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findings := actioncheck.Standalone(meta, actionmeta.NewReferencedFiles(nil)); len(findings) != 0 {
+		t.Fatalf("advisory reported without advisories: %+v", findings)
+	}
+	findings := actioncheck.StandaloneWithAdvisories(meta, actionmeta.NewReferencedFiles(nil), actionmeta.LifecycleContext{})
+	if len(findings) != 1 || findings[0].Rule != "misspelled-action-metadata-key" || findings[0].Code != "misspelled-action-metadata-key" || len(findings[0].Fixes) != 1 {
+		t.Fatalf("findings = %+v", findings)
+	}
+	fix := findings[0].Fixes[0]
+	if fix.Applicability != applicability.Suggested || len(fix.Edits) != 1 || fix.Edits[0].Replacement != "outputs" ||
+		fix.Edits[0].Start != (sourcetext.Position{Line: 3, Column: 1}) || fix.Edits[0].End != (sourcetext.Position{Line: 3, Column: 8}) {
+		t.Fatalf("fix = %+v", fix)
+	}
+}

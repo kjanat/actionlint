@@ -13,6 +13,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
+	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/model/calls"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 	"actionlint.kjanat.dev/v2/internal/model/severity"
@@ -575,6 +576,9 @@ func (rule *validator) checkAction(meta actionmeta.Definition, exec *definition.
 func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 	validation := actionmeta.Validate(meta)
 	problems := validation.Problems
+	if rule.advisories {
+		problems = append(problems, validation.Advisories...)
+	}
 	for _, field := range validation.ExpressionFields {
 		items := expressionSemanticFindings(field.Expressions, field.SchemaPath, rule.advisories)
 		if containerRunsField(field.SchemaPath) {
@@ -602,7 +606,11 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 			Message: problem.Message, Start: problem.Start, End: problem.End,
 		})
 		if replacement := problem.Replacement; replacement != nil {
-			item.Fixes = []results.Fix{results.SafeReplacementFix("Rename key to "+replacement.Text, *replacement)}
+			kind := applicability.Safe
+			if problem.Code == actionmeta.CodeMisspelledActionMetadataKey {
+				kind = applicability.Suggested
+			}
+			item.Fixes = []results.Fix{results.ReplacementFix("Rename key to "+replacement.Text, kind, *replacement)}
 		}
 		item.Source.Content = rule.content
 		item.IgnoreOrigin = &workflows.IgnoreOrigin{Metadata: true}
@@ -673,7 +681,7 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 		ruleName = "action-branding"
 	case actionmeta.CodeEmptyDeprecationMessage:
 		ruleName = "action-input-deprecation"
-	case actionmeta.CodeUnknownInput, actionmeta.CodeDeprecatedInput, actionmeta.CodeRequiredInput:
+	case actionmeta.CodeUnknownInput, actionmeta.CodeDeprecatedInput, actionmeta.CodeRequiredInput, actionmeta.CodeMisspelledActionMetadataKey:
 		ruleName = string(code)
 	case actionmeta.CodeMetadataRead:
 		ruleName = "action-metadata-read"

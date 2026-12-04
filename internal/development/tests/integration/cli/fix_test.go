@@ -168,3 +168,32 @@ runs:
 		})
 	}
 }
+
+func TestFixMisspelledLooseActionMetadataKeyNeedsReview(t *testing.T) {
+	t.Parallel()
+	const source = "name: Probe\ndescription: Audit\noutputz: {}\ninputs:\n  probe:\n    description: test\n    defaut: go\n    x-internal: true\nruns: {using: composite, steps: []}\n"
+	path := filepath.Join(t.TempDir(), "action.yml")
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report := testRunCommand("", "check", "--norc", "--diagnostic-width", "180", path)
+	if report.Status != 0 || strings.Count(report.Stdout, "warning[misspelled-action-metadata-key]") != 2 ||
+		!strings.Contains(report.Stdout, `GitHub ignores key "defaut" at "inputs.probe" in action metadata. did you mean "default"?`) ||
+		strings.Contains(report.Stdout, "x-internal") {
+		t.Fatalf("expected two warnings: %+v", report)
+	}
+	if plan, preview := previewFix(t, "fix", "--norc", path); len(plan.Changes) != 0 || len(plan.Skipped) != 2 {
+		t.Fatalf("expected two skipped renames: %+v, %+v", preview, plan)
+	}
+	applied := testRunCommand("", "fix", "--norc", path)
+	data, err := os.ReadFile(path)
+	if err != nil || applied.Status != 0 || string(data) != source {
+		t.Fatalf("fix applied a suggested rename without review: %+v, %q, %v", applied, data, err)
+	}
+	applied = testRunCommand("", "fix", "--include-suggested", "--norc", path)
+	data, err = os.ReadFile(path)
+	want := strings.NewReplacer("outputz:", "outputs:", "defaut:", "default:").Replace(source)
+	if err != nil || applied.Status != 0 || string(data) != want {
+		t.Fatalf("suggested renames: %+v, %q, %v", applied, data, err)
+	}
+}

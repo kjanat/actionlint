@@ -282,17 +282,15 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 					continue
 				}
 				if child == "" {
-					pos := sourcetext.Position{Line: key.Line, Column: key.Column}
-					sourcePos := pos
-					if evaluated {
-						sourcePos = sourcetext.Position{}
-					}
 					suggestion := messages.CloseKey(*name, slices.Collect(maps.Keys(d.properties)))
-					rule.addUnexpectedKey(MetadataProblem{
-						Code: CodeUnexpectedField, Path: meta.Path(), Start: pos,
+					rule.addKeyRename(&rule.problems, MetadataProblem{
+						Code: CodeUnexpectedField, Path: meta.Path(), Start: sourcetext.Position{Line: key.Line, Column: key.Column},
 						Message: fmt.Sprintf("unexpected key %q%s at %q in action metadata", *name, keycheck.Hint(suggestion), location.Display()),
-					}, sourcePos, *name, suggestion)
+					}, editableKeyPosition(key, evaluated), *name, suggestion)
 					continue
+				}
+				if documented := documentedLooseMappingKeys[definitionName]; documented != nil {
+					rule.checkLooseKeySpelling(meta, n, key, *name, documented, location, evaluated, scalar)
 				}
 			}
 			rule.checkActionSchemaValue(meta, value, child, childPath, depth+1, evaluated)
@@ -369,7 +367,9 @@ type ExpressionResultTypeRequirement struct {
 }
 
 type MetadataValidation struct {
-	Problems                         []MetadataProblem
+	Problems []MetadataProblem
+	// The runner schema accepts the keys that Advisories report.
+	Advisories                       []MetadataProblem
 	ExpressionFields                 []ExpressionField
 	ExpressionResultTypeRequirements []ExpressionResultTypeRequirement
 }
@@ -385,7 +385,7 @@ func Validate(meta *Metadata) MetadataValidation {
 	if text, ok := meta.Text(); ok && checker.keyRenames.Pending() {
 		checker.keyRenames.Resolve(meta.Root, sourcemap.NewDocument(text).Lines())
 	}
-	return MetadataValidation{Problems: checker.problems, ExpressionFields: checker.expressions, ExpressionResultTypeRequirements: checker.expressionResultTypeRequirements}
+	return MetadataValidation{Problems: checker.problems, Advisories: checker.advisories, ExpressionFields: checker.expressions, ExpressionResultTypeRequirements: checker.expressionResultTypeRequirements}
 }
 
 var actionSchemaTypeExpectations = map[actionSchemaKind]string{
@@ -446,7 +446,7 @@ func (rule *schemaChecker) checkStepKeys(meta *Metadata, step *CompositeStep, in
 		} else if sourcePos.Line > 0 {
 			pos = sourcePos
 		}
-		rule.addUnexpectedKey(MetadataProblem{
+		rule.addKeyRename(&rule.problems, MetadataProblem{
 			Code: CodeUnexpectedField, Path: meta.Path(), Start: pos, StepIndex: &index,
 			Message: fmt.Sprintf(`"runs.steps[%d]" in metadata of %q action has unexpected key %q%s`, index, meta.Name, name, hint),
 		}, sourcePos, name, suggestion)
@@ -461,18 +461,55 @@ type actionSchemaVisit struct {
 type schemaChecker struct {
 	keyRenames                       keycheck.Renames
 	problems                         []MetadataProblem
+	advisories                       []MetadataProblem
 	active                           map[actionSchemaVisit]bool
 	expressions                      []ExpressionField
 	expressionResultTypeRequirements []ExpressionResultTypeRequirement
 }
 
-func (rule *schemaChecker) addUnexpectedKey(problem MetadataProblem, sourcePos sourcetext.Position, original, suggestion string) {
-	index := len(rule.problems)
-	rule.problems = append(rule.problems, problem)
+func (rule *schemaChecker) addKeyRename(problems *[]MetadataProblem, problem MetadataProblem, sourcePos sourcetext.Position, original, suggestion string) {
+	index := len(*problems)
+	*problems = append(*problems, problem)
 	// The problem keeps its index while the checker appends more problems.
 	rule.keyRenames.Add(sourcePos, original, suggestion, func(replacement sourcetext.Replacement) {
-		rule.problems[index].Replacement = &replacement
+		(*problems)[index].Replacement = &replacement
 	})
+}
+
+func editableKeyPosition(key *codec.Node, evaluated bool) sourcetext.Position {
+	if evaluated {
+		return sourcetext.Position{}
+	}
+	return sourcetext.Position{Line: key.Line, Column: key.Column}
+}
+
+// https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax
+var documentedLooseMappingKeys = map[string][]string{
+	"action-root": {"author", "branding", "description", "inputs", "name", "outputs", "runs"},
+	"input":       {"default", "deprecationMessage", "description", "required"},
+}
+
+func (rule *schemaChecker) checkLooseKeySpelling(meta *Metadata, mapping, key *codec.Node, name string, documented []string, location schemaPath, evaluated bool, scalar func(*codec.Node) *string) {
+	absent := slices.DeleteFunc(slices.Clone(documented), func(candidate string) bool {
+		for i := 0; i+1 < len(mapping.Content); i += 2 {
+			if declared := scalar(mapping.Content[i]); declared != nil && strings.EqualFold(*declared, candidate) {
+				return true
+			}
+		}
+		return false
+	})
+	suggestion := messages.CloseKey(name, absent)
+	if suggestion == "" {
+		return
+	}
+	at := ""
+	if display := location.Display(); display != "" {
+		at = fmt.Sprintf(" at %q", display)
+	}
+	rule.addKeyRename(&rule.advisories, MetadataProblem{
+		Code: CodeMisspelledActionMetadataKey, Path: meta.Path(), Start: sourcetext.Position{Line: key.Line, Column: key.Column},
+		Message: fmt.Sprintf("GitHub ignores key %q%s in action metadata%s", name, at, keycheck.Hint(suggestion)),
+	}, editableKeyPosition(key, evaluated), name, suggestion)
 }
 
 func (rule *schemaChecker) expressionFindings(value *ExprString, field, location string, key bool, inputs calls.Inputs) []ExpressionProblem {

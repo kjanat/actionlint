@@ -3,7 +3,7 @@ package correctness
 import (
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
-
+	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
 	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
@@ -32,5 +32,5 @@ func syntaxFixes(replacement *sourcetext.Replacement) []results.Fix {
 	if replacement == nil {
 		return nil
 	}
-	return []results.Fix{results.SafeReplacementFix("Rename key to "+replacement.Text, *replacement)}
+	return []results.Fix{results.ReplacementFix("Rename key to "+replacement.Text, applicability.Safe, *replacement)}
 }

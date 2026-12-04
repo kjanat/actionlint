@@ -59,6 +59,7 @@ var All = []*define.Rule{
 	correctness.ActionRuntimeRule,
 	correctness.ActionBrandingRule,
 	correctness.ActionInputDeprecationRule,
+	suspicious.MisspelledActionMetadataKeyRule,
 	correctness.InvalidDockerfileRule,
 	correctness.ActionMetadataReadRule,
 	correctness.RuntimeLifecycleRule,

@@ -846,7 +846,8 @@ abort before any write. A target that resolves outside its Git repository or int
 directory also aborts the fix with status 3. `--apply` is deprecated and has no effect.
 
 For example, `actionlint fix ci.yml` renames a misspelled workflow key such as `working-dir` to
-`working-directory` when the correction is unambiguous.
+`working-directory` when the correction is unambiguous. Renames of extra action metadata keys, such
+as `outputz` to `outputs`, need `--include-suggested`.
 
 `actionlint plugin search` finds published plugins. `plugin install owner/repo@TAG` adds an exact
 version to the config's `plugins` list. Commit that file. `plugin sync` restores exact pins, and
