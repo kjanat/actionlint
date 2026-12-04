@@ -200,3 +200,22 @@ func TestFixMisspelledLooseActionMetadataKeyNeedsReview(t *testing.T) {
 		t.Fatalf("suggested renames: %+v, %q, %v", applied, data, err)
 	}
 }
+
+func TestFixScriptCommentSuppressions(t *testing.T) {
+	t.Parallel()
+	const prefix = "on: issues\npermissions: {}\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n        run: |\n"
+	before := prefix + "          f('http://x/#a', '${{ github.event.issue.title }}'); // ignore[expression-reference, script-injection] -- keep\n" +
+		"          // ignore-next-line expression-reference\n" +
+		"          g('é'); // actionlint:ignore script-injection, expression-reference\n"
+	after := prefix + "          f('http://x/#a', '${{ github.event.issue.title }}'); // ignore[script-injection] -- keep\n" +
+		"          g('é');\n"
+	path := filepath.Join(t.TempDir(), "ci.yml")
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := testRunCommand("", "fix", "--norc", path)
+	data, err := os.ReadFile(path)
+	if got.Status != 0 || err != nil || string(data) != after {
+		t.Fatalf("cleanup did not apply and recheck cleanly: %+v; bytes=%q, err=%v", got, data, err)
+	}
+}

@@ -15,20 +15,21 @@ import (
 
 var javaScriptRuntimes = []string{"node", "nodejs", "deno", "bun", "tsx", "ts-node"}
 
-var regexKeywords = []string{"await", "case", "delete", "do", "else", "in", "instanceof", "new", "of", "return", "throw", "typeof", "void", "yield"}
+var operandKeywords = []string{"await", "case", "delete", "in", "instanceof", "new", "of", "return", "throw", "typeof", "void", "yield"}
+
+var regexKeywords = append([]string{"do", "else"}, operandKeywords...)
 
 var controlKeywords = []string{"for", "if", "while", "with"}
 
-func previousWord(script string, i int) string {
-	for i > 0 && (script[i-1] == ' ' || script[i-1] == '\t') {
-		i--
-	}
-	end := i
-	for i > 0 && identifierByte(script[i-1]) {
-		i--
-	}
-	return script[i:end]
-}
+const operatorPunctuators = ",=:[!&|?+-*%<>~^"
+
+type braceKind uint8
+
+const (
+	blockBrace braceKind = iota
+	objectBrace
+	templateBrace
+)
 
 func identifierByte(c byte) bool {
 	return c == '_' || c == '$' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= utf8.RuneSelf
@@ -211,16 +212,18 @@ func scriptLineRange(source *definition.ScriptSource, index int) (int, int, bool
 
 func javaScriptComments(script string) []scriptComment {
 	var comments []scriptComment
-	var templates []int
+	var braces []braceKind
 	var parentheses []bool
-	depth := 0
-	regex := true
+	regex, previous := true, ""
+	value := func() { regex, previous = false, "value" }
 	template := func(i int) int {
 		next, expression := skipTemplate(script, i)
 		if expression {
-			templates = append(templates, depth)
+			braces = append(braces, templateBrace)
+			regex, previous = true, "${"
+		} else {
+			value()
 		}
-		regex = expression
 		return next
 	}
 	for i := 0; i < len(script); {
@@ -228,6 +231,13 @@ func javaScriptComments(script string) []scriptComment {
 		switch {
 		case strings.HasPrefix(script[i:], "${{"):
 			i = skipExpression(script, i)
+			value()
+		case strings.HasPrefix(script[i:], "++"), strings.HasPrefix(script[i:], "--"):
+			i += 2
+			value()
+		case strings.HasPrefix(script[i:], "=>"):
+			i += 2
+			regex, previous = true, "=>"
 		case strings.HasPrefix(script[i:], "//"):
 			end := i + strings.IndexByte(script[i:]+"\n", '\n')
 			comments = append(comments, scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end])})
@@ -241,44 +251,62 @@ func javaScriptComments(script string) []scriptComment {
 			i = min(end+2, len(script))
 		case c == '\'' || c == '"':
 			i = skipQuoted(script, i+1, c)
-			regex = false
+			value()
 		case c == '`':
 			i = template(i + 1)
 		case c == '/' && regex:
 			i = skipRegex(script, i+1)
-			regex = false
+			value()
 		case c == '{':
-			depth++
+			kind := blockBrace
+			if len(previous) == 1 && strings.IndexByte("("+operatorPunctuators, previous[0]) >= 0 || previous == "${" || slices.Contains(operandKeywords, previous) {
+				kind = objectBrace
+			}
+			braces = append(braces, kind)
 			i++
-			regex = true
-		case c == '}' && len(templates) > 0 && templates[len(templates)-1] == depth:
-			templates = templates[:len(templates)-1]
-			i = template(i + 1)
+			regex, previous = true, "{"
 		case c == '}':
-			depth--
-			i++
-			regex = false
+			kind := blockBrace
+			if len(braces) > 0 {
+				kind = braces[len(braces)-1]
+				braces = braces[:len(braces)-1]
+			}
+			switch kind {
+			case templateBrace:
+				i = template(i + 1)
+			case objectBrace:
+				i++
+				value()
+			case blockBrace:
+				i++
+				regex, previous = true, "}"
+			}
 		case c == '(':
-			parentheses = append(parentheses, slices.Contains(controlKeywords, previousWord(script, i)))
+			parentheses = append(parentheses, slices.Contains(controlKeywords, previous))
 			i++
-			regex = true
+			regex, previous = true, "("
 		case c == ')':
-			regex = len(parentheses) > 0 && parentheses[len(parentheses)-1]
+			control := len(parentheses) > 0 && parentheses[len(parentheses)-1]
 			if len(parentheses) > 0 {
 				parentheses = parentheses[:len(parentheses)-1]
 			}
 			i++
+			regex, previous = control, ")"
 		case identifierByte(c):
 			end := i + 1
 			for end < len(script) && identifierByte(script[end]) {
 				end++
 			}
-			regex = slices.Contains(regexKeywords, script[i:end])
-			i = end
-		default:
-			if c != ' ' && c != '\t' && c != '\r' && c != '\n' {
-				regex = strings.IndexByte(",=:[!&|?;+-*%<>~^", c) >= 0
+			if previous == "." {
+				value()
+			} else {
+				regex, previous = slices.Contains(regexKeywords, script[i:end]), script[i:end]
 			}
+			i = end
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+			i++
+		default:
+			regex, previous = strings.IndexByte(operatorPunctuators+";", c) >= 0, string(c)
 			i++
 		}
 	}

@@ -53,3 +53,39 @@ func TestJavaScriptCommentSuppressionInCompositeAction(t *testing.T) {
 		t.Fatalf("want only the unsuppressed interpolation on line 11: %+v", result.Diagnostics)
 	}
 }
+
+func TestJavaScriptCommentSuppressionScripts(t *testing.T) {
+	t.Parallel()
+	const header = "on: issues\npermissions: {}\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n"
+	for _, tc := range []struct {
+		name, run string
+		want      map[string][]int
+	}{
+		{"trailing directive", "        run: |\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
+		{"url after template literal", "        run: |\n          const u = `${a}`; const t = '${{ github.event.issue.title }}'; const v = 'http://x'; // actionlint:ignore script-injection\n", map[string][]int{}},
+		{"braces in expression string", "        run: |\n          const a = '${{ format('{0}}}', github.event.issue.title) }}'; // actionlint:ignore script-injection\n", map[string][]int{}},
+		{"division after postfix increment", "        run: |\n          let i = 0; console.log('${{ github.event.issue.title }}'); const h = i++ / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}}},
+		{"regex after block", "        run: |\n          if (ok) { f(); } /'/.test('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
+		{"regex after function body", "        run: |\n          function g() {}\n          /'/.test('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
+		{"division after keyword property", "        run: |\n          console.log('${{ github.event.issue.title }}'); const h = obj.return / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}}},
+		{"division after actions expression", "        run: |\n          console.log('${{ github.event.issue.title }}'); const n = ${{ github.run_number }} / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}, "script-interpolation": {9}}},
+		{"shebang", "        run: |\n          #!/usr/bin/env node\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
+		{"double-quoted scalar", "        run: \"console.log('${{ github.event.issue.title }}') // actionlint:ignore script-injection\"\n", map[string][]int{"script-injection": {8}, "inline-suppression": {8}}},
+		{"plain multiline scalar", "        run: console.log('${{ github.event.issue.title }}');\n          f(); // actionlint:ignore script-injection\n", map[string][]int{}},
+		{"next line before kept blank line", "        run: |+\n          // actionlint:ignore-next-line script-injection\n\n", map[string][]int{"inline-suppression": {9}}},
+		{"tab indentation", "        run: |\n          if (x) {\n          \tconsole.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n          }\n", map[string][]int{}},
+		{"indentation indicator", "        run: |2\n            console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
+		{"non-ASCII before directive", "        run: |\n          console.log('é€😀 ${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := scriptCommentFindings(testutil.WorkflowDiagnostics(t, header+tc.run, "")); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+	source := strings.ReplaceAll(header+"        run: |\n          // actionlint:ignore-next-line script-injection\n          console.log('${{ github.event.issue.title }}');\n          console.log('${{ github.event.issue.body }}'); // ignore script-injection\n", "\n", "\r\n")
+	if got := scriptCommentFindings(testutil.WorkflowDiagnostics(t, source, "")); len(got) != 0 {
+		t.Fatalf("CRLF script directives: %v", got)
+	}
+}
