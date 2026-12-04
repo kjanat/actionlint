@@ -1096,7 +1096,7 @@ func (p *Parser) ParseRawYAMLValue(n *codec.Node) definition.RawYAMLValue {
 		if !p.checkRawYAMLTag(n) {
 			tag = definition.YamlTagStr
 		}
-		return &definition.RawYAMLString{Value: n.Value, Tag: tag, Position: PosAt(n)}
+		return &definition.RawYAMLString{Value: n.Value, Tag: tag, Style: n.Style, Position: PosAt(n)}
 	case codec.SequenceNode:
 		vs := make([]definition.RawYAMLValue, 0, len(n.Content))
 		for _, c := range n.Content {

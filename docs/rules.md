@@ -795,7 +795,7 @@ Use the same value types in matrix axes and include/exclude filters.
 
 Report numeric values GitHub truncates or that cannot take effect.
 
-Set max-parallel to a positive whole number. Quote an action input such as a version number to keep its trailing zeros.
+Set max-parallel to a positive whole number. Quote a version number in with:, env: or a matrix to keep its trailing zeros.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.numeric-values`

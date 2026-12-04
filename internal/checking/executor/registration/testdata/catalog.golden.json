@@ -1458,7 +1458,7 @@
 			"provider": "actionlint",
 			"recommended": true,
 			"explanation": "Report numeric values GitHub truncates or that cannot take effect.",
-			"help": "Set max-parallel to a positive whole number. Quote an action input such as a version number to keep its trailing zeros.",
+			"help": "Set max-parallel to a positive whole number. Quote a version number in with:, env: or a matrix to keep its trailing zeros.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#numeric-values",
 			"examples": [
 				{

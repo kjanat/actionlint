@@ -14,15 +14,21 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
 )
 
-func floatActionInputFindings(t *testing.T, content string) []reporting.StepFinding {
+func trailingZeroFloatFindings(t *testing.T, content string) []reporting.StepFinding {
 	t.Helper()
 	ast, errs := parser.ParseWorkflow([]byte(content))
 	if len(errs) != 0 {
 		t.Fatalf("%s: %v", content, errs)
 	}
 	check := correctness.NumericValuesRule.Checks(define.RuleInputs{})
-	var out []reporting.StepFinding
-	for _, job := range workflows.Bind("test", content, ast, false, "").Workflow().Jobs() {
+	workflow := workflows.Bind("test", content, ast, false, "").Workflow()
+	out := check.Workflow(workflow)
+	for _, job := range workflow.Jobs() {
+		for _, finding := range check.Job(job) {
+			if finding.Code == "trailing-zero-float" {
+				out = append(out, finding)
+			}
+		}
 		for step := range job.Steps() {
 			out = append(out, check.Step(step)...)
 		}
@@ -39,18 +45,62 @@ func applyEdit(content string, start, end sourcetext.Position, replacement strin
 	return content[:offset(start)] + replacement + content[offset(end):]
 }
 
-func TestFloatActionInputsWithTrailingZeros(t *testing.T) {
+type expectedFloat struct {
+	line, column int
+	text         string
+}
+
+func checkTrailingZeroFloats(t *testing.T, content string, want []expectedFloat, quoted ...string) {
+	t.Helper()
+	findings := trailingZeroFloatFindings(t, content)
+	if len(findings) != len(want) {
+		t.Fatalf("findings: %+v", findings)
+	}
+	for i, w := range want {
+		got := findings[i]
+		if got.Rule != "numeric-values" || got.Code != "trailing-zero-float" || got.Start != (sourcetext.Position{Line: w.line, Column: w.column}) || !strings.HasPrefix(got.Message, "YAML reads the unquoted "+w.text+" as ") {
+			t.Fatalf("finding %d: %+v", i, got.Finding)
+		}
+		if len(got.Fixes) != 1 || got.Fixes[0].Applicability != applicability.Suggested || len(got.Fixes[0].Edits) != 1 {
+			t.Fatalf("finding %d fixes: %+v", i, got.Fixes)
+		}
+	}
+	slices.SortFunc(findings, func(a, b reporting.StepFinding) int {
+		if a.Fixes[0].Edits[0].Start.IsBefore(b.Fixes[0].Edits[0].Start) {
+			return 1
+		}
+		return -1
+	})
+	findings = slices.CompactFunc(findings, func(a, b reporting.StepFinding) bool {
+		return a.Fixes[0].Edits[0] == b.Fixes[0].Edits[0]
+	})
+	fixed := content
+	for _, finding := range findings {
+		edit := finding.Fixes[0].Edits[0]
+		fixed = applyEdit(fixed, edit.Start, edit.End, edit.Replacement)
+	}
+	for _, text := range quoted {
+		if !strings.Contains(fixed, text+"\n") {
+			t.Fatalf("missing %s in fixed source:\n%s", text, fixed)
+		}
+	}
+	if again := trailingZeroFloatFindings(t, fixed); len(again) != 0 {
+		t.Fatalf("fix leaves findings: %+v\n%s", again, fixed)
+	}
+}
+
+func TestTrailingZeroFloatActionInputs(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, with, message, fixed string
 	}{
-		{"python minor version", "python-version: 3.10", `input "python-version" receives 3.1 instead of 3.10. YAML reads an unquoted 3.10 as a number. Quote it to pass "3.10"`, `python-version: "3.10"`},
-		{"node version", "node-version: 1.30 # pinned", `input "node-version" receives 1.3 instead of 1.30. YAML reads an unquoted 1.30 as a number. Quote it to pass "1.30"`, `node-version: "1.30" # pinned`},
-		{"whole number", "go-version: 1.0", `input "go-version" receives 1 instead of 1.0. YAML reads an unquoted 1.0 as a number. Quote it to pass "1.0"`, `go-version: "1.0"`},
-		{"signed", "offset: +2.50", `input "offset" receives 2.5 instead of +2.50. YAML reads an unquoted +2.50 as a number. Quote it to pass "+2.50"`, `offset: "+2.50"`},
-		{"leading dot", "ratio: .50", `input "ratio" receives 0.5 instead of .50. YAML reads an unquoted .50 as a number. Quote it to pass ".50"`, `ratio: ".50"`},
-		{"negative zero", "level: -0.0", `input "level" loses the trailing zeros of -0.0. YAML reads an unquoted -0.0 as a number. Quote it to pass "-0.0"`, `level: "-0.0"`},
-		{"exponent formatting", "size: 1000000000000000000.0", `input "size" loses the trailing zeros of 1000000000000000000.0. YAML reads an unquoted 1000000000000000000.0 as a number. Quote it to pass "1000000000000000000.0"`, `size: "1000000000000000000.0"`},
+		{"python minor version", "python-version: 3.10", `YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10"`, `python-version: "3.10"`},
+		{"node version", "node-version: 1.30 # pinned", `YAML reads the unquoted 1.30 as the number 1.3. Quote it to keep "1.30"`, `node-version: "1.30" # pinned`},
+		{"whole number", "go-version: 1.0", `YAML reads the unquoted 1.0 as the number 1. Quote it to keep "1.0"`, `go-version: "1.0"`},
+		{"signed", "offset: +2.50", `YAML reads the unquoted +2.50 as the number 2.5. Quote it to keep "+2.50"`, `offset: "+2.50"`},
+		{"leading dot", "ratio: .50", `YAML reads the unquoted .50 as the number 0.5. Quote it to keep ".50"`, `ratio: ".50"`},
+		{"negative zero", "level: -0.0", `YAML reads the unquoted -0.0 as a number and drops its trailing zeros. Quote it to keep "-0.0"`, `level: "-0.0"`},
+		{"exponent formatting", "size: 1000000000000000000.0", `YAML reads the unquoted 1000000000000000000.0 as a number and drops its trailing zeros. Quote it to keep "1000000000000000000.0"`, `size: "1000000000000000000.0"`},
 		{"quoted", `python-version: "3.10"`, "", ""},
 		{"single quoted", `python-version: '3.10'`, "", ""},
 		{"three segments", "node-version: 1.20.1", "", ""},
@@ -64,76 +114,128 @@ func TestFloatActionInputsWithTrailingZeros(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			content := "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          " + tc.with + "\n"
-			findings := floatActionInputFindings(t, content)
 			if tc.message == "" {
-				if len(findings) != 0 {
+				if findings := trailingZeroFloatFindings(t, content); len(findings) != 0 {
 					t.Fatalf("unexpected findings: %+v", findings)
 				}
 				return
 			}
-			if len(findings) != 1 {
-				t.Fatalf("findings: %+v", findings)
-			}
-			got := findings[0]
-			if got.Rule != "numeric-values" || got.Code != "trailing-zero-float-input" || got.Message != tc.message || got.Start != (sourcetext.Position{Line: 8, Column: 11 + strings.Index(tc.with, ":") + 2}) || !got.Step.Present() {
+			text := strings.Fields(strings.SplitN(tc.with, ": ", 2)[1])[0]
+			checkTrailingZeroFloats(t, content, []expectedFloat{{8, 11 + strings.Index(tc.with, ":") + 2, text}}, "          "+tc.fixed)
+			if got := trailingZeroFloatFindings(t, content)[0]; got.Message != tc.message || !got.Step.Present() {
 				t.Fatalf("finding: %+v", got.Finding)
-			}
-			if len(got.Fixes) != 1 || got.Fixes[0].Applicability != applicability.Suggested || len(got.Fixes[0].Edits) != 1 {
-				t.Fatalf("fixes: %+v", got.Fixes)
-			}
-			edit := got.Fixes[0].Edits[0]
-			fixed := applyEdit(content, edit.Start, edit.End, edit.Replacement)
-			if !strings.Contains(fixed, "          "+tc.fixed+"\n") {
-				t.Fatalf("fixed source:\n%s", fixed)
-			}
-			if again := floatActionInputFindings(t, fixed); len(again) != 0 {
-				t.Fatalf("fix leaves findings: %+v", again)
 			}
 		})
 	}
 }
 
-func TestFloatActionInputsWithTrailingZerosInFlowMapping(t *testing.T) {
+func TestTrailingZeroFloatActionInputsInFlowMapping(t *testing.T) {
 	t.Parallel()
 	content := "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - {uses: actions/setup-node@v6, with: {node-version: 1.30, cache: npm, python-version: 3.10}}\n"
-	findings := floatActionInputFindings(t, content)
-	if len(findings) != 2 || !strings.HasPrefix(findings[0].Message, `input "node-version" receives 1.3 `) || !strings.HasPrefix(findings[1].Message, `input "python-version" receives 3.1 `) {
-		t.Fatalf("findings: %+v", findings)
-	}
-	fixed := content
-	for _, finding := range slices.Backward(findings) {
-		edit := finding.Fixes[0].Edits[0]
-		fixed = applyEdit(fixed, edit.Start, edit.End, edit.Replacement)
-	}
-	if want := `with: {node-version: "1.30", cache: npm, python-version: "3.10"}}`; !strings.Contains(fixed, want) {
-		t.Fatalf("fixed source:\n%s", fixed)
-	}
-	if again := floatActionInputFindings(t, fixed); len(again) != 0 {
-		t.Fatalf("fix leaves findings: %+v", again)
-	}
+	checkTrailingZeroFloats(t, content, []expectedFloat{{6, 60, "1.30"}, {6, 94, "3.10"}},
+		`      - {uses: actions/setup-node@v6, with: {node-version: "1.30", cache: npm, python-version: "3.10"}}`)
 }
 
-func TestFloatActionInputsWithTrailingZerosThroughAnchor(t *testing.T) {
+func TestTrailingZeroFloatActionInputInsertions(t *testing.T) {
 	t.Parallel()
-	content := "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: &python 3.10\n      - uses: actions/setup-python@v6\n        with:\n          python-version: *python\n"
-	findings := floatActionInputFindings(t, content)
-	if len(findings) != 1 || findings[0].Start != (sourcetext.Position{Line: 8, Column: 27}) || len(findings[0].Fixes) != 1 {
-		t.Fatalf("findings: %+v", findings)
-	}
-	edit := findings[0].Fixes[0].Edits[0]
-	fixed := applyEdit(content, edit.Start, edit.End, edit.Replacement)
-	if !strings.Contains(fixed, `python-version: &python "3.10"`+"\n") {
-		t.Fatalf("fixed source:\n%s", fixed)
-	}
-	if again := floatActionInputFindings(t, fixed); len(again) != 0 {
-		t.Fatalf("fix leaves findings: %+v", again)
-	}
+	content := `on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          ${{ insert }}:
+            python-version: 3.10
+            ${{ insert }}:
+              cache-version: 1.20
+`
+	checkTrailingZeroFloats(t, content, []expectedFloat{{9, 29, "3.10"}, {11, 30, "1.20"}}, `python-version: "3.10"`, `cache-version: "1.20"`)
 }
 
-func TestFloatActionInputsWithTrailingZerosSkipsRunSteps(t *testing.T) {
+func TestTrailingZeroFloatThroughAnchor(t *testing.T) {
 	t.Parallel()
-	content := "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo 3.10\n        env:\n          VERSION: 3.10\n"
-	if findings := floatActionInputFindings(t, content); len(findings) != 0 {
+	content := `on: push
+env:
+  PYTHON: &python 3.10
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: *python
+      - uses: actions/setup-python@v6
+        with:
+          python-version: *python
+`
+	checkTrailingZeroFloats(t, content, []expectedFloat{{3, 11, "3.10"}, {3, 11, "3.10"}, {3, 11, "3.10"}}, `  PYTHON: &python "3.10"`)
+}
+
+func TestTrailingZeroFloatEnvironmentVariables(t *testing.T) {
+	t.Parallel()
+	content := `on: push
+env:
+  WORKFLOW: 1.10
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      JOB: 2.20
+      QUOTED: "3.30"
+      PLAIN: 3.3
+      ${{ insert }}:
+        INSERTED: 2.40
+    container:
+      image: alpine:3
+      env:
+        CONTAINER: 4.40
+    services:
+      db:
+        image: postgres:17
+        env:
+          SERVICE: 5.50
+    steps:
+      - run: echo ok
+        env:
+          STEP: 6.60
+`
+	checkTrailingZeroFloats(t, content,
+		[]expectedFloat{{3, 13, "1.10"}, {8, 12, "2.20"}, {12, 19, "2.40"}, {16, 20, "4.40"}, {21, 20, "5.50"}, {25, 17, "6.60"}},
+		`  WORKFLOW: "1.10"`, `      JOB: "2.20"`, `        INSERTED: "2.40"`, `        CONTAINER: "4.40"`, `          SERVICE: "5.50"`, `          STEP: "6.60"`)
+}
+
+func TestTrailingZeroFloatMatrixValues(t *testing.T) {
+	t.Parallel()
+	content := `on: push
+jobs:
+  build:
+    strategy:
+      matrix:
+        python: [3.9, 3.10, "3.11", &py 3.20, *py]
+        nested: [[1.50]]
+        os:
+          - {name: linux, go: 1.20}
+        include:
+          - python: 3.30
+            node: 22.20.0
+        exclude:
+          - python: 3.10
+        ${{ insert }}:
+          ruby: [3.40]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+`
+	checkTrailingZeroFloats(t, content,
+		[]expectedFloat{{7, 19, "1.50"}, {9, 31, "1.20"}, {6, 23, "3.10"}, {6, 37, "3.20"}, {6, 37, "3.20"}, {11, 21, "3.30"}, {16, 18, "3.40"}},
+		`        python: [3.9, "3.10", "3.11", &py "3.20", *py]`, `        nested: [["1.50"]]`, `          - {name: linux, go: "1.20"}`, `          - python: "3.30"`, `          - python: 3.10`, `          ruby: ["3.40"]`)
+}
+
+func TestTrailingZeroFloatSkipsOtherValues(t *testing.T) {
+	t.Parallel()
+	content := "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 1.50\n    steps:\n      - run: echo 3.10\n"
+	if findings := trailingZeroFloatFindings(t, content); len(findings) != 0 {
 		t.Fatalf("unexpected findings: %+v", findings)
 	}
 }

@@ -3,6 +3,7 @@ package correctness
 import (
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 )
 
@@ -19,5 +20,31 @@ func TestQuotedScalarEditRequiresMatchingSource(t *testing.T) {
 				t.Fatalf("edit without a mapped source: %+v", edit)
 			}
 		})
+	}
+}
+
+func TestTrailingZeroFloatsSkipAbsentDeclarations(t *testing.T) {
+	t.Parallel()
+	if got := TrailingZeroFloatsInWorkflow(workflows.BoundWorkflow{}); got != nil {
+		t.Fatalf("absent workflow: %+v", got)
+	}
+	if got := TrailingZeroFloatsInJob(workflows.BoundJob{}); got != nil {
+		t.Fatalf("absent job: %+v", got)
+	}
+	if got := TrailingZeroFloatsInStep(workflows.BoundStep{}); got != nil {
+		t.Fatalf("absent step: %+v", got)
+	}
+	floats := &trailingZeroFloats{}
+	floats.scalar(nil)
+	floats.inputMapping(nil)
+	floats.inputs(map[string]*definition.ActionArgument{"missing": nil})
+	floats.env(&definition.Env{Vars: map[string]*definition.EnvVar{"MISSING": nil}})
+	floats.matrix(nil)
+	floats.matrix(&definition.Matrix{
+		Rows:    map[string]*definition.MatrixRow{"missing": nil},
+		Include: &definition.MatrixCombinations{Combinations: []*definition.MatrixCombination{nil, {Assigns: map[string]*definition.MatrixAssign{"missing": nil}}}},
+	})
+	if len(floats.out) != 0 {
+		t.Fatalf("findings from absent declarations: %+v", floats.out)
 	}
 }

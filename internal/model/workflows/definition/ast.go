@@ -638,6 +638,7 @@ type RawYAMLString struct {
 	Value string
 	// A tag rejected by the parser is recorded as "!!str".
 	Tag      string
+	Style    codec.Style
 	Position *sourcetext.Position
 }
 
