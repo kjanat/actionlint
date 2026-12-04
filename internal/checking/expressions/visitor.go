@@ -70,16 +70,17 @@ type ReferenceNames struct {
 }
 
 type Options struct {
-	Semantics                 typecheck.Options
-	UnsoundTernary            bool
-	SuspiciousCoercion        bool
-	JoinLiteral               bool
-	CollectionComparison      bool
-	StringConditions          bool
-	MixedTypeComparisons      bool
-	CaseInsensitiveConditions bool
-	ScriptInjectionDisabled   bool
-	JobReferences             func(workflows.BoundJob) ReferenceNames
+	Semantics                          typecheck.Options
+	UnsoundTernary                     bool
+	SuspiciousCoercion                 bool
+	JoinLiteral                        bool
+	SwappedStartsWithEndsWithArguments bool
+	CollectionComparison               bool
+	StringConditions                   bool
+	MixedTypeComparisons               bool
+	CaseInsensitiveConditions          bool
+	ScriptInjectionDisabled            bool
+	JobReferences                      func(workflows.BoundJob) ReferenceNames
 }
 
 type Dependencies struct {

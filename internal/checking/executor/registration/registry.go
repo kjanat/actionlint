@@ -33,6 +33,7 @@ var All = []*define.Rule{
 	correctness.MissingLocalActionRule,
 	suspicious.StringConditionsRule,
 	suspicious.JoinLiteralRule,
+	suspicious.SwappedStartsWithEndsWithArgumentsRule,
 	suspicious.CollectionComparisonRule,
 	suspicious.CoercionRule,
 	suspicious.MixedTypeComparisonsRule,

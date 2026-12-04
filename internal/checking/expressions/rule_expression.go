@@ -179,15 +179,16 @@ func workflowExpressionOptionsWithFacts(scope *rulebinding.Scope, host repositor
 		return selected.RuleSet().DiagnosticLevel(selected, name)
 	}
 	return Options{
-		Semantics:                 typecheck.Options{Variables: configuration.VariableNames(facts), Secrets: configuration.SecretNames(facts)},
-		SuspiciousCoercion:        level("coercion") != "off",
-		CaseInsensitiveConditions: level("case-insensitive-conditions") != "off",
-		StringConditions:          level("string-conditions") != "off",
-		JoinLiteral:               level("join-literal") != "off",
-		CollectionComparison:      level("collection-comparison") != "off",
-		MixedTypeComparisons:      level("mixed-type-comparisons") != "off",
-		JobReferences:             func(job workflows.BoundJob) ReferenceNames { return jobReferenceNames(facts, job) },
-		UnsoundTernary:            level("unsound-ternary") != "off",
-		ScriptInjectionDisabled:   level("script-injection") == "off",
+		Semantics:                          typecheck.Options{Variables: configuration.VariableNames(facts), Secrets: configuration.SecretNames(facts)},
+		SuspiciousCoercion:                 level("coercion") != "off",
+		CaseInsensitiveConditions:          level("case-insensitive-conditions") != "off",
+		StringConditions:                   level("string-conditions") != "off",
+		JoinLiteral:                        level("join-literal") != "off",
+		SwappedStartsWithEndsWithArguments: level("swapped-startswith-endswith-arguments") != "off",
+		CollectionComparison:               level("collection-comparison") != "off",
+		MixedTypeComparisons:               level("mixed-type-comparisons") != "off",
+		JobReferences:                      func(job workflows.BoundJob) ReferenceNames { return jobReferenceNames(facts, job) },
+		UnsoundTernary:                     level("unsound-ternary") != "off",
+		ScriptInjectionDisabled:            level("script-injection") == "off",
 	}
 }
