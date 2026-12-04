@@ -20,8 +20,9 @@ type GitHubAccess struct {
 	Getenv      func(string) string
 	Acquisition dependencycache.Acquisition
 	// Offline reads action metadata from the cache only and starts no resolver.
-	Offline  bool
-	Resolver ResolverCommand
+	Offline                 bool
+	Resolver                ResolverCommand
+	ExplicitWorkflowService *services.Service
 }
 
 type MetadataError struct{ Err error }
@@ -51,12 +52,16 @@ func ConnectGitHub(options checking.Options, access GitHubAccess) (checking.Opti
 	if err != nil {
 		return options, &MetadataError{Err: err}
 	}
-	service, err := services.FromGitHubServerURL(access.Getenv("GITHUB_SERVER_URL"))
-	if err != nil {
-		return options, err
+	service := access.ExplicitWorkflowService
+	if service == nil {
+		environmentService, err := services.FromGitHubServerURL(access.Getenv("GITHUB_SERVER_URL"))
+		if err != nil {
+			return options, err
+		}
+		service = &environmentService
 	}
 	options.RemoteActions = metadata
-	options.Service = service
+	options.Service = *service
 	options.ConfigConnections = access.Acquisition.Connections
 	return options, nil
 }

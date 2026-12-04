@@ -312,6 +312,9 @@ actionlint check --runner-service github.com workflow.yml
 actionlint check --runner-service ghes --runner-service-version 3.19 workflow.yml
 ```
 
+`--runner-service` overrides `GITHUB_SERVER_URL`. With the flag set, actionlint leaves the variable
+unread.
+
 `--as-of YYYY-MM-DD` evaluates lifecycle events on a fixed UTC date. Unknown support data never
 produces a violation. See [dated runner support](plugins.md#dated-runner-support).
 
