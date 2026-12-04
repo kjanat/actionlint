@@ -224,7 +224,7 @@ func (rule *Visitor) VisitJobPost(n workflows.BoundJob) error {
 		rule.checkString(output.Value, "jobs.<job_id>.outputs.<output_id>")
 	}
 	rule.matrixTy, rule.matrixScriptSafe, rule.stepsTy, rule.needsTy = nil, nil, nil, nil
-	rule.stepEnvironment = nil
+	rule.stepEnvironment, rule.stepOutputContracts = nil, nil
 	return nil
 }
 
@@ -232,9 +232,10 @@ func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 	rule.scriptEnv = n.Env
 	fieldCandidates, envCandidates := rule.stepEnvironment.candidates(n)
 	rule.stepLocalEnv = fieldCandidates
+	contract := rule.declaredStepContract(n)
 	defer func() {
 		rule.scriptEnv, rule.stepLocalEnv = nil, nil
-		rule.stepEnvironment.record(n)
+		rule.stepEnvironment.record(n, contract.EnvironmentExports)
 	}()
 	rule.checkString(n.Name, "jobs.<job_id>.steps.name")
 	rule.checkIfCondition(n.If, "jobs.<job_id>.steps.if")
@@ -272,6 +273,7 @@ func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 		}
 		step := outputs.StepType(rule.getActionOutputsType(spec))
 		rule.stepsTy = new(steps.WithProperty(n.ID.Text(), step.Type()))
+		rule.recordStepOutputContract(n.ID, contract.Outputs)
 	}
 	return nil
 }

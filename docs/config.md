@@ -526,6 +526,45 @@ sourced scripts suppress nothing.
 Malformed directives report `inline-suppression`. To suppress a rule in a whole file, use `lint.rules.disable` in an
 [override](#file-selection). Configuration, I/O and tool-launch failures cannot be suppressed.
 
+## Step contracts (experimental)
+
+A step contract lists the env variables and outputs that a `run:` step writes. Write it as comments directly above
+`run:` or at the end of the `run:` line:
+
+```yaml
+- id: metadata
+  # actionlint: provides env.DEPLOY_ENV: "staging" | "production"
+  # actionlint: outputs url: string, name: string, age: json<number>
+  run: python scripts/metadata.py
+```
+
+`provides` lists env variables that the step writes to `GITHUB_ENV`. `outputs` lists outputs that the step writes to
+`GITHUB_OUTPUT`. Separate entries with commas. A type after `:` is optional and defaults to `string`. Write `string`,
+`json<KIND>` or a union of double-quoted strings. `KIND` is `string`, `number`, `boolean`, `object`, `array` or `null`.
+`json<KIND>` describes the serialized value. The output itself is a string. actionlint checks the type syntax and uses
+the names.
+
+The nursery rule `step-output-and-environment-contract` reads contracts. Enable it with `--experimental` or:
+
+```yaml
+lint:
+  rules:
+    suspicious:
+      step-output-and-environment-contract: on
+```
+
+With the rule enabled, each directive kind lists the complete set for its step:
+
+- `undeclared-step-output` reports `steps.<id>.outputs.<name>` when the `outputs` list of step `<id>` omits `<name>`.
+  The check covers later steps and the job's `outputs`.
+- `step-local-env-reference` takes the `provides` list as the run script's `GITHUB_ENV` writes. It stops searching
+  that script for `GITHUB_ENV`, `set-env` and `exportVariable`. Steps without `provides` keep the search.
+- `malformed-step-contract` reports an invalid entry. actionlint then ignores the whole contract of that step.
+
+actionlint reads contracts on `run:` steps in workflow jobs. `inline-suppression` accepts `actionlint: provides` and
+`actionlint: outputs` comments whether the rule is on or off. Other `actionlint:` comments, such as
+`actionlint: requires`, report `inline-suppression`.
+
 ---
 
 [Checks](checks.md) | [Installation](install.md) | [Usage](usage.md) | [Integration interfaces](api.md) | [References](reference.md)

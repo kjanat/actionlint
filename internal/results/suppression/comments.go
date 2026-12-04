@@ -10,6 +10,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/stepcontracts"
 )
 
 // inlineSuppressionComment carries the position of the comment itself.
@@ -30,6 +31,9 @@ func directiveTextAndColumnAfterCommentMarker(commentStartingWithMarker string, 
 }
 
 func isInlineSuppressionComment(text string) bool {
+	if stepcontracts.IsStepContractDirective(text) {
+		return false
+	}
 	command := text
 	if boundary := strings.IndexAny(command, " \t["); boundary >= 0 {
 		command = command[:boundary]

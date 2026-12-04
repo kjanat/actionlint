@@ -9,6 +9,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/mappings"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/stepcontracts"
 )
 
 type stepEnvironmentScope struct {
@@ -68,11 +69,16 @@ func (scope *stepEnvironmentScope) candidates(step workflows.BoundStep) (fields,
 	return fields, env
 }
 
-func (scope *stepEnvironmentScope) record(step workflows.BoundStep) {
+func (scope *stepEnvironmentScope) record(step workflows.BoundStep, declaredExports *stepcontracts.DeclaredContractEntries) {
 	if scope == nil {
 		return
 	}
-	if stepMentionsExport(step) {
+	if declaredExports != nil {
+		for _, entry := range declaredExports.Entries {
+			scope.shared[suspicious.StepEnvironmentKey(entry.Name)] = true
+		}
+	}
+	if stepMentionsExport(step, declaredExports != nil) {
 		scope.exportsUnknown = true
 	}
 	if action, ok := step.Action(); ok {
@@ -105,12 +111,12 @@ func environmentNames(env *definition.Env) (map[string]bool, bool) {
 	return names, mapping.Complete()
 }
 
-func stepMentionsExport(step workflows.BoundStep) bool {
+func stepMentionsExport(step workflows.BoundStep, runScriptExportsDeclared bool) bool {
 	if environmentMentionsExport(step.Env) {
 		return true
 	}
 	if run, ok := step.Run(); ok {
-		return mentionsExport(run.Run) || mentionsExport(run.Shell)
+		return !runScriptExportsDeclared && mentionsExport(run.Run) || mentionsExport(run.Shell)
 	}
 	if action, ok := step.Action(); ok {
 		if mentionsExport(action.Entrypoint) || mentionsExport(action.Args) {
