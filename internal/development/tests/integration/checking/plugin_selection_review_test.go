@@ -99,4 +99,3 @@ func TestPluginSelectionAllowsPluginFreeLinkedGithubDir(t *testing.T) {
 		t.Fatalf("plugin activation accepted linked .github: %v", err)
 	}
 }
-
