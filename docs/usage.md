@@ -286,7 +286,8 @@ actionlint config schema
 
 Repository discovery looks for `.github/actionlint.yaml`, `.github/actionlint.yml`,
 `.github/actionlint.json`, `.github/actionlint.jsonc`, then `.github/actionlint.toml`.
-`--no-config` skips project configuration but still loads
+[Configuration file discovery](config.md#configuration-file-discovery) defines the search, errors,
+symbolic links and file name case. `--no-config` skips project configuration but still loads
 [shared network policies](config.md#shared-defaults-and-restrictions).
 
 `config show --origin` adds the source of each value. `config validate` runs the same validation as
