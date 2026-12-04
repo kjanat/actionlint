@@ -8,6 +8,7 @@ import (
 
 type ScheduledJobRunner struct {
 	OperatingSystem runnerapi.OS
+	Hosting         runnerapi.Hosting
 	Matrix          matrix.Combination
 }
 
@@ -23,33 +24,51 @@ func (k *Knowledge) ScheduledJobRunners(job workflows.BoundJob) ([]ScheduledJobR
 		return nil, true
 	}
 	answers := k.Job(job).Answers
-	if len(selectorAlternatives(job)) != len(answers) {
+	alternatives := selectorAlternatives(job)
+	if len(answers) == 0 || len(alternatives) != len(answers) {
 		return nil, false
 	}
-	alternatives := Alternatives(job)
-	scheduled := make([]ScheduledJobRunner, 0, len(alternatives))
-	for _, alternative := range alternatives {
-		if alternative.Selector.Incomplete {
-			return nil, false
+	if hasMatrixReference(workflows.RunnerSelection(job.RunsOn)) {
+		scheduled := make([]ScheduledJobRunner, 0, len(alternatives))
+		for index, alternative := range alternatives {
+			system, hosting := answerRunner(answers[index])
+			scheduled = append(scheduled, ScheduledJobRunner{OperatingSystem: system, Hosting: hosting, Matrix: alternative.Matrix})
 		}
-		scheduled = append(scheduled, ScheduledJobRunner{OperatingSystem: answerOperatingSystem(answers[alternative.AnswerIndex]), Matrix: alternative.Matrix})
+		return scheduled, true
+	}
+	system, hosting := answerRunner(answers[0])
+	for _, answer := range answers[1:] {
+		otherSystem, otherHosting := answerRunner(answer)
+		if otherSystem != system {
+			system = runnerapi.UnknownOS
+		}
+		if otherHosting != hosting {
+			hosting = runnerapi.UnknownHosting
+		}
+	}
+	scheduled := make([]ScheduledJobRunner, 0, len(rows))
+	for _, row := range rows {
+		scheduled = append(scheduled, ScheduledJobRunner{OperatingSystem: system, Hosting: hosting, Matrix: row})
 	}
 	return scheduled, true
 }
 
-func answerOperatingSystem(answer runnerapi.Answer) runnerapi.OS {
+func answerRunner(answer runnerapi.Answer) (runnerapi.OS, runnerapi.Hosting) {
 	resolved, ok := answer.Resolution.(runnerapi.Resolved)
 	if !ok || len(resolved.Candidates) == 0 || !answer.DatasetStatus.Complete || answer.DatasetStatus.Freshness != runnerapi.Fresh {
-		return runnerapi.UnknownOS
+		return runnerapi.UnknownOS, runnerapi.UnknownHosting
 	}
-	system := resolved.Candidates[0].OS
+	system, hosting := resolved.Candidates[0].OS, resolved.Candidates[0].Hosting
 	for _, candidate := range resolved.Candidates[1:] {
 		if candidate.OS != system {
-			return runnerapi.UnknownOS
+			system = runnerapi.UnknownOS
+		}
+		if candidate.Hosting != hosting {
+			hosting = runnerapi.UnknownHosting
 		}
 	}
 	if system == "" {
-		return runnerapi.UnknownOS
+		system = runnerapi.UnknownOS
 	}
-	return system
+	return system, hosting
 }

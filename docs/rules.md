@@ -406,7 +406,7 @@ Fix the trigger name, activity type or filter.
 
 ## excessive-macos-runner-usage
 
-Warn when a pull request workflow starts two or more macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. Report an error when one job matrix starts more macOS jobs than max-macos-jobs-per-matrix.
+Warn when a pull request workflow starts two or more GitHub-hosted macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. Report an error when one job matrix starts more GitHub-hosted macOS jobs than max-macos-jobs-per-matrix.
 
 Add workflow concurrency with group ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }} and cancel-in-progress: true. Remove macOS matrix combinations, or raise max-macos-jobs-per-matrix for intended coverage.
 

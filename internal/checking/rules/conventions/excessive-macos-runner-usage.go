@@ -40,8 +40,8 @@ var ExcessiveMacOSRunnerUsageRule = &define.Rule{
 	Subcategory:  "runners",
 	Maturity:     rule.NurseryMaturity,
 	DefaultLevel: "on",
-	Explanation: "Warn when a pull request workflow starts two or more macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. " +
-		"Report an error when one job matrix starts more macOS jobs than max-macos-jobs-per-matrix.",
+	Explanation: "Warn when a pull request workflow starts two or more GitHub-hosted macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. " +
+		"Report an error when one job matrix starts more GitHub-hosted macOS jobs than max-macos-jobs-per-matrix.",
 	Help: "Add workflow concurrency with group " + pullRequestConcurrencyGroup + " and cancel-in-progress: true. " +
 		"Remove macOS matrix combinations, or raise max-macos-jobs-per-matrix for intended coverage.",
 	Options: define.Options[configuration.ExcessiveMacOSRunnerUsageOptions](),
@@ -105,7 +105,7 @@ func macOSJobs(workflow workflows.BoundWorkflow, knowledge *runners.Knowledge) [
 		}
 		var macOS []runners.ScheduledJobRunner
 		for _, runner := range scheduled {
-			if runner.OperatingSystem == runnerapi.MacOS {
+			if runner.OperatingSystem == runnerapi.MacOS && runner.Hosting == runnerapi.Hosted {
 				macOS = append(macOS, runner)
 			}
 		}
@@ -152,13 +152,13 @@ func pullRequestUpdateEvents(workflow workflows.BoundWorkflow) []*definition.Web
 }
 
 func supersededPullRequestRuns(workflow workflows.BoundWorkflow, event *definition.WebhookEvent, jobs []macOSJob) (reporting.StepFinding, bool) {
-	if mayCancelInProgress(workflow.Concurrency) {
+	if mayCancelInProgress(workflow.Concurrency, event.Hook.Value) {
 		return reporting.StepFinding{}, false
 	}
 	total := 0
 	var counts []string
 	for _, candidate := range jobs {
-		if mayCancelInProgress(candidate.job.Concurrency) || !alwaysRuns(candidate.job) {
+		if mayCancelInProgress(candidate.job.Concurrency, event.Hook.Value) || !alwaysRuns(candidate.job) {
 			continue
 		}
 		total += len(candidate.runners)
@@ -223,28 +223,34 @@ func responsibleAxes(candidate macOSJob) string {
 	}
 }
 
-func mayCancelInProgress(concurrency *definition.Concurrency) bool {
+func mayCancelInProgress(concurrency *definition.Concurrency, event string) bool {
 	if concurrency == nil {
 		return false
 	}
 	if concurrency.Expression != nil {
-		return expressionMayCancelInProgress(concurrency.Expression.Value)
+		resolved, known := evaluateForEvent(concurrency.Expression.Value, event)
+		mapping, object := resolved.(map[string]any)
+		return !known || object && mapping["cancel-in-progress"] == true
 	}
 	cancel := concurrency.CancelInProgress
-	return cancel != nil && (cancel.Expression != nil || cancel.Value)
+	if cancel == nil || cancel.Expression == nil {
+		return cancel != nil && cancel.Value
+	}
+	resolved, known := evaluateForEvent(cancel.Expression.Value, event)
+	return !known || resolved == true
 }
 
-func expressionMayCancelInProgress(text string) bool {
-	var resolved any
-	known := false
-	if expression := syntax.ParseAssignedExpression(text); expression != nil {
-		resolved, known = evaluate.ConditionConstantValue(expression)
+func evaluateForEvent(text, event string) (any, bool) {
+	expression := syntax.ParseAssignedExpression(text)
+	if expression == nil {
+		return nil, false
 	}
-	if !known {
-		return true
-	}
-	mapping, object := resolved.(map[string]any)
-	return object && mapping["cancel-in-progress"] == true
+	return evaluate.ExpressionValueWithLookup(expression, func(name string) (any, bool) {
+		if strings.EqualFold(name, "github.event_name") {
+			return event, true
+		}
+		return nil, false
+	})
 }
 
 func alwaysRuns(job workflows.BoundJob) bool {

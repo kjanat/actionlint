@@ -200,7 +200,7 @@ func (rule *checker) checkSelector(selector runnerapi.Selector) ([]value.Value, 
 
 func hasMatrixReference(selection value.Value) bool {
 	for _, candidate := range selectionValues(selection) {
-		if runnerMatrixProperty(candidate.Source()) != "" {
+		if runnerMatrixProperty(candidate.Source()) != "" || matrixExpression(candidate) != nil {
 			return true
 		}
 	}
@@ -287,10 +287,8 @@ func expressionLabels(expression value.Value, combination matrix.Combination) []
 		return nil
 	}
 	if expression.State() == value.Dynamic {
-		if property := runnerMatrixProperty(expression.Source()); property != "" {
-			if item, ok := combination.Get(property); ok {
-				return labelItems(item, true)
-			}
+		if resolved, ok := resolveMatrixValue(expression, combination); ok {
+			return labelItems(resolved, true)
 		}
 		return nil
 	}

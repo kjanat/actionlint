@@ -1424,10 +1424,10 @@ test.yaml:5:7: matrix-above-macos-job-limit: job "test" starts 6 macOS jobs in e
 
 Each new commit on a pull request starts another run. The superseded run keeps its macOS jobs until they finish unless a
 concurrency group cancels it. The rule warns when a `pull_request` or `pull_request_target` workflow that runs on
-`synchronize` starts two or more macOS jobs per run without `cancel-in-progress` on the workflow or on those jobs. A
-`cancel-in-progress` expression counts as cancellation. A `concurrency:` expression counts as cancellation when its
-value depends on runtime data or evaluates to a mapping with `cancel-in-progress: true`. This workflow-level group cancels the superseded run of the
-same pull request:
+`synchronize` starts two or more macOS jobs per run without `cancel-in-progress` on the workflow or on those jobs. The
+rule evaluates `cancel-in-progress` and `concurrency:` expressions for the pull request event. An expression counts as
+cancellation when it evaluates to `true`, to a mapping with `cancel-in-progress: true`, or depends on runtime data. This
+workflow-level group cancels the superseded run of the same pull request:
 
 ```yaml
 concurrency:
@@ -1441,7 +1441,8 @@ is the concurrent macOS job limit of the GitHub Free, Pro and Team plans in
 `strategy.max-parallel` limits how many jobs run at once and still runs every combination. Remove macOS combinations with
 `exclude` or shorter axes. Raise the limit in the rule options when the coverage is intended.
 
-The rule counts the jobs whose runner labels and matrix combinations actionlint can resolve. It skips a job with a
+The rule counts jobs on GitHub-hosted macOS runners, whose labels and matrix combinations actionlint can resolve.
+Self-hosted runners and runner groups stay out of the count. The rule skips a job with a
 `runs-on:` expression that depends on runtime values or a matrix built with `fromJSON()`. The pull request warning also
 skips a job whose `if:` condition can be false. The matrix error skips a job whose `if:` condition excludes every
 workflow trigger, and it names the triggers that can start the job.
