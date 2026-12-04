@@ -270,6 +270,11 @@ func (s PluginSelection) prepareProject(project *installation.Project) (*configu
 		}
 	}
 	if len(project.Manifest.References) != 0 && !project.DefaultPlugins {
+		if project.RequestedPath != "" && !configsource.IsRemoteAddress(project.RequestedPath) {
+			if err := plugins.ValidateLocalPath(project.RequestedPath); err != nil {
+				return nil, err
+			}
+		}
 		for path := range project.Manifest.SourceContents() {
 			if configsource.IsRemoteAddress(path) {
 				continue
