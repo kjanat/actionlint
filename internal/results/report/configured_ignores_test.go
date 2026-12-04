@@ -14,7 +14,7 @@ func TestConfiguredIgnoresMergeAcrossProjects(t *testing.T) {
 	location := ConfiguredIgnoreLocation{File: "shared.toml", Position: sourcetext.Position{Line: 3, Column: 1}}
 	candidate := func(level severity.Severity) ConfiguredIgnoreEvidence {
 		diagnostic := results.Publish(results.Diagnostic{Rule: "unused-suppression", Path: location.File, Start: location.Position, Severity: level}, results.DiagnosticSource{})
-		return UnusedConfiguredIgnore{Location: location, Diagnostic: diagnostic}
+		return UnusedConfiguredIgnore{Location: location, Diagnostics: []results.PublishedDiagnostic{diagnostic}}
 	}
 	for _, tc := range []struct {
 		name   string
@@ -52,7 +52,7 @@ func TestConfiguredIgnoresRejectedMergeRetainsUnrelatedNotice(t *testing.T) {
 		diagnostic := results.Publish(results.Diagnostic{
 			Rule: "unused-suppression", Path: path, Start: location.Position, Severity: severity.Info,
 		}, results.DiagnosticSource{})
-		return UnusedConfiguredIgnore{Location: location, Diagnostic: diagnostic}
+		return UnusedConfiguredIgnore{Location: location, Diagnostics: []results.PublishedDiagnostic{diagnostic}}
 	}
 	first := Analysis{Rules: []rule.Descriptor{{Name: "plugin-rule", Provider: "first"}}}
 	first.RecordConfiguredIgnores([]ConfiguredIgnoreEvidence{candidate("shared.toml"), candidate("independent.toml")})

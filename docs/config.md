@@ -479,7 +479,8 @@ composite action, `job` matches the calling workflow job. A supplied `ignores` l
 
 [`unused-suppression`](rules.md#unused-suppression) reports an entry that matched no finding. It reports the entry at
 its declaration only after a check that covers every file and rule the entry can select. An entry with `job` that
-selects an action file is reported only after a whole-repository check.
+selects an action file is reported only after a whole-repository check. An entry with `rule: unused-suppression` and a
+`file` that selects the config file suppresses these reports for the other entries in that file.
 
 ## Inline diagnostic suppressions
 

@@ -33,8 +33,16 @@ type (
 )
 
 type UnusedConfiguredIgnore struct {
-	Location   ConfiguredIgnoreLocation
-	Diagnostic results.PublishedDiagnostic
+	Location    ConfiguredIgnoreLocation
+	Diagnostics []results.PublishedDiagnostic
+}
+
+func (u UnusedConfiguredIgnore) highestSeverityRank() int {
+	rank := 0
+	for _, diagnostic := range u.Diagnostics {
+		rank = max(rank, diagnostic.Severity.Rank())
+	}
+	return rank
 }
 
 func (UsedConfiguredIgnore) configuredIgnoreEvidence()         {}
@@ -68,7 +76,7 @@ func (a *Analysis) projectConfiguredIgnores() {
 		return
 	}
 	blocked := make(map[ConfiguredIgnoreLocation]bool)
-	candidates := make(map[ConfiguredIgnoreLocation]results.PublishedDiagnostic)
+	candidates := make(map[ConfiguredIgnoreLocation]UnusedConfiguredIgnore)
 	for _, evidence := range a.configuredIgnores {
 		switch evidence := evidence.(type) {
 		case UnknownConfiguredIgnoreScope:
@@ -80,20 +88,23 @@ func (a *Analysis) projectConfiguredIgnores() {
 			blocked[ConfiguredIgnoreLocation(evidence)] = true
 		case UnusedConfiguredIgnore:
 			previous, exists := candidates[evidence.Location]
-			if !exists || evidence.Diagnostic.Severity.Rank() > previous.Severity.Rank() {
-				candidates[evidence.Location] = evidence.Diagnostic
+			if !exists || evidence.highestSeverityRank() > previous.highestSeverityRank() {
+				candidates[evidence.Location] = evidence
 			}
 		}
 	}
 	var diagnostics []results.PublishedDiagnostic
-	for location, diagnostic := range candidates {
-		if !blocked[location] {
+	for location, candidate := range candidates {
+		if blocked[location] {
+			continue
+		}
+		for _, diagnostic := range candidate.Diagnostics {
 			diagnostic.ConfiguredIgnoreNotice = true
 			diagnostics = append(diagnostics, diagnostic)
 		}
 	}
 	slices.SortFunc(diagnostics, func(a, b results.PublishedDiagnostic) int {
-		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Start.Line, b.Start.Line), cmp.Compare(a.Start.Column, b.Start.Column))
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Start.Line, b.Start.Line), cmp.Compare(a.Start.Column, b.Start.Column), cmp.Compare(a.Rule, b.Rule))
 	})
 	a.Diagnostics = slices.DeleteFunc(a.Diagnostics, func(d results.PublishedDiagnostic) bool { return d.ConfiguredIgnoreNotice })
 	a.Diagnostics = append(a.Diagnostics, diagnostics...)

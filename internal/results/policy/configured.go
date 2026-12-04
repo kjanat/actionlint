@@ -18,11 +18,12 @@ import (
 )
 
 type configuredPolicy struct {
-	cfg        *configuration.Config
-	foreign    bool
-	level      func(string) ruleconfig.Level
-	uses       map[report.ConfiguredIgnoreLocation]struct{}
-	additional []string
+	cfg                        *configuration.Config
+	foreign                    bool
+	level                      func(string) ruleconfig.Level
+	uses                       map[report.ConfiguredIgnoreLocation]struct{}
+	additional                 []string
+	ignoreExcludedFromMatching *configuration.IgnoreConfig
 }
 
 func (processor Processor) filterConfigured(path, root string, source []byte, findings []*finding.Finding, policy configuredPolicy) []*finding.Finding {
@@ -50,6 +51,9 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 		var first *configuration.IgnoreConfig
 		if applies {
 			for index, ignore := range cfg.Ignores {
+				if &cfg.Ignores[index] == policy.ignoreExcludedFromMatching {
+					continue
+				}
 				if processor.RuleSet.ResolveAlias(finding.Rule) != processor.RuleSet.ResolveAlias(ignore.Rule) || processor.RuleSet.ValidateIgnore(ignore, policy.additional...) != nil {
 					continue
 				}

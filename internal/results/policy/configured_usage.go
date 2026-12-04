@@ -197,6 +197,7 @@ func configuredIgnoreEvidence(files []evaluatedBatch, checks []report.Incomplete
 			continue
 		}
 		seen[key] = true
+		var candidates []unusedConfiguredIgnoreNoticeCandidate
 		for index, ignore := range cfg.Ignores {
 			location := configuredIgnorePosition(cfg, index)
 			if location.File == "" || location.Position.Line == 0 {
@@ -213,23 +214,59 @@ func configuredIgnoreEvidence(files []evaluatedBatch, checks []report.Incomplete
 			}
 			if severity, ok := level.Severity(); coverage.enabled && ok {
 				declarationPath := cfg.IgnoreLocation(index).File
-				diagnostic := results.Diagnostic{
+				notice := &finding.Finding{
 					Rule: "unused-suppression", Origin: results.ProjectOrigin, Severity: severity,
 					Message: fmt.Sprintf("configured ignore of %q did not match any findings", ignore.Rule),
-					Path:    file.Processor.displayPath(p.WorkingDir, declarationPath), Start: location.Position,
+					Path:    declarationPath, Start: location.Position}
+				candidates = append(candidates, unusedConfiguredIgnoreNoticeCandidate{
+					ignoreIndex: index, location: location, declarationPath: declarationPath, findings: []*finding.Finding{notice},
+				})
+			}
+		}
+		ignoresUsedByNotices := make(map[report.ConfiguredIgnoreLocation]struct{})
+		for i := range candidates {
+			candidate := &candidates[i]
+			candidate.findings = file.Processor.filterConfigured(candidate.declarationPath, file.Project, nil, candidate.findings, configuredPolicy{
+				cfg: cfg, level: p.Scope.DiagnosticLevel, uses: ignoresUsedByNotices, ignoreExcludedFromMatching: &cfg.Ignores[candidate.ignoreIndex],
+			})
+		}
+		for location := range ignoresUsedByNotices {
+			evidence = append(evidence, report.UsedConfiguredIgnore(location))
+		}
+		for _, candidate := range candidates {
+			if _, used := ignoresUsedByNotices[candidate.location]; used {
+				continue
+			}
+			repositoryRelativeDeclarationPath := filepath.ToSlash(file.Processor.projectRelativePath(file.Project, candidate.declarationPath))
+			var published []results.PublishedDiagnostic
+			for _, item := range candidate.findings {
+				severity, enabled := p.Scope.DiagnosticLevel(item.Rule).Severity()
+				if !enabled {
+					continue
 				}
-				repositoryRelativeDeclarationPath := filepath.ToSlash(file.Processor.projectRelativePath(file.Project, declarationPath))
+				diagnostic := item.Diagnostic
+				diagnostic.Severity = severity
+				diagnostic.Path = file.Processor.displayPath(p.WorkingDir, candidate.declarationPath)
 				if p.IgnoreSelectors.matches(file.Processor.RuleSet, diagnostic) ||
 					len(filterErrors(p, []*finding.Finding{{Diagnostic: diagnostic}}, cfg.PathConfigs(repositoryRelativeDeclarationPath))) == 0 {
 					continue
 				}
-				file.Processor.completeDiagnostic(&diagnostic, nil, declarationPath, true)
-				published := results.Publish(diagnostic, results.DiagnosticSource{})
-				evidence = append(evidence, report.UnusedConfiguredIgnore{Location: location, Diagnostic: published})
+				file.Processor.completeDiagnostic(&diagnostic, nil, candidate.declarationPath, true)
+				published = append(published, results.Publish(diagnostic, results.DiagnosticSource{}))
+			}
+			if len(published) != 0 {
+				evidence = append(evidence, report.UnusedConfiguredIgnore{Location: candidate.location, Diagnostics: published})
 			}
 		}
 	}
 	return evidence
+}
+
+type unusedConfiguredIgnoreNoticeCandidate struct {
+	ignoreIndex     int
+	location        report.ConfiguredIgnoreLocation
+	declarationPath string
+	findings        []*finding.Finding
 }
 
 func configuredInventoryFailures(files []evaluatedBatch) []report.IncompleteCheck {
