@@ -28,7 +28,9 @@ var ExecutableBitRule = &define.Rule{
 			Index: c.ExecutableIndex, Runners: c.Runners,
 		})
 	},
-	Enabled: func(c define.RuleInputs) bool { return c.ProjectRoot != "" && c.Index != nil },
+	Enabled: func(c define.RuleInputs) bool {
+		return c.ProjectRoot != "" && c.Index != nil && c.Rules.DiagnosticLevel(c.Config, "executable-bit") != "off"
+	},
 }
 
 type ruleExecutableBit struct {
@@ -106,9 +108,6 @@ func (rule *ruleExecutableBit) LeaveInvocation(context invocation.Context) error
 var _ workflowvisit.InvocationParticipant = (*ruleExecutableBit)(nil)
 
 func prepareExecutableIndex(c define.RuleInputs) (define.InputPreparation, error) {
-	if c.Rules.DiagnosticLevel(c.Config, "executable-bit") == "off" {
-		return define.PreparedInputs{RuleInputs: c}, nil
-	}
 	if err := c.Context.Err(); err != nil {
 		return nil, err
 	}
