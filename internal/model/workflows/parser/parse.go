@@ -59,6 +59,7 @@ func newString(n *codec.Node) *definition.String {
 		SourceScalar: definition.SourceScalar{
 			HasSource: true,
 			Kind:      n.Kind,
+			Style:     n.Style,
 			Tag:       n.Tag,
 			Value:     n.Value,
 			Pos:       pos,

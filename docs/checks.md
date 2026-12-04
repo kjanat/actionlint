@@ -137,6 +137,46 @@ test.yaml:12:26: expecting a single ${{...}} expression or float number literal,
 
 [Playground](https://kjanat.github.io/actionlint/#eNo0zF2KQjEMxfH3u4qzgQ53BuYlu8mFVCv9oklQEfcu1foUzp/wa5XQXc/bpR1KG2CiNi+gNtjkdP8sIHLKIbIaocW4YuFb6Dw4Z8mE35//dx9eNUzaD6/mIfNklypdv2SYnwTNIh1/+74yYKlIcwslVTdRgl0b1ti6jJJUU6tKeDxfAwD1zTt+)
 
+<a id="check-float-action-inputs"></a>
+
+## Action inputs that YAML reads as numbers
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          # ERROR: YAML reads 3.10 as the number 3.1
+          python-version: 3.10
+      - uses: actions/setup-node@v6
+        with:
+          # OK: YAML reads a value with two dots as a string
+          node-version: 22.20.0
+      - uses: actions/setup-go@v6
+        with:
+          # OK: A quoted value stays a string
+          go-version: "1.20"
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:9:27: trailing-zero-float-input: input "python-version" receives 3.1 instead of 3.10. YAML reads an unquoted 3.10 as a number. Quote it to pass "3.10" [numeric-values]
+  |
+9 |           python-version: 3.10
+  |                           ^~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNp8jTHOwjAMRvee4lP35G/zSwyZuEoLURsEcVTbRQhxdxSK6JbJst/TMyWPrDw3FxrZN4AEljKBRRObwnXUJGquQ2EfxBIybxZgoBzYYzhJpMR/HESzyQ+ZKR3Xw9cC7lFm/9uAzTBrWDiWN/+276rJROdQCxa+55yzrrP14kS13kR7re2t69omh+UWuZzY4/l6DwC3cFr3)
+
+GitHub passes every action input as a string. An unquoted `3.10` reaches the action as `3.1`, and `actions/setup-python` installs Python 3.1. actionlint reports a `with:` value when YAML reads it as a number and the value ends in a zero after the decimal point. The suggested fix quotes the value.
+
 <a id="check-syntax-expression"></a>
 
 ## Syntax check for expression `${{ }}`

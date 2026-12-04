@@ -83,6 +83,7 @@ type SourceScalar struct {
 	HasSource bool
 	Evaluated bool
 	Kind      codec.NodeKind
+	Style     codec.Style
 	Tag       string
 	Value     string
 	Pos       sourcetext.Position

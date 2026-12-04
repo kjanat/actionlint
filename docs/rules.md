@@ -795,7 +795,7 @@ Use the same value types in matrix axes and include/exclude filters.
 
 Report numeric values GitHub truncates or that cannot take effect.
 
-Set max-parallel to a positive whole number.
+Set max-parallel to a positive whole number. Quote an action input such as a version number to keep its trailing zeros.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.numeric-values`
@@ -826,6 +826,32 @@ jobs:
         n: [1, 2]
     steps:
       - run: echo ok
+```
+
+Quote a version number.
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: 3.10
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
 ```
 
 ## parallel-steps

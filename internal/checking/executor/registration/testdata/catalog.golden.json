@@ -1458,18 +1458,23 @@
 			"provider": "actionlint",
 			"recommended": true,
 			"explanation": "Report numeric values GitHub truncates or that cannot take effect.",
-			"help": "Set max-parallel to a positive whole number.",
+			"help": "Set max-parallel to a positive whole number. Quote an action input such as a version number to keep its trailing zeros.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#numeric-values",
 			"examples": [
 				{
 					"description": "",
 					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 1.5\n      matrix:\n        n: [1, 2]\n    steps:\n      - run: echo ok\n",
 					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 1\n      matrix:\n        n: [1, 2]\n    steps:\n      - run: echo ok\n"
+				},
+				{
+					"description": "Quote a version number.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: 3.10\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: \"3.10\"\n"
 				}
 			]
 		},
-		"supports_actions": false,
-		"scope": 0,
+		"supports_actions": true,
+		"scope": 1,
 		"options": "",
 		"execution": "build",
 		"prepare": false,
