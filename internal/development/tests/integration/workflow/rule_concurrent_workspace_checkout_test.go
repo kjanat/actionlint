@@ -57,6 +57,13 @@ func TestConcurrentWorkspaceCheckoutProbes(t *testing.T) {
 		"40-wd-github-workspace.yaml":                  {8},
 		"41-tilde-fp.yaml":                             nil,
 		"42-container-workspace.yaml":                  {9},
+		"50-braced.yaml":                               {8},
+		"51-quoted-var-only.yaml":                      {8},
+		"52-dotdot-out-fp.yaml":                        nil,
+		"53-reassigned-fp.yaml":                        nil,
+		"54-tee-append.yaml":                           {8},
+		"55-lowercase-fp.yaml":                         nil,
+		"56-dotdot-back-in.yaml":                       {8},
 	}
 	dir := filepath.Join("internal", "development", "tests", "integration", "workflow", "testdata", "concurrent_workspace_checkout")
 	entries, err := os.ReadDir(dir)

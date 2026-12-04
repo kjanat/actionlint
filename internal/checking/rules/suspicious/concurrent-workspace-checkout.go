@@ -250,10 +250,13 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 }
 
 // GitHub ignores workflow env values for GITHUB_* variables: https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables
-func workspaceRootedWord(parts []syntax.WordPart) bool {
-	if len(parts) == 1 {
-		if quoted, ok := parts[0].(*syntax.DblQuoted); ok && !quoted.Dollar {
-			parts = quoted.Parts
+func workspaceRootedWord(word []syntax.WordPart) bool {
+	var parts []syntax.WordPart
+	for _, part := range word {
+		if quoted, ok := part.(*syntax.DblQuoted); ok && !quoted.Dollar {
+			parts = append(parts, quoted.Parts...)
+		} else {
+			parts = append(parts, part)
 		}
 	}
 	if len(parts) == 0 {
