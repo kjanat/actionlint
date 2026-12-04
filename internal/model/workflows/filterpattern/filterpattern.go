@@ -162,6 +162,13 @@ func (element filterPatternElement) separatesSegments() bool {
 	return ok && character == '/'
 }
 
+func (element filterPatternElement) endsAtSegmentBoundary() bool {
+	if _, ok := element.atom.(leadingDirectoriesWildcard); ok {
+		return true
+	}
+	return element.separatesSegments()
+}
+
 type locatedFilterPatternProblem struct {
 	FilterPatternProblem
 	offset int
@@ -277,7 +284,7 @@ func (parser *filterPatternParser) parseWildcard(preceding []filterPatternElemen
 		return singleSegmentWildcard{}
 	}
 	parser.next()
-	atSegmentStart := len(preceding) == 0 || preceding[len(preceding)-1].separatesSegments()
+	atSegmentStart := len(preceding) == 0 || preceding[len(preceding)-1].endsAtSegmentBoundary()
 	if following, ok := parser.peek(); atSegmentStart && ok && following == '/' {
 		parser.next()
 		return leadingDirectoriesWildcard{}

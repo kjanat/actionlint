@@ -61,6 +61,7 @@ func TestMissingPattern(t *testing.T) {
 		{"Build [A-z]", "Build _", false},
 		{"Build [0-z]", "Build", false},
 		{"Build [a-Z]", "Build", false},
+		{"**/**/Build", "Build", false},
 		{"Build++", "Build", false},
 		{"?Build", "Build", false},
 		{"", "Build", false},

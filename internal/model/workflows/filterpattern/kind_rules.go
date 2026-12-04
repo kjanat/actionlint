@@ -62,7 +62,7 @@ type emptySegmentMessages struct{ leading, consecutive, trailing func(column int
 
 func reportEmptySegments(segments []filterPatternSegment, messages emptySegmentMessages) {
 	for i, segment := range segments {
-		if len(segment.elements) != 0 || len(segments) == 1 {
+		if len(segment.elements) != 0 || len(segments) == 1 && segment.openingSeparatorColumn == 0 {
 			continue
 		}
 		switch {
@@ -154,9 +154,6 @@ func (parser *filterPatternParser) reportGitReferenceNameProblems(pattern parsed
 		case previousCharacter == '@' && currentCharacter == '{':
 			parser.reportInvalidGitReferenceNameCharacter(current.column, '{', "ref name cannot contain @{")
 		}
-	}
-	if text, ok := (filterPatternSegment{elements: pattern.elements}).exactLiteralText(); ok && text == "@" {
-		parser.reportInvalidGitReferenceNameCharacter(pattern.elements[0].column, '@', "ref name cannot be @")
 	}
 	segments := pattern.segments()
 	reportEmptySegments(segments, emptySegmentMessages{

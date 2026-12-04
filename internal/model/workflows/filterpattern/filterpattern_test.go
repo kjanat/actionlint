@@ -72,6 +72,9 @@ func TestFilterPatternAcceptedByEveryKind(t *testing.T) {
 		"a.?.b",
 		"a..?",
 		"a@?{",
+		"**/**/x",
+		// `git check-ref-format refs/heads/@` and `git check-ref-format refs/tags/@` exit 0.
+		"@",
 	} {
 		for label, kind := range allFilterPatternKinds {
 			if problems := problemsOf(input, kind); len(problems) != 0 {
@@ -203,6 +206,7 @@ func TestFilterPatternGitReferenceNameProblems(t *testing.T) {
 		{"end with .", "foo.", []string{"ref name must not end with / and ."}},
 		{"end with repeated .", "foo.+", []string{"ref name must not end with / and ."}},
 		{"end with ** and /", "foo/**/", []string{"ref name must not end with / and ."}},
+		{"only ** and /", "**/", []string{"ref name must not end with / and ."}},
 		{"consecutive slashes", "foo//bar", []string{"ref name cannot contain consecutive slashes"}},
 		{"two dots", "foo..bar", []string{"ref name cannot contain two consecutive dots"}},
 		{"dot repeated after dot", "foo..+bar", []string{"ref name cannot contain two consecutive dots"}},
@@ -211,7 +215,6 @@ func TestFilterPatternGitReferenceNameProblems(t *testing.T) {
 		{"component ends with .lock", "foo.lock/bar", []string{"a slash-separated component of a ref name cannot end with .lock"}},
 		{"last component ends with .lock", "*.lock", []string{"a slash-separated component of a ref name cannot end with .lock"}},
 		{"at brace", "foo@{bar", []string{"ref name cannot contain @{"}},
-		{"single at", "@", []string{"ref name cannot be @"}},
 		{"delete character", "foo\x7fbar", []string{"ref name cannot contain ASCII control characters"}},
 		{"control character", "foo\x01bar", []string{"ref name cannot contain ASCII control characters"}},
 		{"escaped backslash", `foo\\bar`, []string{`ref name cannot contain \`}},
@@ -277,6 +280,9 @@ func TestFilterPatternRepositoryFilePathProblems(t *testing.T) {
 		{"ends with /", "docs/", []string{trailingReason}},
 		{"negated ends with /", "!docs/", []string{trailingReason}},
 		{"ends with **/", "docs/**/", []string{trailingReason}},
+		{"only **/", "**/", []string{trailingReason}},
+		{"negated only **/", "!**/", []string{trailingReason}},
+		{"only repeated **/", "**/**/", []string{trailingReason}},
 		{"consecutive slashes", "foo//bar", []string{consecutiveReason}},
 		{"slash after **/", "**//foo", []string{consecutiveReason}},
 		{"syntax and path problems together", "/foo[", []string{leadingReason, "missing ]"}},
@@ -322,6 +328,7 @@ func TestFilterPatternProblemColumn(t *testing.T) {
 		{"a//b", RepositoryFilePathFilterPattern, 3},
 		{"a/", RepositoryFilePathFilterPattern, 2},
 		{"a/**/", RepositoryFilePathFilterPattern, 5},
+		{"**/", RepositoryFilePathFilterPattern, 3},
 		{" a", RepositoryFilePathFilterPattern, 0},
 	} {
 		problems := problemsOf(tc.input, tc.kind)
@@ -381,6 +388,9 @@ func TestFilterPatternMatching(t *testing.T) {
 		{"docs/*", "docs/a/b.md", false},
 		{"**/README.md", "README.md", true},
 		{"**/README.md", "a/b/README.md", true},
+		{"**/**/Build", "Build", true},
+		{"**/**/Build", "a/b/Build", true},
+		{"a/**/**/b", "a/b", true},
 		{"a/**/b", "a/b", true},
 		{"a/**/b", "a/x/y/b", true},
 		{"a**b", "a/x/b", true},
