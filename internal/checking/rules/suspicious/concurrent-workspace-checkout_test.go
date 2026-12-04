@@ -268,6 +268,20 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
       - parallel:
           - uses: actions/checkout@v6
           - run: echo hi >> ${GITHUB_WORKSPACE}/logs/out.txt`, []int{8}},
+		{"quoted GITHUB_WORKSPACE variable with a literal suffix", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > "$GITHUB_WORKSPACE"/out.txt`, []int{8}},
+		{"quoted GITHUB_WORKSPACE variable with a quoted suffix", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > "${GITHUB_WORKSPACE}""/logs/out.txt"`, []int{8}},
+		{"quoted GITHUB_WORKSPACE variable outside the workspace", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > "$GITHUB_WORKSPACE"/../out.txt
+          - run: echo hi > "$GITHUB_WORKSPACE"
+          - run: echo hi > "$GITHUB_WORKSPACE""$NAME"`, nil},
 		{"GITHUB_WORKSPACE redirects outside the workspace", `
       - parallel:
           - uses: actions/checkout@v6
