@@ -12,6 +12,9 @@ inputs:
 runs:
   using: composite
   steps:
+    - id: prev
+      run: echo "value=ok" >> "$GITHUB_OUTPUT"
+      shell: bash
     - name: ${{ 'text }} ${{ secrets.TOKEN }}' }} ${{ github.repository }}
       if: runner.os == 'Linux'
       run: echo "${{ github.repository }} ${{ inputs.token }}"

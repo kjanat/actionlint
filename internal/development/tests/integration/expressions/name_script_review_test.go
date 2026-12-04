@@ -22,8 +22,8 @@ func TestCompositeNameAndScalarDiagnostics(t *testing.T) {
 		{"number command", "${{ 42 }}", "script-interpolation", ""},
 		{"serialized null command", "${{ toJSON(null) }}", "script-interpolation", ""},
 		{"scalar argument", "echo '${{ true }}' '${{ 42 }}' '${{ toJSON(null) }}'", "", ""},
-		{"unknown input", "echo '${{ inputs.text }}'", "script-interpolation", ""},
-		{"unknown output", "echo '${{ steps.build.outputs.text }}'", "script-interpolation", ""},
+		{"unknown input", "echo '${{ inputs.text }}'", "expression-reference", ""},
+		{"unknown output", "echo '${{ steps.build.outputs.text }}'", "expression-reference", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
