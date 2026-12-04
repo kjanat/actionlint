@@ -198,6 +198,8 @@ separately:
 verbose: rule inline-suppression: 0 collected, 1 added during suppression evaluation, 1 reported
 ```
 
+JSON results list the plugins and tools in `providers` and every rule that ran in `rules`. See [analyzer coverage](results.md#analyzer-coverage).
+
 `--offline` blocks network requests for every command. Download dependencies before you disconnect:
 
 ```sh

@@ -14,8 +14,10 @@ import type {
 	IncompleteCheck,
 	JobOutline,
 	Position,
+	ProviderStatus,
 	ResultConfig,
 	ResultData,
+	RuleCollection,
 	SourceReference,
 	StepOutline,
 	UsesReference,
@@ -259,6 +261,24 @@ function incompleteCheck(value: unknown): value is IncompleteCheck {
 		&& typeof value.reason === 'string' && value.reason.length > 0;
 }
 
+function nonEmptyString(value: unknown): value is string {
+	return typeof value === 'string' && value.length > 0;
+}
+
+function providerStatus(value: unknown): value is ProviderStatus {
+	return object(value) && (value.kind === 'plugin' || value.kind === 'tool') && nonEmptyString(value.name)
+		&& (value.version === undefined || nonEmptyString(value.version))
+		&& (value.digest === undefined || typeof value.digest === 'string' && /^[0-9a-f]{64}$/.test(value.digest))
+		&& (value.on_demand === undefined || value.on_demand === true)
+		&& (value.inactive === undefined || nonEmptyString(value.inactive))
+		&& (value.incomplete === undefined
+			|| Array.isArray(value.incomplete) && value.incomplete.every(nonEmptyString));
+}
+
+function ruleCollection(value: unknown): value is RuleCollection {
+	return object(value) && nonEmptyString(value.rule) && integer(value.collected, 0) && integer(value.completed, 0);
+}
+
 export function parseResult(value: unknown): ActionResult {
 	if (
 		!object(value) || value.schema_version !== 1
@@ -275,6 +295,9 @@ export function parseResult(value: unknown): ActionResult {
 			&& (!Array.isArray(value.action_metadata) || !value.action_metadata.every(actionMetadata)))
 		|| (value.incomplete_checks !== undefined
 			&& (!Array.isArray(value.incomplete_checks) || !value.incomplete_checks.every(incompleteCheck)))
+		|| (value.providers !== undefined
+			&& (!Array.isArray(value.providers) || !value.providers.every(providerStatus)))
+		|| (value.rules !== undefined && (!Array.isArray(value.rules) || !value.rules.every(ruleCollection)))
 	) throw new Error('actionlint returned an invalid or unsupported persisted result');
 	const data: ResultData = {
 		...value,
@@ -289,6 +312,8 @@ export function parseResult(value: unknown): ActionResult {
 	if (value.documents !== undefined) data.documents = value.documents;
 	if (value.action_metadata !== undefined) data.action_metadata = value.action_metadata;
 	if (value.incomplete_checks !== undefined) data.incomplete_checks = value.incomplete_checks;
+	if (value.providers !== undefined) data.providers = value.providers;
+	if (value.rules !== undefined) data.rules = value.rules;
 	if (
 		value.completed === true && value.status === 'success' && value.exit_code === 0
 	) {

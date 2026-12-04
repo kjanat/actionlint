@@ -47,9 +47,9 @@ type LintedFile struct {
 }
 
 type RuleCollection struct {
-	Rule      string
-	Findings  int
-	Completed int
+	Rule      string `json:"rule"`
+	Findings  int    `json:"collected"`
+	Completed int    `json:"completed"`
 }
 
 type RuleFindingCount struct {
@@ -75,13 +75,13 @@ const (
 // analysis. Version and Digest identify a registry release or artifact when
 // known. OnDemand marks a plugin loaded only when a script needs it.
 type ProviderStatus struct {
-	Kind       ProviderKind
-	Name       string
-	Version    string
-	Digest     string
-	OnDemand   bool
-	Inactive   string
-	Incomplete []string
+	Kind       ProviderKind `json:"kind"`
+	Name       string       `json:"name"`
+	Version    string       `json:"version,omitempty"`
+	Digest     string       `json:"digest,omitempty"`
+	OnDemand   bool         `json:"on_demand,omitempty"`
+	Inactive   string       `json:"inactive,omitempty"`
+	Incomplete []string     `json:"incomplete,omitempty"`
 }
 
 // IncompleteCheck identifies work that could not finish for a captured source.

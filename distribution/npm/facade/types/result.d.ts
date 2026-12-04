@@ -195,10 +195,23 @@ export type IncompleteCheck = {
 	reason: string;
 };
 
+export type ProviderStatus = {
+	kind: 'plugin' | 'tool';
+	name: string;
+	version?: string;
+	digest?: string;
+	on_demand?: true;
+	inactive?: string;
+	incomplete?: string[];
+};
+export type RuleCollection = { rule: string; collected: number; completed: number };
+
 export type ResultData = {
 	failure_threshold?: 'warning' | 'error';
 	/** Checks that could not finish in at least one invocation of a source revision. */
 	incomplete_checks?: IncompleteCheck[];
+	providers?: ProviderStatus[];
+	rules?: RuleCollection[];
 	schema_version: 1;
 	file_count: number | null;
 	diagnostics: Diagnostic[];
