@@ -36,6 +36,7 @@ var All = []*define.Rule{
 	suspicious.SwappedStartsWithEndsWithArgumentsRule,
 	suspicious.CollectionComparisonRule,
 	suspicious.StepLocalEnvReferenceRule,
+	suspicious.StepOutputAndEnvironmentContractRule,
 	suspicious.CoercionRule,
 	suspicious.MixedTypeComparisonsRule,
 	suspicious.CaseInsensitiveConditionsRule,

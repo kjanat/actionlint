@@ -1060,6 +1060,44 @@ jobs:
         run: cat "${FILE}"
 ```
 
+## step-output-and-environment-contract
+
+A step contract is a comment above run: or at the end of the run: line. It lists the env variables a run step writes to GITHUB_ENV and the outputs it writes to GITHUB_OUTPUT. Report malformed contract comments and steps.<id>.outputs.<name> references to outputs the contract omits. step-local-env-reference treats the contract's env variables as the step's complete GITHUB_ENV writes.
+
+Correct the output name, or add the output to the contract with "# actionlint: outputs NAME".
+
+- Maturity: `nursery`
+- Enabled by default: `false`
+- Setting: `lint.rules.suspicious.step-output-and-environment-contract`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - id: metadata
+        # actionlint: outputs url
+        run: echo "url=https://example.com" >> "${GITHUB_OUTPUT}"
+      - run: echo "${URL}"
+        env: { URL: "${{ steps.metadata.outputs.uri }}" }
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - id: metadata
+        # actionlint: outputs url
+        run: echo "url=https://example.com" >> "${GITHUB_OUTPUT}"
+      - run: echo "${URL}"
+        env: { URL: "${{ steps.metadata.outputs.url }}" }
+```
+
 ## string-conditions
 
 Flag string conditions whose truthiness may be misleading.

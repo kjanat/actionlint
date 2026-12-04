@@ -561,6 +561,34 @@
 	{
 		"descriptor": {
 			"default_level": "warn",
+			"name": "step-output-and-environment-contract",
+			"description": "Check the env variables and outputs that a run step declares in a step contract comment",
+			"category": "suspicious",
+			"subcategory": "steps",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "A step contract is a comment above run: or at the end of the run: line. It lists the env variables a run step writes to GITHUB_ENV and the outputs it writes to GITHUB_OUTPUT. Report malformed contract comments and steps.\u003cid\u003e.outputs.\u003cname\u003e references to outputs the contract omits. step-local-env-reference treats the contract's env variables as the step's complete GITHUB_ENV writes.",
+			"help": "Correct the output name, or add the output to the contract with \"# actionlint: outputs NAME\".",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#step-output-and-environment-contract",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - id: metadata\n        # actionlint: outputs url\n        run: echo \"url=https://example.com\" \u003e\u003e \"${GITHUB_OUTPUT}\"\n      - run: echo \"${URL}\"\n        env: { URL: \"${{ steps.metadata.outputs.uri }}\" }\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - id: metadata\n        # actionlint: outputs url\n        run: echo \"url=https://example.com\" \u003e\u003e \"${GITHUB_OUTPUT}\"\n      - run: echo \"${URL}\"\n        env: { URL: \"${{ steps.metadata.outputs.url }}\" }\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
 			"name": "coercion",
 			"aliases": [
 				{

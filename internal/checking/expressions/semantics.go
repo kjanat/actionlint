@@ -192,6 +192,9 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	if len(rule.stepLocalEnv) != 0 {
 		errs = append(errs, suspicious.StepLocalEnvReference(expr, evaluation, rule.stepLocalEnv)...)
 	}
+	if len(rule.stepOutputContracts) != 0 {
+		errs = append(errs, suspicious.UndeclaredStepOutputReference(expr, evaluation, rule.stepOutputContracts)...)
+	}
 	if strings.HasSuffix(workflowKey, ".if") {
 		if rule.options.CaseInsensitiveConditions {
 			errs = append(errs, suspicious.CaseInsensitiveConditions(expr, result.Types, result.Calls)...)

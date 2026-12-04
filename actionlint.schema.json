@@ -556,6 +556,12 @@
           "const": "step-local-env-reference"
         },
         {
+          "description": "Check the env variables and outputs that a run step declares in a step contract comment",
+          "markdownDescription": "Check the env variables and outputs that a run step declares in a step contract comment",
+          "type": "string",
+          "const": "step-output-and-environment-contract"
+        },
+        {
           "description": "Flag string conditions whose truthiness may be misleading",
           "markdownDescription": "Flag string conditions whose truthiness may be misleading",
           "type": "string",
@@ -705,6 +711,7 @@
         "shell-name",
         "shellcheck",
         "step-local-env-reference",
+        "step-output-and-environment-contract",
         "string-conditions",
         "suspicious-coercion",
         "swapped-startswith-endswith-arguments",
@@ -1658,6 +1665,7 @@
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
                                 "step-local-env-reference",
+                                "step-output-and-environment-contract",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2255,6 +2263,7 @@
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
                                 "step-local-env-reference",
+                                "step-output-and-environment-contract",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2576,6 +2585,7 @@
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
                                 "step-local-env-reference",
+                                "step-output-and-environment-contract",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2759,6 +2769,16 @@
                               "title": "step-local-env-reference",
                               "description": "Detect env references to variables that only an earlier step declares",
                               "markdownDescription": "Detect env references to variables that only an earlier step declares",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
+                            "step-output-and-environment-contract": {
+                              "title": "step-output-and-environment-contract",
+                              "description": "Check the env variables and outputs that a run step declares in a step contract comment. Nursery; disabled by default and excluded from stable presets.",
+                              "markdownDescription": "Check the env variables and outputs that a run step declares in a step contract comment. Nursery; disabled by default and excluded from stable presets.",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -3791,6 +3811,7 @@
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
                                           "step-local-env-reference",
+                                          "step-output-and-environment-contract",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4388,6 +4409,7 @@
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
                                           "step-local-env-reference",
+                                          "step-output-and-environment-contract",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4709,6 +4731,7 @@
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
                                           "step-local-env-reference",
+                                          "step-output-and-environment-contract",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4892,6 +4915,16 @@
                                         "title": "step-local-env-reference",
                                         "description": "Detect env references to variables that only an earlier step declares",
                                         "markdownDescription": "Detect env references to variables that only an earlier step declares",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
+                                      "step-output-and-environment-contract": {
+                                        "title": "step-output-and-environment-contract",
+                                        "description": "Check the env variables and outputs that a run step declares in a step contract comment. Nursery; disabled by default and excluded from stable presets.",
+                                        "markdownDescription": "Check the env variables and outputs that a run step declares in a step contract comment. Nursery; disabled by default and excluded from stable presets.",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
