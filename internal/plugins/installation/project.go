@@ -32,6 +32,9 @@ type Project struct {
 	// for configuration that omits plugins. Their releases resolve through the
 	// cached selection for each name and version selector.
 	DefaultPlugins bool
+	// RequestedPath keeps the logical configuration path before symlink
+	// resolution so plugin activation can still refuse symlinked directories.
+	RequestedPath string
 }
 
 func (p *Project) DirectSources() []string {
@@ -57,6 +60,17 @@ func (p *Project) SyncDirect(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func selectionConfigPath(directory, selected string) (string, error) {
+	if selected != "" {
+		return selected, nil
+	}
+	repository := discovery.RepositoryRoot(directory)
+	if repository == "" {
+		return "", errors.New("no repository found; select configuration with --config")
+	}
+	return plugins.FindOrDefaultPath(filepath.Join(repository, ".github"))
 }
 
 func projectConfigPath(directory, selected string) (string, error) {

@@ -12,7 +12,7 @@ import (
 
 // OpenForSelection grants no permission to edit a symlinked configuration, and files may be nil.
 func OpenForSelection(ctx context.Context, rules configuration.RuleSet, acquisition dependencycache.Acquisition, directory, configPath string, readMode plugins.ReadMode, files *document.Files) (*Project, error) {
-	configPath, err := projectConfigPath(directory, configPath)
+	configPath, err := selectionConfigPath(directory, configPath)
 	if err != nil {
 		return nil, err
 	}
@@ -22,5 +22,5 @@ func OpenForSelection(ctx context.Context, rules configuration.RuleSet, acquisit
 	if err != nil {
 		return nil, err
 	}
-	return &Project{Manifest: manifest, StatusOptions: pluginregistry.StatusOptions{Acquisition: acquisition}}, nil
+	return &Project{Manifest: manifest, StatusOptions: pluginregistry.StatusOptions{Acquisition: acquisition}, RequestedPath: configPath}, nil
 }
