@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/plugins/artifacts"
@@ -49,30 +50,36 @@ func TestComponentCoordinatesAreOneBasedAndRepresentable(t *testing.T) {
 func TestQueuedPluginCallsHonorCallerCancellationAndDeadline(t *testing.T) {
 	t.Parallel()
 	for _, callerCancels := range []bool{false, true} {
-		p := &Plugin{limits: guestlimits.Limits{Timeout: time.Second}, gate: semaphore.NewWeighted(1)}
-		if err := p.gate.Acquire(t.Context(), 1); err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-		finished := make(chan error, 1)
-		go func() { _, err := p.callAnalyzer(ctx, "analyze"); finished <- err }()
-		if callerCancels {
-			cancel()
-		}
-		select {
-		case err := <-finished:
-			if callerCancels {
-				if !errors.Is(err, context.Canceled) {
-					t.Errorf("queued call error=%v, want cancellation", err)
+		t.Run(map[bool]string{false: "deadline", true: "cancellation"}[callerCancels], func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				p := &Plugin{limits: guestlimits.Limits{Timeout: time.Second}, gate: semaphore.NewWeighted(1)}
+				if err := p.gate.Acquire(t.Context(), 1); err != nil {
+					t.Fatal(err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), "exceeded its time limit") {
-				t.Errorf("queued call error=%v, want deadline failure", err)
-			}
-		case <-time.After(time.Second):
-			t.Error("queued call ignored caller cancellation or deadline")
-		}
-		cancel()
-		p.gate.Release(1)
+				defer p.gate.Release(1)
+				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+				defer cancel()
+				finished := make(chan error, 1)
+				go func() { _, err := p.callAnalyzer(ctx, "analyze"); finished <- err }()
+				synctest.Wait()
+				if callerCancels {
+					cancel()
+				}
+				select {
+				case err := <-finished:
+					if callerCancels {
+						if !errors.Is(err, context.Canceled) {
+							t.Errorf("queued call error=%v, want cancellation", err)
+						}
+					} else if err == nil || !strings.Contains(err.Error(), "exceeded its time limit") {
+						t.Errorf("queued call error=%v, want deadline failure", err)
+					}
+				case <-time.After(time.Second):
+					t.Error("queued call ignored caller cancellation or deadline")
+				}
+			})
+		})
 	}
 }
 
