@@ -236,6 +236,10 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 			return false
 		})
 		for _, finding := range findings {
+			if rule.callerSuppliedLiteralInput(expr) {
+				rule.exprFinding(correctness.CallerSuppliedLiteralScriptInterpolation(expr), base, severity.Warning)
+				continue
+			}
 			rule.exprError(finding, base)
 		}
 	}

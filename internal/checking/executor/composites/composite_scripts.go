@@ -125,7 +125,7 @@ func (analysis *compositeAnalyzer) visitActionScripts(call workflows.BoundStep, 
 	if !ok {
 		return false, errors.New("expanded action source snapshot is unavailable")
 	}
-	resolved.HasPreStep, err = callFrame.visitMetadataScripts(meta, snapshot, address, callContext, parents)
+	resolved.HasPreStep, err = callFrame.visitMetadataScripts(meta, snapshot, address, callContext, call, parents)
 	if err != nil {
 		return false, err
 	}
@@ -154,7 +154,7 @@ func (analysis *compositeAnalyzer) visitActionInvocation(call workflowvisit.Acti
 	return nil
 }
 
-func (analysis *compositeAnalyzer) visitMetadataScripts(meta *actionmeta.Metadata, admitted parsing.SourceSnapshot, address string, callContext invocation.Context, parents []workflowvisit.InvocationParticipant) (hasEmbeddedPreStep bool, err error) {
+func (analysis *compositeAnalyzer) visitMetadataScripts(meta *actionmeta.Metadata, admitted parsing.SourceSnapshot, address string, callContext invocation.Context, invokingStep workflows.BoundStep, parents []workflowvisit.InvocationParticipant) (hasEmbeddedPreStep bool, err error) {
 	if !analysis.invocations.Issued(callContext) {
 		return false, invocation.ErrForeignContext
 	}
@@ -225,7 +225,7 @@ func (analysis *compositeAnalyzer) visitMetadataScripts(meta *actionmeta.Metadat
 	for _, participant := range parents {
 		compositeCheckoutPaths(participant, actions)
 		if err := invocationOutput(bindings, participant, snapshot, meta.Path(), snapshot.Reference(), func() error {
-			return participant.EnterInvocation(workflowvisit.Invocation{Bindings: bindings, Context: callContext, ActionPath: deployment.ActionPath(), Source: snapshot, Path: meta.Path(), Actions: actions.Prepared()})
+			return participant.EnterInvocation(workflowvisit.Invocation{Bindings: bindings, Context: callContext, InvokingStep: invokingStep, ActionPath: deployment.ActionPath(), Source: snapshot, Path: meta.Path(), Actions: actions.Prepared()})
 		}); err != nil {
 			return false, err
 		}

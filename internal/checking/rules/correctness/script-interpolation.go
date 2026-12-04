@@ -1,6 +1,7 @@
 package correctness
 
 import (
+	"fmt"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/checking/define"
@@ -141,6 +142,12 @@ func unsafeScalarScriptInterpolation(expr syntax.Node) []*typecheck.Error {
 func unsafeScriptInterpolation(expr syntax.Node) []*typecheck.Error {
 	return []*typecheck.Error{interpolationIssue(expr,
 		"interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution")}
+}
+
+func CallerSuppliedLiteralScriptInterpolation(expr syntax.Node) *typecheck.Error {
+	return interpolationIssue(expr, fmt.Sprintf(
+		"a calling step passes literal text to %q, and that text still becomes script syntax; pass it through an environment variable and read that variable as data instead", syntax.DisplayReference(expr),
+	))
 }
 
 func safeScriptExpression(expr syntax.Node, scalarArgument bool, safeReference func(syntax.Node) bool) bool {

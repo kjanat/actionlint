@@ -40,30 +40,31 @@ type Visitor struct {
 	dependencies Dependencies
 	errs         []report
 	// The *Ty context types are nil while the context keeps its built-in type.
-	matrixTy          *exprtypes.ObjectType
-	matrixScriptSafe  map[string]scriptValueProof
-	scriptEnv         *definition.Env
-	jobEnv            *definition.Env
-	stepsTy           *exprtypes.ObjectType
-	needsTy           *exprtypes.ObjectType
-	secretsTy         *exprtypes.ObjectType
-	inputsTy          *exprtypes.ObjectType
-	dispatchInputsTy  *exprtypes.ObjectType
-	jobsTy            *exprtypes.ObjectType
-	workflow          workflows.BoundWorkflow
-	eventTy           *exprtypes.ObjectType
-	expressionSource  *definition.ScriptSource
-	scriptSources     map[sourcetext.Position]*definition.ScriptSource
-	expressionOffset  int
-	scriptScalarArgs  map[int]bool
-	scriptWordLists   map[int]bool
-	scriptEnvironment map[int]scriptEnvironmentReplacement
-	scriptInsertion   correctness.ScriptInsertionKind
-	scriptJob         workflows.BoundJob
-	compositeScript   bool
-	jobReferences     *ReferenceNames
-	stepEnvironment   *stepEnvironmentScope
-	stepLocalEnv      map[string]suspicious.StepEnvironmentDeclaration
+	matrixTy                    *exprtypes.ObjectType
+	matrixScriptSafe            map[string]scriptValueProof
+	scriptEnv                   *definition.Env
+	jobEnv                      *definition.Env
+	stepsTy                     *exprtypes.ObjectType
+	needsTy                     *exprtypes.ObjectType
+	secretsTy                   *exprtypes.ObjectType
+	inputsTy                    *exprtypes.ObjectType
+	dispatchInputsTy            *exprtypes.ObjectType
+	jobsTy                      *exprtypes.ObjectType
+	workflow                    workflows.BoundWorkflow
+	eventTy                     *exprtypes.ObjectType
+	expressionSource            *definition.ScriptSource
+	scriptSources               map[sourcetext.Position]*definition.ScriptSource
+	expressionOffset            int
+	scriptScalarArgs            map[int]bool
+	scriptWordLists             map[int]bool
+	scriptEnvironment           map[int]scriptEnvironmentReplacement
+	scriptInsertion             correctness.ScriptInsertionKind
+	scriptJob                   workflows.BoundJob
+	compositeScript             bool
+	callerSuppliedLiteralInputs callerSuppliedLiteralInputNames
+	jobReferences               *ReferenceNames
+	stepEnvironment             *stepEnvironmentScope
+	stepLocalEnv                map[string]suspicious.StepEnvironmentDeclaration
 }
 
 // ReferenceNames contains complete name sets; nil leaves membership unknown.

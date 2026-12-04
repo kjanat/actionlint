@@ -1485,6 +1485,66 @@ test.yaml:11:11: input "additions" is not defined in action "My action" defined 
 
 In a composite action, actionlint checks each `inputs.<name>` reference in step and output expressions against the names in the action's `inputs` section.
 
+<a id="check-composite-input-caller-literals"></a>
+
+## Literal inputs in composite action scripts
+
+Action metadata at `.github/actions/format/action.yml`:
+
+```yaml
+name: Format
+description: Run the formatter with caller-provided flags
+inputs:
+  extraArgs:
+    description: Shell fragment containing additional formatter flags
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: npx -y formatter ${{ inputs.extraArgs }}
+```
+
+Example input:
+
+```yaml
+on: pull_request
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      # WARNING: The calling step passes literal text
+      - uses: ./.github/actions/format
+        with:
+          extraArgs: --check
+      # ERROR: The value comes from the event payload
+      - uses: ./.github/actions/format
+        with:
+          extraArgs: ${{ github.event.pull_request.title }}
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+.github/actions/format/action.yml:11:33: unknown-script-value: a calling step passes literal text to "inputs.extraArgs", and that text still becomes script syntax; pass it through an environment variable and read that variable as data instead [script-interpolation]
+   |
+11 |       run: npx -y formatter ${{ inputs.extraArgs }}
+   |                                 ^~~~~~~~~~~~~~~~
+.github/actions/format/action.yml:11:33: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
+   |
+11 |       run: npx -y formatter ${{ inputs.extraArgs }}
+   |                                 ^~~~~~~~~~~~~~~~
+```
+
+<!-- Skip playground link -->
+
+actionlint checks a composite action script once for each calling step. A `script-interpolation` finding is a warning when the script interpolates exactly `${{ inputs.<name> }}` and the calling step sets that input to text without `${{ }}`. A composite action that passes exactly `${{ inputs.<name> }}` to another action forwards its own caller's literal text.
+
+The finding stays an error for an omitted input, an expression such as `${{ github.sha }}`, a `with:` mapping built by an expression, and a reusable workflow input. When actionlint checks `action.yml` itself, the finding is an error. Workflows in other repositories can call the action with any value. A configured `level` for `script-interpolation` sets the severity of every finding.
+
 <a id="check-shell-names"></a>
 
 ## Shell name validation at `shell:`
