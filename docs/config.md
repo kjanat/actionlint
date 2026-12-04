@@ -477,6 +477,9 @@ repository-relative globs. `uses`, `job` and `step` match exact values, and `ste
 composite action, `job` matches the calling workflow job. A supplied `ignores` list replaces inherited entries, and
 `ignores: []` clears them.
 
+[`unused-suppression`](rules.md#unused-suppression) reports an entry that matched no finding. It reports the entry at
+its declaration only after a check that covers every file and rule the entry can select.
+
 ## Inline diagnostic suppressions
 
 ```yaml
