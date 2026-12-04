@@ -234,4 +234,3 @@ func TestOfflineConfigInitFailsWithoutCreatingFile(t *testing.T) {
 		t.Fatalf("offline requests: %v", requests)
 	}
 }
-
