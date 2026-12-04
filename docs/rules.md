@@ -140,6 +140,41 @@ jobs:
       - run: echo ok
 ```
 
+## concurrent-workspace-checkout
+
+Report actions/checkout steps without a path that run at the same time as another actions/checkout step. A checkout without a path writes into $GITHUB_WORKSPACE. When that directory holds no clone of the same repository, the checkout deletes everything in it, including the files of the other checkout. The clean input does not prevent the deletion. Two steps run at the same time when they share a parallel group, or when the first has background: true and no wait or wait-all step for it comes before the second.
+
+Run the checkouts one after another, or give each checkout its own path.
+
+- Maturity: `nursery`
+- Enabled by default: `false`
+- Setting: `lint.rules.suspicious.concurrent-workspace-checkout`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - parallel:
+          - uses: actions/checkout@v6
+          - uses: actions/checkout@v6
+            with: { repository: octo-org/wiki, path: wiki }
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with: { repository: octo-org/wiki, path: wiki }
+```
+
 ## container-action-override-precedence
 
 For the main container command the runner prefers a nonempty runs.entrypoint and any runs.args sequence, including an empty one. Manifest expressions can still read caller inputs.
