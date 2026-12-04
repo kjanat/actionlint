@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
+	"actionlint.kjanat.dev/v2/internal/languages/yaml/keycheck"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
@@ -90,6 +91,7 @@ func (l *delayedSprintf) String() string {
 }
 
 type Parser struct {
+	keyRenames           keycheck.Renames
 	scalarDocument       *sourcemap.Document
 	errs                 []*SyntaxError
 	sourceLines          []string
@@ -150,7 +152,15 @@ func (p *Parser) unexpectedKey(s *definition.String, sec string, expected []stri
 	default:
 		m = fmt.Sprintf("unexpected key %q for %s", s.Value, sec)
 	}
-	p.errorAt(s.Pos, CodeUnknownKey, m)
+	suggestion := messages.CloseKey(s.Value, expected)
+	if suggestion != "" {
+		m = fmt.Sprintf("unexpected key %q for %s", s.Value, sec) + keycheck.Hint(suggestion)
+	}
+	issue := &SyntaxError{Position: *s.Pos, Kind: "syntax-check", Code: CodeUnknownKey, Message: m}
+	p.errs = append(p.errs, issue)
+	p.keyRenames.Add(*s.Pos, s.Value, suggestion, func(replacement sourcetext.Replacement) {
+		issue.Replacement = &replacement
+	})
 }
 
 func (p *Parser) checkNotEmpty(sec string, count int, n *codec.Node) bool {
@@ -1672,6 +1682,21 @@ func (p *Parser) ParseStep(n *codec.Node) *definition.Step {
 	case isParallel:
 		ret.Exec = p.parseStepExecParallel(entries)
 	default:
+		kinds := []string{"run", "uses", "wait", "wait-all", "cancel", "parallel"}
+		var misspelled *definition.String
+		for _, entry := range entries {
+			if messages.CloseKey(entry.key.Value, kinds) == "" {
+				continue
+			}
+			if misspelled != nil {
+				misspelled = nil
+				break
+			}
+			misspelled = entry.key
+		}
+		if misspelled != nil {
+			p.unexpectedKey(misspelled, "step", kinds)
+		}
 		p.error(n, CodeMissingKey, "step must run script with \"run\" section or run action with \"uses\" section")
 	}
 
@@ -2044,6 +2069,7 @@ func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *
 	projected, aliases := projectYAMLAliases(root, uses)
 	p.aliases = aliases
 	workflow := p.parse(projected)
+	p.keyRenames.Resolve(root, p.sourceLines)
 	workflow.ExpressionSources = p.ExpressionSources(projected)
 	p.IndexDependencySpans(workflow)
 	return workflow, p

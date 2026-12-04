@@ -845,6 +845,10 @@ remains. With `--diff`, the status describes the files on disk. Conflicting edit
 abort before any write. A target that resolves outside its Git repository or into a `.git`
 directory also aborts the fix with status 3. `--apply` is deprecated and has no effect.
 
+For example, `actionlint fix ci.yml` renames a misspelled workflow key such as `working-dir` to
+`working-directory` when the correction is unambiguous. Renames of extra action metadata keys, such
+as `outputz` to `outputs`, need `--include-suggested`.
+
 `actionlint plugin search` finds published plugins. `plugin install owner/repo@TAG` adds an exact
 version to the config's `plugins` list. Commit that file. `plugin sync` restores exact pins, and
 `plugin update` refreshes declared versions. See

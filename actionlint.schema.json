@@ -442,6 +442,12 @@
           "const": "missing-permissions"
         },
         {
+          "description": "Report action metadata keys that misspell an absent documented key",
+          "markdownDescription": "Report action metadata keys that misspell an absent documented key",
+          "type": "string",
+          "const": "misspelled-action-metadata-key"
+        },
+        {
           "description": "Flag condition comparisons that implicitly convert scalar types",
           "markdownDescription": "Flag condition comparisons that implicitly convert scalar types",
           "type": "string",
@@ -687,6 +693,7 @@
         "missing-file",
         "missing-local-action",
         "missing-permissions",
+        "misspelled-action-metadata-key",
         "mixed-type-comparisons",
         "mixed-type-matrix-filters",
         "numeric-values",
@@ -1681,6 +1688,7 @@
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
+                                "misspelled-action-metadata-key",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -2263,6 +2271,7 @@
                                 "forbidden-suppression",
                                 "disallow-suppressions",
                                 "credentials",
+                                "misspelled-action-metadata-key",
                                 "errexit-status",
                                 "workflow-command-syntax",
                                 "empty-triggers",
@@ -2600,6 +2609,7 @@
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
+                                "misspelled-action-metadata-key",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -2728,6 +2738,16 @@
                               "title": "level",
                               "description": "Default diagnostic level for rules in this group.",
                               "markdownDescription": "Default diagnostic level for rules in this group."
+                            },
+                            "misspelled-action-metadata-key": {
+                              "title": "misspelled-action-metadata-key",
+                              "description": "Report action metadata keys that misspell an absent documented key",
+                              "markdownDescription": "Report action metadata keys that misspell an absent documented key",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             },
                             "mixed-type-comparisons": {
                               "title": "mixed-type-comparisons",
@@ -3814,6 +3834,7 @@
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
+                                          "misspelled-action-metadata-key",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -4396,6 +4417,7 @@
                                           "forbidden-suppression",
                                           "disallow-suppressions",
                                           "credentials",
+                                          "misspelled-action-metadata-key",
                                           "errexit-status",
                                           "workflow-command-syntax",
                                           "empty-triggers",
@@ -4733,6 +4755,7 @@
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
+                                          "misspelled-action-metadata-key",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -4861,6 +4884,16 @@
                                         "title": "level",
                                         "description": "Default diagnostic level for rules in this group.",
                                         "markdownDescription": "Default diagnostic level for rules in this group."
+                                      },
+                                      "misspelled-action-metadata-key": {
+                                        "title": "misspelled-action-metadata-key",
+                                        "description": "Report action metadata keys that misspell an absent documented key",
+                                        "markdownDescription": "Report action metadata keys that misspell an absent documented key",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       },
                                       "mixed-type-comparisons": {
                                         "title": "mixed-type-comparisons",
