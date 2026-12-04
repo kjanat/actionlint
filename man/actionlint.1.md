@@ -224,7 +224,7 @@ of memory and 10 seconds.
 
 **--stdin-filename** *PATH*
 : Set the path for stdin diagnostics. A workflow path selects its repository. Default:
-`<stdin>`.
+`<stdin>`. Requires **-** among the inputs.
 
 **--log-level** *LEVEL*
 : Select `none` (default), `info` or `debug`.

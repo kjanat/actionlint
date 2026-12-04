@@ -72,7 +72,8 @@ actionlint doctor
 actionlint version
 ```
 
-Use `--stdin-filename=action.yml` to check action metadata from stdin.
+Use `--stdin-filename=action.yml` to check action metadata from stdin. `--stdin-filename` requires
+`-` among the inputs. Without `-`, actionlint exits with status 2 and prints the corrected command.
 
 ```sh
 actionlint -- --workflow.yml
