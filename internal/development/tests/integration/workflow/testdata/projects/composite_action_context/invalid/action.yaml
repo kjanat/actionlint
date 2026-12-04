@@ -28,6 +28,7 @@ runs:
       shell: bash
       env:
         REGION: ${{ vars.REGION }}
+      id: x
     - name: ok
       if: runner.os == 'Linux'
       run: echo "${{ github.sha }} ${{ inputs.token }} ${{ steps.x.outputs.y }}"

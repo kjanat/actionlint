@@ -177,7 +177,7 @@ func (s *SourceSnapshots) Action(captured capture.CapturedDocument, metadata *ac
 	if _, rejected := errors.AsType[*codec.AdmissionError](parseErr); !rejected {
 		traversal = actionFacts(recovered, text)
 	}
-	return s.bind(captured, &ParsedSource{text: text, workflow: traversal, action: true, using: recovered.Runs.Using})
+	return s.bind(captured, actionSource(text, recovered, traversal, parseErr))
 }
 
 func (s *SourceSnapshots) verify(captured capture.CapturedDocument, content []byte) error {

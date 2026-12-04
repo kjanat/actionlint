@@ -467,6 +467,8 @@ test.yaml:21:24: unknown-property: property "get_value" is not defined in steps 
 
 actionlint checks output names of composite actions. It accepts any output name of JavaScript and Docker actions.
 
+Inside a composite action, a step expression can reference the steps before it. An output value of the action can reference any of its steps.
+
 Example input:
 
 ```yaml
@@ -1465,6 +1467,8 @@ test.yaml:11:11: input "additions" is not defined in action "My action" defined 
 ```
 
 <!-- Skip playground link -->
+
+In a composite action, actionlint checks each `inputs.<name>` reference in step and output expressions against the names in the action's `inputs` section.
 
 <a id="check-shell-names"></a>
 
@@ -2517,6 +2521,8 @@ test.yaml:7:15: runtime-deprecated: runtime "node16" is deprecated; current GitH
 ```
 
 <!-- Skip playground link -->
+
+In a composite step, actionlint infers the type of an expression at `continue-on-error`, `env` and `with`. It reports a string or another known type that differs from the boolean or mapping the field requires.
 
 <a id="deprecated-inputs-usage"></a>
 
