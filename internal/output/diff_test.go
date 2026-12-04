@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 )
 
 func numberedLines(first, last int) string {
@@ -86,8 +88,7 @@ func TestUnifiedDiffAppliesWithGit(t *testing.T) {
 			if err := WriteUnifiedDiff(&patch, "a/f", "b/f", tc.before, tc.after); err != nil {
 				t.Fatal(err)
 			}
-			apply := exec.CommandContext(t.Context(), git, "apply", "-")
-			apply.Dir = dir
+			apply := gitcommand.Command(t.Context(), git, dir, "apply", "-")
 			apply.Stdin = strings.NewReader(patch.String())
 			if output, err := apply.CombinedOutput(); err != nil {
 				t.Fatalf("git apply: %v\n%s\npatch:\n%s", err, output, patch.String())
