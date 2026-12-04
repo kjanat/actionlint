@@ -6,6 +6,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/actioncheck"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
+	"actionlint.kjanat.dev/v2/internal/model/severity"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 )
 
@@ -53,7 +54,7 @@ func TestCompositeOutputRequiresValue(t *testing.T) {
 					t.Fatalf("%s: want one finding, got %+v", call.name, call.findings)
 				}
 				f := call.findings[0]
-				if f.Rule != "syntax-check" || f.Code != "missing-field" || f.Start.Line != call.want.Line || f.Start.Column != call.want.Column || f.Message != message {
+				if f.Rule != "syntax-check" || f.Code != "missing-field" || f.Severity != severity.Warning || f.Start.Line != call.want.Line || f.Start.Column != call.want.Column || f.Message != message {
 					t.Fatalf("%s: want %s at %+v, got %+v", call.name, message, call.want, f)
 				}
 			}

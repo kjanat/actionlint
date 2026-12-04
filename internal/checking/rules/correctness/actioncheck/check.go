@@ -185,6 +185,7 @@ func (rule *validator) checkCompositeActionOutputValues(meta *actionmeta.Metadat
 			`"value" is required in output %q because %q is a composite action. the action is defined at %q`,
 			name, meta.Name, meta.Dir(),
 		)
+		rule.errs[len(rule.errs)-1].Severity = severity.Warning
 	}
 }
 
