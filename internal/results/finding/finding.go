@@ -19,8 +19,9 @@ type Finding struct {
 	InferredReference bool
 	// Source is the text Start and End refer to when the finding points at a file other than the
 	// linted workflow, and replaces the workflow source for rendering the snippet.
-	Source            results.DiagnosticSource
-	SuppressionOrigin *results.SuppressionOrigin
+	Source                               results.DiagnosticSource
+	SuppressionOrigin                    *results.SuppressionOrigin
+	MetadataDeclarationSuppressionOrigin *results.SuppressionOrigin
 	// UnusedSuppressionRule identifies a candidate whose selector usage must be
 	// reconciled across all invocations of the same captured source before publication.
 	UnusedSuppressionRule            string
