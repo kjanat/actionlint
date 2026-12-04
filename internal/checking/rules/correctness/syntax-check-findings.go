@@ -23,7 +23,9 @@ func SyntaxCheckDiagnostic(issue *parser.SyntaxError, source []byte) results.Dia
 func SyntaxCheckFindings(issues []*parser.SyntaxError) []*finding.Finding {
 	findings := make([]*finding.Finding, 0, len(issues))
 	for _, issue := range issues {
-		findings = append(findings, &finding.Finding{Fixes: syntaxFixes(issue.Replacement), Message: issue.Message, Start: issue.Position, Rule: issue.Kind})
+		f := &finding.Finding{Fixes: syntaxFixes(issue.Replacement), Message: issue.Message, Start: issue.Position, Rule: issue.Kind}
+		f.Code = string(issue.Code)
+		findings = append(findings, f)
 	}
 	return findings
 }
