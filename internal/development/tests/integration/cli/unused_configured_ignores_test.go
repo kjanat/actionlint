@@ -256,25 +256,75 @@ func TestUnusedConfiguredIgnoreDiagnosticSettings(t *testing.T) {
 rule = "script-interpolation"
 file = ".github/workflows/release-build.yml"
 `
-	for _, tc := range []struct {
-		name, config string
-		want         []string
-	}{
-		{"diagnostic enabled", ignoreRuleConfig, []string{"unused-suppression"}},
-		{"diagnostic disabled", strings.Replace(ignoreRuleConfig, `unused-suppression = "info"`, `unused-suppression = "off"`, 1), nil},
-		{"diagnostic hidden by path", ignoreRuleConfig + `[lint.message-ignores]
+	const hiddenByPath = ignoreRuleConfig + `[lint.message-ignores]
 ".github/actionlint.toml" = ["^configured ignore of "]
-`, nil},
+`
+	fixturefiles.Write(t, root, "src/README.md", "")
+	for _, tc := range []struct {
+		name, config, workingDirectory string
+		want                           []string
+	}{
+		{"diagnostic enabled", ignoreRuleConfig, "", []string{"unused-suppression"}},
+		{"diagnostic enabled from subdirectory", ignoreRuleConfig, "src", []string{"unused-suppression"}},
+		{"diagnostic disabled", strings.Replace(ignoreRuleConfig, `unused-suppression = "info"`, `unused-suppression = "off"`, 1), "", nil},
+		{"diagnostic hidden by path", hiddenByPath, "", nil},
+		{"diagnostic hidden by path from subdirectory", hiddenByPath, "src", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Chdir(root)
+			workingDirectory := filepath.Join(root, tc.workingDirectory)
+			t.Chdir(workingDirectory)
 			fixturefiles.Write(t, root, ignoreConfig, tc.config+entry)
-			result := checkIgnoreRules(t, tc.want, ignoreRelease)
+			target, err := filepath.Rel(workingDirectory, filepath.Join(root, ignoreRelease))
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := checkIgnoreRules(t, tc.want, target)
 			for _, notice := range result.Diagnostics {
 				if notice.Severity != severity.Info {
 					t.Errorf("configured ignore notice severity = %q, want info", notice.Severity)
 				}
 			}
+		})
+	}
+}
+
+func TestUnusedConfiguredIgnoreJobScopedCompositeAction(t *testing.T) {
+	root := t.TempDir()
+	gitRepository(t, root)
+	const action = "inner/action.yml"
+	fixturefiles.Write(t, root, action, `name: inner
+description: inner
+runs:
+  using: composite
+  steps:
+    - id: commit
+      shell: bash
+      run: echo ${{ github.event.head_commit.message }}
+`)
+	fixturefiles.Write(t, root, ignoreConfig, ignoreRuleConfig+`[[ignores]]
+rule = "script-interpolation"
+file = "inner/action.yml"
+job = "build"
+`)
+	for _, tc := range []struct {
+		name, callerJob string
+		args, want      []string
+	}{
+		{"action without its callers", "build", []string{action}, []string{"script-interpolation"}},
+		{"repository with the matching caller", "build", nil, []string{"forbidden-suppression", "script-interpolation"}},
+		{"repository without a matching caller", "deploy", nil, []string{"script-interpolation", "unused-suppression"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(root)
+			fixturefiles.Write(t, root, ignoreRelease, fmt.Sprintf(`on: push
+permissions: {}
+jobs:
+  %s:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./inner
+`, tc.callerJob))
+			checkIgnoreRules(t, tc.want, tc.args...)
 		})
 	}
 }

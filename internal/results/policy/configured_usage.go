@@ -56,8 +56,9 @@ type configuredCoverage struct {
 }
 
 type configuredSelector struct {
-	pattern string
-	rule    string
+	pattern         string
+	rule            string
+	callerJobScoped bool
 }
 
 type configuredProject struct {
@@ -87,7 +88,7 @@ func indexConfiguredIncomplete(checks []report.IncompleteCheck) configuredIncomp
 }
 
 func (p *configuredProject) coverage(ignore configuration.IgnoreConfig, name string, incomplete configuredIncomplete) configuredCoverage {
-	key := configuredSelector{ignore.File, name}
+	key := configuredSelector{pattern: ignore.File, rule: name, callerJobScoped: ignore.Job != ""}
 	if coverage, ok := p.selectors[key]; ok {
 		return coverage
 	}
@@ -95,9 +96,10 @@ func (p *configuredProject) coverage(ignore configuration.IgnoreConfig, name str
 		return configuredCoverage{}
 	}
 	all, matching := configuredCoverage{covered: true}, configuredCoverage{covered: true}
-	hasTarget := false
+	hasTarget, matchesAction := false, false
 	for _, path := range p.inventory.paths {
 		target, checked := p.checked[path]
+		matchesAction = matchesAction || checked && target.Action && configuredIgnoreMatchesFile(ignore, path)
 		ran := false
 		if checked {
 			ref := target.Source
@@ -114,6 +116,9 @@ func (p *configuredProject) coverage(ignore configuration.IgnoreConfig, name str
 			matching.covered = matching.covered && checked
 			matching.enabled = matching.enabled || ran
 		}
+	}
+	if key.callerJobScoped && matchesAction {
+		matching.covered = matching.covered && all.covered
 	}
 	coverage := all
 	if hasTarget {
@@ -205,8 +210,9 @@ func configuredIgnoreEvidence(files []evaluatedBatch, checks []report.Incomplete
 					Message: fmt.Sprintf("configured ignore of %q did not match any findings", ignore.Rule),
 					Path:    file.Processor.displayPath(p.WorkingDir, location.File), Start: location.Position,
 				}
+				repositoryRelativeDeclarationPath := filepath.ToSlash(file.Processor.projectRelativePath(file.Project, location.File))
 				if p.IgnoreSelectors.matches(file.Processor.RuleSet, diagnostic) ||
-					len(filterErrors(p, []*finding.Finding{{Diagnostic: diagnostic}}, cfg.PathConfigs(diagnostic.Path))) == 0 {
+					len(filterErrors(p, []*finding.Finding{{Diagnostic: diagnostic}}, cfg.PathConfigs(repositoryRelativeDeclarationPath))) == 0 {
 					continue
 				}
 				file.Processor.completeDiagnostic(&diagnostic, nil, location.File, true)
