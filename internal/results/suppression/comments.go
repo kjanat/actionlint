@@ -3,6 +3,7 @@ package suppression
 import (
 	"bytes"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
@@ -15,9 +16,17 @@ import (
 type inlineSuppressionComment struct {
 	pos        sourcetext.Position
 	text       string
+	textColumn int
 	standalone bool
 	startLine  int
 	endLine    int
+}
+
+func directiveTextAndColumnAfterCommentMarker(commentStartingWithMarker string, markerColumn int) (string, int) {
+	afterMarker := strings.TrimPrefix(commentStartingWithMarker, "#")
+	text := strings.TrimSpace(afterMarker)
+	leadingWhitespace := len(afterMarker) - len(strings.TrimLeftFunc(afterMarker, unicode.IsSpace))
+	return text, markerColumn + 1 + utf8.RuneCountInString(afterMarker[:leadingWhitespace])
 }
 
 func isInlineSuppressionComment(text string) bool {
@@ -57,8 +66,7 @@ func collectInlineSuppressionComments(source []byte) []inlineSuppressionComment 
 	scalarParser.IndexScalarSources(root)
 	seen := map[int]bool{}
 	readComment := func(line int, comment string, standalone bool) {
-		text := strings.TrimSpace(strings.TrimPrefix(comment, "#"))
-		if !isInlineSuppressionComment(text) || seen[line] {
+		if !isInlineSuppressionComment(strings.TrimSpace(strings.TrimPrefix(comment, "#"))) || seen[line] {
 			return
 		}
 		col := strings.LastIndex(lines[line-1], comment)
@@ -66,9 +74,12 @@ func collectInlineSuppressionComments(source []byte) []inlineSuppressionComment 
 			return
 		}
 		seen[line] = true
+		markerColumn := utf8.RuneCountInString(lines[line-1][:col]) + 1
+		text, textColumn := directiveTextAndColumnAfterCommentMarker(comment, markerColumn)
 		comments = append(comments, inlineSuppressionComment{
-			pos:        sourcetext.Position{Line: line, Column: utf8.RuneCountInString(lines[line-1][:col]) + 1},
+			pos:        sourcetext.Position{Line: line, Column: markerColumn},
 			text:       text,
+			textColumn: textColumn,
 			standalone: standalone,
 		})
 	}

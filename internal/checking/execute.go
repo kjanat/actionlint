@@ -683,6 +683,9 @@ func (r *analysisResult) publishDiagnostics() error {
 	for _, name := range slices.Sorted(maps.Keys(collected)) {
 		r.CollectedByRule = append(r.CollectedByRule, report.RuleCollection{Rule: name, Findings: collected[name], Completed: max(completed[name], r.completed[name])})
 	}
+	for _, name := range slices.Sorted(maps.Keys(published.AddedDuringSuppressionEvaluationByRule)) {
+		r.FindingsAddedDuringSuppressionEvaluationByRule = append(r.FindingsAddedDuringSuppressionEvaluationByRule, report.RuleFindingCount{Rule: name, Findings: published.AddedDuringSuppressionEvaluationByRule[name]})
+	}
 	if r.Diagnostics == nil {
 		r.Diagnostics = []results.PublishedDiagnostic{}
 	}

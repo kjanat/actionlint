@@ -51,7 +51,7 @@ func TestWriteRunContextRendersEveryFact(t *testing.T) {
 		},
 		Flags:    assembly.ResultFlags{Strict: true, Experimental: new(true)},
 		RulesRun: 41,
-		Rules:    []assembly.RuleOutcome{{Rule: "script-injection", Collected: 1, Reported: 1}, {Rule: "unpinned-reference", Collected: 2, Reported: 0}},
+		Rules:    []assembly.RuleOutcome{{Rule: "inline-suppression", AddedDuringSuppressionEvaluation: 1, Reported: 1}, {Rule: "script-injection", Collected: 1, Reported: 1}, {Rule: "unpinned-reference", Collected: 2, Reported: 0}},
 	}
 	var out bytes.Buffer
 	if err := writeRunContext(&out, run); err != nil {
@@ -79,6 +79,7 @@ verbose: network: online, GitHub token from GH_TOKEN, cache /cache/actionlint
 verbose: network requests: 3 attempts, 1 failed; metadata cache: 12 hits, 2 misses; resolver cache hits: 4
 verbose: remote metadata: 12 available, 2 unavailable (cache-miss 2)
 verbose: flags: strict=true experimental=true no-ignore=false; rules run: 41
+verbose: rule inline-suppression: 0 collected, 1 added during suppression evaluation, 1 reported
 verbose: rule script-injection: 1 collected, 1 reported
 verbose: rule unpinned-reference: 2 collected, 0 reported
 `
@@ -102,6 +103,58 @@ verbose: flags: strict=false experimental=default no-ignore=false; rules run: 0
 `
 	if got := out.String(); got != want {
 		t.Fatalf("run context:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestCheckVerboseCountsFindingsAddedDuringSuppressionEvaluation(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	workflow := []byte(`name: Test
+on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ github.event.head_commit.message }}" # actionlint:ignore script-injection -- reviewed
+      - run: echo ok # ignore[script-injection]: reviewed
+      - run: echo ok # actionlint:ignore expression -- reviewed
+      - name: configured
+        run: echo "${{ github.event.head_commit.message }}"
+`)
+	path := filepath.Join(dir, "workflow.yml")
+	if err := os.WriteFile(path, workflow, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "actionlint.yaml")
+	if err := os.WriteFile(config, []byte(`lint:
+  rules:
+    conventions:
+      forbidden-suppression:
+        level: on
+        options: {rules: [script-injection], report: all}
+ignores:
+  - rule: script-injection
+    step: configured
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	command := Command{Stdout: &out, Stderr: &stderr, Acquisition: dependencycache.Acquisition{UserCacheDir: t.TempDir()}}
+	args := []string{"actionlint", "check", "--verbose", "--offline", "--config", config, "--no-tool=shellcheck", "--no-tool=ruff", path}
+	if status := command.MainContext(t.Context(), args); status != 1 {
+		t.Fatalf("status=%d stdout=%s stderr=%s", status, &out, &stderr)
+	}
+	log := stderr.String()
+	for _, want := range []string{
+		"verbose: rule forbidden-suppression: 0 collected, 2 added during suppression evaluation, 2 reported\n",
+		"verbose: rule inline-suppression: 0 collected, 1 added during suppression evaluation, 1 reported\n",
+		"verbose: rule script-injection: 2 collected, 2 reported\n",
+		"verbose: rule unused-suppression: 0 collected, 1 added during suppression evaluation, 1 reported\n",
+	} {
+		if !strings.Contains(log, want) {
+			t.Errorf("verbose log lacks %q:\n%s", want, log)
+		}
 	}
 }
 

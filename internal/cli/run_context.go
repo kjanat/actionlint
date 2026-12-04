@@ -114,7 +114,11 @@ func writeRunContext(w io.Writer, run assembly.RunContext) error {
 	}
 	add("flags: strict=%t experimental=%s no-ignore=%t; rules run: %d", run.Flags.Strict, experimental, run.Flags.NoIgnore, run.RulesRun)
 	for _, rule := range run.Rules {
-		add("rule %s: %d collected, %d reported", rule.Rule, rule.Collected, rule.Reported)
+		if rule.AddedDuringSuppressionEvaluation == 0 {
+			add("rule %s: %d collected, %d reported", rule.Rule, rule.Collected, rule.Reported)
+		} else {
+			add("rule %s: %d collected, %d added during suppression evaluation, %d reported", rule.Rule, rule.Collected, rule.AddedDuringSuppressionEvaluation, rule.Reported)
+		}
 	}
 
 	var text strings.Builder

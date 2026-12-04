@@ -107,7 +107,12 @@ func TestNewRunContextAccountsRulesAndIgnores(t *testing.T) {
 			{Rule: "unpinned-reference", Findings: 1},
 			{Rule: "shellcheck", Findings: 1},
 		},
-		Diagnostics: []results.PublishedDiagnostic{{Rule: "shellcheck"}},
+		FindingsAddedDuringSuppressionEvaluationByRule: []report.RuleFindingCount{
+			{Rule: "inline-suppression", Findings: 1},
+			{Rule: "inline-suppression", Findings: 2},
+			{Rule: "unused-suppression", Findings: 1},
+		},
+		Diagnostics: []results.PublishedDiagnostic{{Rule: "shellcheck"}, {Rule: "inline-suppression"}, {Rule: "inline-suppression"}, {Rule: "inline-suppression"}},
 		Configurations: []configreport.Report{{
 			Project: dir, File: config, FileDigests: map[string]string{config: loadedDigest},
 			Inspection: configreport.Inspection{
@@ -139,7 +144,12 @@ func TestNewRunContextAccountsRulesAndIgnores(t *testing.T) {
 	if run.RulesRun != 3 {
 		t.Errorf("RulesRun = %d, want 3", run.RulesRun)
 	}
-	wantRules := []RuleOutcome{{Rule: "shellcheck", Collected: 1, Reported: 1}, {Rule: "unpinned-reference", Collected: 3, Reported: 0}}
+	wantRules := []RuleOutcome{
+		{Rule: "inline-suppression", AddedDuringSuppressionEvaluation: 3, Reported: 3},
+		{Rule: "shellcheck", Collected: 1, Reported: 1},
+		{Rule: "unpinned-reference", Collected: 3, Reported: 0},
+		{Rule: "unused-suppression", AddedDuringSuppressionEvaluation: 1, Reported: 0},
+	}
 	if !slices.Equal(run.Rules, wantRules) {
 		t.Errorf("Rules = %+v, want %+v", run.Rules, wantRules)
 	}

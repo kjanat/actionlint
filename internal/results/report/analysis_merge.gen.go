@@ -13,6 +13,7 @@ func appendAnalysis(dst *Analysis, part Analysis) {
 	dst.Inputs = append(dst.Inputs, part.Inputs...)
 	dst.LintedFiles = append(dst.LintedFiles, part.LintedFiles...)
 	dst.CollectedByRule = append(dst.CollectedByRule, part.CollectedByRule...)
+	dst.FindingsAddedDuringSuppressionEvaluationByRule = append(dst.FindingsAddedDuringSuppressionEvaluationByRule, part.FindingsAddedDuringSuppressionEvaluationByRule...)
 	dst.InlineSuppressions = append(dst.InlineSuppressions, part.InlineSuppressions...)
 	dst.Providers = append(dst.Providers, part.Providers...)
 }

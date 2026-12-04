@@ -64,8 +64,10 @@ func recoverInlineSuppressionComments(source []byte) []inlineSuppressionComment 
 					}
 				}
 				if isInlineSuppressionComment(text) {
+					markerColumn := utf8.RuneCountInString(line[:col]) + 1
+					_, textColumn := directiveTextAndColumnAfterCommentMarker(line[col:], markerColumn)
 					comments = append(comments, inlineSuppressionComment{
-						pos: sourcetext.Position{Line: lineNumber, Column: utf8.RuneCountInString(line[:col]) + 1}, text: text, standalone: standalone,
+						pos: sourcetext.Position{Line: lineNumber, Column: markerColumn}, text: text, textColumn: textColumn, standalone: standalone,
 					})
 				}
 				break

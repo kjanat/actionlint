@@ -29,8 +29,9 @@ func Remove(content []byte, position sourcetext.Position, rules, allowed []strin
 	if declaration == nil {
 		return results.Edit{}, false
 	}
+	declared := declaration.SelectorTexts()
 	for _, name := range rules {
-		if !slices.Contains(declaration.Rules, name) {
+		if !slices.Contains(declared, name) {
 			return results.Edit{}, false
 		}
 	}
@@ -43,7 +44,7 @@ func Remove(content []byte, position sourcetext.Position, rules, allowed []strin
 	comment := line[column:]
 	end := sourcetext.Position{Line: position.Line, Column: utf8.RuneCountInString(line) + 1}
 	edit := results.Edit{Start: position, End: end}
-	remaining := slices.DeleteFunc(slices.Clone(declaration.Rules), func(name string) bool { return slices.Contains(rules, name) })
+	remaining := slices.DeleteFunc(declared, func(name string) bool { return slices.Contains(rules, name) })
 	if len(remaining) == 0 {
 		prefix := strings.TrimRight(line[:column], " \t")
 		edit.Start.Column = utf8.RuneCountInString(prefix) + 1

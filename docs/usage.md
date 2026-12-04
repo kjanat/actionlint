@@ -188,6 +188,15 @@ verbose: rule script-injection: 1 collected, 0 reported
 verbose: rule unpinned-reference: 2 collected, 0 reported
 ```
 
+A `rule` line counts the findings that the rule collected and the diagnostics that remain after
+suppressions, levels and ignores. Suppression evaluation adds `inline-suppression`,
+`forbidden-suppression` and `unused-suppression` findings, and their lines count these findings
+separately:
+
+```text
+verbose: rule inline-suppression: 0 collected, 1 added during suppression evaluation, 1 reported
+```
+
 `--offline` blocks network requests for every command. Download dependencies before you disconnect:
 
 ```sh
@@ -428,7 +437,7 @@ actionlint completion powershell | Out-String | Invoke-Expression
 ### Ignore some errors
 
 Every rule supports [inline suppression comments](config.md#inline-diagnostic-suppressions) with a
-rule name and an optional reason. Put the comment on the reported line, or use
+rule name or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
 `actionlint:ignore-next-line` on the line before. A directive on a YAML block scalar header covers
 its body.
 
