@@ -1,10 +1,13 @@
 package expressions_test
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/ruleconfig"
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 )
 
@@ -54,6 +57,135 @@ func TestScriptInterpolationWorkflowProofs(t *testing.T) {
 				t.Fatalf("want one %s; got %v", tc.want, result.Diagnostics)
 			}
 		})
+	}
+}
+
+func TestScriptInterpolationAllowedExpressionsMatchWholeExpression(t *testing.T) {
+	t.Parallel()
+	const configured = "tools: {shellcheck: false, ruff: false}\nlint: {rules: {correctness: {script-interpolation: {level: error, options: {allow-expressions: [github.repository, github.sha, github.event]}}}}}"
+	for _, tc := range []struct {
+		name, config, expression string
+		wantFinding              bool
+	}{
+		{name: "listed path", config: configured, expression: "github.sha"},
+		{name: "second listed path", config: configured, expression: "github.repository"},
+		{name: "listed path in other case", config: configured, expression: "GitHub.SHA"},
+		{name: "listed path through literal index", config: configured, expression: "github['sha']"},
+		{name: "parenthesized listed path", config: configured, expression: "(github.sha)"},
+		{name: "unconfigured listed path", config: "tools: {shellcheck: false, ruff: false}", expression: "github.sha", wantFinding: true},
+		{name: "sibling with listed prefix", config: configured, expression: "github.repository_owner", wantFinding: true},
+		{name: "child of listed path", config: configured, expression: "github.event.after", wantFinding: true},
+		{name: "unlisted path", config: configured, expression: "github.ref_name", wantFinding: true},
+		{name: "function call around listed path", config: configured, expression: "format('{0}', github.sha)", wantFinding: true},
+		{name: "listed path or unlisted path", config: configured, expression: "github.sha || github.ref_name", wantFinding: true},
+		{name: "listed paths combined", config: configured, expression: "github.sha || github.repository", wantFinding: true},
+		{name: "dynamic index into listed context", config: configured, expression: "github[github.ref_name]", wantFinding: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := checking.ConfigurationRules().ParseConfig([]byte(tc.config))
+			if err != nil {
+				t.Fatal(err)
+			}
+			content := "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n        run: console.log('${{ " + tc.expression + " }}')\n"
+			result, err := checking.Analyze(t.Context(), checking.Options{}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(content), Config: cfg}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, diagnostic := range result.Diagnostics {
+				if diagnostic.Rule != "script-interpolation" {
+					t.Fatalf("unexpected diagnostic: %+v", diagnostic)
+				}
+				found = true
+			}
+			if found != tc.wantFinding {
+				t.Fatalf("script-interpolation=%t, want %t: %+v", found, tc.wantFinding, result.Diagnostics)
+			}
+		})
+	}
+}
+
+func TestScriptInterpolationAllowedExpressionsKeepCompositeScriptChecked(t *testing.T) {
+	t.Parallel()
+	const action = `name: release assets
+description: test
+inputs:
+  tag:
+    description: release tag
+runs:
+  using: composite
+  steps:
+    - shell: deno run {0}
+      run: |
+        import { upload } from 'https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/.github/actions/lib.ts';
+        await upload('${{ inputs.tag }}');
+`
+	for _, tc := range []struct {
+		name, config string
+		want         []string
+	}{
+		{name: "without allowed expressions", config: "tools: {shellcheck: false, ruff: false}", want: []string{"11:71", "11:96", "12:27"}},
+		{name: "with allowed expressions", config: "tools: {shellcheck: false, ruff: false}\nlint: {rules: {correctness: {script-interpolation: {level: error, options: {allow-expressions: [github.repository, github.sha]}}}}}", want: []string{"12:27"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := checking.ConfigurationRules().ParseConfig([]byte(tc.config))
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := checking.Analyze(t.Context(), checking.Options{}, []workspace.InputFile{{Path: "action.yml", Content: []byte(action), Config: cfg}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, diagnostic := range result.Diagnostics {
+				if diagnostic.Rule != "script-interpolation" {
+					t.Fatalf("unexpected diagnostic: %+v", diagnostic)
+				}
+				got = append(got, fmt.Sprintf("%d:%d", diagnostic.Start.Line, diagnostic.Start.Column))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("script-interpolation at %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestScriptInterpolationRejectsInvalidAllowedExpressions(t *testing.T) {
+	t.Parallel()
+	parse := func(options string) error {
+		_, err := checking.ConfigurationRules().ParseConfig([]byte("lint: {rules: {correctness: {script-interpolation: {level: error, options: " + options + "}}}}"))
+		return err
+	}
+	if err := parse("{allow-expressions: [github.sha]}"); err != nil {
+		t.Fatalf("rejected valid options: %v", err)
+	}
+	for _, options := range []string{"{allow-expressions: ['github.*']}", "{allow-expressions: [github]}", "{allow-expressions: [\"format('{0}', github.sha)\"]}", "{allow-prefixes: [runner]}"} {
+		err := parse(options)
+		if err == nil {
+			t.Errorf("accepted script-interpolation options %s", options)
+		} else if !strings.Contains(err.Error(), "script-interpolation") {
+			t.Errorf("options %s: error does not name the rule: %v", options, err)
+		}
+	}
+}
+
+func TestAnalyzeRejectsUnvalidatedAllowedExpressions(t *testing.T) {
+	t.Parallel()
+	cfg, err := checking.ConfigurationRules().ParseConfig([]byte("tools: {shellcheck: false, ruff: false}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setting, err := ruleconfig.NewSetting("error", map[string]any{"allow-expressions": []any{"github.sha", "github.*"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Lint.Rules.Correctness = ruleconfig.NewGroup("", "", map[string]ruleconfig.Setting{"script-interpolation": setting})
+	content := "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n        run: console.log('${{ github.sha }}')\n"
+	result, err := checking.Analyze(t.Context(), checking.Options{}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(content), Config: cfg}})
+	if err == nil || !strings.Contains(err.Error(), `invalid script-interpolation allowed expression "github.*"`) {
+		t.Fatalf("Analyze accepted invalid allowed expressions: err=%v diagnostics=%+v", err, result.Diagnostics)
 	}
 }
 

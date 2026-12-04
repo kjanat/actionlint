@@ -424,6 +424,24 @@ lint:
         options: { require-at: every-job }
 ```
 
+`correctness.script-interpolation` reports template values in scripts. `allow-expressions` lists context paths that the
+rule accepts:
+
+```yaml
+lint:
+  rules:
+    correctness:
+      script-interpolation:
+        level: error
+        options:
+          allow-expressions: [github.repository, github.sha]
+```
+
+With this configuration, the rule accepts `${{ github.sha }}` and `${{ github['SHA'] }}`. It still reports
+`${{ github.repository_owner }}`, child properties of a listed path, and larger expressions that contain a listed path,
+such as `${{ format('{0}', github.sha) }}`. Each entry applies to every script that the configuration covers. List only
+values that trusted users set.
+
 ### forbidden-suppression
 
 `conventions.forbidden-suppression: on` prohibits inline and configured exceptions for every rule. `options.rules`

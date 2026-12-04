@@ -306,7 +306,7 @@
 		},
 		"supports_actions": true,
 		"scope": 0,
-		"options": "",
+		"options": "*ruleconfig.ScriptInterpolationOptions",
 		"execution": "none",
 		"prepare": false,
 		"enabled": false

@@ -213,7 +213,7 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	// Serialized scalars still require a data-argument position. A closed
 	// string such as toJSON(null) must not bypass that check in eval or sh -c.
 	closedArgumentList := checkUntrusted && canCheckInterpolation && !correctness.IsScalarInterpolation(expr, result.Types) && rule.scriptWordLists[rule.expressionOffset-3] && rule.safeScriptArgumentList(expr)
-	if checkUntrusted && canCheckInterpolation && !closedArgumentList {
+	if checkUntrusted && canCheckInterpolation && !closedArgumentList && !rule.allowedScriptInterpolationExpression(expr) {
 		scalarArgument := rule.scriptScalarArgs[rule.expressionOffset-3]
 		position := rule.scriptInsertion
 		if scalarArgument {
@@ -259,6 +259,11 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	}
 
 	return result
+}
+
+func (rule *Visitor) allowedScriptInterpolationExpression(expr syntax.Node) bool {
+	path, static := syntax.ReferencePath(expr)
+	return static && rule.options.ScriptInterpolation.AllowsExpressionReferencePath(path)
 }
 
 func (rule *Visitor) safeScriptStatusSelector(node syntax.Node) bool {
