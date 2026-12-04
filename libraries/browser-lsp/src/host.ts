@@ -59,7 +59,6 @@ export function provideBrowserHost(connection: Pick<ProtocolConnection, 'onReque
 	});
 	const git = connection.onRequest(GitQueryRequest, (params, cancellation) => {
 		if (host.gitQuery) return host.gitQuery(params, cancellation);
-		if (params.args.length === 2 && params.args[0] === 'rev-parse' && params.args[1] === '--show-toplevel') return null;
 		throw new Error('This host does not provide Git metadata queries');
 	});
 	const files = connection.onRequest(ReadFileRequest, ({ uri }, cancellation) => host.readFile(uri, cancellation));

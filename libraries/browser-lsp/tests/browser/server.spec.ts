@@ -14,6 +14,7 @@ import type {
 
 interface VirtualDiscoveryFilesystem {
 	directoryResponses: Record<string, FilesystemResponse>;
+	gitConfirmsNoRepository?: boolean;
 }
 
 interface BrowserSession {
@@ -121,6 +122,7 @@ async function start(
 				const kind = directory === undefined ? 'file' : 'directory';
 				return { kind: 'metadata', info: { name, kind, size: file?.length ?? 0, modified: 0 } };
 			};
+			if (discovery.gitConfirmsNoRepository) host.gitQuery = async () => null;
 		}
 		const client = module.createBrowserLanguageClient(worker, host, {
 			rootURI: root,
@@ -412,4 +414,24 @@ test('discovery accepts an empty directory listing beside a valid subtree', asyn
 		},
 	});
 	expect(await discoverWorkspaceFiles(page, [discoveryRoot], true)).toEqual([discoveryManifest]);
+});
+
+const repositoryWithoutVisibleGitMetadata = {
+	[discoveryRoot]: directoryListingResponse(['b', 'directory']),
+	[`${discoveryRoot}/b`]: directoryListingResponse(['action.yml', 'file']),
+};
+
+test('discovery with Git ignore rules rejects a host without gitQuery', async ({ page }) => {
+	await start(page, discoveryRoot, discoveryFiles, { directoryResponses: repositoryWithoutVisibleGitMetadata });
+	await expect(discoverWorkspaceFiles(page, [discoveryRoot], false)).rejects.toThrow(
+		/could not locate the Git work tree.*This host does not provide Git metadata queries/,
+	);
+});
+
+test('discovery skips Git ignore rules when gitQuery confirms no repository', async ({ page }) => {
+	await start(page, discoveryRoot, discoveryFiles, {
+		directoryResponses: repositoryWithoutVisibleGitMetadata,
+		gitConfirmsNoRepository: true,
+	});
+	expect(await discoverWorkspaceFiles(page, [discoveryRoot], false)).toEqual([discoveryManifest]);
 });

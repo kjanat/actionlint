@@ -22,6 +22,8 @@
 
 - Add the nursery rule `excessive-macos-runner-usage`. It warns when a pull request workflow starts two or more macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. It reports an error when one job matrix starts more macOS jobs than `max-macos-jobs-per-matrix`, which defaults to 5. (kjanat/actionlint#545)
 
+- **Breaking:** The browser language server's `client.discover(uris)` rejects when Git ignore rules apply and the host provides no `gitQuery`. Hosts without Git access pass `noIgnore`.
+
 - **Breaking:** `actionlint fix` writes safe fixes, checks the files again and exits with status 1 when findings remain. stderr lists each skipped fix with its location, edits, reason and the command that applies it. `--diff` prints a unified diff and writes no files. `--diff --json` prints the edit plan, and its `skipped` field is now a list of fixes. `--apply` is deprecated. (kjanat/actionlint#546)
 - **Breaking:** Exit with status 2 when `--stdin-filename` is set and `-` is missing from the inputs. The error prints the corrected command. (kjanat/actionlint#534)
 - **Breaking:** Report `error while parsing reusable workflow` at every call site when the callee's `on.workflow_call` declarations are invalid. Callers previously got no error for: an input without `type`, a `type` other than `boolean`, `number` or `string`, an output without `value`, `required` written as a string such as `'yes'`, unknown or duplicate keys, YAML `<<:` merge keys, and a misspelled `Workflow_Call` event. GitHub rejects these workflows, so fix the callee. (kjanat/actionlint#417)
