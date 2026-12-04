@@ -80,6 +80,9 @@ func TestScriptSuppressionStepLocations(t *testing.T) {
 		{"job overrides workflow", "defaults:\n  run:\n    shell: bash\njobs:\n  test:\n    defaults: {run: {shell: 'bun {0}'}}\n    steps:\n      - run: |\n          f() // ignore expression\n", 1},
 		{"implicit bash", "jobs:\n  test:\n    steps:\n      - run: |\n          // ignore-next-line expression\n          echo ok\n", 0},
 		{"parallel steps", "jobs:\n  test:\n    steps:\n      - parallel:\n          - shell: node {0}\n            run: f() // ignore expression\n", 1},
+		{"shell alias", "jobs:\n  test:\n    steps:\n      - shell: &js node {0}\n        run: f()\n      - shell: *js\n        run: f() // ignore expression\n", 1},
+		{"defaults alias", "x: &defaults {run: {shell: 'node {0}'}}\njobs:\n  test:\n    defaults: *defaults\n    steps:\n      - run: f() // ignore expression\n", 1},
+		{"step alias", "jobs:\n  test:\n    steps:\n      - &step\n        shell: node {0}\n        run: f() // ignore expression\n      - *step\n", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -121,6 +124,10 @@ func TestScriptSuppressionLexer(t *testing.T) {
 		{"regex quote", "const a = /'[/]/; // actionlint:ignore expression", true},
 		{"regex after keyword", "function f() { return /'x/; } // actionlint:ignore expression", true},
 		{"regex after typeof", "if (typeof /'/ === 'object') f(); // actionlint:ignore expression", true},
+		{"regex after control-flow parenthesis", "if (ok) /'/.test(x); // actionlint:ignore expression", true},
+		{"regex after nested control-flow parenthesis", "while (f(x)) /'/.test(x); // actionlint:ignore expression", true},
+		{"division after call parenthesis", "const a = f(x) / 2; const b = '/'; // actionlint:ignore expression", true},
+		{"unbalanced parenthesis", ")\nf(); // actionlint:ignore expression", true},
 		{"division", "const a = b / c; // actionlint:ignore expression", true},
 		{"division after keyword-like name", "const a = returned / c; const d = '/'; // actionlint:ignore expression", true},
 		{"url string", "import x from 'https://example.com/a.ts'; // actionlint:ignore expression", true},

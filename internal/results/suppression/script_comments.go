@@ -17,6 +17,19 @@ var javaScriptRuntimes = []string{"node", "nodejs", "deno", "bun", "tsx", "ts-no
 
 var regexKeywords = []string{"await", "case", "delete", "do", "else", "in", "instanceof", "new", "of", "return", "throw", "typeof", "void", "yield"}
 
+var controlKeywords = []string{"for", "if", "while", "with"}
+
+func previousWord(script string, i int) string {
+	for i > 0 && (script[i-1] == ' ' || script[i-1] == '\t') {
+		i--
+	}
+	end := i
+	for i > 0 && identifierByte(script[i-1]) {
+		i--
+	}
+	return script[i:end]
+}
+
 func identifierByte(c byte) bool {
 	return c == '_' || c == '$' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= utf8.RuneSelf
 }
@@ -29,13 +42,15 @@ type scriptComment struct {
 
 func collectScriptSuppressionComments(root *codec.Node, p *parser.Parser, lines []string) []inlineSuppressionComment {
 	var comments []inlineSuppressionComment
+	scanned := map[*codec.Node]bool{}
 	var steps func(*codec.Node, string)
 	steps = func(node *codec.Node, shell string) {
 		if node == nil || node.Kind != codec.SequenceNode {
 			return
 		}
 		for _, step := range node.Content {
-			if run := mappingValue(step, "run"); run != nil && run.Kind == codec.ScalarNode {
+			if run := mappingEntry(step, "run"); run != nil && run.Kind == codec.ScalarNode && !scanned[run] {
+				scanned[run] = true
 				if source := p.ScriptSource(run); source != nil {
 					comments = append(comments, scriptSuppressionComments(source, javaScriptShell(scalarValue(mappingValue(step, "shell"), shell)), lines)...)
 				}
@@ -67,6 +82,11 @@ func scalarValue(node *codec.Node, fallback string) string {
 }
 
 func mappingValue(node *codec.Node, key string) *codec.Node {
+	return resolveAlias(mappingEntry(node, key))
+}
+
+func mappingEntry(node *codec.Node, key string) *codec.Node {
+	node = resolveAlias(node)
 	if node == nil || node.Kind != codec.MappingNode {
 		return nil
 	}
@@ -76,6 +96,13 @@ func mappingValue(node *codec.Node, key string) *codec.Node {
 		}
 	}
 	return nil
+}
+
+func resolveAlias(node *codec.Node) *codec.Node {
+	for node != nil && node.Kind == codec.AliasNode && node.Alias != nil && node.Alias.Kind != codec.AliasNode {
+		node = node.Alias
+	}
+	return node
 }
 
 func javaScriptShell(shell string) bool {
@@ -184,6 +211,7 @@ func scriptLineRange(source *definition.ScriptSource, index int) (int, int, bool
 func javaScriptComments(script string) []scriptComment {
 	var comments []scriptComment
 	var templates []int
+	var parentheses []bool
 	depth := 0
 	regex := true
 	template := func(i int) int {
@@ -229,6 +257,16 @@ func javaScriptComments(script string) []scriptComment {
 			depth--
 			i++
 			regex = false
+		case c == '(':
+			parentheses = append(parentheses, slices.Contains(controlKeywords, previousWord(script, i)))
+			i++
+			regex = true
+		case c == ')':
+			regex = len(parentheses) > 0 && parentheses[len(parentheses)-1]
+			if len(parentheses) > 0 {
+				parentheses = parentheses[:len(parentheses)-1]
+			}
+			i++
 		case identifierByte(c):
 			end := i + 1
 			for end < len(script) && identifierByte(script[end]) {
@@ -238,7 +276,7 @@ func javaScriptComments(script string) []scriptComment {
 			i = end
 		default:
 			if c != ' ' && c != '\t' && c != '\r' && c != '\n' {
-				regex = strings.IndexByte("(,=:[!&|?;+-*%<>~^", c) >= 0
+				regex = strings.IndexByte(",=:[!&|?;+-*%<>~^", c) >= 0
 			}
 			i++
 		}
