@@ -21,6 +21,8 @@ const (
 	CodeInvalidDockerfile                  ProblemCode = "invalid-dockerfile"
 	CodeInvalidStepID                      ProblemCode = "invalid-step-id"
 	CodeDuplicateStepID                    ProblemCode = "duplicate-step-id"
+	CodeInvalidInputID                     ProblemCode = "invalid-input-id"
+	CodeInvalidOutputID                    ProblemCode = "invalid-output-id"
 	CodeInvalidStep                        ProblemCode = "invalid-step"
 	CodeConflictingStepKind                ProblemCode = "conflicting-step-kind"
 	CodeMissingStepKind                    ProblemCode = "missing-step-kind"

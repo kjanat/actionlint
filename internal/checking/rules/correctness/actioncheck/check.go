@@ -16,6 +16,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/calls"
 
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
+	"actionlint.kjanat.dev/v2/internal/model/severity"
 
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 
@@ -416,6 +417,31 @@ func (rule *validator) checkLocalActionInputs(meta *actionmeta.Metadata, pos *so
 	}
 }
 
+// https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#inputsinput_id
+func (rule *validator) checkActionIdentifiers(meta *actionmeta.Metadata, pos *sourcetext.Position) {
+	for _, declared := range []struct {
+		section, kind string
+		code          actionmeta.ProblemCode
+		names         []string
+	}{
+		{"inputs", "input", actionmeta.CodeInvalidInputID, meta.Inputs.Names()},
+		{"outputs", "output", actionmeta.CodeInvalidOutputID, meta.Outputs.Names()},
+	} {
+		for _, name := range declared.names {
+			if name == "" || identifier.Valid(name) {
+				continue
+			}
+			rule.Errorf(
+				rule.metadataFieldPosition(pos, declared.section, name),
+				declared.code,
+				"invalid %s ID %q in metadata of %q action at %q. %s ID must start with a letter or _ and contain only alphanumeric characters, -, or _",
+				declared.kind, name, meta.Name, meta.Path(), declared.kind,
+			)
+			rule.errs[len(rule.errs)-1].Severity = severity.Warning
+		}
+	}
+}
+
 func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, pos *sourcetext.Position) {
 	pos = rule.metadataFieldPosition(pos, "runs", "using")
 	r := &meta.Runs
@@ -480,6 +506,7 @@ func (rule *validator) checkLocalActionMetadata(meta *actionmeta.Metadata, calle
 		}
 	}
 	rule.checkLocalActionInputs(meta, caller)
+	rule.checkActionIdentifiers(meta, caller)
 	rule.checkActionInputDefaults(meta)
 	rule.checkLocalActionRuns(meta, caller)
 }
@@ -620,7 +647,7 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 		ruleName = "expression-reference"
 	case actionmeta.CodeExpressionType:
 		ruleName = "expression-type"
-	case actionmeta.CodeInvalidStepID, actionmeta.CodeDuplicateStepID:
+	case actionmeta.CodeInvalidStepID, actionmeta.CodeDuplicateStepID, actionmeta.CodeInvalidInputID, actionmeta.CodeInvalidOutputID:
 		ruleName = "id"
 	case actionmeta.CodeMissingShell:
 		ruleName = "shell-name"

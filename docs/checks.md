@@ -2284,6 +2284,9 @@ test.yaml:17:3: invalid job ID "2d-game". job ID must start with a letter or _ a
 
 [Playground](https://kjanat.github.io/actionlint/#eNqkzjGugzAQBNCeU0xHtUif37lOk2NAWGIj47W8NhRR7h458Q0oV/s0MxIMYlHbdZvMajpgFaHjbxiH/3oBqQSlyspcQi7kp8yavy/NHPWnAKrSgB9W0G8y437D6bLFwUmdhL45wC2NrZLQwsiy90KnJL/QhWKRqLVpXOg57Xw5KXLandb9avB6fwYA/mRanw==)
 
+Input and output IDs in action metadata follow the same pattern. actionlint reports an invalid input or output ID as a
+warning. The runner still loads an action with such an ID.
+
 <a id="ctx-spfunc-availability"></a>
 
 ## Availability of contexts and special functions
