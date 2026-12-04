@@ -185,6 +185,9 @@ func inputDefaultLineRemoval(meta *actionmeta.Metadata, lines []string, input *a
 		value.Anchor != "" || value.Line != key.Line || key.Line < 2 {
 		return results.Edit{}, false
 	}
+	if _, required := mappingEntry(definition, "required"); required != nil && (required.Kind != codec.ScalarNode || !strings.EqualFold(required.Value, "false")) {
+		return results.Edit{}, false
+	}
 	if _, ok := singleLineScalarColumn(lines, input.Value); !ok {
 		return results.Edit{}, false
 	}

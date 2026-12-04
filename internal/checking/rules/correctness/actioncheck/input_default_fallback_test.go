@@ -89,6 +89,11 @@ func TestCompositeInputDefaultSuggestsStepFallback(t *testing.T) {
 			want:   strings.Replace(strings.Replace(endpointAction, "    default: ${{ env.DEFAULT_ENDPOINT }}\n", "", 1), "${{ inputs.endpoint }}", "${{ inputs.endpoint || env.DEFAULT_ENDPOINT }}", 1),
 		},
 		{
+			name:   "optional input",
+			source: strings.Replace(endpointAction, "    description: Endpoint override\n", "    description: Endpoint override\n    required: false\n", 1),
+			want:   strings.Replace(strings.Replace(endpointAction, "    default: ${{ env.DEFAULT_ENDPOINT }}\n", "    required: false\n", 1), "${{ inputs.endpoint }}", "${{ inputs.endpoint || env.DEFAULT_ENDPOINT }}", 1),
+		},
+		{
 			name:   "quoted with value and CRLF line endings",
 			source: strings.ReplaceAll("name: probe\ndescription: probe\ninputs:\n  Endpoint:\n    default: \"${{ env.DEFAULT_ENDPOINT }}\"  \n    description: endpoint\nruns:\n  using: composite\n  steps:\n    - uses: example/probe@v1\n      with:\n        url: '${{ inputs.endpoint }}'\n", "\n", "\r\n"),
 			want:   strings.ReplaceAll("name: probe\ndescription: probe\ninputs:\n  Endpoint:\n    description: endpoint\nruns:\n  using: composite\n  steps:\n    - uses: example/probe@v1\n      with:\n        url: '${{ inputs.endpoint || env.DEFAULT_ENDPOINT }}'\n", "\n", "\r\n"),
@@ -128,6 +133,7 @@ func TestCompositeInputDefaultExplainsWithoutFix(t *testing.T) {
 	t.Parallel()
 	replace := func(old, replacement string) string { return strings.Replace(endpointAction, old, replacement, 1) }
 	for _, tc := range []struct{ name, source, fallback string }{
+		{"required input", replace("    description: Endpoint override\n", "    description: Endpoint override\n    required: true\n"), "env.DEFAULT_ENDPOINT"},
 		{"second consumer", replace("      run: printf", "      if: inputs.endpoint != ''\n      run: printf"), "env.DEFAULT_ENDPOINT"},
 		{"consumer in an output", replace("runs:\n", "outputs:\n  endpoint:\n    description: endpoint\n    value: ${{ inputs.endpoint }}\nruns:\n"), "env.DEFAULT_ENDPOINT"},
 		{"whole inputs object", replace("      run: printf", "      working-directory: ${{ toJSON(inputs) }}\n      run: printf"), "env.DEFAULT_ENDPOINT"},
