@@ -30,6 +30,7 @@ const (
 	CodeExpressionSyntax                   ProblemCode = "expression-syntax"
 	CodeExpressionContext                  ProblemCode = "expression-context"
 	CodeExpressionReference                ProblemCode = "expression-reference"
+	CodeUnknownProperty                    ProblemCode = "unknown-property"
 	CodeExpressionCall                     ProblemCode = "expression-call"
 	CodeExpressionType                     ProblemCode = "expression-type"
 	CodeJSONMemberCollision                ProblemCode = "json-member-collision"

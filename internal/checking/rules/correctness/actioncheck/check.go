@@ -508,7 +508,11 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 	validation := actionmeta.Validate(meta)
 	problems := validation.Problems
 	for _, field := range validation.ExpressionFields {
-		for _, item := range expressionSemanticFindings(field.Expressions, field.SchemaPath, rule.advisories) {
+		items := expressionSemanticFindings(field.Expressions, field.SchemaPath, rule.advisories)
+		if containerRunsField(field.SchemaPath) {
+			items = append(items, undeclaredInputFindings(field.Expressions, field.SchemaPath, actionmeta.NewDefinition(meta).AvailableInputNames())...)
+		}
+		for _, item := range items {
 			position := actionmeta.ExpressionPosition(meta, &field.Value, item.Offset)
 			end := actionmeta.ExpressionEndPosition(meta, &field.Value, item)
 			problem := actionmeta.MetadataProblem{Path: meta.Path(), Code: item.Code, Message: fmt.Sprintf("%s at %q in action metadata", item.Message, field.FieldPath), Start: *position}
@@ -573,7 +577,7 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 		ruleName = "expression-syntax"
 	case actionmeta.CodeExpressionContext:
 		ruleName = "context-availability"
-	case actionmeta.CodeExpressionReference:
+	case actionmeta.CodeExpressionReference, actionmeta.CodeUnknownProperty:
 		ruleName = "expression-reference"
 	case actionmeta.CodeExpressionType:
 		ruleName = "expression-type"
