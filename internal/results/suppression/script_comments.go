@@ -20,11 +20,12 @@ func collectScriptSuppressionComments(root *codec.Node, p *parser.Parser, lines 
 	scanned := map[*codec.Node]bool{}
 	var steps func(*codec.Node, string)
 	steps = func(node *codec.Node, shell string) {
-		if node == nil || node.Kind != codec.SequenceNode {
+		if node == nil || node.Kind != codec.SequenceNode || scanned[node] {
 			return
 		}
+		scanned[node] = true
 		for _, step := range node.Content {
-			if run := mappingEntry(step, "run"); run != nil && run.Kind == codec.ScalarNode && !scanned[run] {
+			if run := mappingValue(step, "run"); run != nil && run.Kind == codec.ScalarNode && !scanned[run] {
 				scanned[run] = true
 				if source := p.ScriptSource(run); source != nil {
 					comments = append(comments, scriptSuppressionComments(source, javaScriptShell(scalarValue(mappingValue(step, "shell"), shell)), lines)...)

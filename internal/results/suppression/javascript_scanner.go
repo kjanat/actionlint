@@ -38,8 +38,17 @@ type scriptReading struct {
 	openBracesCloseTemplates       []bool
 	openGroupsAreControlConditions []bool
 	invalid                        bool
+	markupSeen                     bool
 	comments                       map[int]scriptComment
 	disputed                       map[int]scriptComment
+}
+
+func (r *scriptReading) record(comment scriptComment) {
+	if r.markupSeen {
+		r.disputed[comment.offset] = comment
+	} else {
+		r.comments[comment.offset] = comment
+	}
 }
 
 func (r *scriptReading) clone() *scriptReading {
@@ -53,7 +62,7 @@ func (r *scriptReading) clone() *scriptReading {
 
 func (r *scriptReading) sameState(other *scriptReading) bool {
 	return r.offset == other.offset && r.slash == other.slash && r.word == other.word && r.property == other.property &&
-		r.invalid == other.invalid && slices.Equal(r.openBracesCloseTemplates, other.openBracesCloseTemplates) && slices.Equal(r.openGroupsAreControlConditions, other.openGroupsAreControlConditions)
+		r.invalid == other.invalid && r.markupSeen == other.markupSeen && slices.Equal(r.openBracesCloseTemplates, other.openBracesCloseTemplates) && slices.Equal(r.openGroupsAreControlConditions, other.openGroupsAreControlConditions)
 }
 
 func (r *scriptReading) absorb(other *scriptReading) {
@@ -154,8 +163,11 @@ func (r *scriptReading) step(script string, fork bool) *scriptReading {
 		end, closed := skipExpression(script, i)
 		r.offset, r.invalid, slash = end, r.invalid || !closed, slashAmbiguous
 	case strings.HasPrefix(script[i:], "//"):
-		end := i + strings.IndexByte(script[i:]+"\n", '\n')
-		r.comments[i] = scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end])}
+		end := len(script)
+		if newline := strings.IndexByte(script[i:], '\n'); newline >= 0 {
+			end = i + newline
+		}
+		r.record(scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end])})
 		r.offset = end
 		return nil
 	case strings.HasPrefix(script[i:], "/*"):
@@ -163,7 +175,7 @@ func (r *scriptReading) step(script string, fork bool) *scriptReading {
 		if closing := strings.Index(script[i+2:], "*/"); closing >= 0 {
 			end, closed = i+2+closing, true
 		}
-		r.comments[i] = scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end]), block: true}
+		r.record(scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end]), block: true})
 		r.offset, r.invalid = min(end+2, len(script)), r.invalid || !closed
 		return nil
 	case c == '/' && r.slash == slashAmbiguous && fork:
@@ -232,6 +244,9 @@ func (r *scriptReading) step(script string, fork bool) *scriptReading {
 		default:
 			word = name
 		}
+	case c == '<' && r.slash == slashStartsRegex:
+		r.markupSeen = true
+		r.offset++
 	case strings.IndexByte(",=:!&|?+-*%<>~^;/", c) >= 0:
 		r.offset++
 	default:
@@ -258,14 +273,34 @@ func (r *scriptReading) template(script string, i int) {
 }
 
 func skipExpression(script string, i int) (int, bool) {
-	if end := strings.Index(script[i+3:], "}}"); end >= 0 {
-		return i + 3 + end + 2, true
+	for i += 3; i < len(script); i++ {
+		if strings.HasPrefix(script[i:], "}}") {
+			return i + 2, true
+		}
+		if script[i] != '\'' {
+			continue
+		}
+		for i++; i < len(script) && (script[i] != '\'' || strings.HasPrefix(script[i:], "''")); i++ {
+			if script[i] == '\'' {
+				i++
+			}
+		}
 	}
 	return len(script), false
 }
 
 func skipQuoted(script string, i int, quote byte) (int, bool) {
 	for i < len(script) {
+		if strings.HasPrefix(script[i:], "${{") {
+			line := script
+			if newline := strings.IndexByte(script[i:], '\n'); newline >= 0 {
+				line = script[:i+newline]
+			}
+			if end, closed := skipExpression(line, i); closed {
+				i = end
+				continue
+			}
+		}
 		switch script[i] {
 		case '\\':
 			i += 2

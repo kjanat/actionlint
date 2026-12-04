@@ -583,11 +583,11 @@ directives.
 A `/` after `}`, `${{ }}`, `await`, `of` or `yield` can start a regular expression or divide. actionlint reads the rest
 of the script both ways and applies a directive only when both readings see the same comment. When the readings
 disagree, the directive reports `inline-suppression` and suppresses nothing. Move it to its own line as
-`// actionlint:ignore-next-line RULE`.
+`// actionlint:ignore-next-line RULE`. A directive after JSX markup such as `<div>` reports the same finding.
 
 actionlint reads these comments when the step `shell`, or the inherited `defaults.run.shell`, runs `node`, `deno`,
-`bun`, `tsx` or `ts-node`, directly or through `actions-shell`. `inline-suppression` reports a `//` directive in any
-other script, a directive in a `/* */` comment, a directive followed by a closing quote or other text on its YAML line,
+`bun`, `tsx` or `ts-node`, directly or through `actions-shell`. `inline-suppression` reports a `//` directive at the
+start of a line in any other script, a directive in a `/* */` comment, a directive followed by a closing quote or other text on its YAML line,
 and an `ignore-next-line` comment before a blank line or at the end of the script.
 
 ---

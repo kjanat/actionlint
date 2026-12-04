@@ -87,6 +87,7 @@ func TestScriptSuppressionStepLocations(t *testing.T) {
 		{"shell alias", "jobs:\n  test:\n    steps:\n      - shell: &js node {0}\n        run: f()\n      - shell: *js\n        run: f() // ignore expression\n", 1},
 		{"defaults alias", "x: &defaults {run: {shell: 'node {0}'}}\njobs:\n  test:\n    defaults: *defaults\n    steps:\n      - run: f() // ignore expression\n", 1},
 		{"step alias", "jobs:\n  test:\n    steps:\n      - &step\n        shell: node {0}\n        run: f() // ignore expression\n      - *step\n", 1},
+		{"run alias", "env:\n  script: &script |\n    f() // ignore expression\njobs:\n  test:\n    steps:\n      - shell: node {0}\n        run: *script\n", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -103,6 +104,7 @@ func TestScriptSuppressionStepLocations(t *testing.T) {
 		"run: f() // ignore expression\nshell: node {0}\n",
 		"jobs: [{steps: [{shell: 'node {0}', run: 'f() // ignore expression'}]}]\n",
 		"runs:\n  steps:\n    run: f() // ignore expression\n",
+		"name: ignore\njobs:\n  t:\n    steps: &s [{parallel: *s, shell: 'node {0}'}]\n",
 	} {
 		if directives, findings := ParseInlineSuppressions([]byte(source), []string{"expression"}, rule.Names{}); len(directives) != 0 || len(findings) != 0 {
 			t.Fatalf("non-step run value %q became a directive: %+v, %+v", source, directives, findings)
