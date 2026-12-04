@@ -6,6 +6,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
+	"actionlint.kjanat.dev/v2/internal/results"
 
 	"github.com/google/go-cmp/cmp"
 )
@@ -116,6 +117,34 @@ func TestMisspelledSuppressionRuleMessage(t *testing.T) {
 	const want = "unknown inline suppression rule \"shellchekc\". Did you mean \"shellcheck\"? Run actionlint rules to list available rules."
 	if len(findings) != 1 || findings[0].Message != want {
 		t.Fatalf("findings=%v, want one finding with message %q", findings, want)
+	}
+}
+
+func TestBracketedSuppressionTrailingTextMessage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		line    string
+		message string
+		column  int
+	}{
+		{"run: echo ok # ignore[expression]: reviewed caller", `unexpected text ": reviewed caller" after the closing bracket. Put a reason after " -- ", as in "ignore[expression] -- reviewed caller"`, 34},
+		{"run: echo é #  ignore[expression]: reviewed caller", `unexpected text ": reviewed caller" after the closing bracket. Put a reason after " -- ", as in "ignore[expression] -- reviewed caller"`, 34},
+		{"run: echo ok # ignore[expression] note -- reviewed", `unexpected text "note" after the closing bracket. Put a reason after " -- ", as in "ignore[expression] -- note -- reviewed"`, 35},
+		{"run: echo ok # ignore[expression]]", `unexpected text "]" after the closing bracket. Put a reason after " -- ", as in "ignore[expression] -- REASON"`, 34},
+		{"run: echo ok # ignore[expression][shellcheck]", `unexpected text "[shellcheck]" after the closing bracket. Put a reason after " -- ", as in "ignore[expression] -- REASON"`, 34},
+		{"run: echo ok # ignore[expression", `inline suppression must use "ignore[RULE ...]" with a closing bracket`, 14},
+		{"run: echo ok # ignore[expr[ession]", `inline suppression must use "ignore[RULE ...]" with a closing bracket`, 14},
+	} {
+		for _, next := range []string{"next: value", "next: ["} {
+			t.Run(tc.line+"/"+next, func(t *testing.T) {
+				t.Parallel()
+				_, findings := ParseInlineSuppressions([]byte(tc.line+"\n"+next+"\n"), []string{"expression", "shellcheck"}, rule.Names{})
+				want := []results.Diagnostic{{Rule: "inline-suppression", Start: sourcetext.Position{Line: 1, Column: tc.column}, Message: tc.message}}
+				if diff := cmp.Diff(want, findings); diff != "" {
+					t.Fatal(diff)
+				}
+			})
+		}
 	}
 }
 

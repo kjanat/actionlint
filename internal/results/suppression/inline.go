@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/messages"
@@ -55,11 +57,14 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 	command, selectors := declaration, ""
 	if strings.HasPrefix(declaration, "ignore[") {
 		command = "ignore"
-		var closed bool
-		selectors, closed = strings.CutSuffix(strings.TrimSpace(strings.TrimPrefix(declaration, "ignore[")), "]")
-		if !closed || strings.ContainsAny(selectors, "[]") {
-			return Directive{}, invalid("inline suppression must use \"ignore[RULE ...]\" with a closing bracket and no trailing text")
+		bracketContent, trailingText, closed := strings.Cut(strings.TrimPrefix(declaration, "ignore["), "]")
+		if !closed || strings.Contains(bracketContent, "[") {
+			return Directive{}, invalid("inline suppression must use \"ignore[RULE ...]\" with a closing bracket")
 		}
+		if trailingText = strings.TrimRightFunc(trailingText, unicode.IsSpace); trailingText != "" {
+			return Directive{}, trailingTextAfterClosingBracket(comment, bracketContent, trailingText, reason)
+		}
+		selectors = bracketContent
 	} else if boundary := strings.IndexAny(declaration, " \t"); boundary >= 0 {
 		command, selectors = declaration[:boundary], declaration[boundary+1:]
 	}
@@ -102,6 +107,23 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 		}
 	}
 	return Directive{Position: comment.pos, Lines: sourcetext.LineRange{First: target, Last: max(target, comment.endLine)}, Rules: rules, Reason: strings.TrimSpace(reason)}, nil
+}
+
+func trailingTextAfterClosingBracket(comment inlineSuppressionComment, bracketContent, trailingText, reasonAfterDelimiter string) *results.Diagnostic {
+	visibleTrailingText := strings.TrimLeftFunc(trailingText, unicode.IsSpace)
+	textBeforeTrailingText := "ignore[" + bracketContent + "]" + trailingText[:len(trailingText)-len(visibleTrailingText)]
+	suggestedReason := strings.TrimSpace(strings.TrimLeft(visibleTrailingText, ":;,-"))
+	if suggestedReason == "" || strings.ContainsAny(suggestedReason, "[]") {
+		suggestedReason = "REASON"
+	}
+	if reasonAfterDelimiter = strings.TrimSpace(reasonAfterDelimiter); reasonAfterDelimiter != "" {
+		suggestedReason += " -- " + reasonAfterDelimiter
+	}
+	return &results.Diagnostic{
+		Start:   sourcetext.Position{Line: comment.pos.Line, Column: comment.textColumn + utf8.RuneCountInString(textBeforeTrailingText)},
+		Rule:    "inline-suppression",
+		Message: "unexpected text " + strconv.Quote(visibleTrailingText) + " after the closing bracket. Put a reason after \" -- \", as in " + strconv.Quote("ignore["+bracketContent+"] -- "+suggestedReason),
+	}
 }
 
 type Decision struct{ Suppress, Report bool }
