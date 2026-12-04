@@ -214,3 +214,24 @@ func TestCacheWarmDoesNotReportSuccessForMissingWorkflow(t *testing.T) {
 		t.Fatalf("warm status=%d stdout=%s stderr=%s", status, out, log)
 	}
 }
+
+func TestOfflineConfigInitFailsWithoutCreatingFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	registry := fixtureregistry.NewPluginRegistry(t)
+	acquisition := dependencycache.Acquisition{UserCacheDir: registry.UserCacheDir(), Connections: registry.Connections()}
+	status, out, log := runOfflineCommand(t, acquisition, "", "config", "init", "--offline")
+	if status != 3 || !strings.Contains(log, "--offline") {
+		t.Fatalf("status=%d stdout=%s stderr=%s", status, out, log)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".github", "actionlint.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("expected no config file created, stat err=%v", err)
+	}
+	if requests := registry.Requests(); len(requests) != 0 {
+		t.Fatalf("offline requests: %v", requests)
+	}
+}
+
