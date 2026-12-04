@@ -95,6 +95,9 @@ func TestManagedSourceGrantsStayInsideTheWorkspace(t *testing.T) {
 			if err := os.Symlink(filepath.Join("..", "..", "outside", "secret.sh"), filepath.Join(root, "scripts", "file-link.sh")); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.Symlink("scripts", filepath.Join(root, "alias-scripts")); err != nil {
+				t.Fatal(err)
+			}
 			secret := filepath.ToSlash(filepath.Join(outside, "secret.sh"))
 			steps := func(prefix string) string {
 				return fmt.Sprintf(`      - uses: actions/checkout@v6
@@ -112,6 +115,12 @@ func TestManagedSourceGrantsStayInsideTheWorkspace(t *testing.T) {
         run: source outside/secret.sh; echo "$outside_var" %[1]s-wd-absolute
       - working-directory: link-out
         run: source secret.sh; echo "$outside_var" %[1]s-wd-symlink
+      - working-directory: alias-scripts
+        run: source inside.sh; echo "$inside_var" %[1]s-wd-inside-symlink
+      - working-directory: scripts
+        run: source ../scripts/inside.sh; echo "$inside_var" %[1]s-wd-inside
+      - working-directory: scripts/..
+        run: source scripts/inside.sh; echo "$inside_var" %[1]s-wd-inside-dotdot
 `, prefix, secret, filepath.ToSlash(parent))
 			}
 			workflow := `on: push
@@ -156,12 +165,21 @@ jobs:
 				}
 			}
 			slices.Sort(reads)
-			if want := []string{"k-control-inside read scripts/inside.sh", "plan read scripts/inside.sh", "u-control-inside read scripts/inside.sh"}; !slices.Equal(reads, want) {
+			want := []string{
+				"k-control-inside read scripts/inside.sh",
+				"k-wd-inside read ../scripts/inside.sh",
+				"k-wd-inside-dotdot read scripts/inside.sh",
+				"k-wd-inside-symlink read inside.sh",
+				"plan read scripts/inside.sh",
+				"u-control-inside read scripts/inside.sh",
+				"u-wd-inside-dotdot read scripts/inside.sh",
+			}
+			if !slices.Equal(reads, want) {
 				t.Fatalf("reads=%q, want %q", reads, want)
 			}
 			var wantAnalyzed []string
 			for _, prefix := range []string{"k", "u"} {
-				for _, step := range []string{"absolute", "control-inside", "dir-symlink", "dotdot", "file-symlink", "wd-absolute", "wd-app-dotdot", "wd-dotdot", "wd-symlink"} {
+				for _, step := range []string{"absolute", "control-inside", "dir-symlink", "dotdot", "file-symlink", "wd-absolute", "wd-app-dotdot", "wd-dotdot", "wd-inside", "wd-inside-dotdot", "wd-inside-symlink", "wd-symlink"} {
 					wantAnalyzed = append(wantAnalyzed, prefix+"-"+step)
 				}
 			}
