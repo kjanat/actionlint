@@ -181,6 +181,10 @@ func (r documentRunner) sourceFiles(ctx context.Context, script scriptanalysis.U
 		return nil, errors.New("tool source access exceeds 32 search directories")
 	}
 	directory := sourcePath(workingDirectory, "")
+	if !pathWithin(sourcePath(workspace, ""), directory) {
+		pluginFiles.sourceAccessWithheld = "working directory outside the read-access directories"
+		return pluginFiles, nil
+	}
 	paths := backends.PathContext(script.Scope)
 	settings, err := r.options(ctx, script.Config(), nil)
 	if err != nil {
@@ -292,6 +296,11 @@ func (r documentRunner) sourceFiles(ctx context.Context, script scriptanalysis.U
 		return &pluginSourceFiles{sourceAccessWithheld: "working directory outside the read-access directories"}, nil
 	}
 	return pluginFiles, nil
+}
+
+func pathWithin(root, name string) bool {
+	relative, err := filepath.Rel(root, name)
+	return err == nil && filepath.IsLocal(relative)
 }
 
 func scriptSourceAccessSite(entryPath string, graph invocation.Graph, script scriptanalysis.Unit) string {
