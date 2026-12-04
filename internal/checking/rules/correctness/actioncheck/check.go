@@ -164,6 +164,45 @@ func (rule *validator) checkLocalCompositeActionRuns(meta *actionmeta.Metadata, 
 		rule.checkCompositeActionStep(meta, s, i)
 	}
 	rule.checkInvalidRunsProps(pos, r, "Composite", meta.Name, meta.Dir(), []string{"main", "pre", "pre-if", "post", "post-if", "image", "pre-entrypoint", "entrypoint", "post-entrypoint", "args", "env"})
+	rule.checkCompositeActionOutputValues(meta, pos)
+}
+
+// https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#outputsoutput_idvalue
+func (rule *validator) checkCompositeActionOutputValues(meta *actionmeta.Metadata, pos *sourcetext.Position) {
+	root := actionmeta.Node(meta.Root)
+	if root == nil || root.Kind != codec.MappingNode {
+		return
+	}
+	var outputs *codec.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if strings.EqualFold(actionmeta.Key(root.Content[i]), "outputs") {
+			outputs = actionmeta.Node(root.Content[i+1])
+		}
+	}
+	if outputs == nil || outputs.Kind != codec.MappingNode {
+		return
+	}
+	for i := 0; i+1 < len(outputs.Content); i += 2 {
+		name, output := actionmeta.Key(outputs.Content[i]), actionmeta.Node(outputs.Content[i+1])
+		if output == nil || output.Kind != codec.MappingNode || compositeOutputHasValue(output) {
+			continue
+		}
+		rule.Errorf(
+			rule.metadataFieldPosition(pos, "outputs", name),
+			actionmeta.CodeMissingField,
+			`"value" is required in output %q because %q is a composite action. the action is defined at %q`,
+			name, meta.Name, meta.Dir(),
+		)
+	}
+}
+
+func compositeOutputHasValue(output *codec.Node) bool {
+	for i := 0; i+1 < len(output.Content); i += 2 {
+		if strings.EqualFold(actionmeta.Key(output.Content[i]), "value") {
+			return true
+		}
+	}
+	return false
 }
 
 func (rule *validator) compositeStepErrorf(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int, code actionmeta.ProblemCode, format string, args ...any) {

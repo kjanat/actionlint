@@ -35,7 +35,7 @@ func TestRemoteMetadataIsSharedByInputsAndOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := actions.NewManifest(selection, []byte("name: test\ndescription: test\ninputs:\n  token: {description: token}\noutputs:\n  result: {description: result}\nruns: {using: composite, steps: []}\n"))
+	manifest, err := actions.NewManifest(selection, []byte("name: test\ndescription: test\ninputs:\n  token: {description: token}\noutputs:\n  result: {description: result, value: ok}\nruns: {using: composite, steps: []}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
