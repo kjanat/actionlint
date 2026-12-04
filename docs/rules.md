@@ -1069,6 +1069,38 @@ jobs:
         run: cat "${FILE}"
 ```
 
+## step-name-truncated-in-job-log
+
+Report a step name wider than 73 columns. GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. In a 1012 px wide browser window, a name of about 73 columns fills that line. Wide characters such as CJK ideographs and emoji count as two columns. Names with ${{ }} expressions are skipped.
+
+Shorten the step name, and move details into the step's script or a comment.
+
+- Maturity: `nursery`
+- Enabled by default: `false`
+- Setting: `lint.rules.conventions.step-name-truncated-in-job-log`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+        run: echo ok
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select checks from build dependencies and PR trailers
+        run: echo ok
+```
+
 ## string-conditions
 
 Flag string conditions whose truthiness may be misleading.

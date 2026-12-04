@@ -82,6 +82,7 @@ var All = []*define.Rule{
 	suspicious.EmptyRunRule,
 	security.UnpinnedReferenceRule,
 	conventions.JobTimeoutRule,
+	conventions.StepNameTruncatedInJobLogRule,
 	security.CacheWriteUntrustedRule,
 	security.CacheCallUnrestrictedRule,
 	correctness.CacheOperationRule,

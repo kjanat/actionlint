@@ -562,6 +562,12 @@
           "const": "step-local-env-reference"
         },
         {
+          "description": "Report step names that GitHub's job log page may cut short",
+          "markdownDescription": "Report step names that GitHub's job log page may cut short",
+          "type": "string",
+          "const": "step-name-truncated-in-job-log"
+        },
+        {
           "description": "Flag string conditions whose truthiness may be misleading",
           "markdownDescription": "Flag string conditions whose truthiness may be misleading",
           "type": "string",
@@ -712,6 +718,7 @@
         "shell-name",
         "shellcheck",
         "step-local-env-reference",
+        "step-name-truncated-in-job-log",
         "string-conditions",
         "suspicious-coercion",
         "swapped-startswith-endswith-arguments",
@@ -1634,6 +1641,16 @@
                                 }
                               ],
                               "deprecationMessage": "Deprecated alias. Use job-timeout instead."
+                            },
+                            "step-name-truncated-in-job-log": {
+                              "title": "step-name-truncated-in-job-log",
+                              "description": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                              "markdownDescription": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             }
                           },
                           "additionalProperties": {
@@ -2281,6 +2298,7 @@
                                 "require-commit-hash",
                                 "job-timeout",
                                 "require-job-timeout",
+                                "step-name-truncated-in-job-log",
                                 "cache-write-untrusted",
                                 "cache-call-unrestricted"
                               ]
@@ -2632,6 +2650,7 @@
                                 "empty-run",
                                 "job-timeout",
                                 "require-job-timeout",
+                                "step-name-truncated-in-job-log",
                                 "cache-operation",
                                 "ruff",
                                 "shellcheck"
@@ -2902,6 +2921,7 @@
                                 "require-commit-hash",
                                 "job-timeout",
                                 "require-job-timeout",
+                                "step-name-truncated-in-job-log",
                                 "cache-write-untrusted",
                                 "cache-call-unrestricted",
                                 "cache-operation",
@@ -3780,6 +3800,16 @@
                                           }
                                         ],
                                         "deprecationMessage": "Deprecated alias. Use job-timeout instead."
+                                      },
+                                      "step-name-truncated-in-job-log": {
+                                        "title": "step-name-truncated-in-job-log",
+                                        "description": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                                        "markdownDescription": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       }
                                     },
                                     "additionalProperties": {
@@ -4427,6 +4457,7 @@
                                           "require-commit-hash",
                                           "job-timeout",
                                           "require-job-timeout",
+                                          "step-name-truncated-in-job-log",
                                           "cache-write-untrusted",
                                           "cache-call-unrestricted"
                                         ]
@@ -4778,6 +4809,7 @@
                                           "empty-run",
                                           "job-timeout",
                                           "require-job-timeout",
+                                          "step-name-truncated-in-job-log",
                                           "cache-operation",
                                           "ruff",
                                           "shellcheck"
@@ -5048,6 +5080,7 @@
                                           "require-commit-hash",
                                           "job-timeout",
                                           "require-job-timeout",
+                                          "step-name-truncated-in-job-log",
                                           "cache-write-untrusted",
                                           "cache-call-unrestricted",
                                           "cache-operation",

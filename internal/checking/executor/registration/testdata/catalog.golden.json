@@ -1631,6 +1631,34 @@
 	},
 	{
 		"descriptor": {
+			"default_level": "info",
+			"name": "step-name-truncated-in-job-log",
+			"description": "Report step names that GitHub's job log page may cut short",
+			"category": "conventions",
+			"subcategory": "steps",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Report a step name wider than 73 columns. GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. In a 1012 px wide browser window, a name of about 73 columns fills that line. Wide characters such as CJK ideographs and emoji count as two columns. Names with ${{ }} expressions are skipped.",
+			"help": "Shorten the step name, and move details into the step's script or a comment.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#step-name-truncated-in-job-log",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head\n        run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Select checks from build dependencies and PR trailers\n        run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
 			"name": "cache-write-untrusted",
 			"description": "Report cache write access granted on low-trust triggers",
 			"category": "security",
