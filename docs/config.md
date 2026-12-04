@@ -576,8 +576,14 @@ In a JavaScript or TypeScript `run` script, a `//` comment suppresses findings o
     const ref = '${{ github.ref_name }}'; // actionlint:ignore script-interpolation
 ```
 
-A trailing comment covers its own line. An `ignore-next-line` comment on its own line covers the line directly below
-it. The comments accept the same spellings, `RULE` and `RULE/CODE` selectors, and reasons as YAML directives.
+An `ignore-next-line` comment on its own line covers the line directly below it. Use this form. A trailing comment
+covers its own line. The comments accept the same spellings, `RULE` and `RULE/CODE` selectors, and reasons as YAML
+directives.
+
+A `/` after `}`, `${{ }}`, `await`, `of` or `yield` can start a regular expression or divide. actionlint reads the rest
+of the script both ways and applies a directive only when both readings see the same comment. When the readings
+disagree, the directive reports `inline-suppression` and suppresses nothing. Move it to its own line as
+`// actionlint:ignore-next-line RULE`.
 
 actionlint reads these comments when the step `shell`, or the inherited `defaults.run.shell`, runs `node`, `deno`,
 `bun`, `tsx` or `ts-node`, directly or through `actions-shell`. `inline-suppression` reports a `//` directive in any
