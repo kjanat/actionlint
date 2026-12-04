@@ -244,21 +244,30 @@ func (rule *validator) metadataErrorfAt(meta *actionmeta.Metadata, line, col int
 }
 
 func (rule *validator) checkActionInputDefaults(meta *actionmeta.Metadata) {
-	const field = "inputs.*.default"
 	for _, kv := range meta.InputDefaults {
-		for _, v := range rule.expressionFindings(kv.Value.Value, false, field, meta.Inputs) {
+		for _, v := range rule.expressionFindings(kv.Value.Value, false, inputDefaultField, meta.Inputs) {
 			pos := actionmeta.ExpressionPosition(meta, &kv.Value, v.Offset)
 			message := v.Message
-			if v.Context != "" {
+			switch {
+			case v.Context != "":
 				message = fmt.Sprintf(
-					`uses context %q which is not available in input defaults. available contexts are %s`,
-					v.Context, messages.Quotes(actionmeta.AllowedContexts(field)),
+					`uses context %q which is not available in input defaults. available contexts are %s%s`,
+					v.Context, messages.Quotes(actionmeta.AllowedContexts(inputDefaultField)),
+					compositeStepFallbackHint(meta, kv, v.Context),
 				)
+			case v.Code == actionmeta.CodeUnknownProperty:
+				message = "references an unknown property: " + v.Message
 			}
 			rule.metadataErrorfAt(
 				meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, &kv.Value, v), v.Code,
 				`default value of input %q in metadata of %q action %s`, kv.Name, meta.Name, message,
 			)
+			if v.Context == "" {
+				continue
+			}
+			if fix, ok := compositeStepFallbackFix(meta, kv); ok {
+				rule.errs[len(rule.errs)-1].Fixes = []results.Fix{fix}
+			}
 		}
 	}
 }

@@ -16,12 +16,15 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 )
 
+const inputDefaultField = "inputs.*.default"
+
 func actionExpressionChecker(field string) *typecheck.Checker {
 	checker := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil)
 	checker.SetContextAvailability(actionmeta.AllowedContexts(field))
 	contexts.MergeInputTypes(checker, exprtypes.NewMapObjectType(exprtypes.StringType()))
 	step := outputs.StepType(exprtypes.NewMapObjectType(exprtypes.StringType()))
 	checker.SetContextType("steps", exprtypes.NewMapObjectType(step.Type()).Type())
+	checker.SetContextType("matrix", exprtypes.NewMapObjectType(exprtypes.AnyType()).Type())
 	return checker
 }
 
@@ -66,6 +69,10 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 					code = actionmeta.CodeInvalidJSON
 				case "format-placeholder":
 					code = actionmeta.CodeFormatPlaceholder
+				}
+			case "expression-reference":
+				if finding.Code == "unknown-property" && field == inputDefaultField {
+					code = actionmeta.CodeUnknownProperty
 				}
 			}
 			// ReadExpressions already checks syntax, names, context availability,
