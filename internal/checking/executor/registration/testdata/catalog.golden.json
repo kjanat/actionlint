@@ -403,7 +403,7 @@
 			"provider": "actionlint",
 			"recommended": true,
 			"explanation": "Report inline suppression selectors that match no enabled finding.",
-			"help": "Run actionlint fix --apply or the editor quick fix. The fix keeps used selectors and the reason, and deletes a comment when none of its selectors are used.",
+			"help": "Run actionlint fix or the editor quick fix. The fix keeps used selectors and the reason, and deletes a comment when none of its selectors are used.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#unused-suppression"
 		},
 		"supports_actions": true,

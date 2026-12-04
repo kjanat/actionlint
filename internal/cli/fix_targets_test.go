@@ -38,7 +38,7 @@ func TestFixInputThroughAnotherSpelling(t *testing.T) {
 			}
 			args := []string{"actionlint", "fix", "--no-config", "--no-tool=shellcheck", "--no-tool=ruff", "--offline", "--include-suggested", path}
 			var out, log bytes.Buffer
-			if status := (&Command{Stdout: &out, Stderr: &log}).MainContext(t.Context(), args); status != 0 {
+			if status := (&Command{Stdout: &out, Stderr: &log}).MainContext(t.Context(), append(args, "--diff", "--json")); status != 1 {
 				t.Fatalf("preview status=%d stderr=%s stdout=%s", status, &log, &out)
 			}
 			var plan edits.Plan
@@ -53,7 +53,7 @@ func TestFixInputThroughAnotherSpelling(t *testing.T) {
 			}
 			out.Reset()
 			log.Reset()
-			if status := (&Command{Stdout: &out, Stderr: &log}).MainContext(t.Context(), append(args, "--apply", "--quiet")); status != 0 {
+			if status := (&Command{Stdout: &out, Stderr: &log}).MainContext(t.Context(), append(args, "--quiet")); status != 0 {
 				t.Fatalf("apply status=%d stderr=%s stdout=%s", status, &log, &out)
 			}
 			written, err := os.ReadFile(target)

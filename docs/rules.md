@@ -1177,7 +1177,7 @@ Use an explicit conditional, or give b a truthy value.
 
 Report inline suppression selectors that match no enabled finding.
 
-Run actionlint fix --apply or the editor quick fix. The fix keeps used selectors and the reason, and deletes a comment when none of its selectors are used.
+Run actionlint fix or the editor quick fix. The fix keeps used selectors and the reason, and deletes a comment when none of its selectors are used.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.unused-suppression`

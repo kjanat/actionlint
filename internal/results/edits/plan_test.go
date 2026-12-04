@@ -10,6 +10,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/results"
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestRefuseInvalidTransactions(t *testing.T) {
@@ -72,10 +73,46 @@ func TestRemoteFixesDoNotPreventLocalEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Skipped != 2 || len(plan.Changes) != 1 || plan.Changes[0].Path != path || plan.Changes[0].After != "local\n" {
-		t.Fatalf("want one local change and two skipped remote alternatives, got %+v", plan)
+	if len(plan.Skipped) != 1 || plan.Skipped[0].Reason != SkipRemoteSource || plan.Skipped[0].Edits[0].Path != remote || len(plan.Changes) != 1 || plan.Changes[0].Path != path || plan.Changes[0].After != "local\n" {
+		t.Fatalf("want one local change and one skipped remote finding, got %+v", plan)
 	}
 	if len(findings[0].Fixes) != 1 || findings[0].Fixes[0].Edits[0].Path != remote {
 		t.Fatal("remote suggestion was removed from the report")
+	}
+}
+
+func TestSkippedFixesDescribeFindingsWithoutEdits(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "workflow.yml")
+	content := []byte("hello\n")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	edit := results.Edit{Path: path, Start: sourcetext.Position{Line: 1, Column: 1}, End: sourcetext.Position{Line: 1, Column: 6}, Replacement: "bye"}
+	fix := func(kind applicability.Applicability, description string) results.Fix {
+		return results.Fix{Applicability: kind, Revisions: map[string]string{path: sha256hex.Digest(content)}, Description: description, Edits: []results.Edit{edit}}
+	}
+	findings := []results.Diagnostic{
+		{Rule: "reviewed", Code: "code", Path: path, Start: sourcetext.Position{Line: 1, Column: 2}, Fixes: []results.Fix{fix(applicability.Suggested, "needs review"), fix(applicability.Unsafe, "changes behavior")}},
+		{Rule: "fixed", Path: path, Fixes: []results.Fix{fix(applicability.Suggested, "alternative"), fix(applicability.Safe, "safe")}},
+		{Rule: "without-fix", Path: path},
+	}
+	plan, err := Build(t.Context(), findings, files.New(t.Context(), nil, nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Skipped{
+		{Rule: "reviewed", Code: "code", Path: path, Start: sourcetext.Position{Line: 1, Column: 2}, Reason: SkipReviewRequired, Applicability: applicability.Suggested, Description: "needs review", Edits: []results.Edit{edit}},
+		{Rule: "reviewed", Code: "code", Path: path, Start: sourcetext.Position{Line: 1, Column: 2}, Reason: SkipReviewRequired, Applicability: applicability.Unsafe, Description: "changes behavior", Edits: []results.Edit{edit}},
+	}
+	if diff := cmp.Diff(want, plan.Skipped); diff != "" {
+		t.Fatalf("skipped (-want +got):\n%s", diff)
+	}
+	if len(plan.Changes) != 1 || plan.Changes[0].After != "bye\n" {
+		t.Fatalf("safe alternative was not planned: %+v", plan.Changes)
+	}
+	empty, err := Build(t.Context(), nil, files.New(t.Context(), nil, nil), false)
+	if err != nil || empty.Changes == nil || empty.Skipped == nil {
+		t.Fatalf("empty plan must encode empty lists: %+v %v", empty, err)
 	}
 }
