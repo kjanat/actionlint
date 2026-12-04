@@ -74,7 +74,8 @@ func UnencodedWorkflowCommandValues(step workflows.BoundStep, runnerKnowledge *r
 			message = fmt.Sprintf("Workflow command %q writes the untrusted input %s without encoding. The value can contain a line break that starts another workflow command. Pass it through an environment variable and encode %% as %%25, \\r as %%0D and \\n as %%0A first.", unencodedValue.command, unencodedValue.source)
 		}
 		item := finding.Finding{
-			Message: message}
+			Message: message,
+		}
 		start, startOK := declaration.OffsetPosition(unencodedValue.first, false)
 		end, endOK := declaration.OffsetPosition(unencodedValue.last, true)
 		if startOK && endOK {
