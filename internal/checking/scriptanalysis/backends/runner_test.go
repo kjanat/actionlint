@@ -560,9 +560,17 @@ func TestDirectoryGrantStaysInWorkspace(t *testing.T) {
 	script.Execution.Directory, script.Execution.DirectoryKnown = outside, true
 	script.Scope = &scriptanalysis.Scope{Paths: execution.Paths{Workspace: workspace}}
 	_, err := runner.Analyze(t.Context(), scriptanalysis.Batch{Scripts: []scriptanalysis.Unit{script}})
-	if err == nil || !strings.Contains(err.Error(), "outside workspace root") || len(requests) != 0 {
-		t.Fatalf("requests %+v err %v", requests, err)
+	if err != nil || len(requests) != 1 || requests[0].Directory != "" || requests[0].DirectoryFS != nil {
+		t.Fatalf("outside directory: requests %+v err %v", requests, err)
 	}
+	script.Execution.Directory = workspace
+	script.Scope = nil
+	requests = nil
+	if _, err := runner.Analyze(t.Context(), scriptanalysis.Batch{Scripts: []scriptanalysis.Unit{script}}); err != nil || len(requests) != 1 || requests[0].Directory != "" || requests[0].DirectoryFS != nil {
+		t.Fatalf("unknown workspace: requests %+v err %v", requests, err)
+	}
+	script.Scope = &scriptanalysis.Scope{Paths: execution.Paths{Workspace: workspace}}
+	requests = nil
 	link := filepath.Join(workspace, "escape")
 	if err := os.Symlink(outside, link); err != nil {
 		t.Skipf("cannot create symlinks: %v", err)
