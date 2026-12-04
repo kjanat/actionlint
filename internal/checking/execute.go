@@ -28,6 +28,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
 
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/rulebinding"
 
 	"actionlint.kjanat.dev/v2/internal/base/displaypath"
 	"actionlint.kjanat.dev/v2/internal/base/files"
@@ -714,23 +715,31 @@ func (r *analysisResult) ruleSelections() []report.RuleSelection {
 		if file.publication == nil || file.publication.Policy.Scope == nil {
 			continue
 		}
-		ruleSet, config := file.publication.Processor.RuleSet, file.publication.Policy.Scope.Source()
-		maturities := map[string]string{}
-		for _, descriptor := range file.rules {
-			maturities[descriptor.Name] = descriptor.Maturity
-		}
-		for _, finding := range file.errors {
-			if _, found := maturities[finding.Rule]; !found {
-				declaration, _ := ruleSet.FindRule(finding.Rule)
-				maturities[finding.Rule] = declaration.Maturity
-			}
-		}
-		for name, maturity := range maturities {
-			selected := ruleSet.Selection(config, name)
+		ruleSet, entry := file.publication.Processor.RuleSet, file.publication.Policy.Scope
+		add := func(scope *rulebinding.Scope, name, maturity string) {
+			selected := ruleSet.Selection(scope.Rule(name).Policy(), name)
 			if maturity == "" {
 				maturity = rule.StableMaturity
 			}
 			selections[report.RuleSelection{Rule: name, Maturity: maturity, Level: string(selected.Level), Source: selected.Source}] = true
+		}
+		maturities := map[string]string{}
+		for _, descriptor := range file.rules {
+			maturities[descriptor.Name] = descriptor.Maturity
+			add(entry, descriptor.Name, descriptor.Maturity)
+		}
+		for _, finding := range file.errors {
+			maturity, found := maturities[finding.Rule]
+			if !found {
+				declaration, _ := ruleSet.FindRule(finding.Rule)
+				maturity = declaration.Maturity
+				maturities[finding.Rule] = maturity
+			}
+			scope := entry
+			if prepared, bound := file.publication.Policy.Bindings.Lookup(finding.Binding); bound {
+				scope = prepared.Scope()
+			}
+			add(scope, finding.Rule, maturity)
 		}
 	}
 	return slices.SortedFunc(maps.Keys(selections), func(a, b report.RuleSelection) int {
