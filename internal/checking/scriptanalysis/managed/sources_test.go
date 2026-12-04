@@ -235,6 +235,37 @@ func TestPluginWorkingDirectoryCannotGrantOutsideWorkspace(t *testing.T) {
 	}
 }
 
+func TestPluginSourceRequestWithoutKnownWorkspaceOrWorkingDirectoryGrantsNothing(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg, err := (configuration.RuleSet{}).ParseConfig([]byte("tools: {shellcheck: {config: {external-sources: true}}}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := files.New(t.Context(), nil, nil)
+	for _, tc := range []struct {
+		name   string
+		script scriptanalysis.Unit
+	}{
+		{"no workspace scope", scriptanalysis.Unit{Execution: &scripts.Execution{Directory: root, DirectoryKnown: true}}},
+		{"empty workspace", scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Reader: reader}, Execution: &scripts.Execution{Directory: root, DirectoryKnown: true}}},
+		{"unknown working directory", scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Paths: execution.Paths{Workspace: root}, Reader: reader}, Execution: &scripts.Execution{Directory: root}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			granted, err := sourceRunner.sourceFiles(t.Context(), tc.script, []checkinputs.ToolResourceRequest{{Kind: checkinputs.ToolWorkspace}, {Kind: checkinputs.ToolDirectory, Path: root}})
+			if err != nil {
+				t.Fatalf("source request stopped analysis: %v", err)
+			}
+			input := checkinputs.AnalyzerInput{Scripts: []checkinputs.Script{{Runtime: tc.script.Execution}}}
+			granted.configure(&input)
+			if len(granted.mounts) != 0 || granted.directory != "" || len(input.Files) != 0 || len(input.SourceRoots) != 0 || input.Scripts[0].Runtime != tc.script.Execution {
+				t.Fatalf("granted sources without known facts: files=%+v input=%+v", granted, input)
+			}
+		})
+	}
+}
+
 func requestedSourceGrants(t *testing.T, cfg *configuration.Config) []checkinputs.ToolResourceRequest {
 	t.Helper()
 	resources := []checkinputs.ToolResourceRequest{{Kind: checkinputs.ToolWorkspace}}

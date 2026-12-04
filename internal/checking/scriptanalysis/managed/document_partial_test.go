@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis"
@@ -66,14 +65,22 @@ func TestDocumentPluginRetainsOtherScriptsAfterFailure(t *testing.T) {
 				},
 			}
 			findings, err := runner.Analyze(t.Context(), batch)
+			if grant {
+				if err != nil {
+					t.Fatalf("a source request without a known workspace and working directory stopped analysis: %v", err)
+				}
+				if completed != 2 || nativeCalls != 1 || len(guest.inputs) != 2 || len(guest.inputs[0].Files) != 0 || len(guest.inputs[0].SourceRoots) != 0 {
+					t.Fatalf("embedded script analysis changed: completed=%d native=%d plugin inputs=%+v", completed, nativeCalls, guest.inputs)
+				}
+				if len(findings) != 3 || findings[0].Script != failureAt || findings[1].Script != 2 || findings[2].Script != nativeIndex {
+					t.Fatalf("findings=%+v", findings)
+				}
+				continue
+			}
 			if completed != 1 {
 				t.Fatalf("completed %d plugin checks, want 1", completed)
 			}
-			if grant {
-				if err == nil || !strings.Contains(err.Error(), "source access requires") {
-					t.Fatalf("source failure lost: %v", err)
-				}
-			} else if !errors.Is(err, failure) {
+			if !errors.Is(err, failure) {
 				t.Fatalf("negotiation failure lost: %v", err)
 			}
 			if nativeCalls != 1 || len(guest.inputs) != 1 || len(findings) != 2 || findings[0].Script != 2 || findings[1].Script != nativeIndex {

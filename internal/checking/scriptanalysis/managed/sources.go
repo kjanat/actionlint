@@ -160,8 +160,12 @@ func (r documentRunner) sourceFiles(ctx context.Context, script scriptanalysis.U
 		return pluginFiles, nil
 	}
 	workingDirectory, directoryKnown := script.WorkingDirectory()
-	if script.Scope == nil || !directoryKnown {
-		return nil, errors.New("source access requires a known workspace and working directory")
+	var workspace string
+	if script.Scope != nil {
+		workspace = cmp.Or(script.Scope.Paths.Workspace, script.Scope.Paths.Analysis)
+	}
+	if workspace == "" || !directoryKnown {
+		return pluginFiles, nil
 	}
 	if len(resources) > 33 {
 		return nil, errors.New("tool source access exceeds 32 search directories")
@@ -171,13 +175,6 @@ func (r documentRunner) sourceFiles(ctx context.Context, script scriptanalysis.U
 	settings, err := r.options(ctx, script.Config(), nil)
 	if err != nil {
 		return nil, err
-	}
-	workspace := script.Scope.Paths.Workspace
-	if workspace == "" {
-		workspace = script.Scope.Paths.Analysis
-	}
-	if workspace == "" {
-		return nil, errors.New("tool source access requires a workspace root")
 	}
 	authorities, err := sourceAuthorities(script, settings, paths, workspace, directory)
 	if err != nil {
