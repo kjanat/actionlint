@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/displaypath"
+	"actionlint.kjanat.dev/v2/internal/base/files"
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
@@ -141,7 +142,7 @@ func (r RegistryRequest) Run(ctx context.Context, streams output.Streams, acquis
 	}
 	if r.Verbose {
 		changed := !bytes.Equal(content, project.Manifest.OriginalBytes())
-		if err := writeDeclarationChanges(streams.Stderr, displaypath.FromDirectory(cwd, project.Manifest.Path), declared, project.Manifest.References, changed); err != nil {
+		if err := writeDeclarationChanges(streams.Stderr, displaypath.FromDirectory(files.PhysicalPath(cwd), project.Manifest.Path), declared, project.Manifest.References, changed); err != nil {
 			return 0, err
 		}
 	}

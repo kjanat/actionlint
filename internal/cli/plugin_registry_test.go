@@ -187,7 +187,11 @@ func TestRegistryVerboseReportsDeclarationChanges(t *testing.T) {
 	r.Add(t, "v1.10.0", wasm)
 	t.Setenv("ACTIONLINT_CONFIG", "")
 	t.Setenv("ACTIONLINT_NO_CONFIG", "")
-	t.Chdir(t.TempDir())
+	dir, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err == nil {
+		dir = link
+	}
+	t.Chdir(dir)
 	config := "actionlint.yaml"
 	plugin := fixtureregistry.FixturePluginName
 	for _, step := range []struct {
