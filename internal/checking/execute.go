@@ -510,7 +510,7 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 	result.RunnerResults = session.runnerReports
 	result.configuredIgnoreFiles = request.configuredIgnoreFiles
 	if level >= LogLevelVerbose {
-		result.RuleSelections = result.ruleSelections()
+		result.recordRuleSelections()
 	}
 	err = errors.Join(err, result.publishDiagnostics())
 	result.Rules = selection.Templates()
@@ -709,19 +709,26 @@ func (r *analysisResult) publishDiagnostics() error {
 	return err
 }
 
-func (r *analysisResult) ruleSelections() []report.RuleSelection {
+func (r *analysisResult) recordRuleSelections() {
 	selections := map[report.RuleSelection]bool{}
+	experimental := map[report.ExperimentalSetting]bool{}
 	for _, file := range r.files {
 		if file.publication == nil || file.publication.Policy.Scope == nil {
 			continue
 		}
 		ruleSet, entry := file.publication.Processor.RuleSet, file.publication.Policy.Scope
 		add := func(scope *rulebinding.Scope, name, maturity string) {
-			selected := ruleSet.Selection(scope.Rule(name).Policy(), name)
+			config := scope.Rule(name).Policy()
+			selected := ruleSet.Selection(config, name)
 			if maturity == "" {
 				maturity = rule.StableMaturity
 			}
 			selections[report.RuleSelection{Rule: name, Maturity: maturity, Level: string(selected.Level), Source: selected.Source}] = true
+			setting := report.ExperimentalSetting{}
+			if config != nil && config.Lint.Experimental != nil {
+				setting = report.ExperimentalSetting{Value: *config.Lint.Experimental, Configured: true}
+			}
+			experimental[setting] = true
 		}
 		maturities := map[string]string{}
 		for _, descriptor := range file.rules {
@@ -742,9 +749,10 @@ func (r *analysisResult) ruleSelections() []report.RuleSelection {
 			add(scope, finding.Rule, maturity)
 		}
 	}
-	return slices.SortedFunc(maps.Keys(selections), func(a, b report.RuleSelection) int {
+	r.RuleSelections = slices.SortedFunc(maps.Keys(selections), func(a, b report.RuleSelection) int {
 		return cmp.Or(strings.Compare(a.Rule, b.Rule), strings.Compare(a.Level, b.Level), strings.Compare(a.Source, b.Source))
 	})
+	r.ExperimentalSettings = slices.SortedFunc(maps.Keys(experimental), report.CompareExperimentalSettings)
 }
 
 // An incomplete check without a rule counts against every rule of its source or entry.

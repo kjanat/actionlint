@@ -239,7 +239,7 @@ verbose: rule script-injection: 1 collected, 1 reported
 func TestWriteRunContextShowsEffectiveExperimental(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	run := assembly.RunContext{Flags: assembly.ResultFlags{EffectiveExperimental: []assembly.ExperimentalSetting{{}, {Configured: true}, {Value: true, Configured: true}}}}
+	run := assembly.RunContext{Flags: assembly.ResultFlags{EffectiveExperimental: []report.ExperimentalSetting{{}, {Configured: true}, {Value: true, Configured: true}}}}
 	if err := writeRunContext(&out, run); err != nil {
 		t.Fatal(err)
 	}
@@ -293,6 +293,33 @@ runs:
 			if !strings.Contains(log, want) {
 				t.Errorf("%v: verbose log lacks %q:\n%s", tc.flags, want, log)
 			}
+		}
+	}
+}
+
+func TestCheckVerboseReadsExperimentalFromOverrides(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "workflow.yml")
+	if err := os.WriteFile(path, []byte("on: push\npermissions: {}\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "actionlint.yaml")
+	if err := os.WriteFile(config, []byte("overrides:\n  - includes: ['**']\n    lint: {experimental: true}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	command := Command{Stdout: &out, Stderr: &stderr, Acquisition: dependencycache.Acquisition{UserCacheDir: t.TempDir()}}
+	args := []string{"actionlint", "check", "-v", "--offline", "--config", config, "--no-tools", path}
+	if status := command.MainContext(t.Context(), args); status != 0 {
+		t.Fatalf("status=%d stdout=%s stderr=%s", status, &out, &stderr)
+	}
+	for _, want := range []string{
+		"verbose: flags: strict=false experimental=unset (effective true from lint.experimental) no-ignore=false; rules run: ",
+		"verbose: rules at warn from lint.experimental=true (nursery): errexit-status",
+	} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("verbose log lacks %q:\n%s", want, &stderr)
 		}
 	}
 }

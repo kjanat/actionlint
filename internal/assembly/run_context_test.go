@@ -209,30 +209,21 @@ func TestNewRunContextGroupsRuleSelections(t *testing.T) {
 
 func TestNewRunContextReportsEffectiveExperimental(t *testing.T) {
 	t.Parallel()
-	configured := func(value bool) configreport.Report {
-		return configreport.Report{Inspection: configreport.Inspection{
-			Config:  map[string]any{"lint": map[string]any{"experimental": value}},
-			Origins: map[string]configreport.Origin{"/lint/experimental": {Source: "config", State: "value", Line: 2}},
-		}}
-	}
-	defaulted := configreport.Report{Inspection: configreport.Inspection{
-		Config:  map[string]any{"lint": map[string]any{"experimental": false}},
-		Origins: map[string]configreport.Origin{"/lint/experimental": {Source: "default", State: "missing"}},
-	}}
+	enabled, disabled := report.ExperimentalSetting{Value: true, Configured: true}, report.ExperimentalSetting{Configured: true}
 	for _, tc := range []struct {
-		name           string
-		configurations []configreport.Report
-		flag           *bool
-		want           []ExperimentalSetting
+		name     string
+		settings []report.ExperimentalSetting
+		flag     *bool
+		want     []report.ExperimentalSetting
 	}{
-		{"no configuration", nil, nil, []ExperimentalSetting{{}}},
-		{"default", []configreport.Report{defaulted}, nil, []ExperimentalSetting{{}}},
-		{"mixed", []configreport.Report{configured(true), defaulted, configured(false), configured(true)}, nil, []ExperimentalSetting{{}, {Configured: true}, {Value: true, Configured: true}}},
-		{"flag", []configreport.Report{configured(true)}, new(false), nil},
+		{"no files", nil, nil, []report.ExperimentalSetting{{}}},
+		{"default", []report.ExperimentalSetting{{}}, nil, []report.ExperimentalSetting{{}}},
+		{"merged batches", []report.ExperimentalSetting{enabled, {}, disabled, enabled}, nil, []report.ExperimentalSetting{{}, disabled, enabled}},
+		{"flag", []report.ExperimentalSetting{enabled}, new(false), nil},
 	} {
 		options := checking.Options{}
 		options.Presets.Experimental = tc.flag
-		run := NewRunContext(t.Context(), RunContextInputs{Options: options, Result: &report.Analysis{Configurations: tc.configurations}})
+		run := NewRunContext(t.Context(), RunContextInputs{Options: options, Result: &report.Analysis{ExperimentalSettings: tc.settings}})
 		if !slices.Equal(run.Flags.EffectiveExperimental, tc.want) {
 			t.Errorf("%s: EffectiveExperimental = %+v, want %+v", tc.name, run.Flags.EffectiveExperimental, tc.want)
 		}

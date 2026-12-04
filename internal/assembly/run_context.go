@@ -109,13 +109,8 @@ type ReasonCount struct {
 type ResultFlags struct {
 	Strict                bool
 	Experimental          *bool
-	EffectiveExperimental []ExperimentalSetting
+	EffectiveExperimental []report.ExperimentalSetting
 	NoIgnore              bool
-}
-
-type ExperimentalSetting struct {
-	Value      bool
-	Configured bool
 }
 
 type RuleSelectionGroup struct {
@@ -170,41 +165,19 @@ func NewRunContext(ctx context.Context, inputs RunContextInputs) RunContext {
 	if experimental := options.Presets.Experimental; experimental != nil {
 		run.Flags.Experimental = new(*experimental)
 	} else {
-		run.Flags.EffectiveExperimental = effectiveExperimental(result.Configurations)
+		run.Flags.EffectiveExperimental = effectiveExperimental(result.ExperimentalSettings)
 	}
 	run.RulesRun, run.Rules = ruleOutcomes(result)
 	run.RuleSelections = ruleSelectionGroups(result.RuleSelections)
 	return run
 }
 
-func effectiveExperimental(configurations []configreport.Report) []ExperimentalSetting {
-	seen := map[ExperimentalSetting]bool{}
-	for _, configuration := range configurations {
-		setting := ExperimentalSetting{}
-		if origin, found := configuration.Inspection.Origins["/lint/experimental"]; found && origin.Source != "default" {
-			value, _ := settingValue(configuration.Inspection.Config, "/lint/experimental")
-			setting.Value, _ = value.(bool)
-			setting.Configured = true
-		}
-		seen[setting] = true
+func effectiveExperimental(settings []report.ExperimentalSetting) []report.ExperimentalSetting {
+	if len(settings) == 0 {
+		return []report.ExperimentalSetting{{}}
 	}
-	if len(seen) == 0 {
-		seen[ExperimentalSetting{}] = true
-	}
-	return slices.SortedFunc(maps.Keys(seen), func(a, b ExperimentalSetting) int {
-		return cmp.Or(compareBool(a.Configured, b.Configured), compareBool(a.Value, b.Value))
-	})
-}
-
-func compareBool(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case a:
-		return 1
-	default:
-		return -1
-	}
+	sorted := slices.SortedFunc(slices.Values(settings), report.CompareExperimentalSettings)
+	return slices.Compact(sorted)
 }
 
 func ruleSelectionGroups(selections []report.RuleSelection) []RuleSelectionGroup {

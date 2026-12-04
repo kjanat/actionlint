@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/rulebinding"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
@@ -46,7 +47,35 @@ func TestRuleSelectionsUseEachEntryConfiguration(t *testing.T) {
 		{Rule: "expression", Maturity: "stable", Level: "on", Source: "default"},
 		{Rule: "script-interpolation", Maturity: "stable", Level: "warn", Source: "lint.rules.correctness.script-interpolation"},
 	}
-	if got := result.ruleSelections(); !slices.Equal(got, want) {
-		t.Fatalf("ruleSelections() = %+v\nwant %+v", got, want)
+	result.recordRuleSelections()
+	if !slices.Equal(result.RuleSelections, want) {
+		t.Fatalf("RuleSelections = %+v\nwant %+v", result.RuleSelections, want)
+	}
+	if want := []report.ExperimentalSetting{{}}; !slices.Equal(result.ExperimentalSettings, want) {
+		t.Fatalf("ExperimentalSettings = %+v, want %+v", result.ExperimentalSettings, want)
+	}
+}
+
+func TestRuleSelectionsReadFileOverrides(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeSuppressionFixture(t, root, ".git/HEAD", "ref: refs/heads/master\n")
+	writeSuppressionFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\nlint: {experimental: false}\noverrides:\n  - includes: ['.github/workflows/nursery.yml']\n    lint: {experimental: true}\n")
+	workflow := "on: push\npermissions: {}\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+	paths := []string{writeSuppressionFixture(t, root, ".github/workflows/nursery.yml", workflow), writeSuppressionFixture(t, root, ".github/workflows/stable.yml", workflow)}
+	result, err := Check(t.Context(), Options{WorkingDir: root, Verbose: true}, checkrequest.Request{Kind: checkrequest.Files, Paths: paths})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []report.ExperimentalSetting{{Configured: true}, {Value: true, Configured: true}}; !slices.Equal(result.ExperimentalSettings, want) {
+		t.Fatalf("ExperimentalSettings = %+v, want %+v", result.ExperimentalSettings, want)
+	}
+	for _, want := range []report.RuleSelection{
+		{Rule: "errexit-status", Maturity: "nursery", Level: "off", Source: "lint.experimental=false"},
+		{Rule: "errexit-status", Maturity: "nursery", Level: "warn", Source: "lint.experimental=true"},
+	} {
+		if !slices.Contains(result.RuleSelections, want) {
+			t.Errorf("RuleSelections lack %+v: %+v", want, result.RuleSelections)
+		}
 	}
 }
