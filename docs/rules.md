@@ -142,9 +142,9 @@ jobs:
 
 ## concurrent-workspace-checkout
 
-Report actions/checkout steps without a path that run at the same time as another actions/checkout step. A checkout without a path writes into $GITHUB_WORKSPACE. When that directory holds no clone of the same repository, the checkout deletes everything in it, including the files of the other checkout. The clean input does not prevent the deletion. Two steps run at the same time when they share a parallel group, or when the first has background: true and no wait or wait-all step for it comes before the second.
+Report actions/checkout steps without a path that run at the same time as a step writing into the workspace. Such a step is another actions/checkout step, or a Bash or sh run step that redirects output to a literal path in the workspace. A checkout without a path writes into $GITHUB_WORKSPACE. When that directory holds no clone of the same repository, the checkout deletes everything in it, including the files of the other step. The clean input does not prevent the deletion. Two steps run at the same time when they share a parallel group, or when the first has background: true and no wait or wait-all step for it comes before the second.
 
-Run the checkouts one after another, or give each checkout its own path.
+Run the steps one after another, or give each checkout its own path.
 
 - Maturity: `nursery`
 - Enabled by default: `false`

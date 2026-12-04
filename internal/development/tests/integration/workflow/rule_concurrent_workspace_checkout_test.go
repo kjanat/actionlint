@@ -2,6 +2,8 @@ package workflow_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -10,6 +12,64 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
+
+func TestConcurrentWorkspaceCheckoutProbes(t *testing.T) {
+	t.Parallel()
+	want := map[string][]int{
+		"01-bg-checkout-then-run.yaml":                 {8},
+		"02-parallel-checkout-path-dot-slash-dot.yaml": {9},
+		"03-parallel-github-workspace-path.yaml":       {9},
+		"04-parallel-sha-pinned.yaml":                  {9},
+		"05-parallel-sparse-workspace.yaml":            {9},
+		"06-bg-wait-by-id-ok.yaml":                     nil,
+		"07-bg-wait-other-id.yaml":                     {8},
+		"08-bg-wait-all-ok.yaml":                       nil,
+		"09-bg-wait-case.yaml":                         nil,
+		"10-parallel-if-false.yaml":                    nil,
+		"11-two-path-checkouts-ok.yaml":                nil,
+		"12-sequential-ok.yaml":                        nil,
+		"13-path-empty-string.yaml":                    {9},
+		"14-path-trailing-slash-dotdot.yaml":           {9},
+		"15-bg-path-checkout-then-workspace.yaml":      {12},
+		"16-bg-no-id.yaml":                             {8},
+		"17-uppercase-uses.yaml":                       {9},
+		"18-wait-list.yaml":                            nil,
+		"19-parallel-workspace-and-run.yaml":           {9},
+		"20-path-dollar-workspace-env.yaml":            nil,
+		"21-bg-then-parallel.yaml":                     {8},
+		"22-cancel.yaml":                               nil,
+	}
+	dir := filepath.Join("internal", "development", "tests", "integration", "workflow", "testdata", "concurrent_workspace_checkout")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != len(want) {
+		t.Fatalf("%d probe files, want %d", len(entries), len(want))
+	}
+	for _, entry := range entries {
+		expected, listed := want[entry.Name()]
+		if !listed {
+			t.Fatalf("probe %s has no expected result", entry.Name())
+		}
+		t.Run(entry.Name(), func(t *testing.T) {
+			t.Parallel()
+			source, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var lines []int
+			for _, finding := range testutil.WorkflowDiagnosticsWithOptions(t, string(source), "lint: {experimental: true}", checking.Options{}) {
+				if finding.Rule == "concurrent-workspace-checkout" {
+					lines = append(lines, finding.Start.Line)
+				}
+			}
+			if !slices.Equal(lines, expected) {
+				t.Fatalf("finding lines=%v, want %v", lines, expected)
+			}
+		})
+	}
+}
 
 func TestConcurrentWorkspaceCheckoutSelectionAndSuppression(t *testing.T) {
 	t.Parallel()

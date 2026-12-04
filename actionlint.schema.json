@@ -212,8 +212,8 @@
           "const": "collection-comparison"
         },
         {
-          "description": "Report workspace checkouts that run at the same time as another checkout",
-          "markdownDescription": "Report workspace checkouts that run at the same time as another checkout",
+          "description": "Report workspace checkouts that run at the same time as another step writing into the workspace",
+          "markdownDescription": "Report workspace checkouts that run at the same time as another step writing into the workspace",
           "type": "string",
           "const": "concurrent-workspace-checkout"
         },
@@ -2819,8 +2819,8 @@
                             },
                             "concurrent-workspace-checkout": {
                               "title": "concurrent-workspace-checkout",
-                              "description": "Report workspace checkouts that run at the same time as another checkout. Nursery; disabled by default and excluded from stable presets.",
-                              "markdownDescription": "Report workspace checkouts that run at the same time as another checkout. Nursery; disabled by default and excluded from stable presets.",
+                              "description": "Report workspace checkouts that run at the same time as another step writing into the workspace. Nursery; disabled by default and excluded from stable presets.",
+                              "markdownDescription": "Report workspace checkouts that run at the same time as another step writing into the workspace. Nursery; disabled by default and excluded from stable presets.",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -5090,8 +5090,8 @@
                                       },
                                       "concurrent-workspace-checkout": {
                                         "title": "concurrent-workspace-checkout",
-                                        "description": "Report workspace checkouts that run at the same time as another checkout. Nursery; disabled by default and excluded from stable presets.",
-                                        "markdownDescription": "Report workspace checkouts that run at the same time as another checkout. Nursery; disabled by default and excluded from stable presets.",
+                                        "description": "Report workspace checkouts that run at the same time as another step writing into the workspace. Nursery; disabled by default and excluded from stable presets.",
+                                        "markdownDescription": "Report workspace checkouts that run at the same time as another step writing into the workspace. Nursery; disabled by default and excluded from stable presets.",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"

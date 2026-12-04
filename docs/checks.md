@@ -1016,7 +1016,7 @@ Output:
 <!-- Skip update output -->
 
 ```console
-test.yaml:8:19: actions/checkout without "path" runs at the same time as the checkout at line 10. It deletes the contents of $GITHUB_WORKSPACE when the workspace holds no clone of the same repository, including that checkout's files [concurrent-workspace-checkout]
+test.yaml:8:19: actions/checkout into the workspace root runs at the same time as the checkout at line 10. It deletes the contents of $GITHUB_WORKSPACE when the workspace holds no clone of the same repository, including that checkout's files [concurrent-workspace-checkout]
   |
 8 |           - uses: actions/checkout@v6
   |                   ^~~~~~~~~~~~~~~~~~~
@@ -1026,9 +1026,14 @@ test.yaml:8:19: actions/checkout without "path" runs at the same time as the che
 
 `concurrent-workspace-checkout` is a nursery rule. Enable it with `--experimental` or with the `lint.rules.suspicious.concurrent-workspace-checkout` setting.
 
-`actions/checkout` without `path` checks out into `$GITHUB_WORKSPACE`. When that directory holds no clone of the same repository, the action deletes everything in it before it clones. Each workspace on a GitHub-hosted runner starts empty. A second checkout that runs at the same time writes into the workspace, and its files can disappear mid-run. `clean: false` does not prevent the deletion.
+`actions/checkout` without `path` checks out into `$GITHUB_WORKSPACE`. When that directory holds no clone of the same repository, the action deletes everything in it before it clones. Each workspace on a GitHub-hosted runner starts empty. A step that runs at the same time and writes into the workspace can lose its files mid-run. `clean: false` does not prevent the deletion.
 
-actionlint reports a checkout without `path` when another `actions/checkout` step runs at the same time. Two steps run at the same time when they share a `parallel` group, or when the first has `background: true` and no `wait` or `wait-all` step for it comes before the second. Run the checkouts one after another, or give each checkout its own `path`.
+actionlint reports a checkout without `path`, or with `path: ${{ github.workspace }}`, when one of these steps runs at the same time:
+
+- another `actions/checkout` step
+- a Bash or sh `run:` step that redirects output with `>`, `>>`, `>|`, `&>` or `&>>` to a literal path inside the workspace, and that does not change directory with `cd`, `pushd` or `popd`
+
+Two steps run at the same time when they share a `parallel` group, or when the first has `background: true` and no `wait` or `wait-all` step for it comes before the second. A step with a constant false `if:` never runs. Run the steps one after another, or give each checkout its own `path`.
 
 <a id="check-matrix-values"></a>
 
