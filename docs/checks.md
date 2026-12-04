@@ -1460,6 +1460,8 @@ test.yaml:11:11: input "additions" is not defined in action "My action" defined 
 
 <!-- Skip playground link -->
 
+In a composite action, actionlint checks each `inputs.<name>` reference in step and output expressions against the names in the action's `inputs` section.
+
 <a id="check-shell-names"></a>
 
 ## Shell name validation at `shell:`

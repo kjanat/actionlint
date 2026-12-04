@@ -8,7 +8,15 @@ import (
 
 func (rule *Visitor) BeginComposite(body workflows.ActionBody) {
 	rule.compositeScript = true
-	rule.inputsTy = new(exprtypes.NewMapObjectType(exprtypes.StringType()))
+	inputs := exprtypes.NewMapObjectType(exprtypes.StringType())
+	if names, known := body.DeclaredInputs(); known {
+		var declared exprtypes.ObjectBuilder
+		for _, name := range names {
+			declared.SetProperty(name, exprtypes.StringType())
+		}
+		inputs = declared.Build()
+	}
+	rule.inputsTy = &inputs
 	rule.stepsTy = new(exprtypes.NewMapObjectType(exprtypes.AnyType()))
 	rule.matrixTy = new(exprtypes.NewMapObjectType(exprtypes.AnyType()))
 	rule.scriptSources = body.ExpressionSources()
