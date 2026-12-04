@@ -128,7 +128,7 @@ func literalChoices(candidate value.Value) ([]value.Value, bool) {
 		return nil, false
 	}
 	expression := syntax.ParseAssignedExpression(candidate.Source())
-	if expression == nil {
+	if expression == nil || referencesMatrixRow(expression) {
 		return nil, false
 	}
 	texts, complete := evaluate.StringAlternatives(expression)
@@ -140,6 +140,16 @@ func literalChoices(candidate value.Value) ([]value.Value, bool) {
 		choices = append(choices, value.FromJSON(text, candidate.Origin()))
 	}
 	return choices, true
+}
+
+func referencesMatrixRow(expression syntax.Node) bool {
+	found := false
+	syntax.Visit(expression, func(node, _ syntax.Node, entering bool) {
+		if variable, ok := node.(*syntax.VariableNode); entering && ok && (strings.EqualFold(variable.Name, "matrix") || strings.EqualFold(variable.Name, "strategy")) {
+			found = true
+		}
+	})
+	return found
 }
 
 func selectorFor(selection value.Value, combination matrix.Combination, incomplete bool) runnerapi.Selector {

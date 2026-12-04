@@ -35,6 +35,8 @@ func TestKnownExpressionRunnerLabels(t *testing.T) {
 		{"conditional labels typo", `{group: custom-group, labels: "${{ github.ref == 'refs/heads/main' && 'linux' || 'ubuntu-lates' }}"}`, `label "ubuntu-lates" is unknown`},
 		{"conditional alternatives do not conflict", `${{ github.ref == 'refs/heads/main' && 'windows-latest' || 'ubuntu-latest' }}`, ""},
 		{"conditional unknown result", `${{ vars.RUNNER || 'ubuntu-lates' }}`, ""},
+		{"conditional on matrix row", `${{ matrix.os == 'windows' && 'ubuntu-lates' || 'ubuntu-latest' }}`, ""},
+		{"conditional on strategy", `${{ strategy.job-index == 5 && 'ubuntu-lates' || 'ubuntu-latest' }}`, ""},
 		{"conditional unknown branch", `${{ github.ref == 'refs/heads/main' && vars.RUNNER || 'ubuntu-lates' }}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

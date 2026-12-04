@@ -1281,7 +1281,9 @@ List self-hosted runner labels and [larger runner][larger-runner] names in `repo
 `repository: {runners: []}`.
 
 actionlint checks each result of a `runs-on:` expression as a label when every result is a known string. It skips an
-expression when one of its results depends on runtime values, such as `${{ vars.RUNNER || 'ubuntu-latest' }}`.
+expression when one of its results depends on runtime values, such as `${{ vars.RUNNER || 'ubuntu-latest' }}`. It
+also skips a choice with a condition that reads the `matrix` or `strategy` context, such as
+`${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}`.
 
 Example input:
 
