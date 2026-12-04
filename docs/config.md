@@ -484,7 +484,7 @@ cache-mode: write # actionlint:ignore cache-write-untrusted -- reviewed default-
 ```
 
 `# actionlint:ignore-next-line RULE -- reason` on the line before also works. The `-- reason` suffix is optional. These
-spellings are equivalent:
+spellings suppress the same findings:
 
 ```yaml
 - run: echo ok # actionlint:ignore expression,shellcheck
@@ -495,6 +495,20 @@ spellings are equivalent:
 
 Separate rule IDs with commas or whitespace. Supply at least one ID from `actionlint rules`. A directive on a block
 scalar header such as `run: |` covers the body. Blank lines or other comments detach an `ignore-next-line` directive.
+
+The bare `# ignore RULE` form reads the comment as prose when its first rule ID is unknown. Comments such as
+`# ignore unknown files` stay ordinary comments. A misspelled first rule ID in this form suppresses nothing and reports
+nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms report an unknown rule
+ID as `inline-suppression` and suggest the closest rule. Use one of these forms when you want actionlint to check the
+rule IDs.
+
+```yaml
+- run: echo ok # ignore shellchek
+- run: echo ok # actionlint:ignore shellchek
+```
+
+The first line stays a comment. The second line reports `unknown inline suppression rule "shellchek". Did you mean
+"shellcheck"?`.
 
 For ShellCheck findings in sourced scripts, put the directive on the `run` line or its block header. Comments inside
 sourced scripts suppress nothing.
