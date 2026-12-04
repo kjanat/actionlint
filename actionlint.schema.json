@@ -304,6 +304,12 @@
           "const": "events"
         },
         {
+          "description": "Report workflows that can occupy more macOS runners than their results need",
+          "markdownDescription": "Report workflows that can occupy more macOS runners than their results need",
+          "type": "string",
+          "const": "excessive-macos-runner-usage"
+        },
+        {
           "description": "Report directly invoked repository scripts not marked executable in Git",
           "markdownDescription": "Report directly invoked repository scripts not marked executable in Git",
           "type": "string",
@@ -676,6 +682,7 @@
         "errexit-status",
         "event-payload",
         "events",
+        "excessive-macos-runner-usage",
         "executable-bit",
         "expression",
         "expression-call",
@@ -1417,6 +1424,53 @@
                                 }
                               ],
                               "deprecationMessage": "Deprecated alias. Use forbidden-suppression instead."
+                            },
+                            "excessive-macos-runner-usage": {
+                              "title": "excessive-macos-runner-usage",
+                              "description": "Report workflows that can occupy more macOS runners than their results need. Nursery; disabled by default and excluded from stable presets.",
+                              "markdownDescription": "Report workflows that can occupy more macOS runners than their results need. Nursery; disabled by default and excluded from stable presets.",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/plugin-setting"
+                                },
+                                {
+                                  "properties": {
+                                    "options": {
+                                      "title": "options",
+                                      "description": "Options specific to this rule; null resets to defaults.",
+                                      "markdownDescription": "Options specific to this rule; null resets to defaults.",
+                                      "anyOf": [
+                                        {
+                                          "type": "null"
+                                        },
+                                        {
+                                          "allOf": [
+                                            {
+                                              "type": "object",
+                                              "additionalProperties": true
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "max-macos-jobs-per-matrix": {
+                                                  "title": "max-macos-jobs-per-matrix",
+                                                  "description": "Largest number of macOS jobs that one job matrix may start in a workflow run. The default 5 is the concurrent macOS job limit on GitHub plans below Enterprise.",
+                                                  "markdownDescription": "Largest number of macOS jobs that one job matrix may start in a workflow run. The default 5 is the concurrent macOS job limit on GitHub plans below Enterprise.",
+                                                  "default": 5,
+                                                  "type": "integer",
+                                                  "minimum": 1
+                                                }
+                                              },
+                                              "additionalProperties": false
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "additionalProperties": true
+                                }
+                              ]
                             },
                             "forbidden-suppression": {
                               "title": "forbidden-suppression",
@@ -2348,6 +2402,7 @@
                                 "job-timeout",
                                 "require-job-timeout",
                                 "step-name-truncated-in-job-log",
+                                "excessive-macos-runner-usage",
                                 "cache-write-untrusted",
                                 "cache-call-unrestricted"
                               ]
@@ -2700,6 +2755,7 @@
                                 "job-timeout",
                                 "require-job-timeout",
                                 "step-name-truncated-in-job-log",
+                                "excessive-macos-runner-usage",
                                 "cache-operation",
                                 "ruff",
                                 "shellcheck"
@@ -2971,6 +3027,7 @@
                                 "job-timeout",
                                 "require-job-timeout",
                                 "step-name-truncated-in-job-log",
+                                "excessive-macos-runner-usage",
                                 "cache-write-untrusted",
                                 "cache-call-unrestricted",
                                 "cache-operation",
@@ -3625,6 +3682,53 @@
                                           }
                                         ],
                                         "deprecationMessage": "Deprecated alias. Use forbidden-suppression instead."
+                                      },
+                                      "excessive-macos-runner-usage": {
+                                        "title": "excessive-macos-runner-usage",
+                                        "description": "Report workflows that can occupy more macOS runners than their results need. Nursery; disabled by default and excluded from stable presets.",
+                                        "markdownDescription": "Report workflows that can occupy more macOS runners than their results need. Nursery; disabled by default and excluded from stable presets.",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/plugin-setting"
+                                          },
+                                          {
+                                            "properties": {
+                                              "options": {
+                                                "title": "options",
+                                                "description": "Options specific to this rule; null resets to defaults.",
+                                                "markdownDescription": "Options specific to this rule; null resets to defaults.",
+                                                "anyOf": [
+                                                  {
+                                                    "type": "null"
+                                                  },
+                                                  {
+                                                    "allOf": [
+                                                      {
+                                                        "type": "object",
+                                                        "additionalProperties": true
+                                                      },
+                                                      {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "max-macos-jobs-per-matrix": {
+                                                            "title": "max-macos-jobs-per-matrix",
+                                                            "description": "Largest number of macOS jobs that one job matrix may start in a workflow run. The default 5 is the concurrent macOS job limit on GitHub plans below Enterprise.",
+                                                            "markdownDescription": "Largest number of macOS jobs that one job matrix may start in a workflow run. The default 5 is the concurrent macOS job limit on GitHub plans below Enterprise.",
+                                                            "default": 5,
+                                                            "type": "integer",
+                                                            "minimum": 1
+                                                          }
+                                                        },
+                                                        "additionalProperties": false
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "additionalProperties": true
+                                          }
+                                        ]
                                       },
                                       "forbidden-suppression": {
                                         "title": "forbidden-suppression",
@@ -4556,6 +4660,7 @@
                                           "job-timeout",
                                           "require-job-timeout",
                                           "step-name-truncated-in-job-log",
+                                          "excessive-macos-runner-usage",
                                           "cache-write-untrusted",
                                           "cache-call-unrestricted"
                                         ]
@@ -4908,6 +5013,7 @@
                                           "job-timeout",
                                           "require-job-timeout",
                                           "step-name-truncated-in-job-log",
+                                          "excessive-macos-runner-usage",
                                           "cache-operation",
                                           "ruff",
                                           "shellcheck"
@@ -5179,6 +5285,7 @@
                                           "job-timeout",
                                           "require-job-timeout",
                                           "step-name-truncated-in-job-log",
+                                          "excessive-macos-runner-usage",
                                           "cache-write-untrusted",
                                           "cache-call-unrestricted",
                                           "cache-operation",

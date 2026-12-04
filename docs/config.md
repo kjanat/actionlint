@@ -411,6 +411,18 @@ lint:
         options: { min-minutes: 5, max-minutes: 60 }
 ```
 
+`conventions.excessive-macos-runner-usage` is a nursery rule. It reports pull request workflows that keep superseded
+macOS jobs running and job matrices that start more macOS jobs than `max-macos-jobs-per-matrix`. The default limit is 5:
+
+```yaml
+lint:
+  rules:
+    conventions:
+      excessive-macos-runner-usage:
+        level: on
+        options: { max-macos-jobs-per-matrix: 12 }
+```
+
 `security.missing-permissions` is recommended. By default, a workflow-level `permissions` key or one on every job
 satisfies it, and it skips workflows triggered only by `workflow_call`. `require-at` accepts `workflow`, `every-job`, or
 both as an array. With `require-at`, the rule also checks `workflow_call` workflows.

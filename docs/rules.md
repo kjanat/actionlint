@@ -404,6 +404,47 @@ Fix the trigger name, activity type or filter.
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.events`
 
+## excessive-macos-runner-usage
+
+Warn when a pull request workflow starts two or more macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. Report an error when one job matrix starts more macOS jobs than max-macos-jobs-per-matrix.
+
+Add workflow concurrency with group ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }} and cancel-in-progress: true. Remove macOS matrix combinations, or raise max-macos-jobs-per-matrix for intended coverage.
+
+- Maturity: `nursery`
+- Enabled by default: `false`
+- Setting: `lint.rules.conventions.excessive-macos-runner-usage`
+
+Cancel superseded pull request runs
+
+```yaml
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo ok
+```
+
+```yaml
+on: pull_request
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo ok
+```
+
 ## executable-bit
 
 Report directly invoked repository scripts not marked executable in Git.

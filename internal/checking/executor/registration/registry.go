@@ -83,6 +83,7 @@ var All = []*define.Rule{
 	security.UnpinnedReferenceRule,
 	conventions.JobTimeoutRule,
 	conventions.StepNameTruncatedInJobLogRule,
+	conventions.ExcessiveMacOSRunnerUsageRule,
 	security.CacheWriteUntrustedRule,
 	security.CacheCallUnrestrictedRule,
 	correctness.CacheOperationRule,

@@ -1382,6 +1382,68 @@ test.yaml:4:30: label "windows-latest" conflicts with label "ubuntu-latest" defi
 
 [Playground](https://kjanat.github.io/actionlint/#eNosi8ENAjEMBP+pYgsgKSCtIB4cWLogsKNbW/dA9I4M91qtZsa0YwbX8rCFvQAu9FxgC2VNfo4l1KM+rwlP2IfebefxLz+ZLpP/DqjZdshtNbTWypTtNchhyo735zsAgkclJA==)
 
+<a id="check-macos-runner-usage"></a>
+
+## macOS runner usage
+
+`conventions.excessive-macos-runner-usage` is a nursery rule. The example enables it with
+`lint: {rules: {conventions: {excessive-macos-runner-usage: on}}}` in [`actionlint.yaml`](config.md).
+
+Example input:
+
+```yaml
+on: pull_request
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+        go: ["1.24", "1.25", "1.26"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: go test ./...
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+test.yaml:1:5: superseded-pull-request-runs: each new commit on a pull request starts another "pull_request" run while the superseded run can keep 6 macOS jobs running (job "test": 6), and no concurrency group cancels the superseded run. add workflow-level concurrency with group "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}" and cancel-in-progress: true [excessive-macos-runner-usage]
+  |
+1 | on: pull_request
+  |     ^~~~~~~~~~~~
+test.yaml:5:7: matrix-above-macos-job-limit: job "test" starts 6 macOS jobs in each "pull_request" run, above the max-macos-jobs-per-matrix limit of 5. matrix axes "go" (3 values) and "os" (2 values) produce them. remove macOS combinations with exclude or shorter axes, or raise the limit for intended coverage. strategy.max-parallel only limits how many of them run at once [excessive-macos-runner-usage]
+  |
+5 |       matrix:
+  |       ^~~~~~~
+```
+
+<!-- Skip playground link -->
+
+Each new commit on a pull request starts another run. The superseded run keeps its macOS jobs until they finish unless a
+concurrency group cancels it. The rule warns when a `pull_request` or `pull_request_target` workflow that runs on
+`synchronize` starts two or more macOS jobs per run without `cancel-in-progress` on the workflow or on those jobs. A
+`cancel-in-progress` expression counts as cancellation. This workflow-level group cancels the superseded run of the
+same pull request:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+```
+
+The rule reports an error when one job matrix starts more macOS jobs than `max-macos-jobs-per-matrix`. The default of 5
+is the concurrent macOS job limit of the GitHub Free, Pro and Team plans in
+[GitHub's job concurrency limits](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners).
+`strategy.max-parallel` limits how many jobs run at once and still runs every combination. Remove macOS combinations with
+`exclude` or shorter axes. Raise the limit in the rule options when the coverage is intended.
+
+The rule counts the jobs whose runner labels and matrix combinations actionlint can resolve. It skips a job with a
+`runs-on:` expression that depends on runtime values or a matrix built with `fromJSON()`. The pull request warning also
+skips a job whose `if:` condition can be false.
+
 <a id="check-action-format"></a>
 
 ## Action format in `uses:`
