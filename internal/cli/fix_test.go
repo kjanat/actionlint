@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/edits"
@@ -216,5 +217,65 @@ func TestFixHelpShowsFixControlsAndExitStatus(t *testing.T) {
 	var description commandDescription
 	if err := json.Unmarshal([]byte(help("fix", "--help", "--json")), &description); err != nil || description.ExitCodes[0] != "no findings remain" || description.ExitCodes[1] != "findings remain" {
 		t.Fatalf("fix help JSON: %+v err=%v", description.ExitCodes, err)
+	}
+}
+
+func TestFixRefusesTargetsOutsideTheRepository(t *testing.T) {
+	t.Parallel()
+	const before = "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok # ignore[expression-reference] -- obsolete\n"
+	const after = "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+	write := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, target, link, error string
+		repository                bool
+	}{
+		{"outside the repository", "outside.yml", "repository/.github/workflows/link.yml", "outside the repository", true},
+		{"inside Git metadata", "repository/.git/target.yml", "repository/.github/workflows/link.yml", "inside Git metadata", true},
+		{"inside Git metadata without a repository", "other/.git/target.yml", "link.yml", "inside Git metadata", false},
+		{"inside the repository", "repository/target.yml", "repository/.github/workflows/link.yml", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			if tc.repository {
+				if err := os.Mkdir(filepath.Join(root, "repository"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if output, err := gitcommand.Command(t.Context(), "git", filepath.Join(root, "repository"), "init", "-q").CombinedOutput(); err != nil {
+					t.Skipf("git init: %v: %s", err, output)
+				}
+			}
+			target, link := filepath.Join(root, filepath.FromSlash(tc.target)), filepath.Join(root, filepath.FromSlash(tc.link))
+			write(t, target)
+			if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			var out, log bytes.Buffer
+			status := (&Command{Stdout: &out, Stderr: &log}).MainContext(t.Context(), []string{"actionlint", "fix", "--no-config", "--no-tools", "--offline", "--summary=false", link})
+			got, err := os.ReadFile(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.error == "" {
+				if status != 0 || string(got) != after {
+					t.Fatalf("status=%d stderr=%s target=%q", status, &log, got)
+				}
+				return
+			}
+			if status != 3 || !strings.Contains(log.String(), tc.error) || string(got) != before {
+				t.Fatalf("status=%d stderr=%s target=%q", status, &log, got)
+			}
+		})
 	}
 }

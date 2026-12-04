@@ -833,7 +833,8 @@ the commands that preview and apply it. A fix that edits a remote action has no 
 
 `fix` exits with status 0 when no finding that affects the exit status remains, and 1 when one
 remains. With `--diff`, the status describes the files on disk. Conflicting edits or stale sources
-abort before any write. `--apply` is deprecated and has no effect.
+abort before any write. A target that resolves outside its Git repository or into a `.git`
+directory also aborts the fix with status 3. `--apply` is deprecated and has no effect.
 
 `actionlint plugin search` finds published plugins. `plugin install owner/repo@TAG` adds an exact
 version to the config's `plugins` list. Commit that file. `plugin sync` restores exact pins, and

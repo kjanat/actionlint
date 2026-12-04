@@ -155,6 +155,9 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		if c.PreviewFixes {
 			return exitcode.AnalysisResult(*result, c.Strict).ExitCode, previewFixes(out, streams.Stderr, workingDir, plan, inv.JSON, r.Quiet)
 		}
+		if err := checkFixTargets(plan); err != nil {
+			return 0, err
+		}
 		written, applyErr := output.ApplyEdits(ctx, plan, reader)
 		if applyErr != nil {
 			return 0, fmt.Errorf("fix stopped after writing %d files: %w", len(written), applyErr)

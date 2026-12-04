@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/displaypath"
+	"actionlint.kjanat.dev/v2/internal/input/discovery"
 	"actionlint.kjanat.dev/v2/internal/output"
 	"actionlint.kjanat.dev/v2/internal/results/edits"
 )
@@ -15,6 +17,30 @@ import (
 type fixOutcome struct {
 	Written []string        `json:"written"`
 	Skipped []edits.Skipped `json:"skipped"`
+}
+
+func checkFixTargets(plan edits.Plan) error {
+	for _, change := range plan.Changes {
+		target, err := filepath.EvalSymlinks(change.Path)
+		if err != nil {
+			return err
+		}
+		inside := target
+		if root := discovery.RepositoryRoot(filepath.Dir(change.Path)); root != "" {
+			physicalRoot, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				return err
+			}
+			inside, err = filepath.Rel(physicalRoot, target)
+			if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
+				return fmt.Errorf("fix target %s resolves to %s outside the repository %s", change.Path, target, root)
+			}
+		}
+		if slices.ContainsFunc(strings.Split(filepath.ToSlash(inside), "/"), func(element string) bool { return strings.EqualFold(element, ".git") }) {
+			return fmt.Errorf("fix target %s resolves to %s inside Git metadata", change.Path, target)
+		}
+	}
+	return nil
 }
 
 func previewFixes(out, log io.Writer, workingDir string, plan edits.Plan, jsonOutput, quiet bool) error {
