@@ -66,6 +66,9 @@ func TestFixUnusedSuppressions(t *testing.T) {
 		{"all unused", "      - run: echo ok # ignore[expression-reference, script-interpolation] -- obsolete\n", "      - run: echo ok\n"},
 		{"partially used", "      - run: echo '::set-output name=x::y' # actionlint:ignore deprecated-commands, script-interpolation -- keep reason\n", "      - run: echo '::set-output name=x::y' # actionlint:ignore deprecated-commands -- keep reason\n"},
 		{"next line", "      # ignore-next-line expression-reference\n      - run: echo ok\n", "      - run: echo ok\n"},
+		{"script all unused", "      - shell: node {0}\n        run: |\n          f(); // ignore[expression-reference, script-interpolation] -- obsolete\n", "      - shell: node {0}\n        run: |\n          f();\n"},
+		{"script partially used", "      - shell: node {0}\n        run: |\n          f('${{ github.ref_name }}'); // actionlint:ignore script-interpolation, expression-reference -- keep reason\n", "      - shell: node {0}\n        run: |\n          f('${{ github.ref_name }}'); // actionlint:ignore script-interpolation -- keep reason\n"},
+		{"script next line", "      - shell: node {0}\n        run: |\n          // ignore-next-line expression-reference\n          f();\n", "      - shell: node {0}\n        run: |\n          f();\n"},
 	} {
 		for _, ending := range []string{"\n", "\r\n"} {
 			t.Run(tc.name+ending, func(t *testing.T) {
