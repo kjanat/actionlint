@@ -5,6 +5,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness"
+	"actionlint.kjanat.dev/v2/internal/checking/rules/suspicious"
 
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprtypes"
 
@@ -61,6 +62,8 @@ type Visitor struct {
 	scriptJob         workflows.BoundJob
 	compositeScript   bool
 	jobReferences     *ReferenceNames
+	stepEnvironment   *stepEnvironmentScope
+	stepLocalEnv      map[string]suspicious.StepEnvironmentDeclaration
 }
 
 // ReferenceNames contains complete name sets; nil leaves membership unknown.
@@ -80,6 +83,7 @@ type Options struct {
 	MixedTypeComparisons               bool
 	CaseInsensitiveConditions          bool
 	ScriptInjectionDisabled            bool
+	StepLocalEnvReference              bool
 	JobReferences                      func(workflows.BoundJob) ReferenceNames
 }
 

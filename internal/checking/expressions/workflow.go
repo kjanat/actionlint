@@ -201,6 +201,9 @@ func (rule *Visitor) VisitJobPre(n workflows.BoundJob) error {
 	}
 	rule.checkWorkflowCall(n.WorkflowCall)
 	rule.stepsTy = new(exprtypes.NewEmptyStrictObjectType())
+	if rule.options.StepLocalEnvReference {
+		rule.stepEnvironment = newStepEnvironmentScope(rule.workflow.Workflow, n.Job)
+	}
 	return nil
 }
 
@@ -221,12 +224,18 @@ func (rule *Visitor) VisitJobPost(n workflows.BoundJob) error {
 		rule.checkString(output.Value, "jobs.<job_id>.outputs.<output_id>")
 	}
 	rule.matrixTy, rule.matrixScriptSafe, rule.stepsTy, rule.needsTy = nil, nil, nil, nil
+	rule.stepEnvironment = nil
 	return nil
 }
 
 func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 	rule.scriptEnv = n.Env
-	defer func() { rule.scriptEnv = nil }()
+	fieldCandidates, envCandidates := rule.stepEnvironment.candidates(n)
+	rule.stepLocalEnv = fieldCandidates
+	defer func() {
+		rule.scriptEnv, rule.stepLocalEnv = nil, nil
+		rule.stepEnvironment.record(n)
+	}()
 	rule.checkString(n.Name, "jobs.<job_id>.steps.name")
 	rule.checkIfCondition(n.If, "jobs.<job_id>.steps.if")
 	var spec *definition.String
@@ -248,7 +257,9 @@ func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 		}
 		spec = action.Uses
 	}
+	rule.stepLocalEnv = envCandidates
 	rule.checkEnv(n.Env, "jobs.<job_id>.steps.env")
+	rule.stepLocalEnv = fieldCandidates
 	rule.checkBool(n.ContinueOnError, "jobs.<job_id>.steps.continue-on-error")
 	rule.checkBool(n.Background, "jobs.<job_id>.steps.continue-on-error")
 	rule.checkFloat(n.TimeoutMinutes, "jobs.<job_id>.steps.timeout-minutes")
