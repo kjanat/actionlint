@@ -478,7 +478,7 @@ Fix the pattern syntax or the order of positive and negative patterns.
 
 ## id
 
-Report invalid job or step IDs and duplicate step IDs.
+Report invalid job, step, action input or action output IDs and duplicate step IDs.
 
 Use a unique valid identifier within its job or workflow scope.
 

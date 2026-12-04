@@ -1173,13 +1173,13 @@
 	{
 		"descriptor": {
 			"name": "id",
-			"description": "Report invalid job or step IDs and duplicate step IDs",
+			"description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
 			"category": "correctness",
 			"subcategory": "identity",
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report invalid job or step IDs and duplicate step IDs.",
+			"explanation": "Report invalid job, step, action input or action output IDs and duplicate step IDs.",
 			"help": "Use a unique valid identifier within its job or workflow scope.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#id",
 			"examples": [

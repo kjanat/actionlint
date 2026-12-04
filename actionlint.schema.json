@@ -352,8 +352,8 @@
           "const": "glob"
         },
         {
-          "description": "Report invalid job or step IDs and duplicate step IDs",
-          "markdownDescription": "Report invalid job or step IDs and duplicate step IDs",
+          "description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+          "markdownDescription": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
           "type": "string",
           "const": "id"
         },
@@ -1938,8 +1938,8 @@
                             },
                             "id": {
                               "title": "id",
-                              "description": "Report invalid job or step IDs and duplicate step IDs",
-                              "markdownDescription": "Report invalid job or step IDs and duplicate step IDs",
+                              "description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+                              "markdownDescription": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -4071,8 +4071,8 @@
                                       },
                                       "id": {
                                         "title": "id",
-                                        "description": "Report invalid job or step IDs and duplicate step IDs",
-                                        "markdownDescription": "Report invalid job or step IDs and duplicate step IDs",
+                                        "description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+                                        "markdownDescription": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
