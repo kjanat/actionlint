@@ -25,14 +25,23 @@ type Document struct {
 }
 
 type ParsedSource struct {
-	text     string
-	workflow *definition.Workflow
-	action   bool
-	using    string
+	text        string
+	workflow    *definition.Workflow
+	action      bool
+	using       string
+	inputs      []string
+	inputsKnown bool
+}
+
+func actionSource(text string, metadata *actionmeta.Metadata, traversal *definition.Workflow, decodeErr error) *ParsedSource {
+	return &ParsedSource{text: text, workflow: traversal, action: true, using: metadata.Runs.Using, inputs: metadata.Inputs.Names(), inputsKnown: metadata.Inputs != nil || decodeErr == nil}
 }
 
 func (p *ParsedSource) bind(identity string) *workflows.BoundDocument {
-	return workflows.Bind(identity, p.text, p.workflow, p.action, p.using)
+	if p.action {
+		return workflows.BindAction(identity, p.text, p.workflow, p.using, p.inputs, p.inputsKnown)
+	}
+	return workflows.Bind(identity, p.text, p.workflow, false, "")
 }
 
 func Workflow(content []byte) Document {
@@ -62,7 +71,7 @@ func Action(sourcePath string, content []byte) Document {
 		document.Facts = traversal
 	}
 	if parsed {
-		document.Parsed = &ParsedSource{text: text, workflow: traversal, action: true, using: metadata.Runs.Using}
+		document.Parsed = actionSource(text, metadata, traversal, err)
 	}
 	return document
 }

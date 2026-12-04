@@ -16,14 +16,25 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 )
 
+func actionExpressionChecker(field string) *typecheck.Checker {
+	checker := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil)
+	checker.SetContextAvailability(actionmeta.AllowedContexts(field))
+	contexts.MergeInputTypes(checker, exprtypes.NewMapObjectType(exprtypes.StringType()))
+	step := outputs.StepType(exprtypes.NewMapObjectType(exprtypes.StringType()))
+	checker.SetContextType("steps", exprtypes.NewMapObjectType(step.Type()).Type())
+	return checker
+}
+
+func expressionResultTypeMismatch(requirement actionmeta.ExpressionResultTypeRequirement) bool {
+	result := actionExpressionChecker(requirement.SchemaPath).CheckResult(evaluate.EvaluateSubexpressions(requirement.Expression))
+	kind := result.Type.Kind()
+	return result.Valid && kind != exprtypes.KindAny && kind != requirement.Expected
+}
+
 func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field string, advisories bool) []actionmeta.ExpressionProblem {
 	var findings []actionmeta.ExpressionProblem
 	for _, expression := range expressions {
-		checker := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil)
-		checker.SetContextAvailability(actionmeta.AllowedContexts(field))
-		contexts.MergeInputTypes(checker, exprtypes.NewMapObjectType(exprtypes.StringType()))
-		step := outputs.StepType(exprtypes.NewMapObjectType(exprtypes.StringType()))
-		checker.SetContextType("steps", exprtypes.NewMapObjectType(step.Type()).Type())
+		checker := actionExpressionChecker(field)
 		evaluation := evaluate.EvaluateSubexpressions(expression.Node)
 		result := checker.CheckResult(evaluation)
 		semantic := result.Findings

@@ -53,7 +53,15 @@ runs:
 		{"env empty map", "env", `${{ fromJSON('{}') }}`, "", ""},
 		{"env scalar values", "env", `${{ fromJSON('{"TEXT":"value","NUMBER":1,"BOOL":false,"NULL":null}') }}`, "", ""},
 		{"with scalar values", "with", `${{ fromJSON('{"text":"value","number":1.5,"boolean":true,"null":null}') }}`, "", ""},
-		{"env unknown input", "env", `${{ inputs.value }}`, "", ""},
+		{"env string input", "env", `${{ inputs.value }}`, "expected a mapping", "env"},
+		{"env inferred string", "env", `${{ github.ref }}`, "expected a mapping", "env"},
+		{"env inferred object", "env", `${{ github.event }}`, "", ""},
+		{"with inferred string", "with", `${{ github.ref }}`, "expected a mapping", "with"},
+		{"with inferred step outputs", "with", `${{ steps.build.outputs }}`, "", ""},
+		{"continue inferred string", "continue-on-error", `${{ github.ref }}`, "expected a boolean or expression", "continue-on-error"},
+		{"continue string input", "continue-on-error", `${{ inputs.value }}`, "expected a boolean or expression", "continue-on-error"},
+		{"continue inferred object", "continue-on-error", `${{ github.event }}`, "expected a boolean or expression", "continue-on-error"},
+		{"continue inferred boolean", "continue-on-error", `${{ startsWith(github.ref, 'refs/tags/') }}`, "", ""},
 		{"with unknown JSON", "with", `${{ fromJSON(inputs.value) }}`, "", ""},
 		{"continue unknown value", "continue-on-error", `${{ inputs.optional == 'true' }}`, "", ""},
 		{"string interpolation", "name", `prefix-${{ inputs.value }}`, "", ""},
@@ -97,6 +105,29 @@ runs:
 				t.Fatalf("diagnostic lost expression source position: %v", got)
 			}
 		})
+	}
+}
+
+func TestActionMetadataInvalidExpressionsHaveNoResultType(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"continue-on-error", "env", "with"} {
+		for want, value := range map[string]string{
+			"expression-syntax":    `${{ github.ref == }}`,
+			"context-availability": `${{ vars.FLAG }}`,
+		} {
+			t.Run(field+" "+want, func(t *testing.T) {
+				t.Parallel()
+				source := []byte("name: audit\ndescription: audit\nruns:\n  using: composite\n  steps:\n    - uses: actions/checkout@v6\n      " + field + ": " + value + "\n")
+				meta, err := actionmeta.ParseActionMetadata("action.yml", source)
+				if err != nil {
+					t.Fatal(err)
+				}
+				findings := actioncheck.Check(meta, &sourcetext.Position{Line: 1, Column: 1}, actionmeta.ReferencedFiles{})
+				if len(findings) != 1 || findings[0].Rule != want {
+					t.Fatalf("wanted only a %s diagnostic, got %v", want, findings)
+				}
+			})
+		}
 	}
 }
 

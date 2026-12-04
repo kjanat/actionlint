@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprtypes"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 
 	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
@@ -181,8 +182,17 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 				}
 				actionSchemaSetPosition(result, n.Line, n.Column)
 				n, evaluated = result, true
-			} else if d.kind == actionSchemaString || syntax.ParseAssignedExpression(value.Value) != nil {
+			} else if d.kind == actionSchemaString {
 				return // The runner validates the evaluated value's type at runtime.
+			} else if expression := syntax.ParseAssignedExpression(value.Value); expression != nil {
+				rule.expressionResultTypeRequirements = append(rule.expressionResultTypeRequirements, ExpressionResultTypeRequirement{
+					Expression: expression, SchemaPath: path, FieldPath: location.Display(),
+					Start:    sourcetext.Position{Line: n.Line, Column: n.Column},
+					Expected: d.kind.expressionResultKind(), Message: actionSchemaTypeExpectations[d.kind],
+				})
+				return
+			} else if actionExpressionHasSyntaxError(value.Value, path) {
+				return
 			}
 		} else if !actionLiteralExpression(value.Value) {
 			rule.actionSchemaError(meta, n, location, CodeExpressionForbidden, "expressions are not allowed")
@@ -198,19 +208,19 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 		v := scalar(n)
 		if v == nil {
 			if evaluated || path != "runs.steps.*.run" && path != "runs.steps.*.shell" && path != "runs.steps.*.uses" {
-				rule.actionSchemaError(meta, n, location, CodeInvalidFieldType, "expected a scalar string")
+				rule.actionSchemaError(meta, n, location, CodeInvalidFieldType, actionSchemaTypeExpectations[actionSchemaString])
 			}
 		} else if d.nonEmpty && *v == "" && path != "runs.steps.*.uses" {
 			rule.actionSchemaError(meta, n, location, CodeInvalidFieldType, "expected a non-empty string")
 		}
 	case actionSchemaBoolean:
 		if n.Kind != codec.ScalarNode || n.Tag != "!!bool" {
-			rule.actionSchemaError(meta, n, location, CodeInvalidFieldType, "expected a boolean or expression")
+			rule.actionSchemaError(meta, n, location, CodeInvalidFieldType, actionSchemaTypeExpectations[actionSchemaBoolean])
 		}
 	case actionSchemaSequence:
 		if n.Kind != codec.SequenceNode {
 			if path != "runs.steps" {
-				rule.actionSchemaError(meta, n, location, CodeInvalidFieldType, "expected a sequence")
+				rule.actionSchemaError(meta, n, location, CodeInvalidFieldType, actionSchemaTypeExpectations[actionSchemaSequence])
 			}
 			return
 		}
@@ -220,7 +230,7 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 	case actionSchemaMapping:
 		if n.Kind != codec.MappingNode {
 			if path != "runs.steps.*" && (path != "runs" || n.Kind != codec.ScalarNode || n.Tag != "!!null") {
-				rule.actionSchemaError(meta, n, location, CodeInvalidFieldType, "expected a mapping")
+				rule.actionSchemaError(meta, n, location, CodeInvalidFieldType, actionSchemaTypeExpectations[actionSchemaMapping])
 			}
 			return
 		}
@@ -334,15 +344,53 @@ type ExpressionField struct {
 	Expressions []ParsedExpression
 }
 
+type ExpressionResultTypeRequirement struct {
+	Expression syntax.Node
+	SchemaPath string
+	FieldPath  string
+	Start      sourcetext.Position
+	Expected   exprtypes.TypeKind
+	Message    string
+}
+
 type MetadataValidation struct {
-	Problems         []MetadataProblem
-	ExpressionFields []ExpressionField
+	Problems                         []MetadataProblem
+	ExpressionFields                 []ExpressionField
+	ExpressionResultTypeRequirements []ExpressionResultTypeRequirement
 }
 
 func Validate(meta *Metadata) MetadataValidation {
 	checker := &schemaChecker{}
 	checker.checkActionMetadataSchema(meta)
-	return MetadataValidation{Problems: checker.problems, ExpressionFields: checker.expressions}
+	return MetadataValidation{Problems: checker.problems, ExpressionFields: checker.expressions, ExpressionResultTypeRequirements: checker.expressionResultTypeRequirements}
+}
+
+var actionSchemaTypeExpectations = map[actionSchemaKind]string{
+	actionSchemaString:   "expected a scalar string",
+	actionSchemaBoolean:  "expected a boolean or expression",
+	actionSchemaMapping:  "expected a mapping",
+	actionSchemaSequence: "expected a sequence",
+}
+
+func (kind actionSchemaKind) expressionResultKind() exprtypes.TypeKind {
+	switch kind {
+	case actionSchemaBoolean:
+		return exprtypes.KindBool
+	case actionSchemaMapping:
+		return exprtypes.KindObject
+	case actionSchemaSequence:
+		return exprtypes.KindArray
+	case actionSchemaString:
+		return exprtypes.KindString
+	case actionSchemaUnion:
+	}
+	return exprtypes.KindAny
+}
+
+func actionExpressionHasSyntaxError(s, field string) bool {
+	return slices.ContainsFunc(ReadExpressions(s, false, field, nil).Problems, func(problem ExpressionProblem) bool {
+		return problem.Code == CodeExpressionSyntax
+	})
 }
 
 type actionSchemaVisit struct {
@@ -351,9 +399,10 @@ type actionSchemaVisit struct {
 }
 
 type schemaChecker struct {
-	problems    []MetadataProblem
-	active      map[actionSchemaVisit]bool
-	expressions []ExpressionField
+	problems                         []MetadataProblem
+	active                           map[actionSchemaVisit]bool
+	expressions                      []ExpressionField
+	expressionResultTypeRequirements []ExpressionResultTypeRequirement
 }
 
 func (rule *schemaChecker) expressionFindings(value *ExprString, field, location string, key bool, inputs calls.Inputs) []ExpressionProblem {

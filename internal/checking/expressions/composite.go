@@ -8,8 +8,16 @@ import (
 
 func (rule *Visitor) BeginComposite(body workflows.ActionBody) {
 	rule.compositeScript = true
-	rule.inputsTy = new(exprtypes.NewMapObjectType(exprtypes.StringType()))
-	rule.stepsTy = new(exprtypes.NewMapObjectType(exprtypes.AnyType()))
+	inputs := exprtypes.NewMapObjectType(exprtypes.StringType())
+	if names, known := body.DeclaredInputs(); known {
+		var declared exprtypes.ObjectBuilder
+		for _, name := range names {
+			declared.SetProperty(name, exprtypes.StringType())
+		}
+		inputs = declared.Build()
+	}
+	rule.inputsTy = &inputs
+	rule.stepsTy = new(exprtypes.NewEmptyStrictObjectType())
 	rule.matrixTy = new(exprtypes.NewMapObjectType(exprtypes.AnyType()))
 	rule.scriptSources = body.ExpressionSources()
 }
@@ -17,6 +25,9 @@ func (rule *Visitor) BeginComposite(body workflows.ActionBody) {
 func (rule *Visitor) CheckCompositeStep(step workflows.BoundStep) error {
 	mark := len(rule.errs)
 	err := rule.VisitStep(step)
+	if action, ok := step.Action(); ok && action.Uses == nil {
+		rule.stepsTy = new(rule.stepsTy.WithMapped(exprtypes.AnyType()))
+	}
 	rule.filterCompositeFindings(mark)
 	return err
 }

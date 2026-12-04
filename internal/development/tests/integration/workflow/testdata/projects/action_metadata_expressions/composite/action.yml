@@ -17,8 +17,8 @@ runs:
       continue-on-error: ${{ vars.IGNORE }}
       env: ${{ fromJSON(inputs.allowed) }}
     - run: echo ok
-      shell: ${{ inputs.shell || 'bash' }}
-      continue-on-error: ${{ inputs.ignore == 'yes' }}
+      shell: ${{ inputs.allowed || 'bash' }}
+      continue-on-error: ${{ inputs.allowed == 'yes' }}
       env: ${{ fromJSON(secrets.ENV) }}
     - uses: actions/checkout@v7
       with: ${{ fromJSON(secrets.WITH) }}

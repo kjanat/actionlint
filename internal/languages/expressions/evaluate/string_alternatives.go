@@ -44,7 +44,7 @@ func valueAlternatives(expr syntax.Node, depth int) ([]any, bool) {
 			}
 		case nil, bool, float64:
 		default:
-			return nil, false
+			return []any{unknownValue{truthy: true}}, true
 		}
 		return []any{value}, true
 	}
@@ -81,13 +81,13 @@ func logicalAlternatives(n *syntax.LogicalOpNode, depth int) ([]any, bool) {
 	}
 	left, complete := valueAlternatives(n.Left, depth+1)
 	if !complete {
-		return nil, false
+		left = []any{unknownValue{truthy: true}, unknownValue{truthy: false}}
 	}
 	returnsLeft := n.Kind == syntax.LogicalOpNodeKindOr
 	var results []any
 	continues := false
 	for _, value := range left {
-		if exprvalues.ExpressionTruthy(value) != returnsLeft {
+		if alternativeTruthy(value) != returnsLeft {
 			continues = true
 			continue
 		}
@@ -103,6 +103,15 @@ func logicalAlternatives(n *syntax.LogicalOpNode, depth int) ([]any, bool) {
 		return nil, false
 	}
 	return unionValues(results, right)
+}
+
+type unknownValue struct{ truthy bool }
+
+func alternativeTruthy(value any) bool {
+	if unknown, ok := value.(unknownValue); ok {
+		return unknown.truthy
+	}
+	return exprvalues.ExpressionTruthy(value)
 }
 
 func caseAlternatives(call *syntax.FuncCallNode, depth int) ([]any, bool) {
