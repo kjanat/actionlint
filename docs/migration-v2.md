@@ -31,6 +31,11 @@ existing `plugins` list. Then run `pre-commit install` and
 renamed rule IDs and categories. To keep the
 former level of a rule that moved category, set the rule explicitly.
 
+Each action check has its own rule ID. Configuration, inline comments and
+`--ignore` selectors that name `action` fail with an error.
+[Action rule split](config-migration.md#action-rule-split) lists the
+replacement IDs.
+
 ## External tool selection
 
 | v1.17.0                   | v2                                                |

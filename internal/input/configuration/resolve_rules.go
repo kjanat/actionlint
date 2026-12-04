@@ -391,6 +391,9 @@ func (ruleSet RuleSet) bindSettings(config *Config, descriptors []rule.Declarati
 				name := ruleSet.ResolveAlias(spelling)
 				descriptor, known := index[name]
 				if !known {
+					if err := rule.SplitRuleError(name); err != nil {
+						return fmt.Errorf("lint.rules.%s: %s", category, err.Error())
+					}
 					return fmt.Errorf("unknown rule %q in lint.rules.%s", name, category)
 				}
 				valid := category == descriptor.Category || category == ruleSet.LegacyGroup(name)
