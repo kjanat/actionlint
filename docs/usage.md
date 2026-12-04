@@ -533,14 +533,16 @@ to gate a pull request on the findings it adds.
 actionlint check --new-from-rev origin/main
 ```
 
-actionlint checks the same files again as they were at `REV`, with the configuration file in the
-current `.github` directory. Each finding at `REV` hides one current finding with the same rule,
-file, line text and column. A finding that moves to another line together with its text stays
-hidden. actionlint follows files that Git detects as renamed since `REV`. Files that `REV` lacks
-report every finding. The exit status counts only the reported findings. `--log-level info` prints
-how many findings `REV` already has.
+actionlint checks the same files again as they were at `REV`, with the current configuration files
+and the files they extend. Each finding at `REV` hides one current finding with the same rule,
+file, job or action, message subject, line text and column. The message subject is the message up
+to the end of its first quoted value, with line and column numbers removed. A finding that moves to
+another line together with its text stays hidden. actionlint follows files that Git detects as
+renamed since `REV`. Files that `REV` lacks report every finding. The exit status counts only the
+reported findings. `--log-level info` prints how many findings `REV` already has.
 
-`REV` must be a commit in the local repository. In a pull request workflow, fetch the history before
+`REV` must be a commit in the local repository. A partial clone fetches the missing files of `REV`
+from its promisor remote, and `--offline` stops that fetch. In a pull request workflow, fetch the history before
 the check:
 
 ```yaml

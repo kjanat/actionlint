@@ -193,8 +193,8 @@ Repeatable.
 
 **--new-from-rev** *REV*
 : On **check**, report only the findings that the commit *REV* lacks. actionlint checks the
-same files at *REV* with the current configuration and matches findings by rule, file, line
-text and column. It follows files that Git detects as renamed since *REV*.
+same files at *REV* with the current configuration and matches findings by rule, file, job or
+action, message subject, line text and column. It follows files that Git detects as renamed since *REV*.
 
 **--plugin** *PATH*
 : Load a WebAssembly component plugin from a file or an

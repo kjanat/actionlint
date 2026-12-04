@@ -70,6 +70,9 @@ func CheckOutCommitIntoSeparateRepository(ctx context.Context, root, commit, des
 	if !filepath.IsAbs(objectDirectory) {
 		objectDirectory = filepath.Join(root, objectDirectory)
 	}
+	if err := fetchPromisedFilesOfCommit(ctx, git, root, commit); err != nil {
+		return err
+	}
 	if _, err := Query(ctx, git, destination, nil, "init", "--quiet", "--template=", "--object-format="+strings.TrimSpace(string(format.Stdout))); err != nil {
 		return fmt.Errorf("create Git repository for %s: %w", commit, err)
 	}
@@ -87,6 +90,29 @@ func CheckOutCommitIntoSeparateRepository(ctx context.Context, root, commit, des
 	checkout.Stderr = &stderr
 	if err := checkout.Run(); err != nil {
 		return fmt.Errorf("check out %s: %w: %s", commit, err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func fetchPromisedFilesOfCommit(ctx context.Context, git, root, commit string) error {
+	listing, err := Query(ctx, git, root, nil, "ls-tree", "-r", "-z", "--format=%(objecttype) %(objectname)", commit)
+	if err != nil {
+		return fmt.Errorf("list files of %s: %w", commit, err)
+	}
+	var blobs strings.Builder
+	for entry := range strings.SplitSeq(string(listing.Stdout), "\x00") {
+		if objectName, isBlob := strings.CutPrefix(entry, "blob "); isBlob {
+			blobs.WriteString(objectName)
+			blobs.WriteByte('\n')
+		}
+	}
+	// A partial clone fetches each object that cat-file looks up and the promisor remote holds.
+	lookup := Command(ctx, git, root, "cat-file", "--batch-check")
+	lookup.Stdin = strings.NewReader(blobs.String())
+	var stderr bytes.Buffer
+	lookup.Stderr = &stderr
+	if err := lookup.Run(); err != nil {
+		return fmt.Errorf("fetch files of %s: %w: %s", commit, err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
 }

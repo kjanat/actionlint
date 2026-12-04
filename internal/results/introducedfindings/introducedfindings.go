@@ -1,16 +1,42 @@
 package introducedfindings
 
-import "actionlint.kjanat.dev/v2/internal/results"
+import (
+	"regexp"
+
+	"actionlint.kjanat.dev/v2/internal/results"
+)
 
 type FindingLocation struct {
-	Rule     string
-	Path     string
-	LineText string
-	Column   int
+	Rule           string
+	Path           string
+	EnclosingNode  string
+	MessageSubject string
+	LineText       string
+	Column         int
 }
 
+var (
+	elementIndexInAddress = regexp.MustCompile(`\[\d+\]`)
+	lineOrColumnInMessage = regexp.MustCompile(`\b(line|column) \d+`)
+	lineColumnInMessage   = regexp.MustCompile(`\d+:\d+`)
+
+	messageThroughFirstQuotedValue = regexp.MustCompile(`^[^"]*"(?:[^"\\]|\\.)*"`)
+)
+
 func LocationOfFinding(finding results.PublishedDiagnostic, path string) FindingLocation {
-	return FindingLocation{Rule: finding.Rule, Path: path, LineText: finding.Excerpt.Line, Column: finding.Start.Column}
+	enclosingNode := ""
+	if finding.Reference != nil {
+		enclosingNode = elementIndexInAddress.ReplaceAllString(finding.Reference.Address, "[]")
+	}
+	message := lineOrColumnInMessage.ReplaceAllString(finding.Message, "$1 #")
+	message = lineColumnInMessage.ReplaceAllString(message, "#:#")
+	if subject := messageThroughFirstQuotedValue.FindString(message); subject != "" {
+		message = subject
+	}
+	return FindingLocation{
+		Rule: finding.Rule, Path: path, EnclosingNode: enclosingNode, MessageSubject: message,
+		LineText: finding.Excerpt.Line, Column: finding.Start.Column,
+	}
 }
 
 func RemoveFindingsPresentAtBase(

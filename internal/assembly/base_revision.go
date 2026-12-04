@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/configreport"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configsource"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
@@ -60,7 +61,7 @@ func RemoveFindingsPresentAtBaseRevision(ctx context.Context, base BaseRevision,
 	if err := gitcommand.CheckOutCommitIntoSeparateRepository(ctx, root, base.Commit, baseRoot); err != nil {
 		return 0, err
 	}
-	if err := replaceRepositoryConfigurationWithCurrent(ctx, root, baseRoot); err != nil {
+	if err := replaceRepositoryConfigurationWithCurrent(ctx, root, baseRoot, result.Configurations); err != nil {
 		return 0, err
 	}
 	var basePaths []string
@@ -104,16 +105,16 @@ func RemoveFindingsPresentAtBaseRevision(ctx context.Context, base BaseRevision,
 	return removed, nil
 }
 
-func replaceRepositoryConfigurationWithCurrent(ctx context.Context, currentRoot, baseRoot string) error {
+func replaceRepositoryConfigurationWithCurrent(ctx context.Context, currentRoot, baseRoot string, configurations []configreport.Report) error {
 	reader := files.New(ctx, nil, nil)
-	for _, name := range configuration.RepositoryConfigNames {
-		target := filepath.Join(baseRoot, ".github", name)
+	copyCurrentFile := func(relative string) error {
+		target := filepath.Join(baseRoot, filepath.FromSlash(relative))
 		if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		content, err := reader.ReadFile(filepath.Join(currentRoot, ".github", name))
+		content, err := reader.ReadFile(filepath.Join(currentRoot, filepath.FromSlash(relative)))
 		if errors.Is(err, fs.ErrNotExist) {
-			continue
+			return nil
 		}
 		if err != nil {
 			return err
@@ -121,8 +122,20 @@ func replaceRepositoryConfigurationWithCurrent(ctx context.Context, currentRoot,
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, content, 0o600); err != nil {
+		return os.WriteFile(target, content, 0o600)
+	}
+	for _, name := range configuration.RepositoryConfigNames {
+		if err := copyCurrentFile(".github/" + name); err != nil {
 			return err
+		}
+	}
+	for _, report := range configurations {
+		for source := range report.FileDigests {
+			if relative, inside := repositoryRelativePath(currentRoot, source); inside {
+				if err := copyCurrentFile(relative); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil

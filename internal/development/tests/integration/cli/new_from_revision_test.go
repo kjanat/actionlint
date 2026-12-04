@@ -240,3 +240,123 @@ func TestCheckNewFromRevisionFailsWhenBaseCannotBeChecked(t *testing.T) {
 		t.Fatalf("status %d, stderr %q; want status 3 and %q", got.Status, got.Stderr, want)
 	}
 }
+
+func TestCheckNewFromRevisionReportsBaseFindingCopiedIntoNewJob(t *testing.T) {
+	root, base, _ := baseRevisionRepository(t, map[string]string{".github/workflows/ci.yml": `on: issues
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ github.event.issue.title }}"
+`})
+	t.Chdir(root)
+	writeBaseRevisionFile(t, root, ".github/workflows/ci.yml", `on: issues
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$TITLE"
+        env:
+          TITLE: ${{ github.event.issue.title }}
+  b:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ github.event.issue.title }}"
+`)
+	assertReportedFindings(t, testRunCommand("", "check", "--no-config", "--json", "--new-from-rev", base), 1, "script-injection .github/workflows/ci.yml:13")
+}
+
+func TestCheckNewFromRevisionReportsNewFindingOnUnchangedLine(t *testing.T) {
+	const action = `name: x
+description: x
+inputs:
+  token: {description: t, required: true}
+runs:
+  using: composite
+  steps:
+    - run: echo "$T"
+      shell: bash
+      env: {T: "${{ inputs.token }}"}
+`
+	root, base, _ := baseRevisionRepository(t, map[string]string{
+		".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/x
+`,
+		".github/actions/x/action.yml": action,
+		".github/workflows/caller.yml": `on: push
+permissions: {}
+jobs:
+  call:
+    uses: ./.github/workflows/reusable.yml
+`,
+		".github/workflows/reusable.yml": `on:
+  workflow_call:
+    inputs:
+      token: {type: string, required: true}
+permissions: {}
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$T"
+        env: {T: "${{ inputs.token }}"}
+`,
+	})
+	t.Chdir(root)
+	writeBaseRevisionFile(t, root, ".github/actions/x/action.yml", strings.Replace(action, "  token: {description: t, required: true}\n", "  token: {description: t, required: true}\n  environment: {description: e, required: true}\n", 1))
+	reusable, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "reusable.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeBaseRevisionFile(t, root, ".github/workflows/reusable.yml", strings.ReplaceAll(string(reusable), "token", "environment"))
+	got := testRunCommand("", "check", "--no-config", "--json", "--new-from-rev", base)
+	assertReportedFindings(t, got, 1, "workflow-call .github/workflows/caller.yml:5", "required-input .github/workflows/ci.yml:7")
+	if !strings.Contains(got.Stdout, `missing input \"environment\"`) || !strings.Contains(got.Stdout, `input \"environment\" is required`) {
+		t.Fatalf("reported findings are not the new environment inputs:\n%s", got.Stdout)
+	}
+}
+
+func TestCheckNewFromRevisionUsesCurrentExtendedConfiguration(t *testing.T) {
+	root, base, _ := baseRevisionRepository(t, map[string]string{
+		".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: [self-hosted, gpu-box]
+    steps:
+      - run: echo hi
+`,
+		".github/actionlint.yaml": "extends: [./shared.yaml]\n",
+		".github/shared.yaml":     "repository:\n  runners: [gpu-box]\n",
+	})
+	t.Chdir(root)
+	writeBaseRevisionFile(t, root, ".github/shared.yaml", "repository:\n  runners: []\n")
+	if got := reportedFindings(t, testRunCommand("", "check", "--json")); len(got) != 1 {
+		t.Fatalf("current check findings = %q, want the unknown gpu-box label", got)
+	}
+	assertReportedFindings(t, testRunCommand("", "check", "--json", "--new-from-rev", base), 0)
+}
+
+func TestCheckNewFromRevisionFetchesBaseFilesOfPartialClone(t *testing.T) {
+	source, _, git := baseRevisionRepository(t, map[string]string{".github/workflows/ci.yml": baseRevisionWorkflow})
+	writeBaseRevisionFile(t, source, ".github/workflows/ci.yml", shiftedWorkflowWithNewFinding)
+	git("commit", "--quiet", "--no-verify", "-am", "change")
+	git("config", "uploadpack.allowFilter", "true")
+	clone := filepath.Join(t.TempDir(), "clone")
+	if out, err := gitcommand.Command(t.Context(), "git", source, "clone", "--quiet", "--filter=blob:none", "file://"+filepath.ToSlash(source), clone).CombinedOutput(); err != nil {
+		t.Fatalf("git clone: %v: %s", err, out)
+	}
+	t.Chdir(clone)
+	offline := testRunCommand("", "--offline", "check", "--no-config", "--json", "--new-from-rev", "HEAD~1")
+	if offline.Status != 3 || !strings.Contains(offline.Stderr, "check base revision") {
+		t.Fatalf("offline: status %d, stderr %q; want status 3 for the unfetched base files", offline.Status, offline.Stderr)
+	}
+	assertReportedFindings(t, testRunCommand("", "check", "--no-config", "--json", "--new-from-rev", "HEAD~1"), 1, "script-injection .github/workflows/ci.yml:8")
+}

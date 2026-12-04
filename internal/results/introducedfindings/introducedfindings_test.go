@@ -86,3 +86,38 @@ func TestRemoveFindingsPresentAtBaseComparesMappedPaths(t *testing.T) {
 		t.Fatalf("introduced = [%s], removed = %d; want the renamed file's finding removed", describe(introduced), removed)
 	}
 }
+
+func findingWithMessage(address, message string) results.PublishedDiagnostic {
+	f := finding("required-input", "ci.yml", 10, 15, "      - uses: ./.github/actions/x")
+	f.Message = message
+	f.Reference = &sourcetext.Reference{Address: address}
+	return f
+}
+
+func TestRemoveFindingsPresentAtBaseComparesMessageSubjects(t *testing.T) {
+	t.Parallel()
+	base := []results.PublishedDiagnostic{
+		findingWithMessage(`jobs["a"].steps[1]`, `missing input "token" which is required by action "x". all required inputs are "token"`),
+		findingWithMessage(`jobs["a"].steps[1]`, `the checkout at line 12 and the checkout at 14:7 share a workspace`),
+	}
+	current := []results.PublishedDiagnostic{
+		findingWithMessage(`jobs["a"].steps[2]`, `missing input "environment" which is required by action "x". all required inputs are "environment", "token"`),
+		findingWithMessage(`jobs["a"].steps[2]`, `missing input "token" which is required by action "x". all required inputs are "environment", "token"`),
+		findingWithMessage(`jobs["a"].steps[2]`, `the checkout at line 13 and the checkout at 15:7 share a workspace`),
+	}
+	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, unchangedPath, base, unchangedPath)
+	if removed != 2 || len(introduced) != 1 || introduced[0].Message != current[0].Message {
+		t.Fatalf("introduced = %+v, removed = %d; want only the environment finding reported", introduced, removed)
+	}
+}
+
+func TestRemoveFindingsPresentAtBaseKeepsFindingsOfOtherJobs(t *testing.T) {
+	t.Parallel()
+	const message = `"github.event.issue.title" is potentially untrusted`
+	base := []results.PublishedDiagnostic{findingWithMessage(`jobs["a"].steps[0]`, message)}
+	current := []results.PublishedDiagnostic{findingWithMessage(`jobs["b"].steps[0]`, message)}
+	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, unchangedPath, base, unchangedPath)
+	if removed != 0 || len(introduced) != 1 {
+		t.Fatalf("introduced = %+v, removed = %d; want the finding in the new job reported", introduced, removed)
+	}
+}
