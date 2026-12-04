@@ -30,6 +30,12 @@ func TestKnownExpressionRunnerLabels(t *testing.T) {
 		{"number coercion", `${{ fromJSON('{"labels":[42]}') }}`, `label "42" is unknown`},
 		{"boolean coercion", `${{ fromJSON('{"labels":[false]}') }}`, `label "false" is unknown`},
 		{"labels expression", `{labels: "${{ fromJSON('[\"ubuntu-lates\"]') }}"}`, `label "ubuntu-lates" is unknown`},
+		{"conditional typo", `${{ github.ref == 'refs/heads/main' && 'ubuntu-latest' || 'ubuntu-lates' }}`, `label "ubuntu-lates" is unknown`},
+		{"conditional typo after unknown operand", `${{ github.event.pull_request.head.repo.fork && 'ubuntu-lates' || 'ubuntu-latest' }}`, `label "ubuntu-lates" is unknown`},
+		{"conditional labels typo", `{group: custom-group, labels: "${{ github.ref == 'refs/heads/main' && 'linux' || 'ubuntu-lates' }}"}`, `label "ubuntu-lates" is unknown`},
+		{"conditional alternatives do not conflict", `${{ github.ref == 'refs/heads/main' && 'windows-latest' || 'ubuntu-latest' }}`, ""},
+		{"conditional unknown result", `${{ vars.RUNNER || 'ubuntu-lates' }}`, ""},
+		{"conditional unknown branch", `${{ github.ref == 'refs/heads/main' && vars.RUNNER || 'ubuntu-lates' }}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

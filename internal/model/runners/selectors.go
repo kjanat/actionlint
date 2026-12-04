@@ -2,7 +2,10 @@ package runners
 
 import (
 	"slices"
+	"strings"
 
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/evaluate"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 	"actionlint.kjanat.dev/v2/internal/model/runners/runnerapi"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
@@ -35,22 +38,18 @@ func Alternatives(job workflows.BoundJob) []Alternative {
 		alternatives[index].AnswerIndex = index
 		alternatives[index].MatrixKnown = !alternatives[index].Selector.Incomplete && hasMatrixReference(workflows.RunnerSelection(job.RunsOn))
 	}
-	if len(alternatives) != 1 || hasMatrixReference(workflows.RunnerSelection(job.RunsOn)) {
+	if len(alternatives) == 0 || hasMatrixReference(workflows.RunnerSelection(job.RunsOn)) {
 		return alternatives
 	}
 	rows, complete := workflows.MatrixResolution(job.Strategy).Combinations(256)
 	if !complete {
 		return alternatives
 	}
-	result := make([]Alternative, 0, len(rows))
-	for _, row := range rows {
-		selector := alternatives[0].Selector
-		selector.Labels = slices.Clone(selector.Labels)
-		if selector.Group != nil {
-			group := *selector.Group
-			selector.Group = &group
+	result := make([]Alternative, 0, len(alternatives)*len(rows))
+	for _, alternative := range alternatives {
+		for _, row := range rows {
+			result = append(result, Alternative{Selector: cloneSelector(alternative.Selector), Matrix: row, AnswerIndex: alternative.AnswerIndex, MatrixKnown: true})
 		}
-		result = append(result, Alternative{Selector: selector, Matrix: row, MatrixKnown: true})
 	}
 	return result
 }
@@ -61,7 +60,12 @@ func selectorAlternatives(job workflows.BoundJob) []Alternative {
 	}
 	selection := workflows.RunnerSelection(job.RunsOn)
 	if !hasMatrixReference(selection) {
-		return []Alternative{{Selector: selectorFor(selection, matrix.Combination{}, false)}}
+		choices := literalSelections(selection)
+		result := make([]Alternative, 0, len(choices))
+		for _, choice := range choices {
+			result = append(result, Alternative{Selector: selectorFor(choice, matrix.Combination{}, false)})
+		}
+		return result
 	}
 	strategy := workflows.MatrixResolution(job.Strategy)
 	combinations, complete := strategy.Combinations(256)
@@ -88,6 +92,54 @@ func selectorAlternatives(job workflows.BoundJob) []Alternative {
 		}
 	}
 	return result
+}
+
+func literalSelections(selection value.Value) []value.Value {
+	if !selection.Known() || selection.Kind() != value.Object {
+		if choices, expanded := literalChoices(selection); expanded {
+			return choices
+		}
+		return []value.Value{selection}
+	}
+	labels, ok := selection.Prop("labels")
+	if !ok {
+		return []value.Value{selection}
+	}
+	choices, expanded := literalChoices(labels)
+	if !expanded {
+		return []value.Value{selection}
+	}
+	result := make([]value.Value, 0, len(choices))
+	for _, choice := range choices {
+		var props []value.Prop
+		for name, prop := range selection.Props() {
+			if strings.EqualFold(name, "labels") {
+				prop = choice
+			}
+			props = append(props, value.Prop{Name: name, Value: prop})
+		}
+		result = append(result, value.Map(selection.Origin(), props...))
+	}
+	return result
+}
+
+func literalChoices(candidate value.Value) ([]value.Value, bool) {
+	if candidate.State() != value.Dynamic {
+		return nil, false
+	}
+	expression := syntax.ParseAssignedExpression(candidate.Source())
+	if expression == nil {
+		return nil, false
+	}
+	texts, complete := evaluate.StringAlternatives(expression)
+	if !complete {
+		return nil, false
+	}
+	choices := make([]value.Value, 0, len(texts))
+	for _, text := range texts {
+		choices = append(choices, value.FromJSON(text, candidate.Origin()))
+	}
+	return choices, true
 }
 
 func selectorFor(selection value.Value, combination matrix.Combination, incomplete bool) runnerapi.Selector {
