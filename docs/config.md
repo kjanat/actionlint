@@ -496,6 +496,16 @@ spellings suppress the same findings:
 Separate rule IDs with commas or whitespace. Supply at least one ID from `actionlint rules`. A directive on a block
 scalar header such as `run: |` covers the body. Blank lines or other comments detach an `ignore-next-line` directive.
 
+A `RULE/CODE` selector suppresses one diagnostic code and keeps the rule's other findings. Pretty output prints the code
+after the rule, as in `error[script-interpolation] unknown-script-value`:
+
+```yaml
+- run: npx formatter ${{ env.cmd }} # ignore[script-interpolation/unknown-script-value] -- reviewed caller
+```
+
+The rule part must name a rule from `actionlint rules`. `unused-suppression` reports a selector whose code matches no
+finding.
+
 The bare `# ignore RULE` form reads the comment as prose when its first rule ID is unknown. Comments such as
 `# ignore unknown files` stay ordinary comments. A misspelled first rule ID in this form suppresses nothing and reports
 nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms report an unknown rule

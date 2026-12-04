@@ -64,7 +64,7 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 		if audit != nil && applies && audit.level(finding.Rule) != "off" && finding.Rule != "unused-suppression" {
 			for index, directive := range directives {
 				for _, selected := range directive.Rules {
-					if !lines.Overlaps(directive.Lines) || processor.RuleSet.ResolveAlias(selected) != processor.RuleSet.ResolveAlias(finding.Rule) {
+					if !lines.Overlaps(directive.Lines) || !suppression.SelectorMatchesDiagnostic(processor.RuleSet.Names(), selected, finding.Rule, finding.Code) {
 						continue
 					}
 					used[selector{index, selected}] = true
@@ -83,7 +83,7 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 		} else {
 			finding.Source.Suppression = nil
 		}
-		if applies && evaluation.Suppresses(finding.Rule, lines) {
+		if applies && evaluation.SuppressesDiagnostic(finding.Rule, finding.Code, lines) {
 			continue
 		}
 		filtered = append(filtered, finding)

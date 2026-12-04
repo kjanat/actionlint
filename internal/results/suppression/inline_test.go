@@ -1,6 +1,7 @@
 package suppression
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -222,5 +223,90 @@ run-name: |
 	}
 	if diff := cmp.Diff(want, directive, cmp.AllowUnexported(Directive{})); diff != "" {
 		t.Fatal(diff)
+	}
+}
+
+func TestRuleAndDiagnosticCodeSelectors(t *testing.T) {
+	t.Parallel()
+	for _, declaration := range []string{
+		"ignore[expression/code-a, shellcheck]",
+		"actionlint:ignore expression/code-a shellcheck -- reviewed",
+		"ignore expression/code-a,shellcheck",
+	} {
+		for _, next := range []string{"next: value", "next: ["} {
+			t.Run(declaration+"/"+next, func(t *testing.T) {
+				t.Parallel()
+				directives, findings := ParseInlineSuppressions([]byte("run: echo ok # "+declaration+"\n"+next+"\n"), []string{"expression", "shellcheck"}, rule.Names{})
+				if len(findings) != 0 || len(directives) != 1 || !slices.Equal(directives[0].Rules, []string{"expression/code-a", "shellcheck"}) {
+					t.Fatalf("directives=%+v findings=%+v", directives, findings)
+				}
+				var policyRules []string
+				evaluation, reports := Evaluate(directives, func(name string) Decision {
+					policyRules = append(policyRules, name)
+					return Decision{Suppress: true, Report: name == "expression"}
+				}, rule.Names{})
+				if !slices.Equal(policyRules, []string{"expression", "shellcheck"}) {
+					t.Fatalf("policy received %q", policyRules)
+				}
+				if len(reports) != 1 || reports[0].Message != "inline suppression of expression/code-a is disallowed by policy.forbidden-suppression" {
+					t.Fatalf("reports=%+v", reports)
+				}
+				line := sourcetext.LineRange{First: 1, Last: 1}
+				for _, tc := range []struct {
+					ruleName, diagnosticCode string
+					want                     bool
+				}{
+					{"expression", "code-a", true},
+					{"expression", "code-b", false},
+					{"expression", "", false},
+					{"shellcheck", "SC2086", true},
+					{"shellcheck", "", true},
+				} {
+					if got := evaluation.SuppressesDiagnostic(tc.ruleName, tc.diagnosticCode, line); got != tc.want {
+						t.Errorf("SuppressesDiagnostic(%q, %q) = %v, want %v", tc.ruleName, tc.diagnosticCode, got, tc.want)
+					}
+				}
+				if evaluation.Suppresses("expression", line) || !evaluation.Suppresses("shellcheck", line) {
+					t.Fatal("rule-wide query matched a code selector")
+				}
+			})
+		}
+	}
+}
+
+func TestSelectorMatchesDiagnostic(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		selector, ruleName, diagnosticCode string
+		want                               bool
+	}{
+		{"expression", "expression", "code-a", true},
+		{"expression", "expression", "", true},
+		{"expression/code-a", "expression", "code-a", true},
+		{"expression/code-a", "expression", "code-b", false},
+		{"expression/code-a", "expression", "", false},
+		{"expression/code-a", "shellcheck", "code-a", false},
+	} {
+		if got := SelectorMatchesDiagnostic(rule.Names{}, tc.selector, tc.ruleName, tc.diagnosticCode); got != tc.want {
+			t.Errorf("SelectorMatchesDiagnostic(%q, %q, %q) = %v, want %v", tc.selector, tc.ruleName, tc.diagnosticCode, got, tc.want)
+		}
+	}
+}
+
+func TestRuleAndDiagnosticCodeSelectorErrors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ declaration, message string }{
+		{"ignore[expression/]", `inline suppression selector "expression/" needs a diagnostic code after "/", as in "expression/CODE"`},
+		{"actionlint:ignore expression/", `inline suppression selector "expression/" needs a diagnostic code after "/", as in "expression/CODE"`},
+		{"ignore[expresion/code-a]", `unknown inline suppression rule "expresion". Did you mean "expression"? Run actionlint rules to list available rules.`},
+		{"ignore[/code-a]", `unknown inline suppression rule "". Run actionlint rules to list available rules.`},
+	} {
+		_, findings := ParseInlineSuppressions([]byte("run: echo ok # "+tc.declaration+"\n"), []string{"expression", "shellcheck"}, rule.Names{})
+		if len(findings) != 1 || findings[0].Message != tc.message {
+			t.Errorf("%s: findings=%+v, want %q", tc.declaration, findings, tc.message)
+		}
+	}
+	if directives, findings := ParseInlineSuppressions([]byte("run: echo ok # ignore expresion/code-a\n"), []string{"expression"}, rule.Names{}); len(directives) != 0 || len(findings) != 0 {
+		t.Fatalf("bare prose with an unknown rule became a directive: %+v, %+v", directives, findings)
 	}
 }

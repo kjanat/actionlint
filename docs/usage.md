@@ -435,7 +435,7 @@ actionlint completion powershell | Out-String | Invoke-Expression
 ### Ignore some errors
 
 Every rule supports [inline suppression comments](config.md#inline-diagnostic-suppressions) with a
-rule name and an optional reason. Put the comment on the reported line, or use
+rule name or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
 `actionlint:ignore-next-line` on the line before. A directive on a YAML block scalar header covers
 its body.
 

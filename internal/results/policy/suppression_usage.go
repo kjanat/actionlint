@@ -7,6 +7,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 	"actionlint.kjanat.dev/v2/internal/results/report"
+	"actionlint.kjanat.dev/v2/internal/results/suppression"
 )
 
 type suppressionUse struct {
@@ -98,7 +99,8 @@ func (u *suppressionUses) discardUnproven(files []evaluatedBatch, checks []repor
 			if finding.UnusedSuppressionRule == "" || ref == nil {
 				return false
 			}
-			skipped := unavailable[checkRule{ref.Document, ref.Revision, finding.UnusedSuppressionRule}]
+			selectedRule, _ := suppression.SplitSelectorIntoRuleAndDiagnosticCode(finding.UnusedSuppressionRule)
+			skipped := unavailable[checkRule{ref.Document, ref.Revision, selectedRule}]
 			return (incomplete[checkRevision{ref.Document, ref.Revision}] ||
 				skipped ||
 				u.seen[suppressionUse{ref.Document, ref.Revision, finding.UnusedSuppressionRule, finding.Start}])
