@@ -259,6 +259,35 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
           - run: echo hi > ${{ inputs.file }}
           - run: echo hi > out.txt ${{ inputs.rest }}
           - run: echo hi > "out.txt`, nil},
+		{"run steps writing below GITHUB_WORKSPACE", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd /tmp && echo hi > "$GITHUB_WORKSPACE/out.txt"
+            working-directory: /tmp`, []int{8}},
+		{"braced GITHUB_WORKSPACE redirect", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi >> ${GITHUB_WORKSPACE}/logs/out.txt`, []int{8}},
+		{"GITHUB_WORKSPACE redirects outside the workspace", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > "$GITHUB_WORKSPACE"
+          - run: echo hi > "$GITHUB_WORKSPACE/"
+          - run: echo hi > "$GITHUB_WORKSPACE/../out.txt"
+          - run: echo hi > "${GITHUB_WORKSPACE}out.txt"
+          - run: echo hi > "${GITHUB_WORKSPACE:-/tmp}/out.txt"
+          - run: echo hi > "${#GITHUB_WORKSPACE}/out.txt"
+          - run: echo hi > "$GITHUB_WORKSPACE/$NAME"
+          - run: echo hi > "$HOME/out.txt"`, nil},
+		{"reassigned GITHUB_WORKSPACE", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: |
+              GITHUB_WORKSPACE=/tmp
+              echo hi > "$GITHUB_WORKSPACE/out.txt"
+          - run: |
+              export GITHUB_WORKSPACE=/tmp
+              echo hi > "$GITHUB_WORKSPACE/out.txt"`, nil},
 		{"constant false run step", `
       - parallel:
           - uses: actions/checkout@v6

@@ -27,7 +27,7 @@ var ConcurrentWorkspaceCheckoutRule = &define.Rule{
 	Maturity:     rule.NurseryMaturity,
 	DefaultLevel: "warn",
 	Explanation: "Report actions/checkout steps without a path that run at the same time as a step writing into the workspace. " +
-		"Such a step is another actions/checkout step, or a Bash or sh run step that redirects output to a literal path in the workspace. " +
+		"Such a step is another actions/checkout step, or a Bash or sh run step that redirects output to a file below $GITHUB_WORKSPACE or to a literal relative path in the workspace. " +
 		"A checkout without a path writes into $GITHUB_WORKSPACE. " +
 		"When that directory holds no clone of the same repository, the checkout deletes everything in it, including the files of the other step. " +
 		"The clean input does not prevent the deletion. " +
@@ -214,16 +214,13 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 		return false
 	}
 	directory := execution.Paths{Platform: w.platform}.EffectiveDirectory(workflows.Scalar(run.WorkingDirectory), w.jobDir, w.workflowDir)
-	if directory.Kind != execution.DirectoryKnown {
-		return false
-	}
-	base, relative := execution.RunnerRelativePath(directory.Path, w.platform)
-	if !relative || inParent(path.Clean(base)) {
-		return false
-	}
-	writes, moves := false, false
+	base, inWorkspace := execution.RunnerRelativePath(directory.Path, w.platform)
+	inWorkspace = inWorkspace && directory.Kind == execution.DirectoryKnown && !inParent(path.Clean(base))
+	writesRelative, writesWorkspace, moves, reassigns := false, false, false, false
 	syntax.Walk(file, func(node syntax.Node) bool {
 		switch node := node.(type) {
+		case *syntax.Assign:
+			reassigns = reassigns || node.Name != nil && node.Name.Value == "GITHUB_WORKSPACE"
 		case *syntax.CallExpr:
 			if len(node.Args) == 0 {
 				break
@@ -241,14 +238,35 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 			if node.Word == nil {
 				break
 			}
-			target, literal := scripts.LiteralShellWord(node.Word.Parts)
-			if literal && target != "" && !strings.HasPrefix(target, "/") && !inParent(path.Join(base, target)) {
-				writes = true
+			if target, literal := scripts.LiteralShellWord(node.Word.Parts); literal {
+				writesRelative = writesRelative || inWorkspace && target != "" && !strings.HasPrefix(target, "/") && !inParent(path.Join(base, target))
+			} else if workspaceRootedWord(node.Word.Parts) {
+				writesWorkspace = true
 			}
 		}
 		return true
 	})
-	return writes && !moves
+	return writesWorkspace && !reassigns || writesRelative && !moves
+}
+
+// GitHub ignores workflow env values for GITHUB_* variables: https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables
+func workspaceRootedWord(parts []syntax.WordPart) bool {
+	if len(parts) == 1 {
+		if quoted, ok := parts[0].(*syntax.DblQuoted); ok && !quoted.Dollar {
+			parts = quoted.Parts
+		}
+	}
+	if len(parts) == 0 {
+		return false
+	}
+	param, ok := parts[0].(*syntax.ParamExp)
+	if !ok || param.Param == nil || param.Param.Value != "GITHUB_WORKSPACE" || param.Flags != nil || param.Excl || param.Length || param.Width ||
+		param.NestedParam != nil || param.Index != nil || len(param.Modifiers) != 0 || param.Slice != nil || param.Repl != nil || param.Names != 0 || param.Exp != nil {
+		return false
+	}
+	rest, literal := scripts.LiteralShellWord(parts[1:])
+	target := path.Clean("." + rest)
+	return literal && strings.HasPrefix(rest, "/") && target != "." && !inParent(target)
 }
 
 func inParent(relative string) bool {
