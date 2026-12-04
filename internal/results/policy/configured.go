@@ -65,6 +65,7 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 					policyError.MetadataParseSource = sourcetext.Revision{}
 					policyError.Message = fmt.Sprintf("configured suppression of %s is disallowed by policy.forbidden-suppression", ignore.Rule)
 					policyError.Code, policyError.Severity, policyError.Fixes = "", "", nil
+					policyError.AddedDuringSuppressionEvaluation = true
 					filtered = append(filtered, &policyError)
 				}
 				ignored = mode == configuration.SuppressionsAllowed || mode == configuration.ReportSuppression

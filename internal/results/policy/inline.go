@@ -46,7 +46,7 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 		}
 	}, processor.RuleSet.Names())
 	for _, d := range invalid {
-		findings = append(findings, finding.FromDiagnostic(d))
+		findings = append(findings, findingAddedDuringSuppressionEvaluation(d))
 	}
 	filtered := make([]*finding.Finding, 0, len(findings)+len(reports))
 	type selector struct {
@@ -89,13 +89,13 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 		filtered = append(filtered, finding)
 	}
 	for _, d := range reports {
-		filtered = append(filtered, finding.FromDiagnostic(d))
+		filtered = append(filtered, findingAddedDuringSuppressionEvaluation(d))
 	}
 	if audit != nil {
 		for index, directive := range directives {
 			for _, name := range directive.Rules {
 				if !used[selector{index, name}] && !evaluation.Suppresses("unused-suppression", sourcetext.LineRange{First: directive.Position.Line, Last: directive.Position.Line}) {
-					finding := finding.FromDiagnostic(results.Diagnostic{
+					finding := findingAddedDuringSuppressionEvaluation(results.Diagnostic{
 						Rule: "unused-suppression", Start: directive.Position,
 						Message: fmt.Sprintf("inline suppression of %q did not match any findings", name),
 					})
@@ -106,6 +106,12 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 		}
 	}
 	return filtered
+}
+
+func findingAddedDuringSuppressionEvaluation(diagnostic results.Diagnostic) *finding.Finding {
+	added := finding.FromDiagnostic(diagnostic)
+	added.AddedDuringSuppressionEvaluation = true
+	return added
 }
 
 func (processor Processor) filterForeignInline(path string, source []byte, findings []*finding.Finding, policy *configuration.SuppressionsPolicy, audit *inlineAudit, additional ...string) []*finding.Finding {

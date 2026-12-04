@@ -112,9 +112,10 @@ type ResultFlags struct {
 
 // RuleOutcome counts Collected findings before publication policy and Reported diagnostics after suppressions, levels and ignores.
 type RuleOutcome struct {
-	Rule      string
-	Collected int
-	Reported  int
+	Rule                             string
+	Collected                        int
+	AddedDuringSuppressionEvaluation int
+	Reported                         int
 }
 
 // RunContextInputs uses Getenv to read GH_TOKEN and GITHUB_TOKEN.
@@ -458,8 +459,12 @@ func networkState(ctx context.Context, getenv func(string) string, metadata []ac
 
 func ruleOutcomes(result *report.Analysis) (int, []RuleOutcome) {
 	collected := map[string]int{}
+	addedDuringSuppressionEvaluation := map[string]int{}
 	for _, item := range result.CollectedByRule {
 		collected[item.Rule] += item.Findings
+	}
+	for _, item := range result.FindingsAddedDuringSuppressionEvaluationByRule {
+		addedDuringSuppressionEvaluation[item.Rule] += item.Findings
 	}
 	reported := map[string]int{}
 	for _, diagnostic := range result.Diagnostics {
@@ -469,13 +474,16 @@ func ruleOutcomes(result *report.Analysis) (int, []RuleOutcome) {
 	for name := range collected {
 		names[name] = true
 	}
+	for name := range addedDuringSuppressionEvaluation {
+		names[name] = true
+	}
 	for name := range reported {
 		names[name] = true
 	}
 	var outcomes []RuleOutcome
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		if collected[name] != 0 || reported[name] != 0 {
-			outcomes = append(outcomes, RuleOutcome{Rule: name, Collected: collected[name], Reported: reported[name]})
+		if collected[name] != 0 || addedDuringSuppressionEvaluation[name] != 0 || reported[name] != 0 {
+			outcomes = append(outcomes, RuleOutcome{Rule: name, Collected: collected[name], AddedDuringSuppressionEvaluation: addedDuringSuppressionEvaluation[name], Reported: reported[name]})
 		}
 	}
 	return len(collected), outcomes

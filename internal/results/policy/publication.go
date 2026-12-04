@@ -36,6 +36,8 @@ type Publication struct {
 	Findings           [][]*finding.Finding
 	IncompleteChecks   []report.IncompleteCheck
 	InlineSuppressions []report.InlineSuppression
+
+	AddedDuringSuppressionEvaluationByRule map[string]int
 }
 
 type obligation struct{ domain, identity string }
@@ -120,9 +122,14 @@ func Publish(batches []Batch, incomplete []report.IncompleteCheck) (Publication,
 	}
 	usage.discardUnproven(files, incomplete)
 	addUnusedSuppressionFixes(files)
-	result := Publication{Diagnostics: retain(files, authority), Findings: make([][]*finding.Finding, len(files)), IncompleteChecks: incomplete, InlineSuppressions: slices.SortedFunc(maps.Keys(declared), compareInlineSuppressions)}
+	result := Publication{Diagnostics: retain(files, authority), Findings: make([][]*finding.Finding, len(files)), IncompleteChecks: incomplete, InlineSuppressions: slices.SortedFunc(maps.Keys(declared), compareInlineSuppressions), AddedDuringSuppressionEvaluationByRule: map[string]int{}}
 	for i, file := range files {
 		result.Findings[i] = file.Findings
+		for _, item := range file.Findings {
+			if item.AddedDuringSuppressionEvaluation {
+				result.AddedDuringSuppressionEvaluationByRule[item.Rule]++
+			}
+		}
 	}
 	return result, resultErr
 }
