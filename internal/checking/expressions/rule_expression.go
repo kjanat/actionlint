@@ -59,7 +59,7 @@ func (r *ruleExpression) EnterInvocation(scope workflowvisit.Invocation) error {
 		return invocation.ErrForeignContext
 	}
 	r.frames = append(r.frames, expressionInvocation{scope: scope, parent: r.Visitor})
-	enclosingInvocationLiterals := r.Visitor.callerSuppliedLiteralInputs
+	enclosingInvocationLiterals := r.callerSuppliedLiteralInputs
 	r.Visitor = NewVisitor(Dependencies{Action: lookup.New(r.ctx, scope.Actions, r.remote).Lookup}, workflowExpressionOptionsWithFacts(scope.Bindings, r.host))
 	if body, available := scope.Source.ActionView(); available {
 		r.BeginComposite(body)
