@@ -27,6 +27,7 @@ func TestConfiguredIgnoresMergeAcrossProjects(t *testing.T) {
 		{"highest configured severity", candidate(severity.Error), severity.Error},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			inline := results.Publish(results.Diagnostic{Rule: "unused-suppression", Path: "entry.yml", Severity: severity.Info}, results.DiagnosticSource{})
 			first, second := Analysis{Diagnostics: []results.PublishedDiagnostic{inline}}, Analysis{}
 			first.RecordConfiguredIgnores([]ConfiguredIgnoreEvidence{candidate(severity.Info)})

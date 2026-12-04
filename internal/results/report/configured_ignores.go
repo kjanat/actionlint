@@ -17,14 +17,14 @@ type ConfiguredIgnoreEvidence interface {
 	configuredIgnoreEvidence()
 }
 
-// ConfiguredIgnoreFailure carries audit evidence when a check has no analysis.
-type ConfiguredIgnoreFailure struct {
+// ConfiguredIgnoreCheckFailureError carries audit evidence when a check has no analysis.
+type ConfiguredIgnoreCheckFailureError struct {
 	Err      error
 	Evidence []ConfiguredIgnoreEvidence
 }
 
-func (e *ConfiguredIgnoreFailure) Error() string { return e.Err.Error() }
-func (e *ConfiguredIgnoreFailure) Unwrap() error { return e.Err }
+func (e *ConfiguredIgnoreCheckFailureError) Error() string { return e.Err.Error() }
+func (e *ConfiguredIgnoreCheckFailureError) Unwrap() error { return e.Err }
 
 type (
 	UsedConfiguredIgnore         ConfiguredIgnoreLocation

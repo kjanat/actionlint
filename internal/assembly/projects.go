@@ -92,7 +92,7 @@ func CheckProjects(ctx context.Context, options checking.Options, input checkreq
 		if err != nil {
 			failures = append(failures, err)
 			if result == nil {
-				if failure, ok := errors.AsType[*report.ConfiguredIgnoreFailure](err); ok {
+				if failure, ok := errors.AsType[*report.ConfiguredIgnoreCheckFailureError](err); ok {
 					combined.RecordConfiguredIgnores(failure.Evidence)
 				} else {
 					combined.RecordConfiguredIgnores([]report.ConfiguredIgnoreEvidence{report.UnknownConfiguredIgnoreScope{}})
@@ -114,8 +114,8 @@ func CheckProjects(ctx context.Context, options checking.Options, input checkreq
 }
 
 func configuredPluginFailure(err error, sources pluginselection.Sources) error {
-	if _, ok := errors.AsType[*report.ConfiguredIgnoreFailure](err); ok || len(sources.Configurations) == 0 {
+	if _, ok := errors.AsType[*report.ConfiguredIgnoreCheckFailureError](err); ok || len(sources.Configurations) == 0 {
 		return err
 	}
-	return &report.ConfiguredIgnoreFailure{Err: err, Evidence: policy.UncheckedConfiguredIgnores(sources.Configurations...)}
+	return &report.ConfiguredIgnoreCheckFailureError{Err: err, Evidence: policy.UncheckedConfiguredIgnores(sources.Configurations...)}
 }

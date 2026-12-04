@@ -145,6 +145,7 @@ func TestConfiguredIgnoreFailedRepositoryScopes(t *testing.T) {
 	t.Parallel()
 	for _, failure := range []string{"plugin load", "registry selection", "registry hydration", "source read", "before config"} {
 		t.Run(failure, func(t *testing.T) {
+			t.Parallel()
 			parent := t.TempDir()
 			shared := filepath.Join(parent, "shared.yaml")
 			const config = `lint:

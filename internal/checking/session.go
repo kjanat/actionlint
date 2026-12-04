@@ -361,7 +361,7 @@ func Check(ctx context.Context, options Options, input checkrequest.Request) (re
 		err = LegacyAnalysisError(err)
 	}
 	if err != nil && result == nil && selection != nil {
-		err = &report.ConfiguredIgnoreFailure{Err: err, Evidence: failedEvidence}
+		err = &report.ConfiguredIgnoreCheckFailureError{Err: err, Evidence: failedEvidence}
 	}
 	return result, err
 }

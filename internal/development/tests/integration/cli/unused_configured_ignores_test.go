@@ -43,7 +43,6 @@ forbidden-suppression = "error"
 func TestUnusedConfiguredIgnore(t *testing.T) {
 	root := t.TempDir()
 	gitRepository(t, root)
-	t.Chdir(root)
 	fixturefiles.Write(t, root, ignorePreview, ignoreFindingWorkflow)
 	fixturefiles.Write(t, root, ignoreRelease, commandGoodWorkflow)
 
@@ -63,6 +62,7 @@ func TestUnusedConfiguredIgnore(t *testing.T) {
 		{"matched but forbidden", ignorePreview, nil, []string{"forbidden-suppression", "script-interpolation"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(root)
 			job := "absent"
 			if tc.selector == ignoreRelease || tc.selector == ignorePreview {
 				job = "refresh"
@@ -88,7 +88,6 @@ func TestUnusedConfiguredIgnoreSharedConfig(t *testing.T) {
 	root, other := t.TempDir(), t.TempDir()
 	gitRepository(t, root)
 	gitRepository(t, other)
-	t.Chdir(root)
 	fixturefiles.Write(t, root, ignorePreview, ignoreFindingWorkflow)
 	fixturefiles.Write(t, root, ignoreRelease, commandGoodWorkflow)
 	fixturefiles.Write(t, root, ignoreConfig, ignoreRuleConfig+`[[ignores]]
@@ -105,6 +104,7 @@ step = "commit"
 		{"unused in both repositories", commandGoodWorkflow, []string{"script-interpolation", "unused-suppression"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(root)
 			fixturefiles.Write(t, other, ignoreRelease, tc.otherRelease)
 			checkIgnoreRules(t, tc.want, "--config", ignoreConfig, ignorePreview, ignoreRelease, filepath.Join(other, ignoreRelease))
 		})
@@ -144,7 +144,6 @@ file = ".github/workflows/release-build.yml"
 func TestUnusedConfiguredIgnoreAliasAndRuleLevel(t *testing.T) {
 	root := t.TempDir()
 	gitRepository(t, root)
-	t.Chdir(root)
 	fixturefiles.Write(t, root, ignoreRelease, strings.Replace(commandGoodWorkflow, "  test:\n", "  test:\n    timeout-minutes: 5\n", 1))
 	for _, tc := range []struct {
 		level string
@@ -154,6 +153,7 @@ func TestUnusedConfiguredIgnoreAliasAndRuleLevel(t *testing.T) {
 		{"off", nil},
 	} {
 		t.Run(tc.level, func(t *testing.T) {
+			t.Chdir(root)
 			fixturefiles.Write(t, root, ignoreConfig, fmt.Sprintf(`plugins = []
 [lint.rules]
 preset = "none"
@@ -200,7 +200,8 @@ func TestUnusedConfiguredIgnoreReusesDirectorySelection(t *testing.T) {
 rule = "script-interpolation"
 file = ".github/workflows/*.yml"
 `)
-	countQueries := repositoryfixture.CountGitFileQueries(t)
+	pathWithGitShim, countQueries := repositoryfixture.NewGitFileListingQueryCounter(t)
+	t.Setenv("PATH", pathWithGitShim)
 	checkIgnoreRules(t, []string{"unused-suppression"}, ".")
 	if got := countQueries(); got != 2 {
 		t.Fatalf("checking a repository directory made %d Git file queries, want the 2 from one discovery pass", got)
@@ -250,7 +251,6 @@ file = ".github/workflows/check.yaml"
 func TestUnusedConfiguredIgnoreDiagnosticSettings(t *testing.T) {
 	root := t.TempDir()
 	gitRepository(t, root)
-	t.Chdir(root)
 	fixturefiles.Write(t, root, ignoreRelease, commandGoodWorkflow)
 	const entry = `[[ignores]]
 rule = "script-interpolation"
@@ -267,6 +267,7 @@ file = ".github/workflows/release-build.yml"
 `, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(root)
 			fixturefiles.Write(t, root, ignoreConfig, tc.config+entry)
 			result := checkIgnoreRules(t, tc.want, ignoreRelease)
 			for _, notice := range result.Diagnostics {

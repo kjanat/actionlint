@@ -25,7 +25,8 @@ func TestEditorConfiguredIgnoresDoNotScanRepository(t *testing.T) {
 	if out, err := gitcommand.Command(t.Context(), "git", root, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)
 	}
-	countQueries := repositoryfixture.CountGitFileQueries(t)
+	pathWithGitShim, countQueries := repositoryfixture.NewGitFileListingQueryCounter(t)
+	t.Setenv("PATH", pathWithGitShim)
 	fixturefiles.Write(t, root, ".github/actionlint.yaml", `lint:
   rules:
     preset: none
@@ -56,6 +57,7 @@ ignores: [{rule: script-interpolation, file: 'action/**'}]
 }
 
 func TestEditorConfiguredIgnoresDoNotWalkFilesystem(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if out, err := gitcommand.Command(t.Context(), "git", root, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)

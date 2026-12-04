@@ -211,11 +211,6 @@ ignores: [{rule: fixture-plugin-check, file: ci.yml}]
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := policy.Batch{
-		Processor: policy.Processor{RuleSet: rules}, Project: "repo", InputPath: "ci.yml", Source: rev,
-		ConfiguredIgnoreFiles: policy.KnownConfiguredIgnoreFiles([]string{"ci.yml"}),
-		Policy:                preparePolicy(rules, config.Config, policy.DocumentInputs{Path: "ci.yml"}, nil, nil),
-	}
 	for _, tc := range []struct {
 		name string
 		run  []rule.Descriptor
@@ -225,7 +220,13 @@ ignores: [{rule: fixture-plugin-check, file: ci.yml}]
 		{"provider unavailable", nil, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			batch.RulesRun = tc.run
+			t.Parallel()
+			batch := policy.Batch{
+				Processor: policy.Processor{RuleSet: rules}, Project: "repo", InputPath: "ci.yml", Source: rev,
+				ConfiguredIgnoreFiles: policy.KnownConfiguredIgnoreFiles([]string{"ci.yml"}),
+				Policy:                preparePolicy(rules, config.Config, policy.DocumentInputs{Path: "ci.yml"}, nil, nil),
+				RulesRun:              tc.run,
+			}
 			pub, err := policy.Publish([]policy.Batch{batch}, nil)
 			var analysis report.Analysis
 			analysis.RecordConfiguredIgnores(pub.ConfiguredIgnores)
@@ -259,6 +260,7 @@ func TestConfiguredIgnoreNativeRuleAvailability(t *testing.T) {
 		{"context availability on action", "action.yml", "context-availability", []string{"action.yml"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			config, err := rules.Read("config.yaml", func(string) ([]byte, error) {
 				return fmt.Appendf(nil, `lint:
   rules:
