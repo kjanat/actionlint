@@ -244,12 +244,13 @@ func TestPluginSourceRequestWithoutKnownWorkspaceOrWorkingDirectoryGrantsNothing
 	}
 	reader := files.New(t.Context(), nil, nil)
 	for _, tc := range []struct {
-		name   string
-		script scriptanalysis.Unit
+		name, withheld string
+		script         scriptanalysis.Unit
 	}{
-		{"no workspace scope", scriptanalysis.Unit{Execution: &scripts.Execution{Directory: root, DirectoryKnown: true}}},
-		{"empty workspace", scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Reader: reader}, Execution: &scripts.Execution{Directory: root, DirectoryKnown: true}}},
-		{"unknown working directory", scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Paths: execution.Paths{Workspace: root}, Reader: reader}, Execution: &scripts.Execution{Directory: root}}},
+		{"no workspace scope", "unknown workspace", scriptanalysis.Unit{Execution: &scripts.Execution{Directory: root, DirectoryKnown: true}}},
+		{"empty workspace", "unknown workspace", scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Reader: reader}, Execution: &scripts.Execution{Directory: root, DirectoryKnown: true}}},
+		{"unknown working directory", "unknown working directory", scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Paths: execution.Paths{Workspace: root}, Reader: reader}, Execution: &scripts.Execution{Directory: root}}},
+		{"unknown workspace and working directory", "unknown workspace and working directory", scriptanalysis.Unit{Execution: &scripts.Execution{Directory: root}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -259,6 +260,9 @@ func TestPluginSourceRequestWithoutKnownWorkspaceOrWorkingDirectoryGrantsNothing
 			}
 			input := checkinputs.AnalyzerInput{Scripts: []checkinputs.Script{{Runtime: tc.script.Execution}}}
 			granted.configure(&input)
+			if granted.sourceAccessWithheld != tc.withheld {
+				t.Fatalf("withheld=%q, want %q", granted.sourceAccessWithheld, tc.withheld)
+			}
 			if len(granted.mounts) != 0 || granted.directory != "" || len(input.Files) != 0 || len(input.SourceRoots) != 0 || input.Scripts[0].Runtime != tc.script.Execution {
 				t.Fatalf("granted sources without known facts: files=%+v input=%+v", granted, input)
 			}

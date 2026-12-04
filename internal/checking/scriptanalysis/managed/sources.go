@@ -21,6 +21,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/externallinters/integrationconfig"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
+	"actionlint.kjanat.dev/v2/internal/model/calls/invocation"
 	"actionlint.kjanat.dev/v2/internal/model/checkinputs"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
@@ -31,8 +32,9 @@ type pluginSourceMount struct {
 }
 
 type pluginSourceFiles struct {
-	mounts    []pluginSourceMount
-	directory string
+	mounts               []pluginSourceMount
+	directory            string
+	sourceAccessWithheld string
 }
 
 type sourceAuthority struct {
@@ -164,7 +166,15 @@ func (r documentRunner) sourceFiles(ctx context.Context, script scriptanalysis.U
 	if script.Scope != nil {
 		workspace = cmp.Or(script.Scope.Paths.Workspace, script.Scope.Paths.Analysis)
 	}
-	if workspace == "" || !directoryKnown {
+	switch {
+	case workspace == "" && !directoryKnown:
+		pluginFiles.sourceAccessWithheld = "unknown workspace and working directory"
+	case workspace == "":
+		pluginFiles.sourceAccessWithheld = "unknown workspace"
+	case !directoryKnown:
+		pluginFiles.sourceAccessWithheld = "unknown working directory"
+	}
+	if pluginFiles.sourceAccessWithheld != "" {
 		return pluginFiles, nil
 	}
 	if len(resources) > 33 {
@@ -279,6 +289,30 @@ func (r documentRunner) sourceFiles(ctx context.Context, script scriptanalysis.U
 		return nil, errors.Join(errors.New("tool working directory is outside the configured read-access directories"), pluginFiles.close())
 	}
 	return pluginFiles, nil
+}
+
+func scriptSourceAccessSite(entryPath string, graph invocation.Graph, script scriptanalysis.Unit) string {
+	site := script.Path
+	if position := script.Key(); position != nil {
+		site = fmt.Sprintf("%s:%d:%d", site, position.Line, position.Column)
+	}
+	if script.Site != nil && script.Site.Job != "" {
+		site += fmt.Sprintf(" in job %q", script.Site.Job)
+	}
+	occurrence, registered := graph.Script(script.Occurrence)
+	if !registered {
+		return site
+	}
+	calls, known := graph.Path(occurrence.Owner)
+	if !known || len(calls) == 0 {
+		return site
+	}
+	facts, _ := calls[0].Facts()
+	site += fmt.Sprintf(" called by %q in %s", facts.Uses, entryPath)
+	if facts.Step.Line != 0 {
+		site += fmt.Sprintf(":%d:%d", facts.Step.Line, facts.Step.Column)
+	}
+	return site
 }
 
 func (f *pluginSourceFiles) configure(input *checkinputs.AnalyzerInput) {
