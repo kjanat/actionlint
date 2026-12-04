@@ -217,7 +217,8 @@ func configuredIgnoreEvidence(files []evaluatedBatch, checks []report.Incomplete
 				notice := &finding.Finding{
 					Rule: "unused-suppression", Origin: results.ProjectOrigin, Severity: severity,
 					Message: fmt.Sprintf("configured ignore of %q did not match any findings", ignore.Rule),
-					Path:    declarationPath, Start: location.Position}
+					Path:    declarationPath, Start: location.Position,
+				}
 				candidates = append(candidates, unusedConfiguredIgnoreNoticeCandidate{
 					ignoreIndex: index, location: location, declarationPath: declarationPath, findings: []*finding.Finding{notice},
 				})
