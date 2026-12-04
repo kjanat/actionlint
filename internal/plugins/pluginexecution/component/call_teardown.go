@@ -56,7 +56,7 @@ func (c *callScope) finish(ctx context.Context, result *error) {
 		}
 		// wacogo stops the goroutines that drain guest stdout and stderr when the WASI world closes.
 		if err := world.Close(cleanup); err != nil {
-			*result = errors.Join(*result, fmt.Errorf("plugin %s: close host imports: %w", c.plugin.path, err))
+			*result = errors.Join(*result, fmt.Errorf("plugin %s: close WASI world: %w", c.plugin.path, err))
 		}
 	}()
 	if input != nil {
