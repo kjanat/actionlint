@@ -83,7 +83,7 @@ func (r *Renderer) Render(out io.Writer, result RenderedReport) error {
 	}
 	fields := make([]*TemplateFields, 0, len(result.Findings))
 	if r.format == outputformat.Pretty && !r.showDependencies {
-		if err := printDependencySummary(out, result.Findings); err != nil {
+		if err := printDependencySummary(out, result.Findings, result.Documents, result.ActionMetadata); err != nil {
 			return err
 		}
 	}
