@@ -32,7 +32,7 @@ func TestStepLocalEnvReference(t *testing.T) {
 		{
 			name: "earlier action steps",
 			steps: `      - uses: docker://alpine:3
-        env: { FILE: envctl-freebsd-amd64 }
+        env: { FILE: envctl-freebsd-amd64, VERSION: "${{ vars['VERSION'] }}" }
         with: { args: 'echo ${{ env.FILE }}' }
       - uses: docker://alpine:3
       - name: ${{ env.FILE }}
@@ -51,6 +51,28 @@ func TestStepLocalEnvReference(t *testing.T) {
       - run: echo "${{ env['FILE'] }}"
 `,
 			want: []string{"11:24 FILE 7"},
+		},
+		{
+			name:  "step env copies an earlier step value",
+			steps: "      - env: { FILE: a }\n        run: 'true'\n      - env: { FILE: '${{ env.FILE }}' }\n        run: echo \"$FILE\"\n",
+			want:  []string{"9:27 FILE 7"},
+		},
+		{
+			name:  "step env from an expression reads an earlier step value",
+			steps: "      - env: { FILE: a }\n        run: 'true'\n      - env: ${{ fromJSON(env.FILE) }}\n        run: 'true'\n",
+			want:  []string{"9:27 FILE 7"},
+		},
+		{
+			name:  "step env indexes github.env with spaces",
+			steps: "      - env: { FILE: a, OUT: \"${{ github[ 'env' ] }}\" }\n        run: echo \"FILE=$FILE\" >> \"$OUT\"\n      - run: echo \"${{ env.FILE }}\"\n",
+		},
+		{
+			name:  "step env indexes github with an expression",
+			steps: "      - env: { FILE: a, OUT: \"${{ github[vars.KEY] }}\" }\n        run: echo \"FILE=$FILE\" >> \"$OUT\"\n      - run: echo \"${{ env.FILE }}\"\n",
+		},
+		{
+			name:  "step env holds an invalid expression",
+			steps: "      - env: { FILE: a, OUT: \"${{ github. }}\" }\n        run: echo \"FILE=$FILE\" >> \"$OUT\"\n      - run: echo \"${{ env.FILE }}\"\n",
 		},
 		{
 			name:   "rule off",

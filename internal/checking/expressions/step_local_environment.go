@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/checking/rules/suspicious"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/mappings"
@@ -44,21 +45,27 @@ func newStepEnvironmentScope(workflow *definition.Workflow, job *definition.Job)
 	return scope
 }
 
-func (scope *stepEnvironmentScope) candidates(step workflows.BoundStep) map[string]suspicious.StepEnvironmentDeclaration {
+func (scope *stepEnvironmentScope) candidates(step workflows.BoundStep) (fields, env map[string]suspicious.StepEnvironmentDeclaration) {
 	if scope == nil || scope.exportsUnknown || len(scope.earlier) == 0 {
-		return nil
+		return nil, nil
+	}
+	env = map[string]suspicious.StepEnvironmentDeclaration{}
+	for key, declaration := range scope.earlier {
+		if !scope.shared[key] && !scope.actionInputs[key] {
+			env[key] = declaration
+		}
 	}
 	own, complete := environmentNames(step.Env)
 	if !complete {
-		return nil
+		return nil, env
 	}
-	candidates := map[string]suspicious.StepEnvironmentDeclaration{}
-	for key, declaration := range scope.earlier {
-		if !scope.shared[key] && !own[key] && !scope.actionInputs[key] {
-			candidates[key] = declaration
+	fields = map[string]suspicious.StepEnvironmentDeclaration{}
+	for key, declaration := range env {
+		if !own[key] {
+			fields[key] = declaration
 		}
 	}
-	return candidates
+	return fields, env
 }
 
 func (scope *stepEnvironmentScope) record(step workflows.BoundStep) {
@@ -135,10 +142,50 @@ func environmentMentionsExport(env *definition.Env) bool {
 
 func mentionsExport(text *definition.String) bool {
 	lower := strings.ToLower(text.Text())
-	for _, marker := range []string{"github_env", "github.env", "github['env']", "set-env", "exportvariable"} {
+	for _, marker := range []string{"github_env", "set-env", "exportvariable"} {
 		if strings.Contains(lower, marker) {
 			return true
 		}
 	}
-	return false
+	return expressionsMayReadEnvironmentFile(text.Text())
+}
+
+func expressionsMayReadEnvironmentFile(text string) bool {
+	for {
+		start := strings.Index(text, "${{")
+		if start < 0 {
+			return false
+		}
+		text = text[start+3:]
+		lexer := syntax.NewLexer(text)
+		expr, err := syntax.NewParser().ParseExpression(lexer)
+		if err != nil {
+			return true
+		}
+		found := false
+		syntax.Visit(expr, func(node, _ syntax.Node, entering bool) {
+			found = found || entering && readsEnvironmentFile(node)
+		})
+		if found {
+			return true
+		}
+		text = text[lexer.Offset():]
+	}
+}
+
+func readsEnvironmentFile(node syntax.Node) bool {
+	switch node := node.(type) {
+	case *syntax.ObjectDerefNode:
+		variable, ok := node.Receiver.(*syntax.VariableNode)
+		return ok && strings.EqualFold(variable.Name, "github") && strings.EqualFold(node.Property, "env")
+	case *syntax.IndexAccessNode:
+		variable, ok := node.Operand.(*syntax.VariableNode)
+		if !ok || !strings.EqualFold(variable.Name, "github") {
+			return false
+		}
+		key, literal := node.Index.(*syntax.StringNode)
+		return !literal || strings.EqualFold(key.Value, "env")
+	default:
+		return false
+	}
 }

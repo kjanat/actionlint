@@ -230,7 +230,8 @@ func (rule *Visitor) VisitJobPost(n workflows.BoundJob) error {
 
 func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 	rule.scriptEnv = n.Env
-	rule.stepLocalEnv = rule.stepEnvironment.candidates(n)
+	fieldCandidates, envCandidates := rule.stepEnvironment.candidates(n)
+	rule.stepLocalEnv = fieldCandidates
 	defer func() {
 		rule.scriptEnv, rule.stepLocalEnv = nil, nil
 		rule.stepEnvironment.record(n)
@@ -256,7 +257,9 @@ func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 		}
 		spec = action.Uses
 	}
+	rule.stepLocalEnv = envCandidates
 	rule.checkEnv(n.Env, "jobs.<job_id>.steps.env")
+	rule.stepLocalEnv = fieldCandidates
 	rule.checkBool(n.ContinueOnError, "jobs.<job_id>.steps.continue-on-error")
 	rule.checkBool(n.Background, "jobs.<job_id>.steps.continue-on-error")
 	rule.checkFloat(n.TimeoutMinutes, "jobs.<job_id>.steps.timeout-minutes")
