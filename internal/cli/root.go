@@ -108,6 +108,11 @@ func newCommandApp(ctx context.Context, streams *Command) *commandApp {
 		ValidArgsFunction: cobra.FixedCompletions([]string{"yaml", "yml"}, cobra.ShellCompDirectiveFilterFileExt),
 	}
 	a.checkFlags(check, true)
+	check.Flags().StringVar(&a.inv.Check.NewFromRevision, "new-from-rev", "", "Report only findings that the commit `REV` lacks")
+	annotateFlag(check.Flags(), "new-from-rev", "Filtering")
+	if err := check.RegisterFlagCompletionFunc("new-from-rev", cobra.NoFileCompletions); err != nil {
+		panic(err)
+	}
 	fix := &cobra.Command{
 		Use: "fix [flags] [--] [files...]", Short: "Apply safe fixes and list the fixes left out", Args: cobra.ArbitraryArgs,
 		Long: "Write safe fixes, check the files again and report the remaining findings.\n" +

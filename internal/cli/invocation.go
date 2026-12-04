@@ -69,6 +69,7 @@ type checkInvocation struct {
 	NamedTools          []string
 	Deprecations        []string
 	Plugins             []string
+	NewFromRevision     string
 
 	Verbose              bool
 	Debug                bool
