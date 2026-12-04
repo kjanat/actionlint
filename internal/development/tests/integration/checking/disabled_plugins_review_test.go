@@ -143,10 +143,33 @@ func TestNoToolsRetainsAvailableRunnerComponents(t *testing.T) {
 
 func TestConfiguredIgnoreFailedRepositoryScopes(t *testing.T) {
 	t.Parallel()
-	for _, failure := range []string{"plugin load", "registry selection", "registry hydration", "source read", "before config"} {
-		t.Run(failure, func(t *testing.T) {
+	for _, scenario := range []struct {
+		failure         string
+		symlinkedParent bool
+	}{
+		{"plugin load", false},
+		{"registry selection", false},
+		{"registry hydration", false},
+		{"source read", false},
+		{"before config", false},
+		{"plugin load", true},
+		{"registry selection", true},
+		{"registry hydration", true},
+	} {
+		failure := scenario.failure
+		name := failure
+		if scenario.symlinkedParent {
+			name += " through symlinked parent"
+		}
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			parent := t.TempDir()
+			if scenario.symlinkedParent {
+				parent = filepath.Join(t.TempDir(), "link")
+				if err := os.Symlink(t.TempDir(), parent); err != nil {
+					t.Skipf("cannot create directory symlink: %v", err)
+				}
+			}
 			shared := filepath.Join(parent, "shared.yaml")
 			const config = `lint:
   rules:

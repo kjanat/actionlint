@@ -31,7 +31,14 @@ func configuredIgnorePosition(cfg *configuration.Config, index int) report.Confi
 	if position.Line == 0 {
 		position = location.Value
 	}
-	return report.ConfiguredIgnoreLocation{File: location.File, Position: position}
+	return report.ConfiguredIgnoreLocation{File: physicalConfiguredIgnoreDeclarationPath(location.File), Position: position}
+}
+
+func physicalConfiguredIgnoreDeclarationPath(path string) string {
+	if physical, err := filepath.EvalSymlinks(path); err == nil {
+		return physical
+	}
+	return path
 }
 
 func UncheckedConfiguredIgnores(configs ...*configuration.Config) []report.ConfiguredIgnoreEvidence {
@@ -205,17 +212,18 @@ func configuredIgnoreEvidence(files []evaluatedBatch, checks []report.Incomplete
 				continue
 			}
 			if severity, ok := level.Severity(); coverage.enabled && ok {
+				declarationPath := cfg.IgnoreLocation(index).File
 				diagnostic := results.Diagnostic{
 					Rule: "unused-suppression", Origin: results.ProjectOrigin, Severity: severity,
 					Message: fmt.Sprintf("configured ignore of %q did not match any findings", ignore.Rule),
-					Path:    file.Processor.displayPath(p.WorkingDir, location.File), Start: location.Position,
+					Path:    file.Processor.displayPath(p.WorkingDir, declarationPath), Start: location.Position,
 				}
-				repositoryRelativeDeclarationPath := filepath.ToSlash(file.Processor.projectRelativePath(file.Project, location.File))
+				repositoryRelativeDeclarationPath := filepath.ToSlash(file.Processor.projectRelativePath(file.Project, declarationPath))
 				if p.IgnoreSelectors.matches(file.Processor.RuleSet, diagnostic) ||
 					len(filterErrors(p, []*finding.Finding{{Diagnostic: diagnostic}}, cfg.PathConfigs(repositoryRelativeDeclarationPath))) == 0 {
 					continue
 				}
-				file.Processor.completeDiagnostic(&diagnostic, nil, location.File, true)
+				file.Processor.completeDiagnostic(&diagnostic, nil, declarationPath, true)
 				published := results.Publish(diagnostic, results.DiagnosticSource{})
 				evidence = append(evidence, report.UnusedConfiguredIgnore{Location: location, Diagnostic: published})
 			}

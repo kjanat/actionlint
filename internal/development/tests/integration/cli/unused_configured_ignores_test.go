@@ -74,7 +74,7 @@ func TestUnusedConfiguredIgnore(t *testing.T) {
 			fixturefiles.Write(t, root, ignoreConfig, ignoreRuleConfig+entry)
 			checked := checkIgnoreRules(t, tc.want, tc.args...)
 			for _, diagnostic := range checked.Diagnostics {
-				if diagnostic.Rule == "unused-suppression" && (diagnostic.Path != ignoreConfig ||
+				if diagnostic.Rule == "unused-suppression" && (diagnostic.Path != filepath.FromSlash(ignoreConfig) ||
 					diagnostic.Start.Line != strings.Count(ignoreRuleConfig, "\n")+1 || diagnostic.Start.Column != 1 ||
 					diagnostic.Message != `configured ignore of "script-interpolation" did not match any findings`) {
 					t.Fatalf("unexpected unused suppression: %+v", diagnostic)
