@@ -30,6 +30,7 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 		if advisories {
 			semantic = append(semantic, suspicious.SuspiciousCoercion(expression.Node, result.Types, result.Calls)...)
 			semantic = append(semantic, suspicious.JoinLiteral(expression.Node, result.Calls)...)
+			semantic = append(semantic, suspicious.SwappedStartsWithEndsWithArguments(expression.Node, result.Calls)...)
 			semantic = append(semantic, suspicious.CollectionComparison(expression.Node, result.Types, evaluation)...)
 			if strings.HasSuffix(field, ".if") {
 				semantic = append(semantic, suspicious.StringConditions(expression.Node, result.Types)...)
@@ -44,6 +45,8 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 				code = actionmeta.CodeStringCondition
 			case "join-literal":
 				code = actionmeta.CodeJoinLiteral
+			case "swapped-startswith-endswith-arguments":
+				code = actionmeta.CodeSwappedStartsWithEndsWithArguments
 			case "collection-comparison":
 				code = actionmeta.CodeCollectionComparison
 			case "expression-call":

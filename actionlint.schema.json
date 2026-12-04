@@ -564,6 +564,12 @@
           "deprecationMessage": "Deprecated alias. Use coercion instead."
         },
         {
+          "description": "Report startsWith and endsWith calls that search a string literal for a value",
+          "markdownDescription": "Report startsWith and endsWith calls that search a string literal for a value",
+          "type": "string",
+          "const": "swapped-startswith-endswith-arguments"
+        },
+        {
           "description": "Validate GitHub Actions workflow and action metadata syntax",
           "markdownDescription": "Validate GitHub Actions workflow and action metadata syntax",
           "type": "string",
@@ -694,6 +700,7 @@
         "shellcheck",
         "string-conditions",
         "suspicious-coercion",
+        "swapped-startswith-endswith-arguments",
         "syntax-check",
         "uncancellable-condition",
         "unknown-input",
@@ -1641,6 +1648,7 @@
                                 "missing-local-action",
                                 "string-conditions",
                                 "join-literal",
+                                "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
                                 "coercion",
                                 "suspicious-coercion",
@@ -2236,6 +2244,7 @@
                                 "script-injection",
                                 "string-conditions",
                                 "join-literal",
+                                "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
                                 "coercion",
                                 "suspicious-coercion",
@@ -2555,6 +2564,7 @@
                                 "missing-local-action",
                                 "string-conditions",
                                 "join-literal",
+                                "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
                                 "coercion",
                                 "suspicious-coercion",
@@ -2756,6 +2766,16 @@
                                 }
                               ],
                               "deprecationMessage": "Deprecated alias. Use coercion instead."
+                            },
+                            "swapped-startswith-endswith-arguments": {
+                              "title": "swapped-startswith-endswith-arguments",
+                              "description": "Report startsWith and endsWith calls that search a string literal for a value",
+                              "markdownDescription": "Report startsWith and endsWith calls that search a string literal for a value",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             },
                             "uncancellable-condition": {
                               "title": "uncancellable-condition",
@@ -3748,6 +3768,7 @@
                                           "missing-local-action",
                                           "string-conditions",
                                           "join-literal",
+                                          "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
                                           "coercion",
                                           "suspicious-coercion",
@@ -4343,6 +4364,7 @@
                                           "script-injection",
                                           "string-conditions",
                                           "join-literal",
+                                          "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
                                           "coercion",
                                           "suspicious-coercion",
@@ -4662,6 +4684,7 @@
                                           "missing-local-action",
                                           "string-conditions",
                                           "join-literal",
+                                          "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
                                           "coercion",
                                           "suspicious-coercion",
@@ -4863,6 +4886,16 @@
                                           }
                                         ],
                                         "deprecationMessage": "Deprecated alias. Use coercion instead."
+                                      },
+                                      "swapped-startswith-endswith-arguments": {
+                                        "title": "swapped-startswith-endswith-arguments",
+                                        "description": "Report startsWith and endsWith calls that search a string literal for a value",
+                                        "markdownDescription": "Report startsWith and endsWith calls that search a string literal for a value",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       },
                                       "uncancellable-condition": {
                                         "title": "uncancellable-condition",
