@@ -1,6 +1,7 @@
 package suppression_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -111,11 +112,11 @@ func TestReusableIgnoreMetadataScope(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		selector string
-		want     int
+		want     []string
 	}{
-		{`uses: './inner'`, 1},
-		{`file: 'inner/action.yml', step: validate`, 0},
-		{`file: '.github/workflows/**', step: validate`, 1},
+		{`uses: './inner'`, []string{"context-availability"}},
+		{`file: 'inner/action.yml', step: validate`, nil},
+		{`file: '.github/workflows/**', step: validate`, []string{"context-availability", "unused-suppression"}},
 	} {
 		t.Run(tc.selector, func(t *testing.T) {
 			t.Parallel()
@@ -131,8 +132,8 @@ runs:
       run: echo '${{ invalid }}'
 `)
 			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
-			if len(result.Diagnostics) != tc.want {
-				t.Fatalf("got %+v", result.Diagnostics)
+			if got := diagnosticRules(result.Diagnostics); !slices.Equal(got, tc.want) {
+				t.Fatalf("got %v, want %v: %+v", got, tc.want, result.Diagnostics)
 			}
 		})
 	}

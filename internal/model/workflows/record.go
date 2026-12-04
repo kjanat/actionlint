@@ -3,6 +3,7 @@ package workflows
 
 import (
 	"iter"
+	"slices"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
@@ -12,11 +13,13 @@ import (
 
 // BoundDocument indexes steps and references at Bind. Changes to the tree after Bind leave those indexes stale.
 type BoundDocument struct {
-	text       string
-	using      string
-	workflow   *definition.Workflow
-	references facts.References
-	steps      map[sourcetext.Reference]*definition.Step
+	text        string
+	using       string
+	inputs      []string
+	inputsKnown bool
+	workflow    *definition.Workflow
+	references  facts.References
+	steps       map[sourcetext.Reference]*definition.Step
 }
 
 // Bind takes the action's runs.using value in using, empty for workflows.
@@ -26,6 +29,12 @@ func Bind(identity, text string, workflow *definition.Workflow, action bool, usi
 	for step, ref := range refs.Steps {
 		bound.steps[ref] = step
 	}
+	return bound
+}
+
+func BindAction(identity, text string, workflow *definition.Workflow, using string, inputs []string, inputsKnown bool) *BoundDocument {
+	bound := Bind(identity, text, workflow, true, using)
+	bound.inputs, bound.inputsKnown = slices.Clone(inputs), inputsKnown
 	return bound
 }
 
@@ -254,6 +263,14 @@ func (a ActionBody) Using() string {
 		return ""
 	}
 	return a.workflow.document.using
+}
+
+func (a ActionBody) DeclaredInputs() (names []string, known bool) {
+	document := a.workflow.document
+	if document == nil || !document.inputsKnown {
+		return nil, false
+	}
+	return slices.Clone(document.inputs), true
 }
 
 func (a ActionBody) Steps() iter.Seq[BoundStep] {

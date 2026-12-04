@@ -53,8 +53,17 @@ func TestExecutableIndexPreparation(t *testing.T) {
 				},
 			}
 			native, found := registration.Find("executable-bit")
-			if !found || native.Prepare == nil {
+			if !found || native.Prepare == nil || native.Enabled == nil {
 				t.Fatal("executable-bit has no preparation")
+			}
+			if enabled := native.Enabled(input); enabled != (tc.level != "off") {
+				t.Fatalf("executable-bit enabled=%v at level %s", enabled, tc.level)
+			}
+			if tc.level == "off" {
+				if loads != 0 || len(recorded) != 0 {
+					t.Fatal("disabled rule read the index")
+				}
+				return
 			}
 			outcome, err := native.Prepare(input)
 			if tc.failure != nil && !tc.unavailable {
@@ -76,12 +85,6 @@ func TestExecutableIndexPreparation(t *testing.T) {
 			prepared, ok := outcome.(define.PreparedInputs)
 			if !ok {
 				t.Fatalf("inputs not supplied: %T", outcome)
-			}
-			if tc.level == "off" {
-				if loads != 0 || len(recorded) != 0 {
-					t.Fatal("disabled rule read the index")
-				}
-				return
 			}
 			if loads != 1 || !slices.Equal(recorded, []string{indexPath}) || prepared.RuleInputs.ExecutableIndex != snapshot || input.ExecutableIndex != nil {
 				t.Fatalf("executable index snapshot misplaced: loads=%d recorded=%v", loads, recorded)

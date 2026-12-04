@@ -232,6 +232,38 @@ runs:
 	}
 }
 
+func TestExecutableBitWithPresetNone(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, rules, steps string
+		want               bool
+	}{
+		{"composite disabled", "env-var: on", "- uses: actions/checkout@v6\n- uses: ./local", false},
+		{"workflow disabled", "env-var: on", "- uses: actions/checkout@v6\n- run: ./bad.sh\n  shell: bash\n  working-directory: .", false},
+		{"composite enabled", "env-var: on, executable-bit: on", "- uses: actions/checkout@v6\n- uses: ./local", true},
+		{"workflow enabled", "env-var: on, executable-bit: on", "- uses: actions/checkout@v6\n- run: ./bad.sh\n  shell: bash\n  working-directory: .", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, _ := testutil.ExecutableFixture(t)
+			fixturefiles.Write(t, root, ".github/actionlint.yaml", "lint: {rules: {preset: none, correctness: {"+tc.rules+"}}}\n")
+			fixturefiles.Write(t, root, "local/action.yml", `name: local
+description: test
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: ./bad.sh
+`)
+			result := testutil.Composite(t, root, tc.steps, checking.Options{})
+			found := slices.ContainsFunc(result.Diagnostics, func(d results.PublishedDiagnostic) bool { return d.Rule == "executable-bit" })
+			if found != tc.want || len(result.IncompleteChecks) != 0 {
+				t.Fatalf("executable-bit = %v, want %v; incomplete=%+v: %+v", found, tc.want, result.IncompleteChecks, result.Diagnostics)
+			}
+		})
+	}
+}
+
 func TestConditionalCompositeRetainsStaticChecks(t *testing.T) {
 	t.Parallel()
 	command := testutil.RequireTool(t, "shellcheck")

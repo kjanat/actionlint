@@ -51,7 +51,7 @@ func TestCompositeForkIsolatesTraversalAndJoinsConditionalEffects(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			parent := NewResolver(nil, nil)
-			parent.platform, parent.caseInsensitive = runners.Windows, true
+			parent.platform, parent.caseInsensitive, parent.runnerPathsUnknown = runners.Windows, true, true
 			parent.checkoutShell = scripts.Shell{Name: "bash", Implicit: true}
 			parent.setCheckout(execution.Directory{Kind: execution.DirectoryKnown, Path: "."})
 			before := parent.state()
@@ -63,7 +63,7 @@ func TestCompositeForkIsolatesTraversalAndJoinsConditionalEffects(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			if child == parent || child.platform != parent.platform || child.caseInsensitive != parent.caseInsensitive || child.checkoutShell != (scripts.Shell{}) || !child.checkoutEnvUnknown || !child.shellEnvUnknown {
+			if child == parent || child.platform != parent.platform || child.caseInsensitive != parent.caseInsensitive || !child.runnerPathsUnknown || child.checkoutShell != (scripts.Shell{}) || !child.checkoutEnvUnknown || !child.shellEnvUnknown {
 				t.Fatal("child did not inherit isolated invocation assumptions")
 			}
 			if child.CheckoutState() != before.checkout {

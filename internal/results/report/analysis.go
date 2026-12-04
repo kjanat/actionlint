@@ -30,11 +30,13 @@ type Analysis struct {
 	LintedFiles     []LintedFile              `merge:"append"`
 	// CollectedByRule counts, per rule that ran, the findings collected before
 	// inline suppressions, rule levels and ignore settings were applied.
-	CollectedByRule []RuleCollection `merge:"append"`
+	CollectedByRule                                []RuleCollection   `merge:"append"`
+	FindingsAddedDuringSuppressionEvaluationByRule []RuleFindingCount `merge:"append"`
 	// InlineSuppressions lists the rules that inline directives in analyzed
 	// sources name, whether or not a finding matched them.
-	InlineSuppressions []InlineSuppression `merge:"append"`
-	Providers          []ProviderStatus    `merge:"append"`
+	InlineSuppressions []InlineSuppression        `merge:"append"`
+	configuredIgnores  []ConfiguredIgnoreEvidence `merge:"append"`
+	Providers          []ProviderStatus           `merge:"append"`
 }
 
 // LintedFile identifies one entry document by its selected path and the
@@ -48,6 +50,11 @@ type RuleCollection struct {
 	Rule      string
 	Findings  int
 	Completed int
+}
+
+type RuleFindingCount struct {
+	Rule     string
+	Findings int
 }
 
 // InlineSuppression is one rule named by an inline suppression directive.

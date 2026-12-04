@@ -20,6 +20,7 @@ func TestRemoveSuppressionSelectors(t *testing.T) {
 		{"last inline", "run: echo ok # ignore expression\n", "run: echo ok\n", []string{"expression"}},
 		{"all bracketed", "run: echo ok # ignore[expression, shellcheck] -- obsolete\n", "run: echo ok\n", []string{"expression", "shellcheck"}},
 		{"partial", "run: echo ok # actionlint:ignore expression,shellcheck -- keep reason\n", "run: echo ok # actionlint:ignore shellcheck -- keep reason\n", []string{"expression"}},
+		{"diagnostic code selector", "run: echo ok # ignore[expression/code-a, shellcheck] -- keep\n", "run: echo ok # ignore[shellcheck] -- keep\n", []string{"expression/code-a"}},
 		{"mixed separators", "run: echo ok # ignore[expression, shellcheck matrix]\n", "run: echo ok # ignore[expression matrix]\n", []string{"shellcheck"}},
 		{"duplicate selectors", "run: echo ok # actionlint-ignore expression expression,shellcheck\n", "run: echo ok # actionlint-ignore shellcheck\n", []string{"expression"}},
 		{"bracket whitespace", "run: echo ok # ignore[ expression, shellcheck  ] -- café\n", "run: echo ok # ignore[ shellcheck  ] -- café\n", []string{"expression"}},

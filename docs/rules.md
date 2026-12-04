@@ -478,7 +478,7 @@ Fix the pattern syntax or the order of positive and negative patterns.
 
 ## id
 
-Report invalid job or step IDs and duplicate step IDs.
+Report invalid job, step, action input or action output IDs and duplicate step IDs.
 
 Use a unique valid identifier within its job or workflow scope.
 
@@ -722,6 +722,15 @@ jobs:
     steps:
       - run: echo ok
 ```
+
+## misspelled-action-metadata-key
+
+The runner accepts extra keys at the top level of action metadata and in each input declaration, and GitHub ignores them. The rule reports an extra key when it is one edit away from a documented key that the same mapping lacks, for example outputz in metadata without outputs. Extra keys that match no absent documented key pass.
+
+Rename the key to the suggested documented key. To keep an extension key, rename it or suppress the finding.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.misspelled-action-metadata-key`
 
 ## mixed-type-comparisons
 
@@ -1025,6 +1034,73 @@ Correct the reported shell construct; inspect suggested edits before applying th
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.shellcheck`
 
+## step-local-env-reference
+
+Report env.<name> in a step when only the env of an earlier step in the same job declares <name>. The runner scopes a step's env to that step. Without a GITHUB_ENV write in an earlier step, the reference evaluates to an empty string.
+
+Declare the variable in the job or workflow env, or write it to GITHUB_ENV in the earlier step.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.step-local-env-reference`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - env: { FILE: artifact.txt }
+        run: printf 'artifact\n' > "${FILE}"
+      - name: Show ${{ env.FILE }}
+        run: cat "${FILE}"
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env: { FILE: artifact.txt }
+    steps:
+      - run: printf 'artifact\n' > "${FILE}"
+      - name: Show ${{ env.FILE }}
+        run: cat "${FILE}"
+```
+
+## step-name-truncated-in-job-log
+
+Report a step name wider than 73 columns. GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. In a 1012 px wide browser window, a name of about 73 columns fills that line. Wide characters such as CJK ideographs and emoji count as two columns. Names with ${{ }} expressions are skipped.
+
+Shorten the step name, and move details into the step's script or a comment.
+
+- Maturity: `nursery`
+- Enabled by default: `false`
+- Setting: `lint.rules.conventions.step-name-truncated-in-job-log`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+        run: echo ok
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select checks from build dependencies and PR trailers
+        run: echo ok
+```
+
 ## string-conditions
 
 Flag string conditions whose truthiness may be misleading.
@@ -1033,6 +1109,43 @@ Use a boolean expression. Any nonempty string is truthy, including the string fa
 
 - Enabled by default: `false`
 - Setting: `lint.rules.suspicious.string-conditions`
+
+## swapped-startswith-endswith-arguments
+
+Report startsWith() and endsWith() calls with a string literal as the first argument and a computed value as the second. Both functions search their first argument. Such a call tests whether the literal starts or ends with the value. The comparison ignores case, and an empty or missing value matches every literal.
+
+Pass the value first and the literal prefix or suffix second.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.swapped-startswith-endswith-arguments`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ case(startsWith('windows-', matrix.os), 10, 5) }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - run: echo ok
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ case(startsWith(matrix.os, 'windows-'), 10, 5) }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - run: echo ok
+```
 
 ## syntax-check
 
@@ -1103,9 +1216,9 @@ Use an explicit conditional, or give b a truthy value.
 
 ## unused-suppression
 
-Report inline suppression selectors that match no enabled finding.
+Report inline selectors and configured ignores that match no enabled finding. A partial check reports an ignore only if it checks every file the ignore can select.
 
-Run actionlint fix --apply or the editor quick fix. The fix keeps used selectors and the reason, and deletes a comment when none of its selectors are used.
+Correct or remove an unused configured ignore. For inline suppressions, run actionlint fix or use the editor quick fix.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.unused-suppression`

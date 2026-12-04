@@ -25,11 +25,11 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:6:5: unexpected key "default" for "job" section. expected one of "cache-mode", "cancel-timeout-minutes", "concurrency", "container", "continue-on-error", "defaults", "env", "environment", "if", "name", "needs", "outputs", "permissions", "runs-on", "secrets", "services", "snapshot", "steps", "strategy", "timeout-minutes", "uses", "with" [syntax-check]
+test.yaml:6:5: unexpected key "default" for "job" section. did you mean "defaults"? [syntax-check]
   |
 6 |     default:
   |     ^~~~~~~~
-test.yaml:12:9: unexpected key "Shell" for step to run shell command. expected one of "background", "continue-on-error", "env", "id", "if", "name", "run", "shell", "timeout-minutes", "working-directory" [syntax-check]
+test.yaml:12:9: unexpected key "Shell" for step to run shell command. did you mean "shell"? [syntax-check]
    |
 12 |         Shell: bash
    |         ^~~~~~
@@ -356,9 +356,15 @@ test.yaml:9:24: argument-count: number of arguments is wrong. function "startsWi
   |
 9 |       - run: echo "${{ startsWith('hello, world') }}"
   |                        ^~~~~~~~~~
+test.yaml:10:24: startsWith() tests whether the string literal "hello, world" starts with the second argument; to test the second argument for the prefix "hello, world", swap the arguments [swapped-startswith-endswith-arguments]
+   |
+10 |       - run: echo "${{ startsWith('hello, world', github.event) }}"
+   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqckUFO6zAQhvc9xch6ktsnJwfIEVgAEgsWVRU5YYoNzjh4xhQpyt2RSwUtol10lcV83z8T/5EaWI+ZnQHPnJE3i5fYcbMAEGQpX4CUiatC5i6T5CrYMtuPWHDkLwqgKmQD2LsI+t80QaZXijtq+0iCHwLzrM+hz15c7mp8RxI+A6oCstgkj17cUjsMIRrYxRSetAEdotErmGd10eU/5Ossc3L1xYzyAtYTX3H0t3q8rN63VQfbYeD6f012QAMayVnqcUCSX6F+2/wkbVMcbh7ubpd6rUr5yoAacwhtwreMLGqjV6c/15YFq0MaHJd3n9lBTFB8OPh6MWIaPLOPxA1M8+cAkFHBYQ==)
+
+`startsWith()` and `endsWith()` search their first argument. actionlint reports a call with a string literal as the first argument and a computed value as the second. Such a call tests whether the literal starts or ends with the value, and an empty or missing value matches every literal.
 
 Context and function names are case-insensitive. actionlint checks `format()` placeholders and `fromJSON()` strings, and
 types a `fromJSON()` result from its JSON.
@@ -460,6 +466,8 @@ test.yaml:21:24: unknown-property: property "get_value" is not defined in steps 
 [Playground](https://kjanat.github.io/actionlint/#eNqskDFLxEAQhfv7FY/l4KrkByx4hY1aaZHURy5OTCTZWTIzNiH/XXaNVgEFr5rifd88eBw8okl/eOer+AOgJJouMFuQIuV2taBWjE3KcsSm0VS+OKBj9nDHZYEoRSnfSC8fzWhUbmAZmomwri4LGfp2i9TjQW3POP3hxWnHcx3zXaYdzme448NT9VjfX57r6qWu3GYAw6vHz+Mb9u96LYd2NBk4bBZrT/Ov0/5znEjzNEhqFY9l/RwAbpWYcw==)
 
 actionlint checks output names of composite actions. It accepts any output name of JavaScript and Docker actions.
+
+Inside a composite action, a step expression can reference the steps before it. An output value of the action can reference any of its steps.
 
 Example input:
 
@@ -1280,6 +1288,11 @@ List self-hosted runner labels and [larger runner][larger-runner] names in `repo
 [`actionlint.yaml`](config.md). actionlint reports unknown labels only when that list exists. The examples assume
 `repository: {runners: []}`.
 
+actionlint checks each result of a `runs-on:` expression as a label when every result is a known string. It skips an
+expression when one of its results depends on runtime values, such as `${{ vars.RUNNER || 'ubuntu-latest' }}`. It
+also skips a choice with a condition that reads the `matrix` or `strategy` context, such as
+`${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}`.
+
 Example input:
 
 ```yaml
@@ -1307,6 +1320,12 @@ jobs:
     runs-on: macos-10.13
     steps:
       - run: echo ...
+
+  test3:
+    # ERROR: The expression can produce unknown label "linux-latest"
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'linux-latest' }}
+    steps:
+      - run: echo ...
 permissions: {}
 ```
 
@@ -1325,9 +1344,13 @@ test.yaml:22:14: label "macos-10.13" is unknown. available labels are "windows-l
    |
 22 |     runs-on: macos-10.13
    |              ^~~~~~~~~~~
+test.yaml:28:14: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+   |
+28 |     runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'linux-latest' }}
+   |              ^~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqEj81qxCAUhfc+xVl0OUqnHWbhq5QubHqbWOIPXoWUkHcvoqEIhVnJ8d57+L7gNWLhRXyHD9YCyMS5vgDnZDLNPy0BzuRktzMBqXhP6S8DEs5MgeVqasswWK0v23+DN6b1Sy6BM31e2toF2/32PmyZ5O634WeORXQKltXiad87ompkOI7uQZFPTFkPNGhaApRSohu/6LGseVyf1fX1cUek5CyzDZ419uN3AMzLWyg=)
+[Playground](https://kjanat.github.io/actionlint/#eNqMkMFqwzAQRO/+ijmU6BKJpgk5CPIlpRQl3doqlmS0UnFx/O9FWKE17SEnMdrdYd4ErzFk7pqPcGbdAIk4lRfgFE2i9mtRgDMp2vGmgJi9p/ijAQlnLoFlb4rLatBbn8f/Bs9M/bvsAid62y5rW4zHw8tqy0R3PKx+2iE3NQXLQvEwTTWiWpJhnisHDXyLKcuBBl26AKVUU4mf9Nps4dg9qt3+bo+9/huotanLZ0Wf5NOrN45wOkGUwgU2G4h8zj7l2ovA9QrxuylxF8NA0VlmGzxrTPP3AKwugfc=)
 
 actionlint reports conflicting labels in one `runs-on:` list.
 
@@ -1459,6 +1482,8 @@ test.yaml:11:11: input "additions" is not defined in action "My action" defined 
 ```
 
 <!-- Skip playground link -->
+
+In a composite action, actionlint checks each `inputs.<name>` reference in step and output expressions against the names in the action's `inputs` section.
 
 <a id="check-shell-names"></a>
 
@@ -1592,6 +1617,47 @@ Output:
 
 <!-- Skip playground link -->
 
+<a id="check-step-name-truncated-in-job-log"></a>
+
+## Step names cut short in the job log
+
+GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. The nursery rule `step-name-truncated-in-job-log` reports step names wider than 73 columns. Enable it with `lint.rules.conventions.step-name-truncated-in-job-log: on` or `--experimental`.
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # INFO: GitHub's job log page may cut this name short
+      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+        run: echo ok
+      - name: Select checks from build dependencies and PR head commit trailers
+        run: echo ok
+      - name: Select the checks to run from the build dependencies and the commit trailers of ${{ github.ref_name }}
+        run: echo ok
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+test.yaml:7:15: step name is 101 columns wide. GitHub's job log page may end names wider than 73 columns with an ellipsis [step-name-truncated-in-job-log]
+  |
+7 |       - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+  |               ^~~~~~
+```
+
+<!-- Skip playground link -->
+
+The rule measures the name after HTML collapses whitespace runs into one space. It counts each grapheme cluster as one column, and East Asian wide characters and emoji as two columns. It skips names that contain `${{ }}`. The width of those names is known only at run time.
+
+In a 1012 px wide browser window, GitHub's job log page gives a signed-in user about 506 px for a step name. Step names in prose measure between 6.1 and 6.9 px per column in GitHub's 14 px font stack, so about 73 columns fill the line. Wider windows show longer names.
+
 <a id="check-hardcoded-credentials"></a>
 
 ## Hardcoded credentials
@@ -1669,6 +1735,44 @@ test.yaml:7:7: environment variable name "FOO BAR" is invalid. '&', '=' and spac
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNpUjDGqAkEQRPM5RWUbzQUafvANTBe8gSstszJ2D1vTJuLdZRQRo4L3qspN0IIlXXyhJKAr+0hgC2MePpawHrkeh3sptdu7A+zn+W/3fxCc3b8IP4hdGz+DPI4FeiqOqWitPqWm23UlVzcK7o/nAHd8Kt8=)
+
+<a id="check-step-local-env-reference"></a>
+
+## Step-local environment variables
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build
+        env:
+          FILE: artifact.txt
+        run: printf 'artifact\n' > "${FILE}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:12:21: "FILE" is declared only at line 8, in the env of an earlier step. The runner scopes a step's env to that step. env.FILE is empty here unless an earlier step writes FILE to GITHUB_ENV [step-local-env-reference]
+   |
+12 |           name: ${{ env.FILE }}
+   |                     ^~~~~~~~
+test.yaml:13:21: "FILE" is declared only at line 8, in the env of an earlier step. The runner scopes a step's env to that step. env.FILE is empty here unless an earlier step writes FILE to GITHUB_ENV [step-local-env-reference]
+   |
+13 |           path: ${{ env.FILE }}
+   |                     ^~~~~~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNpkjsFKQzEQRff9ikspdJW6FLIQERQEP8FNXpvyIq+TkJmpQsi/y1gbCt0lc+6dOZk8ivK8+soT+xUwaVoO9gCqEjsL6KQk6pYgkeUPscTClxTgQOEUPV6s+j8DIp39+ABv7x+vHqFKOoa97ORHBqxqEjWRHLG9Jj5piyesN82KfT1OKUf2CHtJmfhBy5LDwV1Lz+fHsfU7yXwrcHHctGZmO9uK3m94CTLf8xLrKTHbMY/WfwcA5F9WRQ==)
 
 <a id="cache-mode"></a>
 
@@ -2259,6 +2363,9 @@ test.yaml:17:3: invalid job ID "2d-game". job ID must start with a letter or _ a
 
 [Playground](https://kjanat.github.io/actionlint/#eNqkzjGugzAQBNCeU0xHtUif37lOk2NAWGIj47W8NhRR7h458Q0oV/s0MxIMYlHbdZvMajpgFaHjbxiH/3oBqQSlyspcQi7kp8yavy/NHPWnAKrSgB9W0G8y437D6bLFwUmdhL45wC2NrZLQwsiy90KnJL/QhWKRqLVpXOg57Xw5KXLandb9avB6fwYA/mRanw==)
 
+Input and output IDs in action metadata follow the same pattern. actionlint reports an invalid input or output ID as a
+warning. The runner still loads an action with such an ID.
+
 <a id="ctx-spfunc-availability"></a>
 
 ## Availability of contexts and special functions
@@ -2511,6 +2618,12 @@ test.yaml:7:15: runtime-deprecated: runtime "node16" is deprecated; current GitH
 ```
 
 <!-- Skip playground link -->
+
+In a composite step, actionlint infers the type of an expression at `continue-on-error`, `env` and `with`. It reports a string or another known type that differs from the boolean or mapping the field requires.
+
+actionlint parses `runs.pre-if` and `runs.post-if` of JavaScript and Docker actions as bare conditions. A condition can
+use the `env`, `github`, `inputs`, `job`, `matrix`, `needs`, `runner`, `secrets`, `steps`, `strategy` and `vars`
+contexts and the `always()`, `cancelled()`, `failure()`, `success()` and `hashFiles()` functions.
 
 <a id="deprecated-inputs-usage"></a>
 

@@ -126,7 +126,7 @@ func TestCLIIgnoreExcludesFixes(t *testing.T) {
 	}
 	for _, ignored := range []bool{true, false} {
 		var out, log bytes.Buffer
-		args := []string{"actionlint", "fix", "--apply", "--offline", "--config", config, path}
+		args := []string{"actionlint", "fix", "--offline", "--config", config, path}
 		if ignored {
 			args = append(args, "--ignore", "unused-suppression")
 		}

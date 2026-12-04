@@ -352,8 +352,8 @@
           "const": "glob"
         },
         {
-          "description": "Report invalid job or step IDs and duplicate step IDs",
-          "markdownDescription": "Report invalid job or step IDs and duplicate step IDs",
+          "description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+          "markdownDescription": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
           "type": "string",
           "const": "id"
         },
@@ -440,6 +440,12 @@
           "markdownDescription": "Report missing token permission declarations",
           "type": "string",
           "const": "missing-permissions"
+        },
+        {
+          "description": "Report action metadata keys that misspell an absent documented key",
+          "markdownDescription": "Report action metadata keys that misspell an absent documented key",
+          "type": "string",
+          "const": "misspelled-action-metadata-key"
         },
         {
           "description": "Flag condition comparisons that implicitly convert scalar types",
@@ -550,6 +556,18 @@
           "const": "shellcheck"
         },
         {
+          "description": "Detect env references to variables that only an earlier step declares",
+          "markdownDescription": "Detect env references to variables that only an earlier step declares",
+          "type": "string",
+          "const": "step-local-env-reference"
+        },
+        {
+          "description": "Report step names that GitHub's job log page may cut short",
+          "markdownDescription": "Report step names that GitHub's job log page may cut short",
+          "type": "string",
+          "const": "step-name-truncated-in-job-log"
+        },
+        {
           "description": "Flag string conditions whose truthiness may be misleading",
           "markdownDescription": "Flag string conditions whose truthiness may be misleading",
           "type": "string",
@@ -562,6 +580,12 @@
           "type": "string",
           "const": "suspicious-coercion",
           "deprecationMessage": "Deprecated alias. Use coercion instead."
+        },
+        {
+          "description": "Report startsWith and endsWith calls that search a string literal for a value",
+          "markdownDescription": "Report startsWith and endsWith calls that search a string literal for a value",
+          "type": "string",
+          "const": "swapped-startswith-endswith-arguments"
         },
         {
           "description": "Validate GitHub Actions workflow and action metadata syntax",
@@ -594,8 +618,8 @@
           "const": "unsound-ternary"
         },
         {
-          "description": "Report unused inline suppression selectors",
-          "markdownDescription": "Report unused inline suppression selectors",
+          "description": "Report unused inline and configured suppressions",
+          "markdownDescription": "Report unused inline and configured suppressions",
           "type": "string",
           "const": "unused-suppression"
         },
@@ -675,6 +699,7 @@
         "missing-file",
         "missing-local-action",
         "missing-permissions",
+        "misspelled-action-metadata-key",
         "mixed-type-comparisons",
         "mixed-type-matrix-filters",
         "numeric-values",
@@ -692,8 +717,11 @@
         "script-interpolation",
         "shell-name",
         "shellcheck",
+        "step-local-env-reference",
+        "step-name-truncated-in-job-log",
         "string-conditions",
         "suspicious-coercion",
+        "swapped-startswith-endswith-arguments",
         "syntax-check",
         "uncancellable-condition",
         "unknown-input",
@@ -1613,6 +1641,16 @@
                                 }
                               ],
                               "deprecationMessage": "Deprecated alias. Use job-timeout instead."
+                            },
+                            "step-name-truncated-in-job-log": {
+                              "title": "step-name-truncated-in-job-log",
+                              "description": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                              "markdownDescription": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             }
                           },
                           "additionalProperties": {
@@ -1641,7 +1679,9 @@
                                 "missing-local-action",
                                 "string-conditions",
                                 "join-literal",
+                                "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
+                                "step-local-env-reference",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -1665,6 +1705,7 @@
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
+                                "misspelled-action-metadata-key",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -1922,8 +1963,8 @@
                             },
                             "id": {
                               "title": "id",
-                              "description": "Report invalid job or step IDs and duplicate step IDs",
-                              "markdownDescription": "Report invalid job or step IDs and duplicate step IDs",
+                              "description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+                              "markdownDescription": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -2184,8 +2225,8 @@
                             },
                             "unused-suppression": {
                               "title": "unused-suppression",
-                              "description": "Report unused inline suppression selectors",
-                              "markdownDescription": "Report unused inline suppression selectors",
+                              "description": "Report unused inline and configured suppressions",
+                              "markdownDescription": "Report unused inline and configured suppressions",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -2236,7 +2277,9 @@
                                 "script-injection",
                                 "string-conditions",
                                 "join-literal",
+                                "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
+                                "step-local-env-reference",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2245,6 +2288,7 @@
                                 "forbidden-suppression",
                                 "disallow-suppressions",
                                 "credentials",
+                                "misspelled-action-metadata-key",
                                 "errexit-status",
                                 "workflow-command-syntax",
                                 "empty-triggers",
@@ -2254,6 +2298,7 @@
                                 "require-commit-hash",
                                 "job-timeout",
                                 "require-job-timeout",
+                                "step-name-truncated-in-job-log",
                                 "cache-write-untrusted",
                                 "cache-call-unrestricted"
                               ]
@@ -2555,7 +2600,9 @@
                                 "missing-local-action",
                                 "string-conditions",
                                 "join-literal",
+                                "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
+                                "step-local-env-reference",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2580,6 +2627,7 @@
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
+                                "misspelled-action-metadata-key",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -2602,6 +2650,7 @@
                                 "empty-run",
                                 "job-timeout",
                                 "require-job-timeout",
+                                "step-name-truncated-in-job-log",
                                 "cache-operation",
                                 "ruff",
                                 "shellcheck"
@@ -2709,6 +2758,16 @@
                               "description": "Default diagnostic level for rules in this group.",
                               "markdownDescription": "Default diagnostic level for rules in this group."
                             },
+                            "misspelled-action-metadata-key": {
+                              "title": "misspelled-action-metadata-key",
+                              "description": "Report action metadata keys that misspell an absent documented key",
+                              "markdownDescription": "Report action metadata keys that misspell an absent documented key",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
                             "mixed-type-comparisons": {
                               "title": "mixed-type-comparisons",
                               "description": "Flag condition comparisons that implicitly convert scalar types. Stable; not enabled by the recommended preset.",
@@ -2735,6 +2794,16 @@
                               "description": "Baseline selection within this group: recommended or all or none.",
                               "markdownDescription": "Baseline selection within this group: recommended or all or none."
                             },
+                            "step-local-env-reference": {
+                              "title": "step-local-env-reference",
+                              "description": "Detect env references to variables that only an earlier step declares",
+                              "markdownDescription": "Detect env references to variables that only an earlier step declares",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
                             "string-conditions": {
                               "title": "string-conditions",
                               "description": "Flag string conditions whose truthiness may be misleading. Stable; not enabled by the recommended preset.",
@@ -2756,6 +2825,16 @@
                                 }
                               ],
                               "deprecationMessage": "Deprecated alias. Use coercion instead."
+                            },
+                            "swapped-startswith-endswith-arguments": {
+                              "title": "swapped-startswith-endswith-arguments",
+                              "description": "Report startsWith and endsWith calls that search a string literal for a value",
+                              "markdownDescription": "Report startsWith and endsWith calls that search a string literal for a value",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             },
                             "uncancellable-condition": {
                               "title": "uncancellable-condition",
@@ -2842,6 +2921,7 @@
                                 "require-commit-hash",
                                 "job-timeout",
                                 "require-job-timeout",
+                                "step-name-truncated-in-job-log",
                                 "cache-write-untrusted",
                                 "cache-call-unrestricted",
                                 "cache-operation",
@@ -3720,6 +3800,16 @@
                                           }
                                         ],
                                         "deprecationMessage": "Deprecated alias. Use job-timeout instead."
+                                      },
+                                      "step-name-truncated-in-job-log": {
+                                        "title": "step-name-truncated-in-job-log",
+                                        "description": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                                        "markdownDescription": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       }
                                     },
                                     "additionalProperties": {
@@ -3748,7 +3838,9 @@
                                           "missing-local-action",
                                           "string-conditions",
                                           "join-literal",
+                                          "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
+                                          "step-local-env-reference",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -3772,6 +3864,7 @@
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
+                                          "misspelled-action-metadata-key",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -4029,8 +4122,8 @@
                                       },
                                       "id": {
                                         "title": "id",
-                                        "description": "Report invalid job or step IDs and duplicate step IDs",
-                                        "markdownDescription": "Report invalid job or step IDs and duplicate step IDs",
+                                        "description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+                                        "markdownDescription": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
@@ -4291,8 +4384,8 @@
                                       },
                                       "unused-suppression": {
                                         "title": "unused-suppression",
-                                        "description": "Report unused inline suppression selectors",
-                                        "markdownDescription": "Report unused inline suppression selectors",
+                                        "description": "Report unused inline and configured suppressions",
+                                        "markdownDescription": "Report unused inline and configured suppressions",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
@@ -4343,7 +4436,9 @@
                                           "script-injection",
                                           "string-conditions",
                                           "join-literal",
+                                          "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
+                                          "step-local-env-reference",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4352,6 +4447,7 @@
                                           "forbidden-suppression",
                                           "disallow-suppressions",
                                           "credentials",
+                                          "misspelled-action-metadata-key",
                                           "errexit-status",
                                           "workflow-command-syntax",
                                           "empty-triggers",
@@ -4361,6 +4457,7 @@
                                           "require-commit-hash",
                                           "job-timeout",
                                           "require-job-timeout",
+                                          "step-name-truncated-in-job-log",
                                           "cache-write-untrusted",
                                           "cache-call-unrestricted"
                                         ]
@@ -4662,7 +4759,9 @@
                                           "missing-local-action",
                                           "string-conditions",
                                           "join-literal",
+                                          "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
+                                          "step-local-env-reference",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4687,6 +4786,7 @@
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
+                                          "misspelled-action-metadata-key",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -4709,6 +4809,7 @@
                                           "empty-run",
                                           "job-timeout",
                                           "require-job-timeout",
+                                          "step-name-truncated-in-job-log",
                                           "cache-operation",
                                           "ruff",
                                           "shellcheck"
@@ -4816,6 +4917,16 @@
                                         "description": "Default diagnostic level for rules in this group.",
                                         "markdownDescription": "Default diagnostic level for rules in this group."
                                       },
+                                      "misspelled-action-metadata-key": {
+                                        "title": "misspelled-action-metadata-key",
+                                        "description": "Report action metadata keys that misspell an absent documented key",
+                                        "markdownDescription": "Report action metadata keys that misspell an absent documented key",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
                                       "mixed-type-comparisons": {
                                         "title": "mixed-type-comparisons",
                                         "description": "Flag condition comparisons that implicitly convert scalar types. Stable; not enabled by the recommended preset.",
@@ -4842,6 +4953,16 @@
                                         "description": "Baseline selection within this group: recommended or all or none.",
                                         "markdownDescription": "Baseline selection within this group: recommended or all or none."
                                       },
+                                      "step-local-env-reference": {
+                                        "title": "step-local-env-reference",
+                                        "description": "Detect env references to variables that only an earlier step declares",
+                                        "markdownDescription": "Detect env references to variables that only an earlier step declares",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
                                       "string-conditions": {
                                         "title": "string-conditions",
                                         "description": "Flag string conditions whose truthiness may be misleading. Stable; not enabled by the recommended preset.",
@@ -4863,6 +4984,16 @@
                                           }
                                         ],
                                         "deprecationMessage": "Deprecated alias. Use coercion instead."
+                                      },
+                                      "swapped-startswith-endswith-arguments": {
+                                        "title": "swapped-startswith-endswith-arguments",
+                                        "description": "Report startsWith and endsWith calls that search a string literal for a value",
+                                        "markdownDescription": "Report startsWith and endsWith calls that search a string literal for a value",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       },
                                       "uncancellable-condition": {
                                         "title": "uncancellable-condition",
@@ -4949,6 +5080,7 @@
                                           "require-commit-hash",
                                           "job-timeout",
                                           "require-job-timeout",
+                                          "step-name-truncated-in-job-log",
                                           "cache-write-untrusted",
                                           "cache-call-unrestricted",
                                           "cache-operation",

@@ -71,7 +71,7 @@ func (r runner) checkGranted(ctx context.Context, c check) outcome {
 
 func directoryGrant(ctx context.Context, scope *scriptanalysis.Scope, directory string) (*files.BoundedFS, error) {
 	if scope == nil || scope.Paths.Workspace == "" && scope.Paths.Analysis == "" {
-		return nil, errors.New("directory access requires a workspace root")
+		return nil, nil
 	}
 	workspace := scope.Paths.Workspace
 	if workspace == "" {
@@ -86,8 +86,11 @@ func directoryGrant(ctx context.Context, scope *scriptanalysis.Scope, directory 
 		return nil, err
 	}
 	relative, err := filepath.Rel(workspace, directory)
-	if err != nil || !filepath.IsLocal(relative) {
-		return nil, fmt.Errorf("working directory %q is outside workspace root %q", directory, workspace)
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsLocal(relative) {
+		return nil, nil
 	}
 	root, err := os.OpenRoot(workspace)
 	if err != nil {

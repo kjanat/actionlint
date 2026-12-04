@@ -13,10 +13,21 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/binding"
 
 	"actionlint.kjanat.dev/v2/internal/results/finding"
+	"actionlint.kjanat.dev/v2/internal/results/report"
 	"actionlint.kjanat.dev/v2/internal/results/suppression"
 )
 
-func (processor Processor) filterConfigured(path, root string, source []byte, findings []*finding.Finding, cfg *configuration.Config, foreign bool, level func(string) ruleconfig.Level, additional ...string) []*finding.Finding {
+type configuredPolicy struct {
+	cfg                        *configuration.Config
+	foreign                    bool
+	level                      func(string) ruleconfig.Level
+	uses                       map[report.ConfiguredIgnoreLocation]struct{}
+	additional                 []string
+	ignoreExcludedFromMatching *configuration.IgnoreConfig
+}
+
+func (processor Processor) filterConfigured(path, root string, source []byte, findings []*finding.Finding, policy configuredPolicy) []*finding.Finding {
+	cfg := policy.cfg
 	if cfg == nil || len(cfg.Ignores) == 0 || len(findings) == 0 {
 		return findings
 	}
@@ -28,22 +39,25 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 			reportedPath = finding.Path
 		}
 		file := filepath.ToSlash(processor.projectRelativePath(root, reportedPath))
-		if level(finding.Rule) == "off" {
+		if policy.level(finding.Rule) == "off" || finding.Rule == "forbidden-suppression" {
 			filtered = append(filtered, finding)
 			continue
 		}
-		line, column, applies := finding.Start.Line, finding.Start.Column, finding.Source.Content == nil || foreign
+		line, column, applies := finding.Start.Line, finding.Start.Column, finding.Source.Content == nil || policy.foreign
 		if origin := finding.SuppressionOrigin; origin != nil {
-			line, applies = origin.Lines.First, origin.Path == path || !foreign && origin.Path == ""
+			line, applies = origin.Lines.First, origin.Path == path || !policy.foreign && origin.Path == ""
 			column = 0
 		}
-		ignored := false
-		if applies && finding.Rule != "forbidden-suppression" {
-			for _, ignore := range cfg.Ignores {
-				if processor.RuleSet.ResolveAlias(finding.Rule) != processor.RuleSet.ResolveAlias(ignore.Rule) || processor.RuleSet.ValidateIgnore(ignore, additional...) != nil {
+		var first *configuration.IgnoreConfig
+		if applies {
+			for index, ignore := range cfg.Ignores {
+				if &cfg.Ignores[index] == policy.ignoreExcludedFromMatching {
 					continue
 				}
-				if ignore.File != "" && !selection.MatchPatterns([]string{ignore.File}, nil, file) {
+				if processor.RuleSet.ResolveAlias(finding.Rule) != processor.RuleSet.ResolveAlias(ignore.Rule) || processor.RuleSet.ValidateIgnore(ignore, policy.additional...) != nil {
+					continue
+				}
+				if !configuredIgnoreMatchesFile(ignore, file) {
 					continue
 				}
 				matches := contexts.Match(line, column, ignore.Job, ignore.Step, ignore.Uses)
@@ -56,26 +70,39 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 				if !matches {
 					continue
 				}
-				mode := cfg.Policy.DisallowSuppressions.ReportFor(processor.RuleSet.ResolveAlias(ignore.Rule))
-				if mode == configuration.ReportSuppression || mode == configuration.ReportAll {
-					policyError := *finding
-					policyError.Rule = "forbidden-suppression"
-					policyError.Binding = binding.ID{}
-					policyError.MetadataIdentity = nil
-					policyError.MetadataParseSource = sourcetext.Revision{}
-					policyError.Message = fmt.Sprintf("configured suppression of %s is disallowed by policy.forbidden-suppression", ignore.Rule)
-					policyError.Code, policyError.Severity, policyError.Fixes = "", "", nil
-					filtered = append(filtered, &policyError)
+				if policy.uses != nil {
+					policy.uses[configuredIgnorePosition(cfg, index)] = struct{}{}
 				}
-				ignored = mode == configuration.SuppressionsAllowed || mode == configuration.ReportSuppression
-				break
+				if first == nil {
+					first = &cfg.Ignores[index]
+				}
 			}
 		}
-		if !ignored {
+		if first == nil {
+			filtered = append(filtered, finding)
+			continue
+		}
+		mode := cfg.Policy.DisallowSuppressions.ReportFor(processor.RuleSet.ResolveAlias(first.Rule))
+		if mode == configuration.ReportSuppression || mode == configuration.ReportAll {
+			policyError := *finding
+			policyError.Rule = "forbidden-suppression"
+			policyError.Binding = binding.ID{}
+			policyError.MetadataIdentity = nil
+			policyError.MetadataParseSource = sourcetext.Revision{}
+			policyError.Message = fmt.Sprintf("configured suppression of %s is disallowed by policy.forbidden-suppression", first.Rule)
+			policyError.Code, policyError.Severity, policyError.Fixes = "", "", nil
+			policyError.AddedDuringSuppressionEvaluation = true
+			filtered = append(filtered, &policyError)
+		}
+		if mode != configuration.SuppressionsAllowed && mode != configuration.ReportSuppression {
 			filtered = append(filtered, finding)
 		}
 	}
 	return filtered
+}
+
+func configuredIgnoreMatchesFile(ignore configuration.IgnoreConfig, file string) bool {
+	return ignore.File == "" || selection.MatchPatterns([]string{ignore.File}, nil, file)
 }
 
 func (processor Processor) levels(cfg *configuration.Config) func(string) ruleconfig.Level {

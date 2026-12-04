@@ -129,11 +129,11 @@ actionlint check
 ## Preview the fix, then apply it
 
 ```sh
+actionlint fix --diff
 actionlint fix
-actionlint fix --apply
 ```
 
-The first command previews safe edits as JSON. The second applies them. Add `--include-suggested` to review edits that need a judgment call.
+The first command prints safe edits as a unified diff. The second writes them and lists the fixes it skipped. Add `--include-suggested` to include fixes that need review.
 
 ## Get diagnostics and fixes while you edit
 

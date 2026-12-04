@@ -327,8 +327,11 @@ highest to lowest:
 
 Sourced files and relative `source-path` entries resolve from the step's working directory. actionlint takes it from the
 step `working-directory`, the job default, the workflow default, then the workspace root. For `working-directory: app`
-and `source-path: [scripts]`, ShellCheck searches `app/scripts`. A dynamic or missing working directory limits analysis
-to the embedded script.
+and `source-path: [scripts]`, ShellCheck searches `app/scripts`. A dynamic or missing working directory, or one outside
+the read-access directories, limits analysis to the embedded script. For a runner whose operating system or filesystem
+case rules are unknown, such as `runs-on: ${{ matrix.runner }}` with a matrix from `fromJSON()`, only the workspace root
+resolves after `actions/checkout`. `actionlint --log-level debug` lists each script that ShellCheck analyzes without
+sourced files, with its job, any composite action call site, and the reason ShellCheck received no source access.
 
 The Wasm plugin follows sources when `external-sources: true` or `source-path` enables access. Workflow directives cannot add grants, and symlinks cannot escape
 them. One invocation may read 8 MiB of source from 256 files, with 4096 lookups and 32 search directories. Exceeding a
@@ -477,6 +480,11 @@ repository-relative globs. `uses`, `job` and `step` match exact values, and `ste
 composite action, `job` matches the calling workflow job. A supplied `ignores` list replaces inherited entries, and
 `ignores: []` clears them.
 
+[`unused-suppression`](rules.md#unused-suppression) reports an entry that matched no finding. It reports the entry at
+its declaration only after a check that covers every file and rule the entry can select. An entry with `job` that
+selects an action file is reported only after a whole-repository check. An entry with `rule: unused-suppression` and a
+`file` that selects the config file suppresses these reports for the other entries in that file.
+
 ## Inline diagnostic suppressions
 
 ```yaml
@@ -484,7 +492,7 @@ cache-mode: write # actionlint:ignore cache-write-untrusted -- reviewed default-
 ```
 
 `# actionlint:ignore-next-line RULE -- reason` on the line before also works. The `-- reason` suffix is optional. These
-spellings are equivalent:
+spellings suppress the same findings:
 
 ```yaml
 - run: echo ok # actionlint:ignore expression,shellcheck
@@ -495,6 +503,30 @@ spellings are equivalent:
 
 Separate rule IDs with commas or whitespace. Supply at least one ID from `actionlint rules`. A directive on a block
 scalar header such as `run: |` covers the body. Blank lines or other comments detach an `ignore-next-line` directive.
+
+A `RULE/CODE` selector suppresses one diagnostic code and keeps the rule's other findings. Pretty output prints the code
+after the rule, as in `error[script-interpolation] unknown-script-value`:
+
+```yaml
+- run: npx formatter ${{ env.cmd }} # ignore[script-interpolation/unknown-script-value] -- reviewed caller
+```
+
+The rule part must name a rule from `actionlint rules`. `unused-suppression` reports a selector whose code matches no
+finding.
+
+The bare `# ignore RULE` form reads the comment as prose when its first rule ID is unknown. Comments such as
+`# ignore unknown files` stay ordinary comments. A misspelled first rule ID in this form suppresses nothing and reports
+nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms report an unknown rule
+ID as `inline-suppression` and suggest the closest rule. Use one of these forms when you want actionlint to check the
+rule IDs.
+
+```yaml
+- run: echo ok # ignore shellchek
+- run: echo ok # actionlint:ignore shellchek
+```
+
+The first line stays a comment. The second line reports `unknown inline suppression rule "shellchek". Did you mean
+"shellcheck"?`.
 
 For ShellCheck findings in sourced scripts, put the directive on the `run` line or its block header. Comments inside
 sourced scripts suppress nothing.

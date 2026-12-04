@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configdecode"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/document"
 
 	"actionlint.kjanat.dev/v2/internal/input/selection"
 )
@@ -28,6 +29,10 @@ type IgnoreConfig struct {
 }
 
 type IgnoreConfigs []IgnoreConfig
+
+func (cfg *Config) IgnoreLocation(index int) document.Location {
+	return cfg.Lint.locations[document.Index("/ignores", index)]
+}
 
 func (c *IgnoreConfigs) DecodeConfig(value any) error {
 	if value == nil {
@@ -81,7 +86,7 @@ func (ruleSet RuleSet) ValidateIgnore(c IgnoreConfig, additional ...string) erro
 		return fmt.Errorf("ignores: %s cannot be suppressed", suppressions.Name)
 	}
 	if !ruleSet.Suppressible(c.Rule, additional...) {
-		return fmt.Errorf("ignores: unknown suppressible rule %q", c.Rule)
+		return fmt.Errorf("ignores: %s", unknownSuppressibleRuleError(c.Rule).Error())
 	}
 	return c.validateStructure()
 }

@@ -72,7 +72,8 @@ actionlint doctor
 actionlint version
 ```
 
-Use `--stdin-filename=action.yml` to check action metadata from stdin.
+Use `--stdin-filename=action.yml` to check action metadata from stdin. `--stdin-filename` requires
+`-` among the inputs. Without `-`, actionlint exits with status 2 and prints the corrected command.
 
 ```sh
 actionlint -- --workflow.yml
@@ -158,8 +159,10 @@ stderr carries newline-delimited JSON records. Check the exit status before you 
 as success.
 
 Findings from remote actions carry `origin: "dependency"` in JSON and a `dependency:` prefix in
-pretty output, such as `info[dependency:shellcheck] SC2086`. `--dependency-findings=full` shows
-each one in full.
+pretty output, such as `info[dependency:shellcheck] SC2086`. By default, pretty output prints one
+`dependency:` line per remote action with its finding counts. Under that line, each `used by` line
+names a step that uses the action, with the step's position and its `uses:` value.
+`--dependency-findings=full` shows each finding in full.
 
 `--help --json` describes commands, flags and exit codes. `version --json` prints build metadata.
 
@@ -184,6 +187,15 @@ verbose: remote metadata: 39 available
 verbose: flags: strict=true experimental=true no-ignore=false; rules run: 41
 verbose: rule script-injection: 1 collected, 0 reported
 verbose: rule unpinned-reference: 2 collected, 0 reported
+```
+
+A `rule` line counts the findings that the rule collected and the diagnostics that remain after
+suppressions, levels and ignores. Suppression evaluation adds `inline-suppression`,
+`forbidden-suppression` and `unused-suppression` findings, and their lines count these findings
+separately:
+
+```text
+verbose: rule inline-suppression: 0 collected, 1 added during suppression evaluation, 1 reported
 ```
 
 `--offline` blocks network requests for every command. Download dependencies before you disconnect:
@@ -426,7 +438,7 @@ actionlint completion powershell | Out-String | Invoke-Expression
 ### Ignore some errors
 
 Every rule supports [inline suppression comments](config.md#inline-diagnostic-suppressions) with a
-rule name and an optional reason. Put the comment on the reported line, or use
+rule name or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
 `actionlint:ignore-next-line` on the line before. A directive on a YAML block scalar header covers
 its body.
 
@@ -434,8 +446,10 @@ its body.
 cache-mode: write # actionlint:ignore cache-write-untrusted -- this job runs reviewed default-branch code only
 ```
 
-`unused-suppression` reports selectors that match no findings. `actionlint fix --apply` removes
-them.
+`unused-suppression` reports inline selectors and configured ignores that match no findings.
+To audit all configured ignores, check the whole repository. A partial run reports an ignore
+only if it covers every file the ignore could select. `actionlint fix` removes unused inline
+selectors.
 
 Local actions need their `action.yml` or `action.yaml` at lint time. For generated actions,
 [map the runtime path to its source](config.md#local-action-source-mappings) or suppress the
@@ -455,6 +469,9 @@ rule. Ignored findings do not affect the exit status.
 actionlint check --ignore missing-permissions --ignore SC2086 workflow.yml
 actionlint check --ignore shellcheck/SC2086 workflow.yml
 ```
+
+A selector that names `action` stops the run with exit status 2. Use the rule IDs in
+[Action rule split](config-migration.md#action-rule-split).
 
 `--ignore-regex` filters by an [RE2][re2] pattern. The pattern matches the message and
 `CODE: message`.
@@ -817,9 +834,26 @@ The quick-fix menu offers **Suppress RULE for this declaration** for allowed dia
 action adds a suppression comment or extends an existing one. Rules under a
 `forbidden-suppression` prohibition do not offer it.
 
-`actionlint fix [files...]` previews source edits as JSON. `--apply` writes them and checks the
-files again. `--include-suggested` adds edits that need review. Conflicting edits or stale sources
-abort before any write.
+`actionlint fix [files...]` writes safe fixes, checks the files again and prints the remaining
+findings. Without files, it fixes the current repository. stderr names each written file and lists
+each skipped fix with its location, its edits and the reason. A fix that needs review also shows
+the commands that preview and apply it. A fix that edits a remote action has no command.
+
+| Option                | Effect                                                                          |
+| --------------------- | ------------------------------------------------------------------------------- |
+| `--diff`              | Prints the edits as a unified diff on stdout and writes no files.               |
+| `--include-suggested` | Adds fixes that need review. Review them with `--diff` first.                   |
+| `--json`              | Prints the remaining findings as JSON and adds a `fix` record to stderr.        |
+| `--diff --json`       | Prints the edit plan with its `changes` and `skipped` lists as one JSON record. |
+
+`fix` exits with status 0 when no finding that affects the exit status remains, and 1 when one
+remains. With `--diff`, the status describes the files on disk. Conflicting edits or stale sources
+abort before any write. A target that resolves outside its Git repository or into a `.git`
+directory also aborts the fix with status 3. `--apply` is deprecated and has no effect.
+
+For example, `actionlint fix ci.yml` renames a misspelled workflow key such as `working-dir` to
+`working-directory` when the correction is unambiguous. Renames of extra action metadata keys, such
+as `outputz` to `outputs`, need `--include-suggested`.
 
 `actionlint plugin search` finds published plugins. `plugin install owner/repo@TAG` adds an exact
 version to the config's `plugins` list. Commit that file. `plugin sync` restores exact pins, and

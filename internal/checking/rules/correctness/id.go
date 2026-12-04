@@ -13,7 +13,7 @@ import (
 var IdRule = &define.Rule{
 	SupportsActions: true,
 	Name:            "id",
-	Description:     "Report invalid job or step IDs and duplicate step IDs",
+	Description:     "Report invalid job, step, action input or action output IDs and duplicate step IDs",
 	Category:        "correctness",
 	Subcategory:     "identity",
 	Recommended:     true,

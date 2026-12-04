@@ -6,10 +6,11 @@ import (
 )
 
 type Checkout struct {
-	Directory       Directory
-	CaseInsensitive bool
-	Foreign         bool
-	Redirected      bool
+	Directory                     Directory
+	CaseInsensitive               bool
+	Foreign                       bool
+	Redirected                    bool
+	PathsBelowCheckoutRootUnknown bool
 }
 
 // CheckoutPlacement is an immutable chain handle. Its zero value has no placement.
