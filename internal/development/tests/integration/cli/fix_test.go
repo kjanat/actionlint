@@ -94,3 +94,77 @@ func TestFixUnusedSuppressions(t *testing.T) {
 		}
 	}
 }
+
+func TestFixMisspelledKeys(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		file, source string
+		changes      []string
+	}{
+		{"ci.yml", "on: push\r\npermissions: {}\r\njobs:\r\n  test:\r\n    runs-no: ubuntu-latest\r\n    steps:\r\n      - {run: 'echo café', 'working-dir': '${{ runner.temp }}'} # keep\r\n", []string{"runs-no:", "runs-on:", "'working-dir':", "'working-directory':"}},
+		{"action.yml", "name: Test\ndescription: Test\nruns:\n  using: composite\n  steps:\n    - run: pwd\n      shell: bash\n      working-dir: /tmp\n", []string{"working-dir:", "working-directory:"}},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), tc.file)
+			if err := os.WriteFile(path, []byte(tc.source), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := testRunCommand("", "fix", "--norc", path)
+			content, err := os.ReadFile(path)
+			if err != nil || got.Status != 0 || string(content) != strings.NewReplacer(tc.changes...).Replace(tc.source) {
+				t.Fatalf("apply: %+v, file: %q, err: %v", got, content, err)
+			}
+		})
+	}
+}
+
+func TestMisspelledKeyHintSurvivesFixCollision(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ file, source string }{
+		{"ci.yml", `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: pwd
+        working-dir: /tmp
+        working-directory: /opt
+`},
+		{"action.yml", `name: Test
+description: Test
+runs:
+  using: composite
+  steps:
+    - run: pwd
+      shell: bash
+      working-dir: /tmp
+      working-directory: /opt
+`},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), tc.file)
+			if err := os.WriteFile(path, []byte(tc.source), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			report := testRunCommand("", "check", "--norc", "--diagnostic-width", "180", path)
+			if report.Status != 1 || !strings.Contains(report.Stdout, `did you mean "working-directory"?`) {
+				t.Fatalf("expected the spelling hint: %+v", report)
+			}
+			plan, preview := previewFix(t, "fix", "--norc", path)
+			if preview.Status != 1 || len(plan.Changes) != 0 {
+				t.Fatalf("expected an empty fix plan: %+v, %+v", preview, plan)
+			}
+			applied := testRunCommand("", "fix", "--norc", path)
+			if applied.Status != 1 || !strings.Contains(strings.Join(strings.Fields(applied.Stdout), " "), `did you mean "working-directory"?`) {
+				t.Fatalf("expected the diagnostic after apply: %+v", applied)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != tc.source {
+				t.Fatalf("fix changed a colliding key: %q, %v", data, err)
+			}
+		})
+	}
+}

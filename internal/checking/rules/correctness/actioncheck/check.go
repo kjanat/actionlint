@@ -4,27 +4,21 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
-	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
-
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/identifier"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
+	"actionlint.kjanat.dev/v2/internal/languages/messages"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/calls"
-
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 	"actionlint.kjanat.dev/v2/internal/model/severity"
-
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
-
-	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/results"
-
-	"actionlint.kjanat.dev/v2/internal/languages/messages"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 )
 
@@ -210,6 +204,11 @@ func (rule *validator) compositeStepErrorfAt(meta *actionmeta.Metadata, idx, lin
 	err.Code = diagnosticCode
 	err.Source.Content = rule.content
 	err.EndAt(end)
+	err.IgnoreOrigin = stepIgnoreOrigin(meta, idx)
+	rule.errs = append(rule.errs, err)
+}
+
+func stepIgnoreOrigin(meta *actionmeta.Metadata, idx int) *workflows.IgnoreOrigin {
 	if idx >= 0 && idx < len(meta.Runs.Steps) {
 		step := meta.Runs.Steps[idx]
 		origin := &workflows.IgnoreOrigin{}
@@ -227,9 +226,9 @@ func (rule *validator) compositeStepErrorfAt(meta *actionmeta.Metadata, idx, lin
 				*value = *literal
 			}
 		}
-		err.IgnoreOrigin = origin
+		return origin
 	}
-	rule.errs = append(rule.errs, err)
+	return nil
 }
 
 func (rule *validator) metadataErrorfAt(meta *actionmeta.Metadata, line, col int, end *sourcetext.Position, code actionmeta.ProblemCode, format string, args ...any) {
@@ -263,32 +262,13 @@ func (rule *validator) checkActionInputDefaults(meta *actionmeta.Metadata) {
 	}
 }
 
-func (rule *validator) checkCompositeActionStepKeys(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int, allowed []string) {
-	for _, k := range s.Keys {
-		if !slices.Contains(allowed, strings.ToLower(k)) {
-			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeUnexpectedField, "has unexpected key %q. expected one of %s", k, messages.SortedQuotes(allowed))
-		}
-	}
-}
-
 func (rule *validator) checkCompositeActionStep(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int) {
 	if !s.IsMapping {
 		rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeInvalidStep, `must be a mapping with "run" or "uses" key`)
 		return
 	}
 
-	var hasRun, hasShell, hasUses bool
-	for _, k := range s.Keys {
-		switch strings.ToLower(k) {
-		case "run":
-			hasRun = true
-		case "shell":
-			hasShell = true
-		case "uses":
-			hasUses = true
-		}
-	}
-
+	hasRun, hasUses := s.HasKey("run"), s.HasKey("uses")
 	switch {
 	case hasRun && hasUses:
 		rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeConflictingStepKind, `cannot have both "run" and "uses" keys`)
@@ -296,12 +276,11 @@ func (rule *validator) checkCompositeActionStep(meta *actionmeta.Metadata, s *ac
 		if s.Run == nil {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeInvalidFieldType, `must have a string value at "run" key`)
 		}
-		if !hasShell {
+		if !s.HasKey("shell") {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeMissingShell, `requires "shell" key since it has "run" key`)
 		} else if s.Shell == nil {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeInvalidFieldType, `must have a string value at "shell" key`)
 		}
-		rule.checkCompositeActionStepKeys(meta, s, idx, actionmeta.StepKeys("run-step"))
 	case hasUses:
 		if s.Uses == nil {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeInvalidFieldType, `must have a string value at "uses" key`)
@@ -312,12 +291,8 @@ func (rule *validator) checkCompositeActionStep(meta *actionmeta.Metadata, s *ac
 		} else if u, _, _ := strings.Cut(*s.Uses, "@"); strings.HasSuffix(u, ".yml") || strings.HasSuffix(u, ".yaml") {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeReusableWorkflow, `cannot call reusable workflow %q at "uses" key`, *s.Uses)
 		}
-		rule.checkCompositeActionStepKeys(meta, s, idx, actionmeta.StepKeys("uses-step"))
 	default:
 		rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeMissingStepKind, `requires either "run" or "uses" key`)
-		keys := slices.Concat(actionmeta.StepKeys("run-step"), actionmeta.StepKeys("uses-step"))
-		slices.Sort(keys)
-		rule.checkCompositeActionStepKeys(meta, s, idx, slices.Compact(keys))
 	}
 
 	rule.checkCompositeActionStepExprs(meta, s, idx)
@@ -626,8 +601,14 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 			Rule: ruleName, Code: diagnosticCode, Path: problem.Path,
 			Message: problem.Message, Start: problem.Start, End: problem.End,
 		})
+		if replacement := problem.Replacement; replacement != nil {
+			item.Fixes = []results.Fix{results.SafeReplacementFix("Rename key to "+replacement.Text, *replacement)}
+		}
 		item.Source.Content = rule.content
 		item.IgnoreOrigin = &workflows.IgnoreOrigin{Metadata: true}
+		if problem.StepIndex != nil {
+			item.IgnoreOrigin = stepIgnoreOrigin(meta, *problem.StepIndex)
+		}
 		rule.errs = append(rule.errs, item)
 	}
 }

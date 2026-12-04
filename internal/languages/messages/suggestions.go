@@ -42,3 +42,21 @@ func CloseName(name string, candidates []string) string {
 	}
 	return suggestion
 }
+
+// CloseKey recognizes single edits and abbreviations of a final key component.
+func CloseKey(name string, candidates []string) string {
+	name = strings.ToLower(name)
+	lastDash := strings.LastIndexByte(name, '-')
+	suggestion := ""
+	for _, candidate := range candidates {
+		lower := strings.ToLower(candidate)
+		abbreviated := lastDash >= 0 && len(name)-lastDash-1 >= 3 && strings.HasPrefix(lower, name) && !strings.Contains(lower[len(name):], "-")
+		if lower == name || len(name) >= 3 && adjacentTypo(name, lower) || abbreviated {
+			if suggestion != "" && suggestion != candidate {
+				return ""
+			}
+			suggestion = candidate
+		}
+	}
+	return suggestion
+}

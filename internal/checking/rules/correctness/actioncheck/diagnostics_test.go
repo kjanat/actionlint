@@ -4,8 +4,10 @@ import (
 	"slices"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/actioncheck"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
+	"actionlint.kjanat.dev/v2/internal/model/applicability"
 )
 
 func TestActionDiagnosticCodes(t *testing.T) {
@@ -103,5 +105,28 @@ func TestFindingsShareManifestContent(t *testing.T) {
 		if item.Source.Content != nil {
 			t.Fatalf("hand-built metadata finding has content: %+v", item)
 		}
+	}
+}
+
+func TestMisspelledStepKeyFindingKeepsStepOriginAndSafeFix(t *testing.T) {
+	t.Parallel()
+	const source = "name: example\ndescription: example\nruns:\n  using: composite\n  steps:\n    - id: build\n      name: Build\n      run: pwd\n      shell: bash\n      working-dir: /tmp\n"
+	meta, err := actionmeta.ParseActionMetadata("action.yml", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings := actioncheck.Standalone(meta, actionmeta.NewReferencedFiles(nil))
+	if len(findings) != 1 {
+		t.Fatalf("findings = %+v", findings)
+	}
+	item := findings[0]
+	if item.Rule != "syntax-check" || item.Code != "unexpected-field" || item.IgnoreOrigin == nil ||
+		item.IgnoreOrigin.StepID != "build" || item.IgnoreOrigin.StepName != "Build" || len(item.Fixes) != 1 {
+		t.Fatalf("finding = %+v, origin = %+v", item, item.IgnoreOrigin)
+	}
+	fix := item.Fixes[0]
+	if fix.Applicability != applicability.Safe || len(fix.Edits) != 1 || fix.Edits[0].Replacement != "working-directory" ||
+		fix.Edits[0].Start != (sourcetext.Position{Line: 10, Column: 7}) || fix.Edits[0].End != (sourcetext.Position{Line: 10, Column: 18}) {
+		t.Fatalf("fix = %+v", fix)
 	}
 }

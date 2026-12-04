@@ -2,19 +2,20 @@ package actionmeta
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprtypes"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
-
-	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
-
-	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/languages/messages"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
+	"actionlint.kjanat.dev/v2/internal/languages/yaml/keycheck"
+	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
 	"actionlint.kjanat.dev/v2/internal/model/calls"
-
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
 )
 
 type actionSchemaKind uint8
@@ -273,10 +274,24 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 			childPath := location.Key(*name)
 			if !known {
 				child, childPath = d.loose, location.LooseKey(*name)
+				// Step keys depend on the presence of run and uses.
+				if path == "runs.steps.*" {
+					continue
+				}
+				if child == "" && path == "runs" && meta.Runs.Using != "" && actionRunsPropertyChecked(meta, lower) {
+					continue
+				}
 				if child == "" {
-					if path != "runs.steps.*" && (path != "runs" || meta.Runs.Using == "" || !actionRunsPropertyChecked(meta, lower)) {
-						rule.actionSchemaError(meta, key, location, CodeUnexpectedField, fmt.Sprintf("unexpected key %q", *name))
+					pos := sourcetext.Position{Line: key.Line, Column: key.Column}
+					sourcePos := pos
+					if evaluated {
+						sourcePos = sourcetext.Position{}
 					}
+					suggestion := messages.CloseKey(*name, slices.Collect(maps.Keys(d.properties)))
+					rule.addUnexpectedKey(MetadataProblem{
+						Code: CodeUnexpectedField, Path: meta.Path(), Start: pos,
+						Message: fmt.Sprintf("unexpected key %q%s at %q in action metadata", *name, keycheck.Hint(suggestion), location.Display()),
+					}, sourcePos, *name, suggestion)
 					continue
 				}
 			}
@@ -362,6 +377,14 @@ type MetadataValidation struct {
 func Validate(meta *Metadata) MetadataValidation {
 	checker := &schemaChecker{}
 	checker.checkActionMetadataSchema(meta)
+	if strings.EqualFold(meta.Runs.Using, "composite") {
+		for index, step := range meta.Runs.Steps {
+			checker.checkStepKeys(meta, step, index)
+		}
+	}
+	if text, ok := meta.Text(); ok && checker.keyRenames.Pending() {
+		checker.keyRenames.Resolve(meta.Root, sourcemap.NewDocument(text).Lines())
+	}
 	return MetadataValidation{Problems: checker.problems, ExpressionFields: checker.expressions, ExpressionResultTypeRequirements: checker.expressionResultTypeRequirements}
 }
 
@@ -393,16 +416,63 @@ func actionExpressionHasSyntaxError(s, field string) bool {
 	})
 }
 
+func (rule *schemaChecker) checkStepKeys(meta *Metadata, step *CompositeStep, index int) {
+	if !step.IsMapping {
+		return
+	}
+	hasRun, hasUses := step.HasKey("run"), step.HasKey("uses")
+	var allowed []string
+	switch {
+	case hasRun && hasUses:
+		return // The step-kind check reports the conflict.
+	case hasRun:
+		allowed = StepKeys("run-step")
+	case hasUses:
+		allowed = StepKeys("uses-step")
+	default:
+		allowed = slices.Concat(StepKeys("run-step"), StepKeys("uses-step"))
+		slices.Sort(allowed)
+		allowed = slices.Compact(allowed)
+	}
+	for name, sourcePos := range step.declaredKeys() {
+		if slices.Contains(allowed, strings.ToLower(name)) {
+			continue
+		}
+		suggestion := messages.CloseKey(name, allowed)
+		pos := step.Position
+		hint := keycheck.Hint(suggestion)
+		if suggestion == "" {
+			hint = ". expected one of " + messages.SortedQuotes(allowed)
+		} else if sourcePos.Line > 0 {
+			pos = sourcePos
+		}
+		rule.addUnexpectedKey(MetadataProblem{
+			Code: CodeUnexpectedField, Path: meta.Path(), Start: pos, StepIndex: &index,
+			Message: fmt.Sprintf(`"runs.steps[%d]" in metadata of %q action has unexpected key %q%s`, index, meta.Name, name, hint),
+		}, sourcePos, name, suggestion)
+	}
+}
+
 type actionSchemaVisit struct {
 	node       *codec.Node
 	definition string
 }
 
 type schemaChecker struct {
+	keyRenames                       keycheck.Renames
 	problems                         []MetadataProblem
 	active                           map[actionSchemaVisit]bool
 	expressions                      []ExpressionField
 	expressionResultTypeRequirements []ExpressionResultTypeRequirement
+}
+
+func (rule *schemaChecker) addUnexpectedKey(problem MetadataProblem, sourcePos sourcetext.Position, original, suggestion string) {
+	index := len(rule.problems)
+	rule.problems = append(rule.problems, problem)
+	// The problem keeps its index while the checker appends more problems.
+	rule.keyRenames.Add(sourcePos, original, suggestion, func(replacement sourcetext.Replacement) {
+		rule.problems[index].Replacement = &replacement
+	})
 }
 
 func (rule *schemaChecker) expressionFindings(value *ExprString, field, location string, key bool, inputs calls.Inputs) []ExpressionProblem {

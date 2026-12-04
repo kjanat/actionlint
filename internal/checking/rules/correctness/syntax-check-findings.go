@@ -3,6 +3,7 @@ package correctness
 import (
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
+
 	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
 	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
@@ -11,7 +12,8 @@ import (
 func SyntaxCheckDiagnostic(issue *parser.SyntaxError, source []byte) results.Diagnostic {
 	snippet, _ := sourcemap.SourceLine(string(source), issue.Position.Line)
 	return results.Diagnostic{
-		Rule: issue.Kind, Code: string(issue.Code), Message: issue.Message,
+		Fixes: syntaxFixes(issue.Replacement),
+		Rule:  issue.Kind, Code: string(issue.Code), Message: issue.Message,
 		Start:   issue.Position,
 		End:     sourcetext.Position{Line: issue.Position.Line, Column: sourcetext.TokenEndColumn(snippet, issue.Position.Column)},
 		Snippet: snippet,
@@ -21,7 +23,14 @@ func SyntaxCheckDiagnostic(issue *parser.SyntaxError, source []byte) results.Dia
 func SyntaxCheckFindings(issues []*parser.SyntaxError) []*finding.Finding {
 	findings := make([]*finding.Finding, 0, len(issues))
 	for _, issue := range issues {
-		findings = append(findings, &finding.Finding{Message: issue.Message, Start: issue.Position, Rule: issue.Kind})
+		findings = append(findings, &finding.Finding{Fixes: syntaxFixes(issue.Replacement), Message: issue.Message, Start: issue.Position, Rule: issue.Kind})
 	}
 	return findings
+}
+
+func syntaxFixes(replacement *sourcetext.Replacement) []results.Fix {
+	if replacement == nil {
+		return nil
+	}
+	return []results.Fix{results.SafeReplacementFix("Rename key to "+replacement.Text, *replacement)}
 }

@@ -11,7 +11,8 @@ type SyntaxError struct {
 	Position sourcetext.Position
 	Kind     string
 	// Code is empty outside the workflow parser.
-	Code Code
+	Code        Code
+	Replacement *sourcetext.Replacement
 }
 
 func (e *SyntaxError) Error() string {
