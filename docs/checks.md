@@ -461,6 +461,8 @@ test.yaml:21:24: unknown-property: property "get_value" is not defined in steps 
 
 actionlint checks output names of composite actions. It accepts any output name of JavaScript and Docker actions.
 
+Inside a composite action, a step expression can reference the steps before it. An output value of the action can reference any of its steps.
+
 Example input:
 
 ```yaml
