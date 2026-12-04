@@ -327,8 +327,11 @@ highest to lowest:
 
 Sourced files and relative `source-path` entries resolve from the step's working directory. actionlint takes it from the
 step `working-directory`, the job default, the workflow default, then the workspace root. For `working-directory: app`
-and `source-path: [scripts]`, ShellCheck searches `app/scripts`. A dynamic or missing working directory limits analysis
-to the embedded script.
+and `source-path: [scripts]`, ShellCheck searches `app/scripts`. A dynamic or missing working directory, or one outside
+the read-access directories, limits analysis to the embedded script. For a runner whose operating system or filesystem
+case rules are unknown, such as `runs-on: ${{ matrix.runner }}` with a matrix from `fromJSON()`, only the workspace root
+resolves after `actions/checkout`. `actionlint --log-level debug` lists each script that ShellCheck analyzes without
+sourced files, with its job, any composite action call site, and the reason ShellCheck received no source access.
 
 The Wasm plugin follows sources when `external-sources: true` or `source-path` enables access. Workflow directives cannot add grants, and symlinks cannot escape
 them. One invocation may read 8 MiB of source from 256 files, with 4096 lookups and 32 search directories. Exceeding a

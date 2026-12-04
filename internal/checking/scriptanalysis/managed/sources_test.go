@@ -1,7 +1,6 @@
 package managed
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -216,22 +215,80 @@ func TestPluginSourceGrantResolvesDirectorySymlinks(t *testing.T) {
 
 func TestPluginWorkingDirectoryCannotGrantOutsideWorkspace(t *testing.T) {
 	t.Parallel()
-	root, outside := t.TempDir(), t.TempDir()
+	parent := t.TempDir()
+	root, outside := filepath.Join(parent, "repo"), filepath.Join(parent, "outside")
+	fixturefiles.Write(t, root, "scripts/inside.sh", "inside_var=1\n")
+	fixturefiles.Write(t, outside, "scripts/secret.sh", "outside_var=1\n")
+	if err := os.Symlink(filepath.Join("..", "outside"), filepath.Join(root, "link-out")); err != nil {
+		t.Fatal(err)
+	}
+	for _, settings := range []string{"{external-sources: true}", "{external-sources: true, source-path: [scripts]}", "{source-path: [scripts]}"} {
+		cfg, err := (configuration.RuleSet{}).ParseConfig([]byte("tools: {shellcheck: {config: " + settings + "}}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, directory := range map[string]string{
+			"absolute":         outside,
+			"parent traversal": root + string(os.PathSeparator) + "..",
+			"symlink":          filepath.Join(root, "link-out"),
+		} {
+			t.Run(settings+" "+name, func(t *testing.T) {
+				t.Parallel()
+				script := scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Paths: execution.Paths{Workspace: root}, Reader: files.New(t.Context(), nil, nil)}, Execution: &scripts.Execution{Directory: directory, DirectoryKnown: true}}
+				granted, err := sourceRunner.sourceFiles(t.Context(), script, requestedSourceGrants(t, script.Config()))
+				if err != nil {
+					t.Fatalf("outside cwd stopped analysis: %v", err)
+				}
+				input := checkinputs.AnalyzerInput{Scripts: []checkinputs.Script{{Runtime: script.Execution}}}
+				granted.configure(&input)
+				if granted.sourceAccessWithheld != "working directory outside the read-access directories" || len(granted.mounts) != 0 || len(input.Files) != 0 || len(input.SourceRoots) != 0 || input.Scripts[0].Runtime != script.Execution {
+					t.Fatalf("outside cwd granted: files=%+v input=%+v", granted, input)
+				}
+			})
+		}
+	}
+	cfg, err := (configuration.RuleSet{}).ParseConfig(fmt.Appendf(nil, "tools: {shellcheck: {config: {external-sources: true, source-path: [%s]}}}", strconv.Quote(outside)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Paths: execution.Paths{Workspace: root}, Reader: files.New(t.Context(), nil, nil)}, Execution: &scripts.Execution{Directory: root, DirectoryKnown: true}}
+	if files, err := sourceRunner.sourceFiles(t.Context(), script, requestedSourceGrants(t, script.Config())); err == nil || files != nil || !strings.Contains(err.Error(), "outside workspace root") {
+		t.Fatalf("configured outside source path granted: files=%v error=%v", files, err)
+	}
+}
+
+func TestPluginSourceRequestWithoutKnownWorkspaceOrWorkingDirectoryGrantsNothing(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
 	cfg, err := (configuration.RuleSet{}).ParseConfig([]byte("tools: {shellcheck: {config: {external-sources: true}}}"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Paths: execution.Paths{Workspace: root}, Reader: files.New(t.Context(), nil, nil)}, Execution: &scripts.Execution{Directory: outside, DirectoryKnown: true}}
-	if _, err := sourceRunner.sourceFiles(context.Background(), script, requestedSourceGrants(t, script.Config())); err == nil || !strings.Contains(err.Error(), "outside the configured read-access directories") {
-		t.Fatalf("outside cwd granted: %v", err)
-	}
-	cfg, err = (configuration.RuleSet{}).ParseConfig(fmt.Appendf(nil, "tools: {shellcheck: {config: {external-sources: true, source-path: [%s]}}}", strconv.Quote(outside)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	script.Scope.Config = cfg
-	if files, err := sourceRunner.sourceFiles(t.Context(), script, requestedSourceGrants(t, script.Config())); err == nil || files != nil || !strings.Contains(err.Error(), "outside workspace root") {
-		t.Fatalf("configured outside cwd granted: files=%v error=%v", files, err)
+	reader := files.New(t.Context(), nil, nil)
+	for _, tc := range []struct {
+		name, withheld string
+		script         scriptanalysis.Unit
+	}{
+		{"no workspace scope", "unknown workspace", scriptanalysis.Unit{Execution: &scripts.Execution{Directory: root, DirectoryKnown: true}}},
+		{"empty workspace", "unknown workspace", scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Reader: reader}, Execution: &scripts.Execution{Directory: root, DirectoryKnown: true}}},
+		{"unknown working directory", "unknown working directory", scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Paths: execution.Paths{Workspace: root}, Reader: reader}, Execution: &scripts.Execution{Directory: root}}},
+		{"unknown workspace and working directory", "unknown workspace and working directory", scriptanalysis.Unit{Execution: &scripts.Execution{Directory: root}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			granted, err := sourceRunner.sourceFiles(t.Context(), tc.script, []checkinputs.ToolResourceRequest{{Kind: checkinputs.ToolWorkspace}, {Kind: checkinputs.ToolDirectory, Path: root}})
+			if err != nil {
+				t.Fatalf("source request stopped analysis: %v", err)
+			}
+			input := checkinputs.AnalyzerInput{Scripts: []checkinputs.Script{{Runtime: tc.script.Execution}}}
+			granted.configure(&input)
+			if granted.sourceAccessWithheld != tc.withheld {
+				t.Fatalf("withheld=%q, want %q", granted.sourceAccessWithheld, tc.withheld)
+			}
+			if len(granted.mounts) != 0 || granted.directory != "" || len(input.Files) != 0 || len(input.SourceRoots) != 0 || input.Scripts[0].Runtime != tc.script.Execution {
+				t.Fatalf("granted sources without known facts: files=%+v input=%+v", granted, input)
+			}
+		})
 	}
 }
 

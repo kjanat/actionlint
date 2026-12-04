@@ -47,6 +47,7 @@ type Resolver struct {
 	checkout             execution.CheckoutPlacement
 	platform             runners.Platform
 	caseInsensitive      bool
+	runnerPathsUnknown   bool
 	checkoutEnvUnknown   bool
 	persistentEnvUnknown bool
 	shellEnvUnknown      bool
@@ -335,7 +336,7 @@ func (c *Resolver) localSpec(spec string) (string, bool) {
 	}
 	details := placement.Details()
 	checkout := details.Directory
-	if details.Foreign || details.Redirected {
+	if details.Foreign || details.Redirected || details.PathsBelowCheckoutRootUnknown {
 		return "", false
 	}
 	if checkout.Kind == execution.DirectoryUnknown {
@@ -367,13 +368,18 @@ func (c *Resolver) ObserveCheckout(step workflows.BoundStep) {
 	if !versioned || !strings.EqualFold(name, "actions/checkout") {
 		return
 	}
+	redirected := execution.NewCheckoutPlacement(execution.Checkout{Directory: execution.Directory{Kind: execution.DirectoryUnknown}, Redirected: true}, execution.CheckoutPlacement{})
 	if c.checkoutEnvUnknown || c.persistentEnvUnknown || execution.CheckoutEnvironmentUnknown(workflows.Environment(step.Env), c.platform) {
 		// Git may write outside the requested path or execute a wrapper.
-		c.restoreCheckout(execution.NewCheckoutPlacement(execution.Checkout{Directory: execution.Directory{Kind: execution.DirectoryUnknown}, Redirected: true}, execution.CheckoutPlacement{}))
+		c.restoreCheckout(redirected)
 		return
 	}
 	checkoutPath, pathKnown := checkoutInput(workflows.ResolvedInputs(action), "path")
 	checkoutPath, representable := execution.RunnerRelativePath(checkoutPath, c.platform)
+	if c.runnerPathsUnknown && (!pathKnown || !representable || path.Clean(checkoutPath) != ".") {
+		c.restoreCheckout(redirected)
+		return
+	}
 	if !pathKnown || !representable {
 		c.setCheckout(execution.Directory{Kind: execution.DirectoryUnknown})
 		return
@@ -409,7 +415,7 @@ func (c *Resolver) ObserveCheckout(step workflows.BoundStep) {
 			checkout.Kind = execution.DirectoryKnown
 		}
 	}
-	c.restoreCheckout(execution.NewCheckoutPlacement(execution.Checkout{Directory: checkout, CaseInsensitive: c.caseInsensitive, Foreign: foreign}, previous))
+	c.restoreCheckout(execution.NewCheckoutPlacement(execution.Checkout{Directory: checkout, CaseInsensitive: c.caseInsensitive, Foreign: foreign, PathsBelowCheckoutRootUnknown: c.runnerPathsUnknown}, previous))
 }
 
 func checkoutInput(inputs mappings.Mapping, name string) (string, bool) {
