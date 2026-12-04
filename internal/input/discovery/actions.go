@@ -91,105 +91,26 @@ func newGitFilter(ctx context.Context, root string, reader *files.Reader) (*gitF
 type GitQuery func(context.Context, string, ...string) (gitcommand.Output, error)
 
 func gitFilterWithQuery(ctx context.Context, root string, reader *files.Reader, query GitQuery) (*gitFilter, error) {
-	if query == nil {
-		git, err := execabs.LookPath("git")
-		if err != nil {
-			return nil, fmt.Errorf("git is required to apply ignore rules inside a repository: %w", err)
-		}
-		query = func(ctx context.Context, root string, args ...string) (gitcommand.Output, error) {
-			return gitcommand.Query(ctx, git, root, gitEnvironment(), args...)
-		}
-	}
-	run := func(optional bool, args ...string) ([]byte, error) {
-		output, err := query(ctx, root, args...)
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
-		}
-		message := strings.TrimSpace(string(output.Stderr))
-		var exit interface{ ExitCode() int }
-		// git config exits 1 without output when a key is unset.
-		if optional && message == "" && errors.As(err, &exit) && exit.ExitCode() == 1 {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, message)
-		}
-		// Git skips an unreadable directory with a warning and exit status 0.
-		if message != "" {
-			return nil, fmt.Errorf("git %s: %s", args[0], message)
-		}
-		return output.Stdout, nil
-	}
-	path := func(optional bool, args ...string) (string, error) {
-		output, err := run(optional, args...)
-		return strings.TrimSuffix(strings.TrimSuffix(string(output), "\n"), "\r"), err
-	}
-	manifests, err := run(false, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/*.yml", ":(glob)**/*.yaml")
+	git, err := newGitRunner(ctx, root, query)
 	if err != nil {
 		return nil, err
 	}
-	ignored, err := run(false, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+	manifests, err := git.run(false, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/*.yml", ":(glob)**/*.yaml")
 	if err != nil {
 		return nil, err
 	}
-	config, err := run(false, "config", "--list", "--show-origin", "-z")
+	ignored, err := git.run(false, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
 	if err != nil {
 		return nil, err
 	}
-	includes, err := run(true, "config", "--show-origin", "--path", "-z", "--get-all", "include.path")
+	sources, err := git.readIgnoreRuleSources()
 	if err != nil {
 		return nil, err
 	}
-	top, err := path(false, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return nil, err
-	}
-	if top == "" {
-		return nil, fmt.Errorf("git rev-parse printed no work tree for %q", root)
-	}
-	top = filepath.Clean(top)
-	read := []string{filepath.Join(top, ".git")}
-	for _, args := range [][]string{{"--git-path", "info/exclude"}, {"--git-path", "index"}, {"--shared-index-path"}} {
-		location, err := path(false, append([]string{"rev-parse"}, args...)...)
-		if err != nil {
-			return nil, err
-		}
-		if location != "" && !filepath.IsAbs(location) {
-			location = filepath.Join(root, location)
-		}
-		read = append(read, location)
-	}
-	for dir := root; dir != top; {
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-		read = append(read, filepath.Join(dir, ".gitignore"))
-	}
-	settings := parseGitConfig(config, top)
-	read = append(read, settings.files...)
-	read = append(read, includedConfigFiles(includes, top)...)
-	excludes, err := path(true, "config", "--path", "--get", "core.excludesFile")
-	if err != nil {
-		return nil, err
-	}
-	if excludes == "" {
-		excludes = defaultExcludesFile()
-	} else if !filepath.IsAbs(excludes) {
-		excludes = filepath.Join(top, excludes)
-	}
-	read = append(read, excludes)
-	for _, location := range read {
-		// Git for Windows prints configured paths with forward slashes.
-		location = filepath.Clean(location)
-		if info, err := reader.Filesystem().Stat(location); err == nil && info.Mode().IsRegular() {
-			reader.Record(location)
-		}
-	}
+	recordRegularFiles(reader, slices.Concat(sources.locations, gitignoreFilesAbove(root, sources.top)))
 	filter := &gitFilter{
 		manifests: map[string]bool{}, ignored: map[string]bool{},
-		ignoreCase: settings.ignoreCase, precompose: settings.precompose && reader.Filesystem().Platform() == "darwin",
+		ignoreCase: sources.settings.ignoreCase, precompose: sources.settings.precompose && reader.Filesystem().Platform() == "darwin",
 	}
 	for name := range bytes.SplitSeq(manifests, []byte{0}) {
 		if len(name) > 0 {
@@ -202,6 +123,124 @@ func gitFilterWithQuery(ctx context.Context, root string, reader *files.Reader, 
 		}
 	}
 	return filter, nil
+}
+
+type gitRunner struct {
+	ctx   context.Context
+	root  string
+	query GitQuery
+}
+
+func newGitRunner(ctx context.Context, root string, query GitQuery) (gitRunner, error) {
+	if query == nil {
+		git, err := execabs.LookPath("git")
+		if err != nil {
+			return gitRunner{}, fmt.Errorf("git is required to apply ignore rules inside a repository: %w", err)
+		}
+		query = func(ctx context.Context, root string, args ...string) (gitcommand.Output, error) {
+			return gitcommand.Query(ctx, git, root, gitEnvironment(), args...)
+		}
+	}
+	return gitRunner{ctx: ctx, root: root, query: query}, nil
+}
+
+func (git gitRunner) run(optional bool, args ...string) ([]byte, error) {
+	output, err := git.query(git.ctx, git.root, args...)
+	if ctxErr := git.ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+	message := strings.TrimSpace(string(output.Stderr))
+	var exit interface{ ExitCode() int }
+	// git config exits 1 without output when a key is unset.
+	if optional && message == "" && errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, message)
+	}
+	// Git skips an unreadable directory with a warning and exit status 0.
+	if message != "" {
+		return nil, fmt.Errorf("git %s: %s", args[0], message)
+	}
+	return output.Stdout, nil
+}
+
+func (git gitRunner) path(optional bool, args ...string) (string, error) {
+	output, err := git.run(optional, args...)
+	return strings.TrimSuffix(strings.TrimSuffix(string(output), "\n"), "\r"), err
+}
+
+type gitIgnoreRuleSources struct {
+	top       string
+	settings  gitSettings
+	locations []string
+}
+
+func (git gitRunner) readIgnoreRuleSources() (gitIgnoreRuleSources, error) {
+	config, err := git.run(false, "config", "--list", "--show-origin", "-z")
+	if err != nil {
+		return gitIgnoreRuleSources{}, err
+	}
+	includes, err := git.run(true, "config", "--show-origin", "--path", "-z", "--get-all", "include.path")
+	if err != nil {
+		return gitIgnoreRuleSources{}, err
+	}
+	top, err := git.path(false, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return gitIgnoreRuleSources{}, err
+	}
+	if top == "" {
+		return gitIgnoreRuleSources{}, fmt.Errorf("git rev-parse printed no work tree for %q", git.root)
+	}
+	top = filepath.Clean(top)
+	read := []string{filepath.Join(top, ".git")}
+	for _, args := range [][]string{{"--git-path", "info/exclude"}, {"--git-path", "index"}, {"--shared-index-path"}} {
+		location, err := git.path(false, append([]string{"rev-parse"}, args...)...)
+		if err != nil {
+			return gitIgnoreRuleSources{}, err
+		}
+		if location != "" && !filepath.IsAbs(location) {
+			location = filepath.Join(git.root, location)
+		}
+		read = append(read, location)
+	}
+	settings := parseGitConfig(config, top)
+	read = append(read, settings.files...)
+	read = append(read, includedConfigFiles(includes, top)...)
+	excludes, err := git.path(true, "config", "--path", "--get", "core.excludesFile")
+	if err != nil {
+		return gitIgnoreRuleSources{}, err
+	}
+	if excludes == "" {
+		excludes = defaultExcludesFile()
+	} else if !filepath.IsAbs(excludes) {
+		excludes = filepath.Join(top, excludes)
+	}
+	read = append(read, excludes)
+	return gitIgnoreRuleSources{top: top, settings: settings, locations: read}, nil
+}
+
+func gitignoreFilesAbove(start, top string) []string {
+	var locations []string
+	for dir := start; dir != top; {
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+		locations = append(locations, filepath.Join(dir, ".gitignore"))
+	}
+	return locations
+}
+
+func recordRegularFiles(reader *files.Reader, locations []string) {
+	for _, location := range locations {
+		// Git for Windows prints configured paths with forward slashes.
+		location = filepath.Clean(location)
+		if info, err := reader.Filesystem().Stat(location); err == nil && info.Mode().IsRegular() {
+			reader.Record(location)
+		}
+	}
 }
 
 func (f *gitFilter) key(path string) string {

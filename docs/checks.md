@@ -2701,6 +2701,10 @@ actionlint parses `runs.pre-if` and `runs.post-if` of JavaScript and Docker acti
 use the `env`, `github`, `inputs`, `job`, `matrix`, `needs`, `runner`, `secrets`, `steps`, `strategy` and `vars`
 contexts and the `always()`, `cancelled()`, `failure()`, `success()` and `hashFiles()` functions.
 
+A missing `runs.main`, `runs.pre`, `runs.post` or local Dockerfile path that the repository's Git ignore rules match is
+build output. actionlint reports it at the `info` level, below the failure threshold of `--strict`. Other missing paths
+are errors.
+
 <a id="deprecated-inputs-usage"></a>
 
 ## Deprecated inputs usage

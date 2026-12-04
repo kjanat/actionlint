@@ -720,9 +720,9 @@ Check access to the referenced repository and its action.yml or action.yaml.
 
 ## missing-file
 
-Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory.
+Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory. A missing file that the repository's Git ignore rules match is build output, and the rule reports it as information.
 
-Fix the path or add the file. For files generated before the run, disable this rule in a per-file override.
+Fix the path or add the file. Build output must exist before a workflow runs the action from a checkout, and the refs that other repositories use must contain it.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.missing-file`
@@ -731,7 +731,7 @@ Fix the path or add the file. For files generated before the run, disable this r
 
 Report local action references with no manifest or Dockerfile, a missing directory, or an ambiguous path under case-insensitive lookup.
 
-Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case.
+Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case. For an action directory that Git ignores as build output, map it to its checked-in source in local-actions.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.missing-local-action`

@@ -2,6 +2,7 @@ package localactions
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -139,16 +140,52 @@ func TestLocalActionUnknownCheckoutMissingMetadata(t *testing.T) {
 
 func TestMissingLocalActionMappedSourceDiagnostic(t *testing.T) {
 	t.Parallel()
-	for _, folded := range []bool{false, true} {
-		root := t.TempDir()
-		view := &Resolver{base: newCapturedActionCache(t, root, nil), sourceMappings: map[string]string{"./generated": "./absent-source"}, caseInsensitive: folded}
-		_, _, err := view.FindMetadata("./generated")
-		if _, missing := errors.AsType[UnresolvedError](err); !missing {
-			t.Fatalf("folded=%v: expected missing-local-action: %v", folded, err)
-		}
-		want := `source mapping for local action "./generated": local action "./absent-source" has no action.yml, action.yaml, Dockerfile or dockerfile; check the path and ensure the action is available when linting`
-		if err.Error() != want {
-			t.Fatalf("folded=%v: got %q; want %q", folded, err, want)
+	for _, tc := range []struct {
+		name, uses, alias, source string
+		fixtures                  []string
+		want                      string
+	}{
+		{
+			"absent source", "./generated", "./generated", "./absent-source", nil,
+			`source mapping for local action "./generated": local action "./absent-source" has no action.yml, action.yaml, Dockerfile or dockerfile; map "./generated" to the checked-in directory that holds its action.yml`,
+		},
+		{
+			"source without manifest", "./generated", "./generated", "./src",
+			[]string{"src/main.ts"},
+			`source mapping for local action "./generated": local action "./src" has no action.yml, action.yaml, Dockerfile or dockerfile; map "./generated" to the checked-in directory that holds its action.yml`,
+		},
+		{
+			"repository root with its own manifest", "$/", "./", "./src",
+			[]string{"action.yml", "src/main.ts"},
+			`source mapping for local action "./": local action "./src" has no action.yml, action.yaml, Dockerfile or dockerfile; delete this mapping to read "./action.yml"`,
+		},
+		{
+			"absent build output with its own manifest", "./", "./", "./dist",
+			[]string{"action.yml"},
+			`source mapping for local action "./": local action "./dist" has no action.yml, action.yaml, Dockerfile or dockerfile; delete this mapping to read "./action.yml"`,
+		},
+		{
+			"directory with its own yaml manifest", "./action/", "./action", "./src",
+			[]string{"action/action.yaml", "src/main.ts"},
+			`source mapping for local action "./action/": local action "./src" has no action.yml, action.yaml, Dockerfile or dockerfile; delete this mapping to read "./action/action.yaml"`,
+		},
+	} {
+		for _, folded := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s folded=%t", tc.name, folded), func(t *testing.T) {
+				t.Parallel()
+				root := t.TempDir()
+				for _, fixture := range tc.fixtures {
+					writeFixture(t, root, fixture, "name: fixture\ndescription: fixture\nruns: {using: composite, steps: []}\n")
+				}
+				view := &Resolver{base: newCapturedActionCache(t, root, nil), sourceMappings: map[string]string{tc.alias: tc.source}, caseInsensitive: folded}
+				_, _, err := view.FindMetadata(tc.uses)
+				if _, missing := errors.AsType[UnresolvedError](err); !missing {
+					t.Fatalf("expected missing-local-action: %v", err)
+				}
+				if err.Error() != tc.want {
+					t.Fatalf("got %q; want %q", err, tc.want)
+				}
+			})
 		}
 	}
 }

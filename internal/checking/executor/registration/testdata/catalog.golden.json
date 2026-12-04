@@ -423,7 +423,7 @@
 			"provider": "actionlint",
 			"recommended": true,
 			"explanation": "Report local action references with no manifest or Dockerfile, a missing directory, or an ambiguous path under case-insensitive lookup.",
-			"help": "Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case.",
+			"help": "Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case. For an action directory that Git ignores as build output, map it to its checked-in source in local-actions.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-local-action"
 		},
 		"supports_actions": true,
@@ -889,8 +889,8 @@
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory.",
-			"help": "Fix the path or add the file. For files generated before the run, disable this rule in a per-file override.",
+			"explanation": "Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory. A missing file that the repository's Git ignore rules match is build output, and the rule reports it as information.",
+			"help": "Fix the path or add the file. Build output must exist before a workflow runs the action from a checkout, and the refs that other repositories use must contain it.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-file"
 		},
 		"supports_actions": true,
