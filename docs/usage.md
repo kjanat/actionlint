@@ -158,8 +158,10 @@ stderr carries newline-delimited JSON records. Check the exit status before you 
 as success.
 
 Findings from remote actions carry `origin: "dependency"` in JSON and a `dependency:` prefix in
-pretty output, such as `info[dependency:shellcheck] SC2086`. `--dependency-findings=full` shows
-each one in full.
+pretty output, such as `info[dependency:shellcheck] SC2086`. By default, pretty output prints one
+`dependency:` line per remote action with its finding counts. Under that line, each `used by` line
+names a step that uses the action, with the step's position and its `uses:` value.
+`--dependency-findings=full` shows each finding in full.
 
 `--help --json` describes commands, flags and exit codes. `version --json` prints build metadata.
 

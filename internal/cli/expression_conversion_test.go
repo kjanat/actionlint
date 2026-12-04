@@ -27,6 +27,9 @@ func TestExpressionConversionsThroughCLI(t *testing.T) {
 		{"ordinary-join", "join('ordinary text', '/')", "join-literal", "'ordinary text'"},
 		{"array-join", `join(fromJSON('["a","b"]'), '/')`, "", ""},
 		{"dynamic-join", "join(inputs.value, '/')", "", ""},
+		{"swapped-startswith", "startsWith('refs/tags/', inputs.value)", "swapped-startswith-endswith-arguments", "startsWith('refs/tags/', inputs.value)"},
+		{"swapped-endswith", "endsWith('-rc', inputs.value)", "swapped-startswith-endswith-arguments", "endsWith('-rc', inputs.value)"},
+		{"ordered-endswith", "endsWith(inputs.value, '-rc')", "", ""},
 		{"object-equality", `fromJSON('{}') == fromJSON('{}')`, "collection-comparison", `fromJSON('{}') == fromJSON('{}')`},
 		{"array-inequality", `fromJSON('[]') != fromJSON('[]')`, "collection-comparison", `fromJSON('[]') != fromJSON('[]')`},
 		{"object-null", `fromJSON('{}') != null`, "", ""},
@@ -39,7 +42,7 @@ func TestExpressionConversionsThroughCLI(t *testing.T) {
 					root := t.TempDir()
 					config := "tools: {shellcheck: false, ruff: false}\nlint:\n  rules:\n    preset: none\n    correctness:\n      expression-call: error\n      expression-type: error\n"
 					if selection != "off" {
-						config += "    suspicious:\n      string-conditions: warn\n      join-literal: info\n      collection-comparison: error\n"
+						config += "    suspicious:\n      string-conditions: warn\n      join-literal: info\n      swapped-startswith-endswith-arguments: warn\n      collection-comparison: error\n"
 					}
 					configPath := filepath.Join(root, "actionlint.yaml")
 					if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {

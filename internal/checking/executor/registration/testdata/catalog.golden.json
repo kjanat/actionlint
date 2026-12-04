@@ -476,6 +476,34 @@
 	},
 	{
 		"descriptor": {
+			"default_level": "warn",
+			"name": "swapped-startswith-endswith-arguments",
+			"description": "Report startsWith and endsWith calls that search a string literal for a value",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report startsWith() and endsWith() calls with a string literal as the first argument and a computed value as the second. Both functions search their first argument. Such a call tests whether the literal starts or ends with the value. The comparison ignores case, and an empty or missing value matches every literal.",
+			"help": "Pass the value first and the literal prefix or suffix second.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#swapped-startswith-endswith-arguments",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ case(startsWith('windows-', matrix.os), 10, 5) }}\n    strategy:\n      matrix:\n        os: [ubuntu-latest, windows-latest]\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ case(startsWith(matrix.os, 'windows-'), 10, 5) }}\n    strategy:\n      matrix:\n        os: [ubuntu-latest, windows-latest]\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
 			"default_level": "error",
 			"name": "collection-comparison",
 			"description": "Detect equality checks between object or array instances",

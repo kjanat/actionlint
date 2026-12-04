@@ -356,9 +356,15 @@ test.yaml:9:24: argument-count: number of arguments is wrong. function "startsWi
   |
 9 |       - run: echo "${{ startsWith('hello, world') }}"
   |                        ^~~~~~~~~~
+test.yaml:10:24: startsWith() tests whether the string literal "hello, world" starts with the second argument; to test the second argument for the prefix "hello, world", swap the arguments [swapped-startswith-endswith-arguments]
+   |
+10 |       - run: echo "${{ startsWith('hello, world', github.event) }}"
+   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqckUFO6zAQhvc9xch6ktsnJwfIEVgAEgsWVRU5YYoNzjh4xhQpyt2RSwUtol10lcV83z8T/5EaWI+ZnQHPnJE3i5fYcbMAEGQpX4CUiatC5i6T5CrYMtuPWHDkLwqgKmQD2LsI+t80QaZXijtq+0iCHwLzrM+hz15c7mp8RxI+A6oCstgkj17cUjsMIRrYxRSetAEdotErmGd10eU/5Ossc3L1xYzyAtYTX3H0t3q8rN63VQfbYeD6f012QAMayVnqcUCSX6F+2/wkbVMcbh7ubpd6rUr5yoAacwhtwreMLGqjV6c/15YFq0MaHJd3n9lBTFB8OPh6MWIaPLOPxA1M8+cAkFHBYQ==)
+
+`startsWith()` and `endsWith()` search their first argument. actionlint reports a call with a string literal as the first argument and a computed value as the second. Such a call tests whether the literal starts or ends with the value, and an empty or missing value matches every literal.
 
 Context and function names are case-insensitive. actionlint checks `format()` placeholders and `fromJSON()` strings, and
 types a `fromJSON()` result from its JSON.

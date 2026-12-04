@@ -1069,6 +1069,43 @@ Use a boolean expression. Any nonempty string is truthy, including the string fa
 - Enabled by default: `false`
 - Setting: `lint.rules.suspicious.string-conditions`
 
+## swapped-startswith-endswith-arguments
+
+Report startsWith() and endsWith() calls with a string literal as the first argument and a computed value as the second. Both functions search their first argument. Such a call tests whether the literal starts or ends with the value. The comparison ignores case, and an empty or missing value matches every literal.
+
+Pass the value first and the literal prefix or suffix second.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.swapped-startswith-endswith-arguments`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ case(startsWith('windows-', matrix.os), 10, 5) }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - run: echo ok
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ case(startsWith(matrix.os, 'windows-'), 10, 5) }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - run: echo ok
+```
+
 ## syntax-check
 
 Validate GitHub Actions workflow and action metadata syntax.
