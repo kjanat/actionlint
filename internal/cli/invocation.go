@@ -51,6 +51,7 @@ type checkInvocation struct {
 	WarmCache             bool
 	Fix                   bool
 	ApplyFixes            bool
+	PreviewFixes          bool
 	IncludeSuggestedFixes bool
 	Paths                 []string
 	Config                configuration.ConfigFileSelection
@@ -164,6 +165,12 @@ func (a *commandApp) prepareInvocation() error {
 	}
 	if a.set["stdin-filename"] && i.Operation == operationCheck && !slices.Contains(i.Check.Paths, "-") {
 		return exitcode.UsageError{Cause: i.unreadStdinFilename()}
+	}
+	if a.set["apply"] {
+		if i.Check.PreviewFixes {
+			return exitcode.UsageError{Cause: errors.New("--apply cannot be combined with --diff")}
+		}
+		i.Check.Deprecations = append(i.Check.Deprecations, "--apply is deprecated; fix writes edits by default")
 	}
 	explicitOutput := a.set["output-format"] || a.set["output"] || a.set["o"]
 	if jsonRequested && explicitOutput {

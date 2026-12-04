@@ -1,13 +1,10 @@
 package cli_test
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"actionlint.kjanat.dev/v2/internal/results/edits"
 )
 
 func TestFixGitHubContextEnvironment(t *testing.T) {
@@ -38,15 +35,11 @@ func TestFixGitHubContextEnvironment(t *testing.T) {
 					t.Fatal(err)
 				}
 				args := []string{"fix", "--norc", "--include-suggested", path}
-				got := testRunCommand("", args...)
-				var plan edits.Plan
-				if err := json.Unmarshal([]byte(got.Stdout), &plan); err != nil {
-					t.Fatalf("preview: %+v: %v", got, err)
+				plan, got := previewFix(t, args...)
+				if want := testRunCommand("", "check", "--norc", path).Status; got.Status != want || len(plan.Changes) != 1 || plan.Changes[0].After != after {
+					t.Fatalf("incorrect fix: %+v; status want %d; plan=%+v; want=%q", got, want, plan, after)
 				}
-				if got.Status != 0 || len(plan.Changes) != 1 || plan.Changes[0].After != after {
-					t.Fatalf("incorrect fix: %+v; plan=%+v; want=%q", got, plan, after)
-				}
-				got = testRunCommand("", append(args, "--apply", "--quiet")...)
+				got = testRunCommand("", append(args, "--quiet")...)
 				written, err := os.ReadFile(path)
 				if got.Status != 0 || err != nil || string(written) != after {
 					t.Fatalf("fix did not apply and recheck: %+v; written=%q; error=%v", got, written, err)
@@ -68,10 +61,9 @@ func TestFixEnvironmentAvailabilityPerFinding(t *testing.T) {
 		if include {
 			args = append(args, "--include-suggested")
 		}
-		got := testRunCommand("", args...)
-		var plan edits.Plan
-		if err := json.Unmarshal([]byte(got.Stdout), &plan); err != nil || got.Status != 0 {
-			t.Fatalf("preview: %+v: %v", got, err)
+		plan, got := previewFix(t, args...)
+		if want := testRunCommand("", "check", "--norc", path).Status; got.Status != want {
+			t.Fatalf("preview status %d, want the check status %d: %+v", got.Status, want, got)
 		}
 		if !include {
 			if len(plan.Changes) != 0 {

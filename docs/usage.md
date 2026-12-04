@@ -437,8 +437,7 @@ its body.
 cache-mode: write # actionlint:ignore cache-write-untrusted -- this job runs reviewed default-branch code only
 ```
 
-`unused-suppression` reports selectors that match no findings. `actionlint fix --apply` removes
-them.
+`unused-suppression` reports selectors that match no findings. `actionlint fix` removes them.
 
 Local actions need their `action.yml` or `action.yaml` at lint time. For generated actions,
 [map the runtime path to its source](config.md#local-action-source-mappings) or suppress the
@@ -820,9 +819,21 @@ The quick-fix menu offers **Suppress RULE for this declaration** for allowed dia
 action adds a suppression comment or extends an existing one. Rules under a
 `forbidden-suppression` prohibition do not offer it.
 
-`actionlint fix [files...]` previews source edits as JSON. `--apply` writes them and checks the
-files again. `--include-suggested` adds edits that need review. Conflicting edits or stale sources
-abort before any write.
+`actionlint fix [files...]` writes safe fixes, checks the files again and prints the remaining
+findings. Without files, it fixes the current repository. stderr names each written file and lists
+each skipped fix with its location, its edits and the reason. A fix that needs review also shows
+the commands that preview and apply it. A fix that edits a remote action has no command.
+
+| Option                | Effect                                                                          |
+| --------------------- | ------------------------------------------------------------------------------- |
+| `--diff`              | Prints the edits as a unified diff on stdout and writes no files.               |
+| `--include-suggested` | Adds fixes that need review. Review them with `--diff` first.                   |
+| `--json`              | Prints the remaining findings as JSON and adds a `fix` record to stderr.        |
+| `--diff --json`       | Prints the edit plan with its `changes` and `skipped` lists as one JSON record. |
+
+`fix` exits with status 0 when no finding that affects the exit status remains, and 1 when one
+remains. With `--diff`, the status describes the files on disk. Conflicting edits or stale sources
+abort before any write. `--apply` is deprecated and has no effect.
 
 `actionlint plugin search` finds published plugins. `plugin install owner/repo@TAG` adds an exact
 version to the config's `plugins` list. Commit that file. `plugin sync` restores exact pins, and

@@ -1,13 +1,10 @@
 package cli_test
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"actionlint.kjanat.dev/v2/internal/results/edits"
 )
 
 func TestFixVendorLockIn(t *testing.T) {
@@ -35,19 +32,18 @@ func TestFixVendorLockIn(t *testing.T) {
 					t.Fatal(err)
 				}
 				args := []string{"fix", "--norc", path}
-				got := testRunCommand("", args...)
-				var plan edits.Plan
-				if err := json.Unmarshal([]byte(got.Stdout), &plan); err != nil || got.Status != 0 || len(plan.Changes) != 1 || plan.Changes[0].After != after {
-					t.Fatalf("incorrect preview: %+v; plan=%+v; error=%v; want=%q", got, plan, err, after)
+				plan, got := previewFix(t, args...)
+				if want := testRunCommand("", "check", "--norc", path).Status; got.Status != want || len(plan.Changes) != 1 || plan.Changes[0].After != after {
+					t.Fatalf("incorrect preview: %+v; status want %d; plan=%+v; want=%q", got, want, plan, after)
 				}
-				got = testRunCommand("", append(args, "--apply", "--quiet")...)
+				got = testRunCommand("", append(args, "--quiet")...)
 				written, err := os.ReadFile(path)
 				if got.Status != 0 || err != nil || string(written) != after {
 					t.Fatalf("incorrect applied fix: %+v; written=%q; error=%v", got, written, err)
 				}
-				got = testRunCommand("", args...)
-				if err := json.Unmarshal([]byte(got.Stdout), &plan); err != nil || got.Status != 0 || len(plan.Changes) != 0 {
-					t.Fatalf("second application changed the source: %+v; plan=%+v; error=%v", got, plan, err)
+				plan, got = previewFix(t, args...)
+				if got.Status != 0 || len(plan.Changes) != 0 {
+					t.Fatalf("second application changed the source: %+v; plan=%+v", got, plan)
 				}
 			})
 		}

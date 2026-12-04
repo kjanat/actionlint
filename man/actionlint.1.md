@@ -39,8 +39,10 @@ Options can come before or after filenames. **--** makes later arguments filenam
 
 # COMMANDS
 
-**fix** [**--apply**] [**--include-suggested**] [*FILES...*]
-: Preview edits as JSON. **--apply** writes validated edits and rechecks the changed files.
+**fix** [**--diff**] [**--include-suggested**] [*FILES...*]
+: Write safe fixes, recheck the files and list each skipped fix on stderr. **--diff** prints a
+unified diff and writes no files. **--include-suggested** adds fixes that need review. Exit
+status 1 means findings remain.
 
 **lsp**
 : Run the language server over stdin and stdout.
