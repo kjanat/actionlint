@@ -222,8 +222,14 @@ func TestPluginWorkingDirectoryCannotGrantOutsideWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := scriptanalysis.Unit{Scope: &scriptanalysis.Scope{Config: cfg, Paths: execution.Paths{Workspace: root}, Reader: files.New(t.Context(), nil, nil)}, Execution: &scripts.Execution{Directory: outside, DirectoryKnown: true}}
-	if _, err := sourceRunner.sourceFiles(context.Background(), script, requestedSourceGrants(t, script.Config())); err == nil || !strings.Contains(err.Error(), "outside the configured read-access directories") {
-		t.Fatalf("outside cwd granted: %v", err)
+	granted, err := sourceRunner.sourceFiles(context.Background(), script, requestedSourceGrants(t, script.Config()))
+	if err != nil {
+		t.Fatalf("outside cwd stopped analysis: %v", err)
+	}
+	input := checkinputs.AnalyzerInput{Scripts: []checkinputs.Script{{Runtime: script.Execution}}}
+	granted.configure(&input)
+	if granted.sourceAccessWithheld != "working directory outside the read-access directories" || len(granted.mounts) != 0 || len(input.Files) != 0 || len(input.SourceRoots) != 0 || input.Scripts[0].Runtime != script.Execution {
+		t.Fatalf("outside cwd granted: files=%+v input=%+v", granted, input)
 	}
 	cfg, err = (configuration.RuleSet{}).ParseConfig(fmt.Appendf(nil, "tools: {shellcheck: {config: {external-sources: true, source-path: [%s]}}}", strconv.Quote(outside)))
 	if err != nil {

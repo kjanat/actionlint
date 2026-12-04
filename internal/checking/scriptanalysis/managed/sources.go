@@ -286,7 +286,10 @@ func (r documentRunner) sourceFiles(ctx context.Context, script scriptanalysis.U
 		}
 	}
 	if pluginFiles.directory == "" {
-		return nil, errors.Join(errors.New("tool working directory is outside the configured read-access directories"), pluginFiles.close())
+		if err := pluginFiles.close(); err != nil {
+			return nil, err
+		}
+		return &pluginSourceFiles{sourceAccessWithheld: "working directory outside the read-access directories"}, nil
 	}
 	return pluginFiles, nil
 }

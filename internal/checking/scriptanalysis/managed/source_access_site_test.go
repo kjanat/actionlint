@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/base/files"
@@ -119,9 +120,14 @@ func TestDocumentPluginLocatesWithheldAndFailedSourceAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	outsideCfg, err := (configuration.RuleSet{}).ParseConfig(fmt.Appendf(nil, "tools: {shellcheck: {config: {external-sources: true, source-path: [%s]}}}", strconv.Quote(outside)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	scope := &scriptanalysis.Scope{Config: cfg, Paths: execution.Paths{Workspace: root}, Reader: files.New(t.Context(), nil, nil)}
+	outsideScope := &scriptanalysis.Scope{Config: outsideCfg, Paths: execution.Paths{Workspace: root}, Reader: files.New(t.Context(), nil, nil)}
 	failed := sourceAccessScript(workflowScript, sourceAccessWorkflowRun, ".github/workflows/release.yml", "build", 12, 9)
-	failed.Scope, failed.Execution = scope, &scripts.Execution{Shell: scripts.Shell{Name: "bash"}, Directory: outside, DirectoryKnown: true}
+	failed.Scope, failed.Execution = outsideScope, &scripts.Execution{Shell: scripts.Shell{Name: "bash"}, Directory: root, DirectoryKnown: true}
 	withheld := sourceAccessScript(actionScript, sourceAccessActionRun, "owner/repo/action/action.yml", "publish", 34, 7)
 	withheld.Scope, withheld.Execution = scope, &scripts.Execution{Shell: scripts.Shell{Name: "bash"}}
 	guest := workspaceRequestingGuest{&fallbackGuest{}}
@@ -134,7 +140,7 @@ func TestDocumentPluginLocatesWithheldAndFailedSourceAccess(t *testing.T) {
 		},
 	}
 	findings, err := runner.Analyze(t.Context(), scriptanalysis.Batch{CallGraph: graph, Scripts: []scriptanalysis.Unit{failed, withheld}})
-	wantFailure := `.github/workflows/release.yml:12:9 in job "build": shellcheck skipped the script: tool working directory is outside the configured read-access directories`
+	wantFailure := fmt.Sprintf(".github/workflows/release.yml:12:9 in job \"build\": shellcheck skipped the script: plugin source directory %q is outside workspace root %q", outside, root)
 	if err == nil || err.Error() != wantFailure {
 		t.Fatalf("failure=%v, want %q", err, wantFailure)
 	}
