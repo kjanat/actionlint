@@ -115,3 +115,18 @@ func TestWaitingMetadataLookupCanCancel(t *testing.T) {
 	close(release)
 	<-first
 }
+
+func TestCoveragePreservesURLUsesSlashes(t *testing.T) {
+	t.Parallel()
+	const spec = "https://github.com/actions/checkout@v4"
+	service := remote.New(provider(func(context.Context, actions.Reference) (actions.Manifest, error) {
+		return actions.UnavailableManifest(availability.Offline()), nil
+	}))
+	if _, err := service.Inspect(t.Context(), spec); err != nil {
+		t.Fatalf("Inspect(%q): %v", spec, err)
+	}
+	coverage := service.Coverage()
+	if len(coverage) != 1 || coverage[0].Reference != spec {
+		t.Fatalf("coverage = %+v, want reference %q", coverage, spec)
+	}
+}
