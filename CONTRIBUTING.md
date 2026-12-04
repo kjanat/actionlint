@@ -148,12 +148,13 @@ Check the package license fields in the release SBOMs.
 
 The weekly [`Upkeep`] workflow regenerates these files in one PR. Review the upstream changes there before merging.
 
-| File                                                                   | Task                | Generator                                                                             |
-| ---------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------- |
-| [`internal/model/actionmeta/availability.gen.go`][action-availability] | `generate:actions`  | [`generate-action-metadata`] from the runner's template schema                        |
-| `internal/model/actionmeta/runtimes.gen.go`                            | `generate:actions`  | `action-metadata -runtimes` from the runner's manifest parsers                        |
-| [`webhooks.gen.go`]                                                    | `generate:events`   | [`generate-webhook-events`] from pinned schema and documentation copies               |
-| [`internal/model/contexts/availability.gen.go`][`availability.gen.go`] | `generate:contexts` | [generate-availability] from [GitHub's contexts documentation][the contexts document] |
+| File                                                                    | Task                         | Generator                                                                             |
+| ----------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------- |
+| [`internal/model/actionmeta/availability.gen.go`][action-availability]  | `generate:actions`           | [`generate-action-metadata`] from the runner's template schema                        |
+| `internal/model/actionmeta/runtimes.gen.go`                             | `generate:actions`           | `action-metadata -runtimes` from the runner's manifest parsers                        |
+| [`webhooks.gen.go`]                                                     | `generate:events`            | [`generate-webhook-events`] from pinned schema and documentation copies               |
+| [`internal/model/contexts/availability.gen.go`][`availability.gen.go`]  | `generate:contexts`          | [generate-availability] from [GitHub's contexts documentation][the contexts document] |
+| [`internal/model/workflows/permissions/scopes.gen.go`][`scopes.gen.go`] | `generate:permission-scopes` | [`token-permission-scopes`] from the pinned workflow schema                           |
 
 <a id="about-checks-doc"></a>
 
@@ -171,6 +172,8 @@ The [`check-checks`] script updates the code blocks after `Output:` and the `Pla
 [action-availability]: ./internal/model/actionmeta/availability.gen.go
 [`webhooks.gen.go`]: ./internal/model/contexts/events/webhooks.gen.go
 [`availability.gen.go`]: ./internal/model/contexts/availability.gen.go
+[`scopes.gen.go`]: ./internal/model/workflows/permissions/scopes.gen.go
+[`token-permission-scopes`]: ./internal/development/generators/token-permission-scopes
 [`check-checks`]: ./internal/development/tests/integration/documentation
 [`internal/development/tests/integration/fuzz/`]: internal/development/tests/integration/fuzz
 [`generate-action-metadata`]: ./internal/development/generators/action-metadata/main.go

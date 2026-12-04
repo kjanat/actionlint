@@ -1,12 +1,15 @@
 package correctness
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/languages/messages"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/permissions"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
@@ -35,6 +38,9 @@ func TestPermissionDiagnostics(t *testing.T) {
 			{Start: at(2, 13), Message: `"execute" is invalid as permission of scope "contents". available values are "read", "write", "none"`},
 			{Start: at(3, 13), Message: `"read" is invalid as permission of scope "id-token". available values are "write", "none"`},
 		}},
+		{"copilot-requests read", permissionDeclaration{Scopes: []permissionScope{{value(2, 3, "copilot-requests"), value(2, 21, "read")}}}, []results.Diagnostic{
+			{Start: at(2, 21), Message: `"read" is invalid as permission of scope "copilot-requests". available values are "write", "none"`},
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -46,6 +52,25 @@ func TestPermissionDiagnostics(t *testing.T) {
 	for name := range permissions.Scopes() {
 		if !strings.Contains(permissionDiagnostics(permissionDeclaration{Scopes: []permissionScope{{permissionValue{Text: name}, permissionValue{Text: "bogus"}}}})[0].Message, `"bogus" is invalid as permission of scope "`+name+`"`) {
 			t.Errorf("scope %s accepted an unknown level", name)
+		}
+	}
+}
+
+func TestPermissionDiagnosticsReportEveryLevelTheSchemaForbids(t *testing.T) {
+	t.Parallel()
+	for scopeName, allowedLevels := range permissions.Scopes() {
+		for _, level := range []string{"read", "write", "none"} {
+			findings := permissionDiagnostics(permissionDeclaration{Scopes: []permissionScope{{permissionValue{Text: scopeName}, permissionValue{Text: level}}}})
+			if slices.Contains(allowedLevels, level) {
+				if len(findings) != 0 {
+					t.Errorf("%s: %s is allowed but was reported: %v", scopeName, level, findings)
+				}
+				continue
+			}
+			want := fmt.Sprintf("%q is invalid as permission of scope %q. available values are %s", level, scopeName, messages.Quotes(allowedLevels))
+			if len(findings) != 1 || findings[0].Message != want {
+				t.Errorf("%s: %s is forbidden; wanted %q, got %v", scopeName, level, want, findings)
+			}
 		}
 	}
 }
