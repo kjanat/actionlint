@@ -68,7 +68,8 @@ func setYAMLMember(original []byte, root *yaml.Node, member string, sequence *ya
 		}
 		break
 	}
-	data, err := yaml.Marshal(replacement)
+	indent, compact := yamlBlockIndent(root, member)
+	data, err := yaml.Dump(replacement, yaml.WithV3Defaults(), yaml.WithLineWidth(-1), yaml.WithIndent(indent), yaml.WithCompactSeqIndent(compact))
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +88,35 @@ func setYAMLMember(original []byte, root *yaml.Node, member string, sequence *ya
 		}
 	}
 	return splice(original, start, end, data), nil
+}
+
+func yamlBlockIndent(root *yaml.Node, member string) (int, bool) {
+	var pairs [][2]*yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		pair := [2]*yaml.Node{root.Content[i], root.Content[i+1]}
+		if pair[0].Value == member {
+			pairs = append([][2]*yaml.Node{pair}, pairs...)
+		} else {
+			pairs = append(pairs, pair)
+		}
+	}
+	for _, pair := range pairs {
+		key, value := pair[0], pair[1]
+		if value.Style&yaml.FlowStyle != 0 || len(value.Content) == 0 || value.Line == key.Line {
+			continue
+		}
+		indent, compact := value.Content[0].Column-key.Column, false
+		if value.Kind == yaml.SequenceNode {
+			indent, compact = value.Column-key.Column, value.Column == key.Column
+			if compact {
+				indent = value.Content[0].Column - value.Column
+			}
+		}
+		if indent >= 2 && indent <= 9 {
+			return indent, compact
+		}
+	}
+	return 4, false
 }
 
 func isYAMLDocumentEnd(line []byte) bool {
@@ -215,5 +245,9 @@ func rewriteYAML(original []byte, value any, origins map[string]Location) ([]byt
 	if len(unattached) > 0 {
 		target.HeadComment = strings.Join(append(unattached, target.HeadComment), "\n")
 	}
-	return yaml.Marshal(&target)
+	indent, compact := 4, false
+	if len(source.Content) > 0 && source.Content[0].Kind == yaml.MappingNode {
+		indent, compact = yamlBlockIndent(source.Content[0], "")
+	}
+	return yaml.Dump(&target, yaml.WithV3Defaults(), yaml.WithLineWidth(-1), yaml.WithIndent(indent), yaml.WithCompactSeqIndent(compact))
 }

@@ -29,6 +29,12 @@ func TestEditorSetListKeepsOtherBytes(t *testing.T) {
 		{"x.toml", "# head\nitems = []\r\nother = 1 # kept\r\n", []any{"plain", custom}, "# head\nitems = [\"plain\", { name = \"custom\", registry = \"https://example.test/\" }]\r\nother = 1 # kept\r\n"},
 		{"x.toml", "other = 1\n\n[[items]]\nname = 'old'\n", []any{custom}, "other = 1\n\n[[items]]\nname = \"custom\"\nregistry = \"https://example.test/\"\n"},
 		{"x.yaml", "items: [old]\n# note\nother: 1 # kept\n", []any{"plain", custom}, "items:\n    - plain\n    - name: custom\n      registry: https://example.test/\n# note\nother: 1 # kept\n"},
+		{"x.yaml", "---\nitems:\n  - old\n\nother:\n    nested: 1\n", []any{"plain", custom}, "---\nitems:\n  - plain\n  - name: custom\n    registry: https://example.test/\n\nother:\n    nested: 1\n"},
+		{"x.yaml", "items:\n- old\nother: 1\n", []any{"plain", custom}, "items:\n- plain\n- name: custom\n  registry: https://example.test/\nother: 1\n"},
+		{"x.yaml", "items:\n   - old\n", []any{"plain"}, "items:\n   - plain\n"},
+		{"x.yaml", "items:\n - old\n", []any{"plain"}, "items:\n    - plain\n"},
+		{"x.yaml", "other:\n  nested: 1\nitems: [old]\n", []any{"plain", custom}, "other:\n  nested: 1\nitems:\n  - plain\n  - name: custom\n    registry: https://example.test/\n"},
+		{"x.yaml", "other:\n  - nested\n", []any{"plain"}, "other:\n  - nested\nitems:\n  - plain\n"},
 		{"x.jsonc", "{\n  // note\n  \"items\": [],\n  \"other\": 1,\n}\n", []any{"plain", custom}, "{\n  // note\n  \"items\": [\"plain\",{\"name\":\"custom\",\"registry\":\"https://example.test/\"}],\n  \"other\": 1,\n}\n"},
 	} {
 		editor, err := NewEditor(test.path, []byte(test.source))
@@ -41,6 +47,28 @@ func TestEditorSetListKeepsOtherBytes(t *testing.T) {
 		}
 		if string(got) != test.want {
 			t.Errorf("%s:\ngot  %q\nwant %q", test.path, got, test.want)
+		}
+	}
+}
+
+func TestEditorRewriteYAMLKeepsIndentation(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct{ source, want string }{
+		{"old: true\nlint:\n  rules:\n    - a\n", "lint:\n  rules:\n    - a\nnew:\n  - b\n"},
+		{"old: true\nnew:\n- x\n", "lint:\n  rules:\n  - a\nnew:\n- b\n"},
+		{"old: true\n", "lint:\n    rules:\n        - a\nnew:\n    - b\n"},
+	} {
+		editor, err := NewEditor("x.yaml", []byte(test.source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		value := map[string]any{"lint": map[string]any{"rules": []any{"a"}}, "new": []any{"b"}}
+		got, err := editor.Rewrite(value, []string{"old", "new", "lint"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != test.want {
+			t.Errorf("%q:\ngot  %q\nwant %q", test.source, got, test.want)
 		}
 	}
 }
