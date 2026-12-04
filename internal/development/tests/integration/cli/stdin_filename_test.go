@@ -1,9 +1,11 @@
-package cli
+package cli_test
 
 import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/cli"
 )
 
 func TestStdinFilenameRequiresStdinInput(t *testing.T) {
@@ -29,7 +31,7 @@ func TestStdinFilenameRequiresStdinInput(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"actionlint"}, tc.args...)
 			args = append(args, "--no-config", "--no-tools", "--offline", "--summary=false")
-			status := (&Command{Stdin: strings.NewReader(validAction), Stdout: &stdout, Stderr: &stderr}).MainContext(t.Context(), args)
+			status := (&cli.Command{Stdin: strings.NewReader(validAction), Stdout: &stdout, Stderr: &stderr}).MainContext(t.Context(), args)
 			if status != tc.status || !strings.HasSuffix(stderr.String(), tc.stderr) {
 				t.Fatalf("status=%d, want %d\nstderr=%q, want suffix %q\nstdout=%q", status, tc.status, stderr.String(), tc.stderr, stdout.String())
 			}
