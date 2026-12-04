@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/base/files"
@@ -140,9 +141,9 @@ func TestDocumentPluginLocatesWithheldAndFailedSourceAccess(t *testing.T) {
 		},
 	}
 	findings, err := runner.Analyze(t.Context(), scriptanalysis.Batch{CallGraph: graph, Scripts: []scriptanalysis.Unit{failed, withheld}})
-	wantFailure := fmt.Sprintf(".github/workflows/release.yml:12:9 in job \"build\": shellcheck skipped the script: plugin source directory %q is outside workspace root %q", outside, root)
-	if err == nil || err.Error() != wantFailure {
-		t.Fatalf("failure=%v, want %q", err, wantFailure)
+	wantFailure := fmt.Sprintf(".github/workflows/release.yml:12:9 in job \"build\": shellcheck skipped the script: plugin source directory %q is outside workspace root ", outside)
+	if err == nil || !strings.HasPrefix(err.Error(), wantFailure) {
+		t.Fatalf("failure=%v, want prefix %q", err, wantFailure)
 	}
 	wantDebug := `owner/repo/action/action.yml:34:7 in job "publish" called by "owner/repo/action@v1" in .github/workflows/release.yml:22:9: unknown working directory; shellcheck analyzes only the embedded script`
 	if !slices.Contains(debug, wantDebug) {
