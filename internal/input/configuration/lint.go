@@ -155,6 +155,9 @@ func (ruleSet RuleSet) validateSettings(c *LintRulesConfig) error {
 			if name == "required-actions" {
 				return errors.New("yaml: required-actions was removed; select individual action rules instead")
 			}
+			if err := rule.SplitRuleError(name); err != nil {
+				return fmt.Errorf("yaml: lint.rules.%s: %s", category, err.Error())
+			}
 			d, ok := ruleSet.FindRule(name)
 			if !ok {
 				// Loading runs before installed plugin descriptors exist.

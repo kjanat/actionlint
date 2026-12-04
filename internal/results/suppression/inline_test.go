@@ -112,6 +112,20 @@ func TestUnknownSuppressionRuleMessage(t *testing.T) {
 	}
 }
 
+func TestActionSuppressionRuleNamesTheSplit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ declaration, detail string }{
+		{"actionlint:ignore action", `use the rule IDs listed at`},
+		{"ignore[action/missing-file]", `diagnostic code "missing-file" belongs to rule "missing-file"; see`},
+	} {
+		want := `rule "action" was split into one rule ID per action check; ` + tc.detail + ` https://github.com/kjanat/actionlint/blob/master/docs/config-migration.md#action-rule-split.`
+		_, findings := ParseInlineSuppressions([]byte("main: dist/main.mjs # "+tc.declaration+"\n"), []string{"missing-file", "invalid-action-reference"}, rule.Names{})
+		if len(findings) != 1 || findings[0].Message != want {
+			t.Errorf("%s: findings=%v, want one finding with message %q", tc.declaration, findings, want)
+		}
+	}
+}
+
 func TestMisspelledSuppressionRuleMessage(t *testing.T) {
 	t.Parallel()
 	_, findings := ParseInlineSuppressions([]byte("run: echo ok # actionlint:ignore shellchekc\n"), []string{"expression", "shellcheck"}, rule.Names{})

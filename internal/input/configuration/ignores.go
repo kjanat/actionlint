@@ -81,7 +81,7 @@ func (ruleSet RuleSet) ValidateIgnore(c IgnoreConfig, additional ...string) erro
 		return fmt.Errorf("ignores: %s cannot be suppressed", suppressions.Name)
 	}
 	if !ruleSet.Suppressible(c.Rule, additional...) {
-		return fmt.Errorf("ignores: unknown suppressible rule %q", c.Rule)
+		return fmt.Errorf("ignores: %s", unknownSuppressibleRuleError(c.Rule).Error())
 	}
 	return c.validateStructure()
 }

@@ -467,6 +467,9 @@ actionlint check --ignore missing-permissions --ignore SC2086 workflow.yml
 actionlint check --ignore shellcheck/SC2086 workflow.yml
 ```
 
+A selector that names `action` stops the run with exit status 2. Use the rule IDs in
+[Action rule split](config-migration.md#action-rule-split).
+
 `--ignore-regex` filters by an [RE2][re2] pattern. The pattern matches the message and
 `CODE: message`.
 
