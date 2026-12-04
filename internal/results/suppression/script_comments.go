@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/commands"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
@@ -14,38 +15,55 @@ import (
 
 var javaScriptRuntimes = []string{"node", "nodejs", "deno", "bun", "tsx", "ts-node"}
 
+var regexKeywords = []string{"await", "case", "delete", "do", "else", "in", "instanceof", "new", "of", "return", "throw", "typeof", "void", "yield"}
+
+func identifierByte(c byte) bool {
+	return c == '_' || c == '$' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= utf8.RuneSelf
+}
+
 type scriptComment struct {
 	offset int
 	text   string
 	block  bool
 }
 
-func collectScriptSuppressionComments(root *codec.Node, p *parser.Parser) []inlineSuppressionComment {
+func collectScriptSuppressionComments(root *codec.Node, p *parser.Parser, lines []string) []inlineSuppressionComment {
 	var comments []inlineSuppressionComment
-	var visit func(*codec.Node, string)
-	visit = func(node *codec.Node, shell string) {
-		if node.Kind == codec.MappingNode {
-			if defaults := mappingValue(mappingValue(node, "defaults"), "run"); defaults != nil {
-				if inherited := mappingValue(defaults, "shell"); inherited != nil && inherited.Kind == codec.ScalarNode {
-					shell = inherited.Value
-				}
-			}
-			if run := mappingValue(node, "run"); run != nil && run.Kind == codec.ScalarNode {
-				stepShell := shell
-				if own := mappingValue(node, "shell"); own != nil && own.Kind == codec.ScalarNode {
-					stepShell = own.Value
-				}
-				if source := p.ScriptSource(run); source != nil {
-					comments = append(comments, scriptSuppressionComments(source, javaScriptShell(stepShell))...)
-				}
-			}
+	var steps func(*codec.Node, string)
+	steps = func(node *codec.Node, shell string) {
+		if node == nil || node.Kind != codec.SequenceNode {
+			return
 		}
-		for _, child := range node.Content {
-			visit(child, shell)
+		for _, step := range node.Content {
+			if run := mappingValue(step, "run"); run != nil && run.Kind == codec.ScalarNode {
+				if source := p.ScriptSource(run); source != nil {
+					comments = append(comments, scriptSuppressionComments(source, javaScriptShell(scalarValue(mappingValue(step, "shell"), shell)), lines)...)
+				}
+			}
+			steps(mappingValue(step, "parallel"), shell)
 		}
 	}
-	visit(root, "")
+	for _, document := range root.Content {
+		steps(mappingValue(mappingValue(document, "runs"), "steps"), "")
+		workflowShell := defaultShell(document, "")
+		if jobs := mappingValue(document, "jobs"); jobs != nil && jobs.Kind == codec.MappingNode {
+			for i := 1; i < len(jobs.Content); i += 2 {
+				steps(mappingValue(jobs.Content[i], "steps"), defaultShell(jobs.Content[i], workflowShell))
+			}
+		}
+	}
 	return comments
+}
+
+func defaultShell(node *codec.Node, inherited string) string {
+	return scalarValue(mappingValue(mappingValue(mappingValue(node, "defaults"), "run"), "shell"), inherited)
+}
+
+func scalarValue(node *codec.Node, fallback string) string {
+	if node == nil || node.Kind != codec.ScalarNode {
+		return fallback
+	}
+	return node.Value
 }
 
 func mappingValue(node *codec.Node, key string) *codec.Node {
@@ -77,7 +95,7 @@ func runtimeName(program string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(name, ".exe"), ".cmd")
 }
 
-func scriptSuppressionComments(source *definition.ScriptSource, javaScript bool) []inlineSuppressionComment {
+func scriptSuppressionComments(source *definition.ScriptSource, javaScript bool, lines []string) []inlineSuppressionComment {
 	var scanned []scriptComment
 	if javaScript {
 		scanned = javaScriptComments(source.Value)
@@ -119,12 +137,24 @@ func scriptSuppressionComments(source *definition.ScriptSource, javaScript bool)
 			problem = `actionlint reads "//" suppression comments only in scripts that run with node, deno, bun, tsx or ts-node. put a "#" directive on the "run" line to cover the whole script`
 		case comment.block:
 			problem = `use a "//" line comment for a suppression inside a script`
+		case !endsPhysicalLine(source, index, *pos, lines):
+			problem = `a "//" suppression comment must end its YAML line. write the script as a block scalar such as "run: |"`
 		case !mapped && strings.HasSuffix(command, "ignore-next-line"):
 			problem = strconv.Quote(command) + " must be immediately followed by a script line"
 		}
 		comments = append(comments, inlineSuppressionComment{pos: *pos, text: text, standalone: standalone, startLine: first, endLine: last, problem: problem})
 	}
 	return comments
+}
+
+func endsPhysicalLine(source *definition.ScriptSource, index int, start sourcetext.Position, lines []string) bool {
+	line := source.Lines[index]
+	end, ok := source.EndPos(index+1, utf8.RuneCountInString(source.Value[line.Start:line.End])+1)
+	if !ok || end.Line != start.Line || end.Line > len(lines) {
+		return false
+	}
+	physical := []rune(lines[end.Line-1])
+	return strings.TrimSpace(string(physical[min(end.Column-1, len(physical)):])) == ""
 }
 
 func commentBody(comment string) string {
@@ -199,6 +229,13 @@ func javaScriptComments(script string) []scriptComment {
 			depth--
 			i++
 			regex = false
+		case identifierByte(c):
+			end := i + 1
+			for end < len(script) && identifierByte(script[end]) {
+				end++
+			}
+			regex = slices.Contains(regexKeywords, script[i:end])
+			i = end
 		default:
 			if c != ' ' && c != '\t' && c != '\r' && c != '\n' {
 				regex = strings.IndexByte("(,=:[!&|?;+-*%<>~^", c) >= 0

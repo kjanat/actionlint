@@ -168,7 +168,7 @@ func collectInlineSuppressionComments(source []byte) []inlineSuppressionComment 
 		comments[i].endLine = blockEnds[target]
 		comments[i].startLine = blockStarts[comments[i].endLine]
 	}
-	return append(comments, collectScriptSuppressionComments(root, scalarParser)...)
+	return append(comments, collectScriptSuppressionComments(root, scalarParser, lines)...)
 }
 
 func inlineSuppressionScalarEnd(p *parser.Parser, node *codec.Node, endLine int) (int, int) {

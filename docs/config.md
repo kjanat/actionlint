@@ -581,8 +581,8 @@ it. The comments accept the same spellings, rule lists and reasons as YAML direc
 
 actionlint reads these comments when the step `shell`, or the inherited `defaults.run.shell`, runs `node`, `deno`,
 `bun`, `tsx` or `ts-node`, directly or through `actions-shell`. `inline-suppression` reports a `//` directive in any
-other script, a directive in a `/* */` comment, and an `ignore-next-line` comment before a blank line or at the end of
-the script.
+other script, a directive in a `/* */` comment, a directive followed by a closing quote or other text on its YAML line,
+and an `ignore-next-line` comment before a blank line or at the end of the script.
 
 ---
 
