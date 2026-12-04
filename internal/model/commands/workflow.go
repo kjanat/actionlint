@@ -25,7 +25,7 @@ func (s *WorkflowCommandState) WorkflowCommandProblem(line string) string {
 		}
 		return ""
 	}
-	if closed && knownWorkflowCommand(name) {
+	if closed && KnownWorkflowCommand(name) {
 		if name == "stop-commands" {
 			s.stopToken = unescapeCommandData(data)
 		}
@@ -48,13 +48,13 @@ func (s *WorkflowCommandState) WorkflowCommandProblem(line string) string {
 			}
 		}
 	}
-	if !knownWorkflowCommand(name) {
+	if !KnownWorkflowCommand(name) {
 		return fmt.Sprintf("The runner does not recognize workflow command %q and prints it as text.", name)
 	}
 	return fmt.Sprintf("Workflow command %q has no closing :: separator, so the runner prints it as text.", name)
 }
 
-func knownWorkflowCommand(name string) bool {
+func KnownWorkflowCommand(name string) bool {
 	switch name {
 	case "add-mask", "add-matcher", "add-path", "debug", "echo", "endgroup", "error", "group", "notice", "remove-matcher", "save-state", "set-env", "set-output", "stop-commands", "warning", "internal-set-repo-path":
 		return true
