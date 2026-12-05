@@ -1,0 +1,91 @@
+package suppression_test
+
+import (
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/fixturefiles"
+	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
+)
+
+func TestLocalActionDeclarationSuppressionCoversWorkflowCallSite(t *testing.T) {
+	t.Parallel()
+	const metadata = `name: inner
+description: test
+branding:
+  icon: not-an-icon%s
+inputs:
+  1bad:%s
+    description: bad
+outputs:
+  bad.out:%s
+    description: no value
+runs:
+  using: composite
+  steps:
+    - run: echo ok
+      shell: bash
+`
+	suppressed := []any{
+		" # actionlint:ignore action-branding",
+		" # ignore[id/invalid-input-id]",
+		" # ignore[id/invalid-output-id, syntax-check/missing-field]",
+	}
+	unsuppressed := []any{"", "", ""}
+	for _, tc := range []struct {
+		name               string
+		directives         []any
+		callSiteDirective  string
+		includeMetadata    bool
+		wantFindingsInPath string
+	}{
+		{"workflow only, action directives", suppressed, "", false, ""},
+		{"workflow and action, action directives", suppressed, "", true, ""},
+		{"workflow only, call site directive", unsuppressed, " # ignore[action-branding, id, syntax-check]", false, ""},
+		{"workflow only, no directives", unsuppressed, "", false, filepath.Join(".github", "workflows", "ci.yml")},
+		{"workflow and action, no directives", unsuppressed, "", true, filepath.Join("inner", "action.yml")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, _ := testutil.ExecutableFixture(t, "shellcheck")
+			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
+			action := fixturefiles.Write(t, root, "inner/action.yml", fmt.Sprintf(metadata, tc.directives...))
+			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner"+tc.callSiteDirective+"\n")
+			paths := []string{workflow}
+			if tc.includeMetadata {
+				paths = append(paths, action)
+			}
+			result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root}, checkrequest.Request{Kind: checkrequest.Files, Paths: paths})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reported := make([]string, 0, len(result.Diagnostics))
+			for _, diagnostic := range result.Diagnostics {
+				reported = append(reported, fmt.Sprintf("%s:%d %s/%s", diagnostic.Path, diagnostic.Start.Line, diagnostic.Rule, diagnostic.Code))
+			}
+			if tc.wantFindingsInPath == "" {
+				if len(reported) != 0 {
+					t.Fatalf("want no diagnostics, got %q", reported)
+				}
+				return
+			}
+			want := map[string]bool{"action-branding": true, "id/invalid-input-id": true, "id/invalid-output-id": true, "syntax-check/missing-field": true}
+			for _, diagnostic := range result.Diagnostics {
+				selector := diagnostic.Rule
+				if diagnostic.Code != "" && diagnostic.Rule != "action-branding" {
+					selector += "/" + diagnostic.Code
+				}
+				if !want[selector] || diagnostic.Path != tc.wantFindingsInPath {
+					t.Fatalf("unexpected diagnostic in %q", reported)
+				}
+				delete(want, selector)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing %v in %q", want, reported)
+			}
+		})
+	}
+}

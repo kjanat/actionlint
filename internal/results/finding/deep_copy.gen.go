@@ -45,6 +45,7 @@ func (ctx *deepCopyContext) deepCopyFinding(in Finding) Finding {
 	out.LifecycleEvidence = ctx.deepCopyValue_a20c76a4097cded664fbce69c4763a0d(in.LifecycleEvidence)
 	out.Source = ctx.deepCopyDiagnosticSource_0501a5497ec72587ae9bdd2ba5c771c1(in.Source)
 	out.SuppressionOrigin = ctx.deepCopyValue_b4a5b1b397d5a381792c663e0ca0b89d(in.SuppressionOrigin)
+	out.MetadataDeclarationSuppressionOrigin = ctx.deepCopyValue_b4a5b1b397d5a381792c663e0ca0b89d(in.MetadataDeclarationSuppressionOrigin)
 	out.IgnoreOrigin = ctx.deepCopyValue_cade73ba6682831b20b4b140993cb18b(in.IgnoreOrigin)
 	out.Site = ctx.deepCopyValue_2e2706e8ba5f9b26fb8cba3ed9ebbd32(in.Site)
 	out.MetadataIdentity = ctx.deepCopyValue_42b6878d647d4ff2cce39f1e3f24130d(in.MetadataIdentity)

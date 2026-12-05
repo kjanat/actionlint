@@ -131,7 +131,7 @@ func (processor Processor) filterForeignInline(path string, source []byte, findi
 		if finding.Source.Suppression != nil && finding.Source.Suppression.Path == "" {
 			finding.Source.Suppression.Path = path
 		}
-		if finding.Path == "" {
+		if finding.Path == "" && finding.MetadataDeclarationSuppressionOrigin == nil {
 			finding.Path = path
 		}
 	}
