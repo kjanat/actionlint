@@ -442,6 +442,7 @@ type shellState struct {
 	variables     map[string]lineBreakTaint
 	unpredictable map[string]bool
 	functions     map[string][]*shellsyntax.Stmt
+	positional    []lineBreakTaint
 	line          outputLine
 	xpgEcho       bool
 }
@@ -451,18 +452,27 @@ func newShellState() shellState {
 }
 
 func (s shellState) clone() shellState {
-	return shellState{variables: maps.Clone(s.variables), unpredictable: maps.Clone(s.unpredictable), functions: maps.Clone(s.functions), line: s.line, xpgEcho: s.xpgEcho}
+	return shellState{variables: maps.Clone(s.variables), unpredictable: maps.Clone(s.unpredictable), functions: maps.Clone(s.functions), positional: slices.Clone(s.positional), line: s.line, xpgEcho: s.xpgEcho}
 }
 
-// The echo of dash, Ubuntu's sh, accepts only -n and always interprets escapes, and the echo of bash and BusyBox interprets them only with -e.
+func (s shellState) allPositional() lineBreakTaint {
+	var all lineBreakTaint
+	for _, taint := range s.positional {
+		all = all.join(taint)
+	}
+	return all
+}
+
+// The echo of dash, Ubuntu's sh, accepts only -n and always interprets escapes, and the echo of bash, BusyBox and GNU coreutils interprets them only with -e.
 type echoBehavior struct {
 	options                                         string
 	interpretsByDefault, hexadecimal, honorsXPGEcho bool
 }
 
 var (
-	bashEcho = echoBehavior{options: "neE", hexadecimal: true, honorsXPGEcho: true}
-	dashEcho = echoBehavior{options: "n", interpretsByDefault: true}
+	bashEcho      = echoBehavior{options: "neE", hexadecimal: true, honorsXPGEcho: true}
+	dashEcho      = echoBehavior{options: "n", interpretsByDefault: true}
+	coreutilsEcho = echoBehavior{options: "neE", hexadecimal: true}
 )
 
 type workflowCommandAnalysis struct {
@@ -513,6 +523,15 @@ func unencodedWorkflowCommandValues(text string, variant shellsyntax.LangVariant
 }
 
 func (a *workflowCommandAnalysis) lookup(state shellState, name string) lineBreakTaint {
+	if name == "@" || name == "*" {
+		return state.allPositional()
+	}
+	if index, err := strconv.Atoi(name); err == nil && index > 0 {
+		if index <= len(state.positional) {
+			return state.positional[index-1]
+		}
+		return lineBreakTaint{}
+	}
 	if taint, ok := state.variables[name]; ok {
 		return taint
 	}
@@ -528,6 +547,15 @@ func (a *workflowCommandAnalysis) join(left, right shellState) shellState {
 	joined := newShellState()
 	joined.line = left.line.join(right.line)
 	joined.xpgEcho = left.xpgEcho || right.xpgEcho
+	for i := range max(len(left.positional), len(right.positional)) {
+		var taint lineBreakTaint
+		for _, side := range [][]lineBreakTaint{left.positional, right.positional} {
+			if i < len(side) {
+				taint = taint.join(side[i])
+			}
+		}
+		joined.positional = append(joined.positional, taint)
+	}
 	for _, variables := range []map[string]lineBreakTaint{left.variables, right.variables} {
 		for name := range variables {
 			joined.variables[name] = a.lookup(left, name).join(a.lookup(right, name))
@@ -669,9 +697,12 @@ func (a *workflowCommandAnalysis) loop(condition, body []*shellsyntax.Stmt, word
 		entry = a.statements(condition, entry, output)
 		iteration := entry.clone()
 		if words != nil {
-			var taint lineBreakTaint
-			for _, word := range words.Items {
-				taint = taint.join(a.wordTaint(word.Parts, entry))
+			taint := entry.allPositional()
+			if words.InPos.IsValid() {
+				taint = lineBreakTaint{}
+				for _, word := range words.Items {
+					taint = taint.join(a.wordTaint(word.Parts, entry))
+				}
 			}
 			iteration.variables[words.Name.Value] = taint
 			delete(iteration.unpredictable, words.Name.Value)
@@ -746,30 +777,60 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 		return a.assign(call.Assigns, state)
 	}
 	name, arguments := call.Args[0].Lit(), call.Args[1:]
-	skipsFunctions := false
-	for (name == "builtin" || name == "command") && len(arguments) > 0 {
+	skipsFunctions, external := false, false
+	for (name == "builtin" || name == "command" || name == "exec") && !external && len(arguments) > 0 {
 		prefix := name
-		for prefix == "command" && len(arguments) > 0 && strings.HasPrefix(arguments[0].Lit(), "-") {
-			if option := arguments[0].Lit(); strings.ContainsAny(option, "vV") {
+		for prefix != "builtin" && len(arguments) > 0 && strings.HasPrefix(arguments[0].Lit(), "-") {
+			option := arguments[0].Lit()
+			if prefix == "command" && strings.ContainsAny(option, "vV") {
 				state.line = state.line.reset()
 				return state
 			}
 			arguments = arguments[1:]
+			if prefix == "exec" && strings.HasSuffix(option, "a") && len(arguments) > 0 {
+				arguments = arguments[1:]
+			}
 		}
 		if len(arguments) == 0 {
 			break
 		}
-		name, arguments, skipsFunctions = arguments[0].Lit(), arguments[1:], true
+		name, arguments, skipsFunctions, external = arguments[0].Lit(), arguments[1:], true, prefix == "exec"
 	}
 	if bodies, defined := state.functions[name]; defined && !skipsFunctions && !a.calling[name] {
 		return a.callFunction(name, bodies, arguments, state, output)
 	}
+	if external {
+		if name == "echo" && output {
+			state.line = a.echo([]echoBehavior{coreutilsEcho}, arguments, state)
+			return state
+		}
+		state.line = state.line.reset()
+		return state
+	}
 	switch name {
 	case "echo":
 		if output {
-			state.line = a.echo(arguments, state)
+			state.line = a.echo(a.echoes, arguments, state)
 		}
 		return state
+	case "shift":
+		state.positional = shiftedPositional(state.positional, arguments)
+	case "set":
+		for i := 0; i < len(arguments); i++ {
+			word, _ := scripts.LiteralShellWord(arguments[i].Parts)
+			if word == "--" || word == "-" {
+				state.positional = a.argumentTaints(arguments[i+1:], state)
+				break
+			}
+			if len(word) > 1 && (word[0] == '-' || word[0] == '+') {
+				if strings.ContainsRune(word[1:], 'o') {
+					i++
+				}
+				continue
+			}
+			state.positional = a.argumentTaints(arguments[i:], state)
+			break
+		}
 	case "unset":
 		functions, variables := false, false
 		for _, argument := range arguments {
@@ -821,29 +882,41 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 	return state
 }
 
-var positionalParameters = []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "@", "*"}
+// Bash leaves the positional parameters unchanged when the shift count exceeds their number.
+func shiftedPositional(positional []lineBreakTaint, arguments []*shellsyntax.Word) []lineBreakTaint {
+	count := 1
+	if len(arguments) > 0 {
+		word, literal := scripts.LiteralShellWord(arguments[0].Parts)
+		parsed, err := strconv.Atoi(word)
+		if !literal || err != nil || parsed < 0 {
+			shifted := make([]lineBreakTaint, len(positional))
+			for i := range positional {
+				for _, taint := range positional[i:] {
+					shifted[i] = shifted[i].join(taint)
+				}
+			}
+			return shifted
+		}
+		count = parsed
+	}
+	if count > len(positional) {
+		return positional
+	}
+	return slices.Clone(positional[count:])
+}
+
+func (a *workflowCommandAnalysis) argumentTaints(arguments []*shellsyntax.Word, state shellState) []lineBreakTaint {
+	taints := make([]lineBreakTaint, 0, len(arguments))
+	for _, argument := range arguments {
+		taints = append(taints, a.argumentTaint(argument.Parts, state))
+	}
+	return taints
+}
 
 func (a *workflowCommandAnalysis) callFunction(name string, bodies []*shellsyntax.Stmt, arguments []*shellsyntax.Word, state shellState, output bool) shellState {
-	saved := map[string]lineBreakTaint{}
-	for _, parameter := range positionalParameters {
-		if taint, ok := state.variables[parameter]; ok {
-			saved[parameter] = taint
-		}
-	}
+	saved := state.positional
 	bound := state.clone()
-	var all lineBreakTaint
-	for i, parameter := range positionalParameters[:9] {
-		var taint lineBreakTaint
-		if i < len(arguments) {
-			taint = a.argumentTaint(arguments[i].Parts, state)
-		}
-		bound.variables[parameter] = taint
-		all = all.join(taint)
-	}
-	for _, argument := range arguments[min(9, len(arguments)):] {
-		all = all.join(a.argumentTaint(argument.Parts, state))
-	}
-	bound.variables["@"], bound.variables["*"] = all, all
+	bound.positional = a.argumentTaints(arguments, state)
 	a.calling[name] = true
 	var joined shellState
 	for i, body := range bodies {
@@ -860,13 +933,7 @@ func (a *workflowCommandAnalysis) callFunction(name string, bodies []*shellsynta
 		}
 	}
 	delete(a.calling, name)
-	for _, parameter := range positionalParameters {
-		if taint, ok := saved[parameter]; ok {
-			joined.variables[parameter] = taint
-		} else {
-			delete(joined.variables, parameter)
-		}
-	}
+	joined.positional = saved
 	return joined
 }
 
@@ -889,9 +956,9 @@ type echoSegment struct {
 	taint               lineBreakTaint
 }
 
-func (a *workflowCommandAnalysis) echo(arguments []*shellsyntax.Word, state shellState) outputLine {
+func (a *workflowCommandAnalysis) echo(behaviors []echoBehavior, arguments []*shellsyntax.Word, state shellState) outputLine {
 	var joined outputLine
-	for i, behavior := range a.echoes {
+	for i, behavior := range behaviors {
 		line := a.echoWith(behavior, arguments, state)
 		if i == 0 {
 			joined = line

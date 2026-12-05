@@ -23,3 +23,10 @@
 {"name":"command skips a shadowing function","shell":"","bashopts":"","script":"shopt() { builtin shopt -s xpg_echo; }\ncommand shopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
 {"name":"positional parameter in a function","shell":"","bashopts":"","script":"notice() { echo \"::notice::$1\"; }\nnotice \"$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
 {"name":"function shadows shopt","shell":"","bashopts":"","script":"shopt() { builtin shopt -s xpg_echo; }\nshopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"shift drops the first argument","shell":"","bashopts":"","script":"notice() { shift; echo \"::notice::$1\"; }\nnotice safe \"$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
+{"name":"shift drops the untrusted argument","shell":"","bashopts":"","script":"notice() { shift; echo \"::notice::$1\"; }\nnotice \"$TITLE\" safe","stdout":"::notice::safe\n"}
+{"name":"set -- binds positional parameters","shell":"","bashopts":"","script":"set -- \"$TITLE\"\necho \"::notice::$1\"","stdout":"::notice::x\n::error::forged\n"}
+{"name":"exec echo","shell":"","bashopts":"","script":"exec echo \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
+{"name":"tenth function argument by number","shell":"","bashopts":"","script":"notice() { echo \"::notice::${10}\"; }\nnotice 1 2 3 4 5 6 7 8 9 \"$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
+{"name":"set -- in a function keeps the caller parameters","shell":"","bashopts":"","script":"reset() { set -- safe; }\nset -- \"$TITLE\"\nreset\necho \"::notice::$1\"","stdout":"::notice::x\n::error::forged\n"}
+{"name":"exec echo ignores xpg_echo","shell":"","bashopts":"","script":"shopt -s xpg_echo\nexec echo \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
