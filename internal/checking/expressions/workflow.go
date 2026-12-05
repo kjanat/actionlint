@@ -202,7 +202,7 @@ func (rule *Visitor) VisitJobPre(n workflows.BoundJob) error {
 	rule.checkWorkflowCall(n.WorkflowCall)
 	rule.stepsTy = new(exprtypes.NewEmptyStrictObjectType())
 	if rule.options.StepLocalEnvReference {
-		rule.stepEnvironment = newStepEnvironmentScope(rule.workflow.Workflow, n.Job)
+		rule.stepEnvironment = newStepEnvironmentScope(rule.workflow.Workflow, n.Job, rule.dependencies.Runners.Job(n).OperatingSystems())
 	}
 	return nil
 }

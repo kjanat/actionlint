@@ -28,7 +28,7 @@ func NewScriptInterpolationOptions(allowedExpressions ...string) (*ScriptInterpo
 		if !expressionReferencePathExpression.MatchString(expression) {
 			return nil, fmt.Errorf("invalid script-interpolation allowed expression %q: use a dotted context path such as github.sha", expression)
 		}
-		paths = append(paths, strings.Split(strings.ToLower(expression), "."))
+		paths = append(paths, strings.Split(expression, "."))
 	}
 	return &ScriptInterpolationOptions{allowedExpressions: slices.Clone(allowedExpressions), allowedReferencePaths: paths}, nil
 }
@@ -53,9 +53,23 @@ func (o *ScriptInterpolationOptions) EncodeConfig() (any, error) {
 	return scriptInterpolationWire{AllowExpressions: slices.Clone(o.allowedExpressions)}, nil
 }
 
-func (o *ScriptInterpolationOptions) AllowsExpressionReferencePath(path []string) bool {
+func (o *ScriptInterpolationOptions) AllowsSpelledExpressionReferencePath(spelledPath []string) bool {
 	if o == nil {
 		return false
 	}
-	return slices.ContainsFunc(o.allowedReferencePaths, func(allowed []string) bool { return slices.Equal(allowed, path) })
+	return slices.ContainsFunc(o.allowedReferencePaths, func(allowed []string) bool { return referencePathsMatch(allowed, spelledPath) })
+}
+
+func referencePathsMatch(allowed, spelled []string) bool {
+	if len(allowed) != len(spelled) || !strings.EqualFold(allowed[0], spelled[0]) {
+		return false
+	}
+	// Runners outside Windows build env with Ordinal keys: https://github.com/actions/runner/blob/a3df03d35a925d4e832af530442be1eea7412df4/src/Runner.Worker/StepsRunner.cs#L101-L105
+	caseSensitive := strings.EqualFold(allowed[0], "env")
+	for i := 1; i < len(allowed); i++ {
+		if caseSensitive && allowed[i] != spelled[i] || !caseSensitive && !strings.EqualFold(allowed[i], spelled[i]) {
+			return false
+		}
+	}
+	return true
 }

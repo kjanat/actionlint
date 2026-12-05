@@ -1844,6 +1844,9 @@ test.yaml:13:21: "FILE" is declared only at line 8, in the env of an earlier ste
 
 [Playground](https://kjanat.github.io/actionlint/#eNpkjsFKQzEQRff9ikspdJW6FLIQERQEP8FNXpvyIq+TkJmpQsi/y1gbCt0lc+6dOZk8ivK8+soT+xUwaVoO9gCqEjsL6KQk6pYgkeUPscTClxTgQOEUPV6s+j8DIp39+ABv7x+vHqFKOoa97ORHBqxqEjWRHLG9Jj5piyesN82KfT1OKUf2CHtJmfhBy5LDwV1Lz+fHsfU7yXwrcHHctGZmO9uK3m94CTLf8xLrKTHbMY/WfwcA5F9WRQ==)
 
+Linux and macOS runners compare `env` names case-sensitively, and Windows runners ignore case. actionlint compares names
+the way the job's runner does. On Linux, a job `env` entry named `file` leaves `env.FILE` reported.
+
 <a id="cache-mode"></a>
 
 ## Cache access
