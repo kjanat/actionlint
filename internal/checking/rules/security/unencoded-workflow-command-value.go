@@ -615,12 +615,10 @@ func redirectedDescriptors(descriptors map[string]bool, redirects []*shellsyntax
 		switch redirect.Op {
 		case shellsyntax.RdrIn, shellsyntax.DplIn, shellsyntax.Hdoc, shellsyntax.DashHdoc, shellsyntax.WordHdoc:
 		case shellsyntax.RdrAll, shellsyntax.AppAll, shellsyntax.RdrAllClob, shellsyntax.AppAllClob:
-			copies := substitutionCopiesToRunner(redirect.Word, reachesRunner)
+			copies := outputTargetReachesRunner(redirect.Word, reachesRunner)
 			reachesRunner["1"], reachesRunner["2"] = copies, copies
-		case shellsyntax.RdrOut, shellsyntax.AppOut, shellsyntax.RdrClob, shellsyntax.AppClob:
-			reachesRunner[descriptor] = substitutionCopiesToRunner(redirect.Word, reachesRunner)
-		case shellsyntax.RdrInOut:
-			reachesRunner[descriptor] = false
+		case shellsyntax.RdrOut, shellsyntax.AppOut, shellsyntax.RdrClob, shellsyntax.AppClob, shellsyntax.RdrInOut:
+			reachesRunner[descriptor] = outputTargetReachesRunner(redirect.Word, reachesRunner)
 		case shellsyntax.DplOut:
 			reachesRunner[descriptor] = redirect.Word != nil && reachesRunner[redirect.Word.Lit()]
 		}
@@ -628,12 +626,30 @@ func redirectedDescriptors(descriptors map[string]bool, redirects []*shellsyntax
 	return reachesRunner
 }
 
-func substitutionCopiesToRunner(word *shellsyntax.Word, descriptors map[string]bool) bool {
-	if word == nil || len(word.Parts) != 1 {
+// Bash and Linux open /dev/stdout, /dev/stderr, /dev/fd/N and /proc/self/fd/N as a copy of the descriptor in effect.
+func outputTargetReachesRunner(word *shellsyntax.Word, descriptors map[string]bool) bool {
+	if word == nil || len(word.Parts) == 0 {
 		return false
 	}
-	substitution, ok := word.Parts[0].(*shellsyntax.ProcSubst)
-	return ok && substitution.Op == shellsyntax.CmdOut && len(substitution.Stmts) == 1 && copiesInputToOutput(substitution.Stmts[0], descriptors)
+	if substitution, ok := word.Parts[0].(*shellsyntax.ProcSubst); ok {
+		return len(word.Parts) == 1 && substitution.Op == shellsyntax.CmdOut && len(substitution.Stmts) == 1 && copiesInputToOutput(substitution.Stmts[0], descriptors)
+	}
+	target, literal := scripts.LiteralShellWord(word.Parts)
+	if !literal {
+		return false
+	}
+	switch target {
+	case "/dev/stdout":
+		return descriptors["1"]
+	case "/dev/stderr":
+		return descriptors["2"]
+	}
+	for _, prefix := range []string{"/dev/fd/", "/proc/self/fd/"} {
+		if descriptor, found := strings.CutPrefix(target, prefix); found {
+			return descriptors[descriptor]
+		}
+	}
+	return false
 }
 
 func execOperands(arguments []*shellsyntax.Word) []*shellsyntax.Word {
@@ -810,8 +826,9 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 	return state
 }
 
-func copiesInputToOutput(statement *shellsyntax.Stmt, descriptors map[string]bool) bool {
-	descriptors = redirectedDescriptors(descriptors, statement.Redirs)
+// Bash expands process substitutions in the arguments of a command before it applies the command's redirections.
+func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool) bool {
+	descriptors := redirectedDescriptors(inherited, statement.Redirs)
 	if pipeline, ok := statement.Cmd.(*shellsyntax.BinaryCmd); ok && (pipeline.Op == shellsyntax.Pipe || pipeline.Op == shellsyntax.PipeAll) {
 		piped := maps.Clone(descriptors)
 		piped["1"] = true
@@ -821,19 +838,35 @@ func copiesInputToOutput(statement *shellsyntax.Stmt, descriptors map[string]boo
 		return copiesInputToOutput(pipeline.X, piped) && copiesInputToOutput(pipeline.Y, descriptors)
 	}
 	call, ok := statement.Cmd.(*shellsyntax.CallExpr)
-	if !ok || len(call.Args) == 0 || !descriptors["1"] {
+	if !ok || len(call.Args) == 0 {
 		return false
+	}
+	var operands []*shellsyntax.Word
+	for _, argument := range call.Args[1:] {
+		if word, _ := scripts.LiteralShellWord(argument.Parts); len(word) < 2 || word[0] != '-' {
+			operands = append(operands, argument)
+		}
 	}
 	switch call.Args[0].Lit() {
 	case "tee":
-		return true
-	case "cat":
-		for _, argument := range call.Args[1:] {
-			if !strings.HasPrefix(argument.Lit(), "-") {
-				return false
+		if descriptors["1"] {
+			return true
+		}
+		for _, operand := range operands {
+			if _, substituted := operand.Parts[0].(*shellsyntax.ProcSubst); substituted && outputTargetReachesRunner(operand, inherited) || !substituted && outputTargetReachesRunner(operand, descriptors) {
+				return true
 			}
 		}
-		return true
+	case "cat":
+		if !descriptors["1"] {
+			return false
+		}
+		for _, operand := range operands {
+			if word, _ := scripts.LiteralShellWord(operand.Parts); word == "-" {
+				return true
+			}
+		}
+		return len(operands) == 0
 	}
 	return false
 }
