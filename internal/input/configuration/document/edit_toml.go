@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
 )
 
@@ -66,7 +67,13 @@ func setTOMLList(original []byte, member string, sequence []any, fields TableFie
 		keys := expression.Key()
 		if keys.Next() && string(keys.Node().Data) == member && !keys.Next() {
 			start := int(expression.Raw.Offset)
-			return splice(original, start, start+int(expression.Raw.Length), replacement), nil
+			end := start + int(expression.Raw.Length)
+			if arrStart, formatted, ok, err := preserveTOMLListLayout(original[start:end], member, sequence, fields); err != nil {
+				return nil, err
+			} else if ok {
+				return splice(original, start+arrStart, end, formatted), nil
+			}
+			return splice(original, start, end, replacement), nil
 		}
 	}
 	if err := parser.Error(); err != nil {
@@ -407,4 +414,52 @@ func isTOMLSchemaDirective(source []byte, expression tomlExpression) bool {
 
 func oneTOMLLineBreak(trivia []byte) bool {
 	return bytes.Count(trivia, []byte{'\n'}) == 1
+}
+
+func preserveTOMLListLayout(kvBytes []byte, _ string, sequence []any, fields TableFields) (int, []byte, bool, error) {
+	eqIdx := bytes.IndexByte(kvBytes, '=')
+	if eqIdx < 0 {
+		return 0, nil, false, nil
+	}
+	arrRel := bytes.IndexByte(kvBytes[eqIdx+1:], '[')
+	if arrRel < 0 {
+		return 0, nil, false, nil
+	}
+	arrStart := eqIdx + 1 + arrRel
+	arraySrc := kvBytes[arrStart:]
+	parsed, ok := scanTOMLArrayLayout(arraySrc)
+	if !ok || !parsed.hasLayout || len(parsed.items) == 0 || len(sequence) == 0 {
+		return 0, nil, false, nil
+	}
+	oldValues := make([]any, len(parsed.items))
+	for i, item := range parsed.items {
+		var doc map[string]any
+		if err := toml.Unmarshal([]byte("v = "+item.raw), &doc); err != nil {
+			return 0, nil, false, nil
+		}
+		norm, err := normalize(doc["v"])
+		if err != nil {
+			return 0, nil, false, nil
+		}
+		oldValues[i] = norm
+	}
+	rebuilt, ok, err := rebuildFormattedList(parsed, oldValues, sequence, func(entry any) (string, error) {
+		switch value := entry.(type) {
+		case string:
+			encoded, err := json.Marshal(value)
+			if err != nil {
+				return "", err
+			}
+			return string(encoded), nil
+		case map[string]any:
+			inline, err := tomlFields(entry, fields)
+			if err != nil {
+				return "", err
+			}
+			return "{ " + strings.Join(inline, ", ") + " }", nil
+		default:
+			return "", errors.New("invalid TOML list entry")
+		}
+	}, true)
+	return arrStart, rebuilt, ok, err
 }
