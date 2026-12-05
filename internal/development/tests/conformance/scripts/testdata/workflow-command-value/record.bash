@@ -51,6 +51,10 @@ cases=(
   'pipe into a function that echoes first|||log() { echo "log start"; cat; }\necho "::notice::$TITLE" | log'
   'pipe into a function that creates a directory first|||log() { mkdir -p /tmp; tee -a /dev/null; }\necho "::notice::$TITLE" | log'
   'pipe into a function whose first command consumes the input|||log() { wc -l; cat; }\necho "::notice::$TITLE" | log'
+  'pipe into a function with an if|||log() { if [ -n "${LOG_FILE:-}" ]; then tee -a "$LOG_FILE"; else cat; fi; }\necho "::notice::$TITLE" | log'
+  'pipe into a function with a case|||log() { case "${LOG_MODE:-plain}" in plain) cat ;; *) tee -a /dev/null ;; esac; }\necho "::notice::$TITLE" | log'
+  'pipe into a read and cat|||echo "::notice::$TITLE" | { read -r first; cat; }'
+  'pipe into a read to a NUL delimiter and cat|||echo "::notice::$TITLE" | { read -r -d "" all || true; cat; }'
 )
 script=$(mktemp)
 output=$(mktemp)
