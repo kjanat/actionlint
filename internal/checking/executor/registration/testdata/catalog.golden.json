@@ -1477,7 +1477,7 @@
 		"scope": 1,
 		"options": "",
 		"execution": "build",
-		"prepare": false,
+		"prepare": true,
 		"enabled": false
 	},
 	{

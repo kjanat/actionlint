@@ -64,6 +64,9 @@ func checkTrailingZeroFloats(t *testing.T, content string, want []expectedFloat,
 		if len(got.Fixes) != 1 || got.Fixes[0].Applicability != applicability.Suggested || len(got.Fixes[0].Edits) != 1 {
 			t.Fatalf("finding %d fixes: %+v", i, got.Fixes)
 		}
+		if edit := got.Fixes[0].Edits[0]; got.Start != edit.Start || got.End != edit.End || edit.End != (sourcetext.Position{Line: w.line, Column: w.column + len(w.text)}) {
+			t.Fatalf("finding %d range %v-%v differs from its fix %+v", i, got.Start, got.End, edit)
+		}
 	}
 	slices.SortFunc(findings, func(a, b reporting.StepFinding) int {
 		if a.Fixes[0].Edits[0].Start.IsBefore(b.Fixes[0].Edits[0].Start) {
@@ -169,7 +172,7 @@ jobs:
         with:
           python-version: *python
 `
-	checkTrailingZeroFloats(t, content, []expectedFloat{{3, 11, "3.10"}, {3, 11, "3.10"}, {3, 11, "3.10"}}, `  PYTHON: &python "3.10"`)
+	checkTrailingZeroFloats(t, content, []expectedFloat{{3, 19, "3.10"}, {3, 19, "3.10"}, {3, 19, "3.10"}}, `  PYTHON: &python "3.10"`)
 }
 
 func TestTrailingZeroFloatEnvironmentVariables(t *testing.T) {
@@ -228,7 +231,7 @@ jobs:
       - run: echo ok
 `
 	checkTrailingZeroFloats(t, content,
-		[]expectedFloat{{7, 19, "1.50"}, {9, 31, "1.20"}, {6, 23, "3.10"}, {6, 37, "3.20"}, {6, 37, "3.20"}, {11, 21, "3.30"}, {16, 18, "3.40"}},
+		[]expectedFloat{{7, 19, "1.50"}, {9, 31, "1.20"}, {6, 23, "3.10"}, {6, 41, "3.20"}, {6, 41, "3.20"}, {11, 21, "3.30"}, {16, 18, "3.40"}},
 		`        python: [3.9, "3.10", "3.11", &py "3.20", *py]`, `        nested: [["1.50"]]`, `          - {name: linux, go: "1.20"}`, `          - python: "3.30"`, `          - python: 3.10`, `          ruby: ["3.40"]`)
 }
 

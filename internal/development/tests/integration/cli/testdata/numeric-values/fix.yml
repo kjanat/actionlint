@@ -1,0 +1,24 @@
+on: push
+permissions: {}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        py: [3.9, 3.10]
+        node: &nodes [1.20, 22]
+        other: *nodes
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          a: &anc 3.10
+          b: *anc
+          c: 3.10 # trailing comment
+          d: 1.0
+      - uses: actions/setup-node@v6
+        with: { node-version: 1.30, x: 2.0 }
+      - uses: actions/setup-go@v6
+        env:
+          GO: &g !!float 1.20
+          GO2: &h 1.20

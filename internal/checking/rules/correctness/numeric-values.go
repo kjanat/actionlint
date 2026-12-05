@@ -12,6 +12,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
+	"actionlint.kjanat.dev/v2/internal/input/references/reusableworkflows"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
@@ -35,11 +36,16 @@ var NumericValuesRule = &define.Rule{
 		rule.WorkflowExample("Quote a version number.",
 			"    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: 3.10\n", "    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: \"3.10\"\n"),
 	},
-	Checks: define.Fixed(define.Checks{Workflow: TrailingZeroFloatsInWorkflow, Job: numericJobValues, Step: TrailingZeroFloatsInStep}),
-}
-
-func numericJobValues(job workflows.BoundJob) []reporting.StepFinding {
-	return append(NumericValues(job), TrailingZeroFloatsInJob(job)...)
+	Prepare: define.PrepareWorkflowMetadata,
+	Checks: func(c define.RuleInputs) define.Checks {
+		return define.Checks{
+			Workflow: TrailingZeroFloatsInWorkflow,
+			Job: func(job workflows.BoundJob) []reporting.StepFinding {
+				return append(NumericValues(job), TrailingZeroFloatsInJob(job, c.Workflows)...)
+			},
+			Step: TrailingZeroFloatsInStep,
+		}
+	},
 }
 
 // NumericValues reports a max-parallel GitHub truncates or that cannot take effect.
@@ -78,11 +84,12 @@ func TrailingZeroFloatsInWorkflow(workflow workflows.BoundWorkflow) []reporting.
 	return floats.out
 }
 
-func TrailingZeroFloatsInJob(job workflows.BoundJob) []reporting.StepFinding {
+func TrailingZeroFloatsInJob(job workflows.BoundJob, resolved *reusableworkflows.ResolvedWorkflows) []reporting.StepFinding {
 	if !job.Present() {
 		return nil
 	}
 	floats := &trailingZeroFloats{workflow: job.Workflow()}
+	floats.workflowCall(job.WorkflowCall, resolved)
 	floats.env(job.Env)
 	floats.container(job.Container)
 	if job.Services != nil {
@@ -131,6 +138,22 @@ func (f *trailingZeroFloats) inputMapping(mapping *definition.ActionInputMapping
 	f.inputs(mapping.Inputs)
 	for _, insertion := range mapping.Insertions {
 		f.inputMapping(insertion)
+	}
+}
+
+func (f *trailingZeroFloats) workflowCall(call *definition.WorkflowCall, resolved *reusableworkflows.ResolvedWorkflows) {
+	if call == nil || call.Uses == nil || call.Uses.ContainsExpression() {
+		return
+	}
+	metadata, err := resolved.LookupForCall(call.Uses.Value)
+	if err != nil || metadata == nil {
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(call.Inputs)) {
+		declared, known := metadata.Inputs[name]
+		if input := call.Inputs[name]; input != nil && known && declared.Type == definition.WorkflowCallEventInputTypeString {
+			f.scalar(input.Value)
+		}
 	}
 }
 
@@ -209,6 +232,7 @@ func (f *trailingZeroFloats) report(text, tag string, style codec.Style, positio
 	}
 	finding := reporting.Warning("numeric-values", "trailing-zero-float", position, "%s", trailingZeroFloatMessage(text))
 	if edit, ok := quotedScalarEdit(f.workflow.ExpressionSources[sourcetext.ZeroIfNil(position)], text); ok {
+		finding.Start, finding.End = edit.Start, edit.End
 		finding.Fixes = []results.Fix{{Description: "Quote the value", Applicability: applicability.Suggested, Edits: []results.Edit{edit}}}
 	}
 	f.out = append(f.out, finding)

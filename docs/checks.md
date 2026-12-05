@@ -184,7 +184,7 @@ test.yaml:4:15: trailing-zero-float: YAML reads the unquoted 1.20 as the number 
 test.yaml:10:23: trailing-zero-float: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
    |
 10 |         python: [3.9, 3.10]
-   |                       ^~~~~
+   |                       ^~~~
 test.yaml:19:25: trailing-zero-float: YAML reads the unquoted 1.30 as the number 1.3. Quote it to keep "1.30" [numeric-values]
    |
 19 |           node-version: 1.30
@@ -193,7 +193,7 @@ test.yaml:19:25: trailing-zero-float: YAML reads the unquoted 1.30 as the number
 
 [Playground](https://kjanat.github.io/actionlint/#eNqskU9LxDAQR+/9FMPi0cT+AcGcvIh4cUHBi4h0dWgjbhIyk+pS+t1lbGtvOXkKvzx4LxDvDIREfYFuMAXA7f716ebh8W5/b6DSdVl8+AMJYCSWE4A4tozdaV4Ax5aj/V4XQDhxL9rnRl+dQ6Or8uWXxeRICUiH5Dipz1acixIDrQYFiZAMtG9svaMLQk5Bzdbr4fKv82W536prVw0YyUrmbByXt+kZwTRlE86/Yy4gfNNXuin/UVfXui513tj5nK/zm20nf7crAsajJbkiA+P0MwAmF4ux)
 
-GitHub passes every action input and environment variable as a string. A matrix value becomes a string when an expression such as `${{ matrix.python }}` inserts it. An unquoted `3.10` reaches the action as `3.1`, and `actions/setup-python` installs Python 3.1. actionlint reports a `with:` value, an `env:` value or a matrix value when YAML reads it as a number and the value ends in a zero after the decimal point. The suggested fix quotes the value.
+GitHub passes every action input and environment variable as a string. A matrix value becomes a string when an expression such as `${{ matrix.python }}` inserts it. An unquoted `3.10` reaches the action as `3.1`, and `actions/setup-python` installs Python 3.1. actionlint reports a `with:` value, an `env:` value or a matrix value when YAML reads it as a number and the value ends in a zero after the decimal point. For a reusable workflow call, actionlint checks the `with:` values of inputs that the called workflow declares as `type: string`. The suggested fix quotes the value.
 
 <a id="check-syntax-expression"></a>
 

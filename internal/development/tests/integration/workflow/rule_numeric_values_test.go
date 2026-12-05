@@ -55,7 +55,7 @@ jobs:
           python-version: *python
 `
 	findings := trailingZeroFloats(testutil.WorkflowDiagnostics(t, source, "tools: {shellcheck: false, ruff: false}\n"))
-	if len(findings) != 2 || findings[0].Start != (sourcetext.Position{Line: 4, Column: 11}) || findings[1].Start != (sourcetext.Position{Line: 9, Column: 27}) {
+	if len(findings) != 2 || findings[0].Start != (sourcetext.Position{Line: 4, Column: 19}) || findings[0].End != (sourcetext.Position{Line: 4, Column: 23}) || findings[1].Start != (sourcetext.Position{Line: 9, Column: 27}) {
 		t.Fatalf("findings: %+v", findings)
 	}
 }

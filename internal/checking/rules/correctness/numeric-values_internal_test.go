@@ -28,7 +28,7 @@ func TestTrailingZeroFloatsSkipAbsentDeclarations(t *testing.T) {
 	if got := TrailingZeroFloatsInWorkflow(workflows.BoundWorkflow{}); got != nil {
 		t.Fatalf("absent workflow: %+v", got)
 	}
-	if got := TrailingZeroFloatsInJob(workflows.BoundJob{}); got != nil {
+	if got := TrailingZeroFloatsInJob(workflows.BoundJob{}, nil); got != nil {
 		t.Fatalf("absent job: %+v", got)
 	}
 	if got := TrailingZeroFloatsInStep(workflows.BoundStep{}); got != nil {
@@ -39,6 +39,10 @@ func TestTrailingZeroFloatsSkipAbsentDeclarations(t *testing.T) {
 	floats.inputMapping(nil)
 	floats.inputs(map[string]*definition.ActionArgument{"missing": nil})
 	floats.env(&definition.Env{Vars: map[string]*definition.EnvVar{"MISSING": nil}})
+	floats.workflowCall(nil, nil)
+	floats.workflowCall(&definition.WorkflowCall{}, nil)
+	floats.workflowCall(&definition.WorkflowCall{Uses: &definition.String{Value: "${{ vars.WORKFLOW }}"}}, nil)
+	floats.workflowCall(&definition.WorkflowCall{Uses: &definition.String{Value: "./workflows/reusable.yaml"}}, nil)
 	floats.matrix(nil)
 	floats.matrix(&definition.Matrix{
 		Rows:    map[string]*definition.MatrixRow{"missing": nil},
