@@ -19,4 +19,7 @@ func appendAnalysis(dst *Analysis, part Analysis) {
 	dst.Providers = append(dst.Providers, part.Providers...)
 	dst.RuleSelections = append(dst.RuleSelections, part.RuleSelections...)
 	dst.ExperimentalSettings = append(dst.ExperimentalSettings, part.ExperimentalSettings...)
+	dst.EntryFileAnalyses = append(dst.EntryFileAnalyses, part.EntryFileAnalyses...)
+	dst.ActionInvocations = append(dst.ActionInvocations, part.ActionInvocations...)
+	dst.RunStepExecutions = append(dst.RunStepExecutions, part.RunStepExecutions...)
 }

@@ -16,6 +16,11 @@
         "description": {
           "type": "string"
         },
+        "diagnostic_count": {
+          "description": "Diagnostics located in this document.",
+          "type": "integer",
+          "minimum": 0
+        },
         "inputs": {
           "type": "array",
           "items": {
@@ -627,6 +632,11 @@
         "steps"
       ],
       "properties": {
+        "diagnostic_count": {
+          "description": "Diagnostics whose reference address names this element or one of its descendants.",
+          "type": "integer",
+          "minimum": 0
+        },
         "id": {
           "type": "string"
         },
@@ -945,6 +955,27 @@
         }
       }
     },
+    "sourceLocation": {
+      "type": "object",
+      "required": [
+        "address",
+        "path"
+      ],
+      "properties": {
+        "address": {
+          "description": "Reference address in the document: $, jobs[\"<id>\"], jobs[\"<id>\"].steps[<index>] or runs.steps[<index>].",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start": {
+          "$ref": "#/definitions/position"
+        }
+      }
+    },
     "sourceReference": {
       "type": "object",
       "required": [
@@ -974,6 +1005,11 @@
         "kind"
       ],
       "properties": {
+        "diagnostic_count": {
+          "description": "Diagnostics whose reference address names this element or one of its descendants.",
+          "type": "integer",
+          "minimum": 0
+        },
         "id": {
           "type": "string"
         },
@@ -1040,6 +1076,11 @@
       ],
       "properties": {
         "description": false,
+        "diagnostic_count": {
+          "description": "Diagnostics located in this document.",
+          "type": "integer",
+          "minimum": 0
+        },
         "inputs": false,
         "jobs": {
           "type": "array",
@@ -1144,6 +1185,37 @@
       "minimum": 0,
       "maximum": 9007199254740991
     },
+    "files": {
+      "description": "Entry files selected for the analysis, sorted by path. Analysis is incomplete when a check on the file or on an action it calls could not finish, and failed when the file's analysis stopped with an error or its results were withheld. Configuration lists the configuration files that applied to the file, bases first.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "analysis",
+          "path"
+        ],
+        "properties": {
+          "analysis": {
+            "enum": [
+              "complete",
+              "incomplete",
+              "failed"
+            ]
+          },
+          "configuration": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "hints": {
       "type": "array",
       "items": {
@@ -1186,6 +1258,51 @@
           },
           "source": {
             "$ref": "#/definitions/capturedSourceReference"
+          }
+        }
+      }
+    },
+    "invocations": {
+      "description": "Action calls that the analysis of each entry file followed, grouped by entry in traversal order. Site is the step that calls the action. Target is the action manifest that an expanded call analyzed. Parent identifies the calling invocation of a nested composite call.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "entry",
+          "id",
+          "outcome",
+          "site"
+        ],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "outcome": {
+            "description": "Known outcomes: expanded, opaque, unavailable, unresolved, dynamic, cycle, depth-limit, interrupted. New outcomes may be added.",
+            "type": "string",
+            "minLength": 1
+          },
+          "parent": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "site": {
+            "$ref": "#/definitions/sourceLocation"
+          },
+          "target": {
+            "$ref": "#/definitions/sourceLocation"
+          },
+          "uses": {
+            "type": "string"
           }
         }
       }
@@ -1276,6 +1393,42 @@
             ]
           }
         ]
+      }
+    },
+    "run_steps": {
+      "description": "Run steps whose shell and working directory the analysis resolved, grouped by entry file. A step of a composite action appears once per invocation. Shell is omitted when an expression selects it. Working directory is relative to the repository root and omitted when the directory is unknown or absent from the checkout.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "entry",
+          "step"
+        ],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "minLength": 1
+          },
+          "implicit_shell": {
+            "description": "The runner's default shell applies.",
+            "const": true
+          },
+          "invocation": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "shell": {
+            "type": "string",
+            "minLength": 1
+          },
+          "step": {
+            "$ref": "#/definitions/sourceLocation"
+          },
+          "working_directory": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       }
     },
     "sarif": {

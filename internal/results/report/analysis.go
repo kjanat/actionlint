@@ -39,6 +39,9 @@ type Analysis struct {
 	Providers            []ProviderStatus           `merge:"append"`
 	RuleSelections       []RuleSelection            `merge:"append"`
 	ExperimentalSettings []ExperimentalSetting      `merge:"append"`
+	EntryFileAnalyses    []EntryFileAnalysis        `merge:"append"`
+	ActionInvocations    []ActionInvocation         `merge:"append"`
+	RunStepExecutions    []RunStepExecution         `merge:"append"`
 }
 
 // LintedFile identifies one entry document by its selected path and the

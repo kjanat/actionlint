@@ -60,6 +60,8 @@ export type WorkflowOutline = {
 	parse_status: 'complete' | 'partial' | 'failed';
 	triggers: string[];
 	jobs: JobOutline[];
+	/** Diagnostics located in this document. */
+	diagnostic_count?: number;
 	description?: never;
 	inputs?: never;
 	outputs?: never;
@@ -76,6 +78,8 @@ export type ActionOutline = {
 	inputs: ActionInputOutline[];
 	outputs: ActionOutputOutline[];
 	runs: ActionRunsOutline;
+	/** Diagnostics located in this document. */
+	diagnostic_count?: number;
 	triggers?: never;
 	jobs?: never;
 };
@@ -127,6 +131,8 @@ export type JobOutline = {
 	uses?: string;
 	reference?: UsesReference;
 	steps: StepOutline[];
+	/** Diagnostics whose reference address names this job or one of its steps. */
+	diagnostic_count?: number;
 };
 export type StepOutline = {
 	id?: string;
@@ -138,6 +144,8 @@ export type StepOutline = {
 	reference?: UsesReference;
 	/** Children of a parallel step, in declaration order. */
 	steps?: StepOutline[];
+	/** Diagnostics whose reference address names this step or one of its children. */
+	diagnostic_count?: number;
 };
 
 export type ActionMetadataProblem = {
@@ -211,12 +219,46 @@ export type RuleOutcome =
 		| { completed?: never; added_during_suppression_evaluation: number }
 	);
 
+export type EntryFileAnalysis = {
+	path: string;
+	analysis: 'complete' | 'incomplete' | 'failed';
+	/** Configuration files that applied to the file, bases first. */
+	configuration?: string[];
+};
+export type SourceLocation = { path: string; address: string; start?: Position };
+export type ActionInvocation = {
+	entry: string;
+	id: string;
+	/** Calling invocation of a nested composite call. */
+	parent?: string;
+	site: SourceLocation;
+	uses?: string;
+	/** Known outcomes: expanded, opaque, unavailable, unresolved, dynamic, cycle, depth-limit, interrupted. */
+	outcome: string;
+	reason?: string;
+	/** Action manifest that an expanded call analyzed. */
+	target?: SourceLocation;
+};
+export type RunStepExecution = {
+	entry: string;
+	/** Invocation that ran the step of a composite action. */
+	invocation?: string;
+	step: SourceLocation;
+	shell?: string;
+	implicit_shell?: true;
+	/** Relative to the repository root. */
+	working_directory?: string;
+};
+
 export type ResultData = {
 	failure_threshold?: 'warning' | 'error';
 	/** Checks that could not finish in at least one invocation of a source revision. */
 	incomplete_checks?: IncompleteCheck[];
 	providers?: ProviderStatus[];
 	rules?: RuleOutcome[];
+	files?: EntryFileAnalysis[];
+	invocations?: ActionInvocation[];
+	run_steps?: RunStepExecution[];
 	schema_version: 1;
 	file_count: number | null;
 	diagnostics: Diagnostic[];

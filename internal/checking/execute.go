@@ -109,6 +109,7 @@ type analyzedFile struct {
 	publication *policy.Batch
 	rules       []rule.Descriptor
 	outline     outline.Outline
+	failed      bool
 }
 
 type inputFiles struct{ workspace.InputFiles }
@@ -453,6 +454,7 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 				file.errors, file.outline, file.publication, err = session.check(source.Path, source.InputPath, captured, source.Project, source.Config, source.ConfigProvenance, proc, ac, wc, &file.rules)
 			}
 			if err != nil {
+				file.failed = true
 				if revision := file.captured.Revision(); revision.Valid() {
 					session.checkCompletion.markIncomplete(sourcetext.Reference{Document: revision.Document(), Revision: revision.Digest()})
 				}
@@ -548,6 +550,7 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 			result.Documents = append(result.Documents, document.WithPath(path))
 		}
 	}
+	result.recordEntryDocumentStructure(&session.entryDocumentStructures)
 	result.Inputs = inputs.list()
 	for _, mirrors := range []references.MirrorAccess{references.PublicMirrorsOnly, references.AllowUnknownMirrors, references.NoMirrors} {
 		result.ActionMetadata = append(result.ActionMetadata, session.remoteActions[mirrors].Coverage()...)

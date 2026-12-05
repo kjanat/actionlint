@@ -6,12 +6,14 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
+	"actionlint.kjanat.dev/v2/internal/results/outline"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
@@ -451,12 +453,13 @@ func TestActionLintsWorkflowEndToEnd(t *testing.T) {
 func TestActionGitHubAnnotationPaths(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, file, workingDir, want string
+		name, file, workingDir, want, persisted string
 	}{
-		{"repository discovery", "", "sub", ".github/workflows/broken.yaml"},
-		{"relative file", "broken.yaml", "sub", "sub/broken.yaml"},
-		{"parent file", "../.github/workflows/broken.yaml", "sub", ".github/workflows/broken.yaml"},
-		{"workspace root", "sub/broken.yaml", ".", "sub/broken.yaml"},
+		{"repository discovery", "", "sub", ".github/workflows/broken.yaml", ""},
+		{"relative file", "broken.yaml", "sub", "sub/broken.yaml", ""},
+		{"dot-relative file", "./broken.yaml", "sub", "sub/broken.yaml", "./broken.yaml"},
+		{"parent file", "../.github/workflows/broken.yaml", "sub", ".github/workflows/broken.yaml", ""},
+		{"workspace root", "sub/broken.yaml", ".", "sub/broken.yaml", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -494,8 +497,23 @@ func TestActionGitHubAnnotationPaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if tc.persisted != "" {
+				want = tc.persisted
+			}
 			if got := filepath.ToSlash(result.Diagnostics[0].Path); got != filepath.ToSlash(want) {
 				t.Errorf("persisted diagnostic must retain analysis-relative path: got %q, want %q", got, filepath.ToSlash(want))
+			}
+			if len(result.Files) != 1 || result.Files[0].Path != result.Diagnostics[0].Path {
+				t.Errorf("persisted files = %+v, want the diagnostic's path %q", result.Files, result.Diagnostics[0].Path)
+			}
+			var counted []int
+			for _, document := range result.Documents {
+				if workflow, ok := document.(outline.WorkflowOutline); ok && workflow.Path == result.Diagnostics[0].Path {
+					counted = append(counted, workflow.DiagnosticCount)
+				}
+			}
+			if !slices.Equal(counted, []int{1}) {
+				t.Errorf("diagnostic counts of the workflow at %q = %v, want [1]", result.Diagnostics[0].Path, counted)
 			}
 		})
 	}

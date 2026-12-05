@@ -208,6 +208,8 @@ verbose: rule inline-suppression: 0 collected, 1 added during suppression evalua
 
 JSON results list the plugins and tools in `providers` and every rule that ran in `rules`. See [analyzer coverage](results.md#analyzer-coverage).
 
+JSON results also list each selected file's analysis status and configuration in `files`, the action calls that the analysis followed in `invocations`, and each run step's resolved shell and working directory in `run_steps`. Every document, job and step in `documents` carries a `diagnostic_count`. See [entry files](results.md#entry-files), [action invocations](results.md#action-invocations) and [run steps](results.md#run-steps).
+
 `--offline` blocks network requests for every command. Download dependencies before you disconnect:
 
 ```sh
