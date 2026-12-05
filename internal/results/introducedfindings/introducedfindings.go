@@ -66,7 +66,9 @@ func StableAddress(document []byte, address string) string {
 		case match[3] != "":
 			index, _ := strconv.Atoi(match[3])
 			node = sequenceElement(node, index)
-			stable.WriteString("[" + stepIdentity(node) + "]")
+			stable.WriteByte('[')
+			stable.WriteString(stepIdentity(node))
+			stable.WriteByte(']')
 		default:
 			key := match[1]
 			if match[2] != "" {
