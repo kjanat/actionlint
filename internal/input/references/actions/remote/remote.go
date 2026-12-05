@@ -4,6 +4,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references/remotecontent"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
+	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
 )
 
@@ -26,14 +28,21 @@ type (
 type Service struct {
 	provider actions.Provider
 	store    *remotecontent.Store[actions.Reference, ActionInspection, actionmeta.DefinitionInspection]
-	// mu guards the repository names and IDs seen during this request.
+	// mu guards the repository names, IDs, and display references seen during this request.
 	mu         sync.Mutex
 	names      map[repositoryKey]string
 	identities map[location]repository.ID
+	specs      map[actions.Reference]string
 }
 
 func New(provider actions.Provider) *Service {
-	return &Service{provider: provider, store: remotecontent.New[actions.Reference, ActionInspection](actionmeta.InspectDefinition), names: make(map[repositoryKey]string), identities: make(map[location]repository.ID)}
+	return &Service{
+		provider:   provider,
+		store:      remotecontent.New[actions.Reference, ActionInspection](actionmeta.InspectDefinition),
+		names:      make(map[repositoryKey]string),
+		identities: make(map[location]repository.ID),
+		specs:      make(map[actions.Reference]string),
+	}
 }
 
 type ActionInspection struct {
@@ -64,6 +73,13 @@ func (s *Service) Inspect(ctx context.Context, spec string) (ActionInspection, e
 	}
 	if s == nil {
 		return ActionInspection{availability: actions.MissingMetadata(availability.LookupDisabled())}, nil
+	}
+	if _, hostedURL := callreferences.ParseRepositoryURL(spec); hostedURL {
+		s.mu.Lock()
+		if _, exists := s.specs[reference]; !exists {
+			s.specs[reference] = spec
+		}
+		s.mu.Unlock()
 	}
 	return s.store.Acquire(ctx, reference, func(ctx context.Context) (ActionInspection, error) {
 		return s.fetch(ctx, reference)
@@ -156,13 +172,21 @@ func (s *Service) Coverage() []actions.Coverage {
 		return nil
 	}
 	results := s.store.Results()
+	s.mu.Lock()
+	specs := make(map[actions.Reference]string, len(s.specs))
+	maps.Copy(specs, s.specs)
+	s.mu.Unlock()
 	coverage := make([]actions.Coverage, 0, len(results))
 	for ref, result := range results {
-		name := ref.Repository()
-		if ref.Directory() != "" {
-			name += "/" + ref.Directory()
+		display := specs[ref]
+		if display == "" {
+			display = ref.Repository()
+			if ref.Directory() != "" {
+				display += "/" + ref.Directory()
+			}
+			display += "@" + ref.Ref()
 		}
-		coverage = append(coverage, actions.Coverage{Reference: name + "@" + ref.Ref(), Availability: result.availability})
+		coverage = append(coverage, actions.Coverage{Reference: display, Availability: result.availability})
 	}
 	slices.SortFunc(coverage, func(a, b actions.Coverage) int { return strings.Compare(a.Reference, b.Reference) })
 	return coverage
