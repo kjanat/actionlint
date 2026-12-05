@@ -302,6 +302,36 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
           - run: |
               export GITHUB_WORKSPACE=/tmp
               echo hi > "$GITHUB_WORKSPACE/out.txt"`, nil},
+		{"redirect in an uncalled function", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'write_log() { echo hi > out.txt; }; echo done'`, nil},
+		{"redirect in a called function", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'write_log() { echo hi > out.txt; }; write_log'`, []int{8}},
+		{"directory change in an uncalled function", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'leave() { cd /tmp; }; echo hi > out.txt'`, []int{8}},
+		{"directory change in a called function", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'leave() { cd /tmp; }; leave; echo hi > out.txt'`, nil},
+		{"Bash redirect of both streams with >&", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: make >& build.log`, []int{8}},
+		{"descriptor duplication with >&", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi >&2
+          - run: echo hi 2>&1
+          - run: echo hi >&-
+          - run: echo hi >&1-
+          - run: echo hi 2>& build.log
+          - run: make >& build.log
+            shell: sh`, nil},
 		{"constant false run step", `
       - parallel:
           - uses: actions/checkout@v6
@@ -342,6 +372,31 @@ func concurrentWorkspaceCheckoutFindings(t *testing.T, source string, knowledge 
 		}
 	}
 	return findings
+}
+
+func TestConcurrentWorkspaceCheckoutDriveQualifiedRedirect(t *testing.T) {
+	t.Parallel()
+	const source = "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - parallel:\n          - uses: actions/checkout@v6\n          - run: echo hi > C:/Windows/Temp/build.log\n            shell: bash\n"
+	for _, tc := range []struct {
+		name     string
+		platform runners.Platform
+		lines    []int
+	}{
+		{"Windows", runners.Windows, nil},
+		{"unknown platform", runners.Any, nil},
+		{"Linux", runners.MacOrLinux, []int{8}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var lines []int
+			for _, finding := range concurrentWorkspaceCheckoutFindings(t, source, runners.JobKnowledge{Platform: tc.platform}) {
+				lines = append(lines, finding.Start.Line)
+			}
+			if !slices.Equal(lines, tc.lines) {
+				t.Fatalf("finding lines=%v, want %v", lines, tc.lines)
+			}
+		})
+	}
 }
 
 func TestConcurrentWorkspaceCheckoutRunStepDefaults(t *testing.T) {
