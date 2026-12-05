@@ -1,6 +1,8 @@
 # External linter examples
 
-This directory contains providers for yamllint, zizmor, Poutine, Runner Guard, Syft, Grype and Grant. Poutine and Runner Guard check workflows only. The others also check action manifests.
+This directory contains providers for yamllint, zizmor, Poutine, Runner Guard, Syft, Grype, Grant and actup. Poutine and Runner Guard check workflows only. The others also check action manifests.
+
+The actup provider reports outdated action references. Its rule has maturity `nursery`, and actionlint runs it when `--experimental` enables nursery rules.
 
 Each plugin needs Node and its scanner on `PATH`. Run `grype db update` before the first Grype scan. Otherwise the database download counts against the plugin's time limit.
 
