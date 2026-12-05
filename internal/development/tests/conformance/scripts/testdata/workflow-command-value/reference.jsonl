@@ -48,3 +48,7 @@
 {"name":"pipe into a function that echoes first","shell":"","bashopts":"","script":"log() { echo \"log start\"; cat; }\necho \"::notice::$TITLE\" | log","stdout":"log start\n::notice::x\n::error::forged\n","stderr":""}
 {"name":"pipe into a function that creates a directory first","shell":"","bashopts":"","script":"log() { mkdir -p /tmp; tee -a /dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
 {"name":"pipe into a function whose first command consumes the input","shell":"","bashopts":"","script":"log() { wc -l; cat; }\necho \"::notice::$TITLE\" | log","stdout":"2\n","stderr":""}
+{"name":"pipe into a function with an if","shell":"","bashopts":"","script":"log() { if [ -n \"${LOG_FILE:-}\" ]; then tee -a \"$LOG_FILE\"; else cat; fi; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function with a case","shell":"","bashopts":"","script":"log() { case \"${LOG_MODE:-plain}\" in plain) cat ;; *) tee -a /dev/null ;; esac; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a read and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r first; cat; }","stdout":"::error::forged\n","stderr":""}
+{"name":"pipe into a read to a NUL delimiter and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r -d \"\" all || true; cat; }","stdout":"","stderr":""}

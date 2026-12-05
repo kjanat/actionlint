@@ -827,19 +827,58 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 }
 
 // Bash gives a background command in a script /dev/null as its standard input.
-func statementsCopyInputToOutput(statements []*shellsyntax.Stmt, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
+func statementsInputFlow(statements []*shellsyntax.Stmt, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
 	for _, statement := range statements {
 		if statement.Background {
 			continue
 		}
 		if copiesInputToOutput(statement, descriptors, functions) {
-			return true
+			return true, false
 		}
-		if !leavesInputUnread(statement, functions) {
-			return false
+		if !leavesInputUnread(statement, descriptors, functions) {
+			return false, false
 		}
 	}
-	return false
+	return false, true
+}
+
+func ifInputFlow(clause *shellsyntax.IfClause, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
+	if copies, unread := statementsInputFlow(clause.Cond, descriptors, functions); copies || !unread {
+		return copies, false
+	}
+	thenCopies, thenUnread := statementsInputFlow(clause.Then, descriptors, functions)
+	elseCopies, elseUnread := false, true
+	if clause.Else != nil {
+		elseCopies, elseUnread = ifInputFlow(clause.Else, descriptors, functions)
+	}
+	return thenCopies || elseCopies, thenUnread && elseUnread
+}
+
+func substitutesCommands(node shellsyntax.Node) bool {
+	substitutes := false
+	shellsyntax.Walk(node, func(node shellsyntax.Node) bool {
+		switch node.(type) {
+		case *shellsyntax.CmdSubst, *shellsyntax.ProcSubst:
+			substitutes = true
+		}
+		return !substitutes
+	})
+	return substitutes
+}
+
+func caseInputFlow(clause *shellsyntax.CaseClause, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
+	if substitutesCommands(clause.Word) {
+		return false, false
+	}
+	unread = true
+	for _, item := range clause.Items {
+		if slices.ContainsFunc(item.Patterns, func(pattern *shellsyntax.Word) bool { return substitutesCommands(pattern) }) {
+			return false, false
+		}
+		itemCopies, itemUnread := statementsInputFlow(item.Stmts, descriptors, functions)
+		copies, unread = copies || itemCopies, unread && itemUnread
+	}
+	return copies, unread
 }
 
 var commandsWithoutInput = map[string]bool{
@@ -847,16 +886,30 @@ var commandsWithoutInput = map[string]bool{
 	"cd": true, "mkdir": true, "touch": true, "set": true, "shopt": true, "unset": true, "shift": true, "export": true,
 }
 
-func leavesInputUnread(statement *shellsyntax.Stmt, functions map[string][]*shellsyntax.Stmt) bool {
-	substitutes := false
-	shellsyntax.Walk(statement, func(node shellsyntax.Node) bool {
-		switch node.(type) {
-		case *shellsyntax.CmdSubst, *shellsyntax.ProcSubst:
-			substitutes = true
+// Bash read stops at the first newline unless -d or -N changes the delimiter or the count.
+func readLeavesInput(arguments []*shellsyntax.Word) bool {
+	for i := 0; i < len(arguments); i++ {
+		option, _ := scripts.LiteralShellWord(arguments[i].Parts)
+		if len(option) < 2 || option[0] != '-' {
+			return true
 		}
-		return !substitutes
-	})
-	if substitutes {
+		for j := 1; j < len(option); j++ {
+			if option[j] == 'd' || option[j] == 'N' {
+				return false
+			}
+			if strings.IndexByte("aintpu", option[j]) >= 0 {
+				if j == len(option)-1 {
+					i++
+				}
+				break
+			}
+		}
+	}
+	return true
+}
+
+func leavesInputUnread(statement *shellsyntax.Stmt, inherited map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
+	if substitutesCommands(statement) {
 		return false
 	}
 	for _, redirect := range statement.Redirs {
@@ -869,6 +922,8 @@ func leavesInputUnread(statement *shellsyntax.Stmt, functions map[string][]*shel
 			shellsyntax.RdrAll, shellsyntax.RdrAllClob, shellsyntax.AppAll, shellsyntax.AppAllClob:
 		}
 	}
+	descriptors := redirectedDescriptors(inherited, functions, statement.Redirs)
+	var unread bool
 	switch command := statement.Cmd.(type) {
 	case *shellsyntax.DeclClause, *shellsyntax.ArithmCmd, *shellsyntax.TestClause:
 		return true
@@ -877,10 +932,20 @@ func leavesInputUnread(statement *shellsyntax.Stmt, functions map[string][]*shel
 			return true
 		}
 		name := command.Args[0].Lit()
-		_, defined := functions[name]
-		return !defined && commandsWithoutInput[name]
+		if _, defined := functions[name]; defined {
+			return false
+		}
+		return commandsWithoutInput[name] || name == "read" && readLeavesInput(command.Args[1:])
+	case *shellsyntax.Block:
+		_, unread = statementsInputFlow(command.Stmts, descriptors, functions)
+	case *shellsyntax.Subshell:
+		_, unread = statementsInputFlow(command.Stmts, descriptors, functions)
+	case *shellsyntax.IfClause:
+		_, unread = ifInputFlow(command, descriptors, functions)
+	case *shellsyntax.CaseClause:
+		_, unread = caseInputFlow(command, descriptors, functions)
 	}
-	return false
+	return unread
 }
 
 // Bash expands process substitutions in the arguments of a command before it applies the command's redirections.
@@ -898,9 +963,17 @@ func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool,
 		}
 		return copiesInputToOutput(command.X, piped, functions) && copiesInputToOutput(command.Y, descriptors, functions)
 	case *shellsyntax.Block:
-		return statementsCopyInputToOutput(command.Stmts, descriptors, functions)
+		copies, _ := statementsInputFlow(command.Stmts, descriptors, functions)
+		return copies
 	case *shellsyntax.Subshell:
-		return statementsCopyInputToOutput(command.Stmts, descriptors, functions)
+		copies, _ := statementsInputFlow(command.Stmts, descriptors, functions)
+		return copies
+	case *shellsyntax.IfClause:
+		copies, _ := ifInputFlow(command, descriptors, functions)
+		return copies
+	case *shellsyntax.CaseClause:
+		copies, _ := caseInputFlow(command, descriptors, functions)
+		return copies
 	}
 	call, ok := statement.Cmd.(*shellsyntax.CallExpr)
 	if !ok || len(call.Args) == 0 {
