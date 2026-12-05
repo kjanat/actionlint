@@ -832,6 +832,14 @@ func statementsInputFlow(statements []*shellsyntax.Stmt, descriptors map[string]
 		if statement.Background {
 			continue
 		}
+		if call, ok := statement.Cmd.(*shellsyntax.CallExpr); ok && len(call.Args) > 0 {
+			switch call.Args[0].Lit() {
+			case "break", "continue", "return":
+				return false, true
+			case "exit":
+				return false, false
+			}
+		}
 		if copiesInputToOutput(statement, descriptors, functions) {
 			return true, false
 		}
@@ -959,18 +967,25 @@ func compoundInputFlow(command shellsyntax.Command, descriptors map[string]bool,
 			return statementsInputFlow([]*shellsyntax.Stmt{command.X, command.Y}, descriptors, functions)
 		}
 	case *shellsyntax.WhileClause:
-		return loopInputFlow(slices.Concat(command.Cond, command.Do), descriptors, functions)
+		finite := command.Until && readsLines(command.Cond) || breaksUnconditionally(command.Do)
+		return loopInputFlow(slices.Concat(command.Cond, command.Do), finite, descriptors, functions)
 	case *shellsyntax.ForClause:
 		if substitutesCommands(command.Loop) {
 			return false, false
 		}
-		return loopInputFlow(command.Do, descriptors, functions)
+		_, words := command.Loop.(*shellsyntax.WordIter)
+		return loopInputFlow(command.Do, words || breaksUnconditionally(command.Do), descriptors, functions)
 	}
 	return false, false
 }
 
-func loopInputFlow(statements []*shellsyntax.Stmt, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
+// A loop that runs read without a bound repeats it until the input ends, and an until loop ends at the first successful read.
+func loopInputFlow(statements []*shellsyntax.Stmt, finite bool, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
 	copies, unread = statementsInputFlow(statements, descriptors, functions)
+	return copies, unread && (finite || !readsLines(statements))
+}
+
+func readsLines(statements []*shellsyntax.Stmt) bool {
 	reads := false
 	for _, statement := range statements {
 		shellsyntax.Walk(statement, func(node shellsyntax.Node) bool {
@@ -979,7 +994,14 @@ func loopInputFlow(statements []*shellsyntax.Stmt, descriptors map[string]bool, 
 			return !reads
 		})
 	}
-	return copies, unread && !reads
+	return reads
+}
+
+func breaksUnconditionally(statements []*shellsyntax.Stmt) bool {
+	return slices.ContainsFunc(statements, func(statement *shellsyntax.Stmt) bool {
+		call, ok := statement.Cmd.(*shellsyntax.CallExpr)
+		return ok && !statement.Background && len(call.Args) > 0 && call.Args[0].Lit() == "break"
+	})
 }
 
 // Bash expands process substitutions in the arguments of a command before it applies the command's redirections.
