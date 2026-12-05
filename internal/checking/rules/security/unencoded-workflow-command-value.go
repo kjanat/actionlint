@@ -615,14 +615,25 @@ func redirectedDescriptors(descriptors map[string]bool, redirects []*shellsyntax
 		switch redirect.Op {
 		case shellsyntax.RdrIn, shellsyntax.DplIn, shellsyntax.Hdoc, shellsyntax.DashHdoc, shellsyntax.WordHdoc:
 		case shellsyntax.RdrAll, shellsyntax.AppAll, shellsyntax.RdrAllClob, shellsyntax.AppAllClob:
-			reachesRunner["1"], reachesRunner["2"] = false, false
-		case shellsyntax.RdrOut, shellsyntax.AppOut, shellsyntax.RdrInOut, shellsyntax.RdrClob, shellsyntax.AppClob:
+			copies := substitutionCopiesToRunner(redirect.Word, reachesRunner)
+			reachesRunner["1"], reachesRunner["2"] = copies, copies
+		case shellsyntax.RdrOut, shellsyntax.AppOut, shellsyntax.RdrClob, shellsyntax.AppClob:
+			reachesRunner[descriptor] = substitutionCopiesToRunner(redirect.Word, reachesRunner)
+		case shellsyntax.RdrInOut:
 			reachesRunner[descriptor] = false
 		case shellsyntax.DplOut:
 			reachesRunner[descriptor] = redirect.Word != nil && reachesRunner[redirect.Word.Lit()]
 		}
 	}
 	return reachesRunner
+}
+
+func substitutionCopiesToRunner(word *shellsyntax.Word, descriptors map[string]bool) bool {
+	if word == nil || len(word.Parts) != 1 {
+		return false
+	}
+	substitution, ok := word.Parts[0].(*shellsyntax.ProcSubst)
+	return ok && substitution.Op == shellsyntax.CmdOut && len(substitution.Stmts) == 1 && copiesInputToOutput(substitution.Stmts[0], descriptors)
 }
 
 func execOperands(arguments []*shellsyntax.Word) []*shellsyntax.Word {
@@ -851,6 +862,7 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 	name, arguments := call.Args[0].Lit(), call.Args[1:]
 	skipsFunctions, external := false, false
 	for len(arguments) > 0 && (name == "env" || !external && (name == "builtin" || name == "command" || name == "exec")) {
+		builtinOnly := name == "builtin"
 		switch name {
 		case "env":
 			operands, parsed := envOperands(arguments)
@@ -874,6 +886,10 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 			break
 		}
 		name, arguments, skipsFunctions = arguments[0].Lit(), arguments[1:], true
+		if builtinOnly && (name == "env" || strings.Contains(name, "/")) {
+			state.line = state.line.reset()
+			return state
+		}
 	}
 	if bodies, defined := state.functions[name]; defined && !skipsFunctions && !a.calling[name] {
 		return a.callFunction(name, bodies, arguments, state, output)

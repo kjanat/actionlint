@@ -33,3 +33,5 @@
 {"name":"exec discards stdout","shell":"","bashopts":"","script":"exec >/dev/null\necho \"::notice::$TITLE\"","stdout":""}
 {"name":"echo by path","shell":"","bashopts":"","script":"/usr/bin/echo \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
 {"name":"env echo","shell":"","bashopts":"","script":"env echo \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
+{"name":"exec into a tee process substitution","shell":"","bashopts":"","script":"exec > >(tee -a /dev/null)\necho \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
+{"name":"builtin with a path","shell":"","bashopts":"","script":"builtin /bin/echo \"::notice::$TITLE\" 2>/dev/null || true","stdout":""}

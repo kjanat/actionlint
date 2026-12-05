@@ -36,8 +36,11 @@ cases=(
   'exec discards stdout|||exec >/dev/null\necho "::notice::$TITLE"'
   'echo by path|||/usr/bin/echo "::notice::$TITLE"'
   'env echo|||env echo "::notice::$TITLE"'
+  'exec into a tee process substitution|||exec > >(tee -a /dev/null)\necho "::notice::$TITLE"'
+  'builtin with a path|||builtin /bin/echo "::notice::$TITLE" 2>/dev/null || true'
 )
 script=$(mktemp)
+output=$(mktemp)
 for entry in "${cases[@]}"; do
   IFS='|' read -r name shell bashopts body <<<"$entry"
   body=$(printf '%b' "$body")
@@ -54,12 +57,13 @@ for entry in "${cases[@]}"; do
   done
   environment=(PATH="$PATH" CI=true JSON='"x\n::error::forged"' TITLE=$'x\n::error::forged')
   if [[ -n $bashopts ]]; then environment+=(BASHOPTS="$bashopts"); fi
+  env -i "${environment[@]}" bash "${args[@]}" | cat >"$output" || true
   stdout=$(
-    env -i "${environment[@]}" bash "${args[@]}"
+    cat "$output"
     printf x
   )
   stdout=${stdout%x}
   jq -cn --arg name "$name" --arg shell "$shell" --arg bashopts "$bashopts" --arg script "$body" --arg stdout "$stdout" \
     '{name: $name, shell: $shell, bashopts: $bashopts, script: $script, stdout: $stdout}'
 done
-rm "$script"
+rm "$script" "$output"
