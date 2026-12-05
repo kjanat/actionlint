@@ -65,3 +65,6 @@
 {"name":"pipe into a loop that reads until a conditional break before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { while true; do read -r line || break; done; cat; }","stdout":"","stderr":""}
 {"name":"pipe into a subshell that exits before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { ( exit 0 ); cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
 {"name":"pipe into a function that exits before cat","shell":"","bashopts":"","script":"stop() { exit 0; }\necho \"::notice::$TITLE\" | { stop; cat; }","stdout":"","stderr":""}
+{"name":"pipe into a subshell whose block exits before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { ( { exit 0; } ); cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a subshell whose function exits before cat","shell":"","bashopts":"","script":"stop() { exit 0; }\necho \"::notice::$TITLE\" | { ( stop ); cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a cat that reads a file","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | cat </dev/null","stdout":"","stderr":""}
