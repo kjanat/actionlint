@@ -78,6 +78,8 @@ func TestCheckResultSchema(t *testing.T) {
 		{"rules", `[{"rule":"shellcheck","collected":0}]`},
 		{"rules", `[{"rule":"unused-suppression","collected":0,"added_during_suppression_evaluation":0}]`},
 		{"rules", `[{"rule":"shellcheck","completed":1}]`},
+		{"rules", `[{"rule":"shellcheck","collected":0,"completed":null}]`},
+		{"rules", `[{"rule":"unused-suppression","collected":0,"added_during_suppression_evaluation":1.5}]`},
 	} {
 		original := projected[malformed.field]
 		var value any
