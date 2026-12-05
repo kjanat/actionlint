@@ -435,16 +435,17 @@ func workflowCommandPrefix(prefix string) (workflowCommandLine, string) {
 type shellState struct {
 	variables     map[string]lineBreakTaint
 	unpredictable map[string]bool
+	functions     map[string][]*shellsyntax.Stmt
 	line          outputLine
 	xpgEcho       bool
 }
 
 func newShellState() shellState {
-	return shellState{variables: map[string]lineBreakTaint{}, unpredictable: map[string]bool{}}
+	return shellState{variables: map[string]lineBreakTaint{}, unpredictable: map[string]bool{}, functions: map[string][]*shellsyntax.Stmt{}}
 }
 
 func (s shellState) clone() shellState {
-	return shellState{variables: maps.Clone(s.variables), unpredictable: maps.Clone(s.unpredictable), line: s.line, xpgEcho: s.xpgEcho}
+	return shellState{variables: maps.Clone(s.variables), unpredictable: maps.Clone(s.unpredictable), functions: maps.Clone(s.functions), line: s.line, xpgEcho: s.xpgEcho}
 }
 
 // The echo of dash, Ubuntu's sh, accepts only -n and always interprets escapes, and the echo of bash and BusyBox interprets them only with -e.
@@ -466,7 +467,6 @@ type workflowCommandAnalysis struct {
 	environment       map[string]lineBreakTaint
 	values            []workflowCommandValue
 	reported          map[[2]int]bool
-	functions         map[string]*shellsyntax.Stmt
 	calling           map[string]bool
 }
 
@@ -483,7 +483,6 @@ func unencodedWorkflowCommandValues(text string, variant shellsyntax.LangVariant
 		untrustedVariable: untrustedVariable,
 		environment:       map[string]lineBreakTaint{},
 		reported:          map[[2]int]bool{},
-		functions:         map[string]*shellsyntax.Stmt{},
 		calling:           map[string]bool{},
 	}
 	if variant == shellsyntax.LangPOSIX {
@@ -531,6 +530,26 @@ func (a *workflowCommandAnalysis) join(left, right shellState) shellState {
 	for name := range left.unpredictable {
 		if left.unpredictable[name] && right.unpredictable[name] {
 			joined.unpredictable[name] = true
+		}
+	}
+	for _, functions := range []map[string][]*shellsyntax.Stmt{left.functions, right.functions} {
+		for name := range functions {
+			if _, joinedAlready := joined.functions[name]; joinedAlready {
+				continue
+			}
+			var bodies []*shellsyntax.Stmt
+			for _, side := range []map[string][]*shellsyntax.Stmt{left.functions, right.functions} {
+				definitions, defined := side[name]
+				if !defined {
+					definitions = []*shellsyntax.Stmt{nil}
+				}
+				for _, body := range definitions {
+					if !slices.Contains(bodies, body) {
+						bodies = append(bodies, body)
+					}
+				}
+			}
+			joined.functions[name] = bodies
 		}
 	}
 	return joined
@@ -612,7 +631,7 @@ func (a *workflowCommandAnalysis) command(command shellsyntax.Command, state she
 		if command.Body != nil {
 			a.statement(command.Body, state.clone(), output)
 			if command.Name != nil {
-				a.functions[command.Name.Value] = command.Body
+				state.functions[command.Name.Value] = []*shellsyntax.Stmt{command.Body}
 			}
 		}
 		return state
@@ -722,11 +741,24 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 	}
 	arguments := call.Args[1:]
 	name := call.Args[0].Lit()
-	if body, defined := a.functions[name]; defined && !a.calling[name] {
+	if bodies, defined := state.functions[name]; defined && !a.calling[name] {
 		a.calling[name] = true
-		state = a.statement(body, state, output)
+		var joined shellState
+		for i, body := range bodies {
+			result := state.clone()
+			if body == nil {
+				result.line = result.line.reset()
+			} else {
+				result = a.statement(body, result, output)
+			}
+			if i == 0 {
+				joined = result
+			} else {
+				joined = a.join(joined, result)
+			}
+		}
 		delete(a.calling, name)
-		return state
+		return joined
 	}
 	switch name {
 	case "echo":

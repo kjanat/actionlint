@@ -17,3 +17,5 @@
 {"name":"xpg_echo set in a block","shell":"","bashopts":"","script":"{ shopt -s xpg_echo; }\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
 {"name":"xpg_echo set in a pipeline stage","shell":"","bashopts":"","script":"shopt -s xpg_echo | cat\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
 {"name":"plain bash shell","shell":"bash","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"function defined per branch","shell":"","bashopts":"","script":"if [ -n \"${CI:-}\" ]; then toggle() { shopt -s xpg_echo; }; else toggle() { :; }; fi\ntoggle\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"function defined in a subshell","shell":"","bashopts":"","script":"( enable_xpg() { shopt -s xpg_echo; } )\nenable_xpg 2>/dev/null || true\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
