@@ -4,6 +4,8 @@
 
 *See the [v2 release and migration notes](docs/releases/v2.0.0.md) before upgrading.*
 
+- Reject unknown keys in the `network` configuration section, such as `network.unexpected`. A file with such a key stops the run with exit status 3. (kjanat/actionlint#579)
+
 - Add `actionlint check --new-from-rev REV` to report only the findings that the commit `REV` lacks. Findings match by rule, file, job, step `id` or `name`, message subject, line text and column. A finding that moves with its line stays hidden. Files renamed since `REV` keep their matches. `--log-level info` prints how many findings `REV` already has. See [Report only new findings](docs/usage.md#report-only-new-findings). (kjanat/actionlint#453)
 
 - Log what determined a check's findings with `--verbose` or `--debug`: each repository's HEAD and uncommitted linted files, a digest of every linted and configuration file, settings that differ from the defaults, ignore entries and where each was declared, active and inactive plugins and tools, network mode, token source, metadata cache hits and misses, result flags and, per rule, the findings collected and reported. `--network-stats` adds `cache_misses` and `cache` request groups for metadata cache lookups. See [Logging](docs/usage.md).

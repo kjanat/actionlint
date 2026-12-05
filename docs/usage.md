@@ -286,7 +286,8 @@ actionlint config schema
 
 Repository discovery looks for `.github/actionlint.yaml`, `.github/actionlint.yml`,
 `.github/actionlint.json`, `.github/actionlint.jsonc`, then `.github/actionlint.toml`.
-`--no-config` skips project configuration but still loads
+[Configuration file discovery](config.md#configuration-file-discovery) defines the search, errors,
+symbolic links and file name case. `--no-config` skips project configuration but still loads
 [shared network policies](config.md#shared-defaults-and-restrictions).
 
 `config show --origin` adds the source of each value. `config validate` runs the same validation as
@@ -741,6 +742,46 @@ Pass `SHELLCHECK_OPTS` into the container with `-e`:
 docker run --rm -v "$(git rev-parse --show-toplevel):/w" \
   -e SHELLCHECK_OPTS='-e SC2086' ghcr.io/kjanat/actionlint:latest -color
 ```
+
+### Configuration files in the container
+
+The image entrypoint is `actionlint`, and arguments after the image name go to it. The image runs as user 405
+in the working directory `/w`, with `HOME=/home/actionlint`. Git in the image trusts every directory and
+accepts a mounted repository with any owner.
+
+actionlint applies [configuration file discovery](config.md#configuration-file-discovery) to container
+paths:
+
+- Mount the repository root with its `.git` entry. A run without path arguments starts the search at `/w`.
+  To mount the repository elsewhere, pass the mount point with `-w`, or pass paths below it.
+- A mount without `.git` has no repository root. The stdin and workflows directory examples above check
+  files without the repository's configuration file. A run without path arguments exits with status 3.
+  To use a configuration file, mount it and pass `--config`:
+
+  ```sh
+  docker run --rm -v "$(git rev-parse --show-toplevel)/.github:/cfg:ro" \
+    ghcr.io/kjanat/actionlint:latest --config /cfg/actionlint.yaml /cfg/workflows/ci.yml
+  ```
+
+- A Git worktree or submodule has a `.git` file that points to a host path. When Git cannot open that path
+  in the container, a run without path arguments exits with status 3. Pass `--no-ignore` or file paths
+  instead. The `executable-bit` check then reports that it could not read the Git index.
+- Diagnostics show paths below the working directory relative to it. Other paths appear as absolute
+  container paths, such as `/src/.github/workflows/ci.yml`. Configuration errors show absolute container
+  paths, such as `/w/.github/actionlint.yaml`.
+- User 405 must be able to read the mounted files. When the host files allow only their owner, actionlint
+  exits with status 3 and the message contains `permission denied`. Run as your own user instead. The
+  default `HOME` belongs to user 405. Set `HOME` to a writable directory as well:
+
+  ```sh
+  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -v "$(git rev-parse --show-toplevel):/w" ghcr.io/kjanat/actionlint:latest
+  ```
+
+- Checks work on a read-only mount such as `-v "$PWD:/w:ro"`. `config init` writes
+  `.github/actionlint.yaml` and needs a writable mount.
+- actionlint keeps downloaded plugins in `$HOME/.cache`. Each new container starts with an empty cache.
+  Mount a volume at `/home/actionlint` to keep the cache between runs.
 
 <a id="tools-integ"></a>
 
