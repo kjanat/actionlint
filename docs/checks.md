@@ -990,6 +990,51 @@ test.yaml:11:17: "serverr" is not the ID of a preceding background step. "wait" 
 
 [Playground](https://kjanat.github.io/actionlint/#eNpczksOwjAMBNB9TzG7rnoBX4MTpKlFC60T+cMGcXcUPhFiZcnPo3ERQg1bh0uZjQbA2bxNQENsah5ziMe0p2YvMudq7ytggqSDCSdP6jDWG+uHgG2h/5WGEDivBaO1yNhlTvl61hKyEFyDe8FPpP1gY5ecJPP+7dChsh6b2VbECPfHcwCMcUIJ)
 
+<a id="check-concurrent-workspace-checkout"></a>
+
+## Concurrent workspace checkouts
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  wiki:
+    runs-on: ubuntu-latest
+    steps:
+      - parallel:
+          # ERROR: This checkout can delete the files of the wiki checkout
+          - uses: actions/checkout@v6
+            with: { clean: false }
+          - uses: actions/checkout@v6
+            with: { repository: "${{ github.repository }}.wiki", path: wiki }
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+test.yaml:8:19: actions/checkout into the workspace root runs at the same time as the checkout at line 10. It deletes the contents of $GITHUB_WORKSPACE when the workspace holds no clone of the same repository, including that checkout's files [concurrent-workspace-checkout]
+  |
+8 |           - uses: actions/checkout@v6
+  |                   ^~~~~~~~~~~~~~~~~~~
+```
+
+<!-- Skip playground link -->
+
+`concurrent-workspace-checkout` is a nursery rule. Enable it with `--experimental` or with the `lint.rules.suspicious.concurrent-workspace-checkout` setting.
+
+`actions/checkout` without `path` checks out into `$GITHUB_WORKSPACE`. When that directory holds no clone of the same repository, the action deletes everything in it before it clones. Each workspace on a GitHub-hosted runner starts empty. A step that runs at the same time and writes into the workspace can lose its files mid-run. `clean: false` does not prevent the deletion.
+
+actionlint reports a checkout without `path`, or with `path: ${{ github.workspace }}`, when one of these steps runs at the same time:
+
+- another `actions/checkout` step
+- a Bash or sh `run:` step that redirects output with `>`, `>>`, `>|`, `<>`, `&>`, `&>>` or Bash's `>&` to a file below `$GITHUB_WORKSPACE`, or to a literal relative path while the shell sits in the workspace. A `cd`, `pushd` or `popd` keeps the shell in the workspace when it goes to `$GITHUB_WORKSPACE`, a directory below it, a `./` or `../` path that stays inside it, or back to a directory inside it. actionlint reads a function body only when the script calls the function.
+
+Two steps run at the same time when they share a `parallel` group, or when the first has `background: true` and no `wait` or `wait-all` step for it comes before the second. A step with a constant false `if:` never runs. Run the steps one after another, or give each checkout its own `path`.
+
 <a id="check-matrix-values"></a>
 
 ## Matrix values
