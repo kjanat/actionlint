@@ -3,6 +3,7 @@ package suspicious
 import (
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
@@ -497,10 +498,15 @@ func shellWordText(parts []syntax.WordPart) (string, bool) {
 				return "", false
 			}
 		case *syntax.SglQuoted:
+			value := part.Value
 			if part.Dollar {
-				return "", false
+				decoded, ok := ansiCQuoted(value)
+				if !ok {
+					return "", false
+				}
+				value = decoded
 			}
-			text.WriteString(part.Value)
+			text.WriteString(value)
 		case *syntax.DblQuoted:
 			if part.Dollar {
 				return "", false
@@ -557,6 +563,71 @@ func namesExecutablePath(parts []syntax.WordPart) bool {
 		}
 	}
 	return false
+}
+
+// Bash ANSI-C quoting: https://www.gnu.org/software/bash/manual/bash.html#ANSI_002dC-Quoting
+func ansiCQuoted(raw string) (string, bool) {
+	simple := map[byte]rune{
+		'a': '\a', 'b': '\b', 'e': '\x1b', 'E': '\x1b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v',
+		'\\': '\\', '\'': '\'', '"': '"', '?': '?',
+	}
+	var text strings.Builder
+	for index := 0; index < len(raw); index++ {
+		if raw[index] != '\\' || index+1 == len(raw) {
+			text.WriteByte(raw[index])
+			continue
+		}
+		index++
+		escape := raw[index]
+		if character, ok := simple[escape]; ok {
+			text.WriteRune(character)
+			continue
+		}
+		var digits string
+		var base, width int
+		switch escape {
+		case '0', '1', '2', '3', '4', '5', '6', '7':
+			digits, base, width = "01234567", 8, 3
+			index--
+		case 'x':
+			digits, base, width = "0123456789abcdefABCDEF", 16, 2
+		case 'u':
+			digits, base, width = "0123456789abcdefABCDEF", 16, 4
+		case 'U':
+			digits, base, width = "0123456789abcdefABCDEF", 16, 8
+		case 'c':
+			if index+1 == len(raw) {
+				return "", false
+			}
+			index++
+			text.WriteRune(rune(raw[index] & 0x1f))
+			continue
+		default:
+			text.WriteByte('\\')
+			text.WriteByte(escape)
+			continue
+		}
+		end := index + 1
+		for end < len(raw) && end-index-1 < width && strings.IndexByte(digits, raw[end]) >= 0 {
+			end++
+		}
+		if end == index+1 {
+			text.WriteByte('\\')
+			text.WriteByte(escape)
+			continue
+		}
+		code, err := strconv.ParseUint(raw[index+1:end], base, 32)
+		if err != nil {
+			return "", false
+		}
+		if escape == 'u' || escape == 'U' {
+			text.WriteRune(rune(code))
+		} else {
+			text.WriteByte(byte(code))
+		}
+		index = end - 1
+	}
+	return text.String(), !strings.ContainsRune(text.String(), 0)
 }
 
 func runnerRelative(value string, platform runners.Platform) (string, bool) {

@@ -524,6 +524,13 @@ func TestConcurrentWorkspaceCheckoutRunnerPathSyntax(t *testing.T) {
 		{"line continuation in a target", "echo hi > out\\\n.txt", "", runners.MacOrLinux, []int{8}},
 		{"escaped backslash below GITHUB_WORKSPACE", `echo hi > "$GITHUB_WORKSPACE/out\\file.txt"`, "/tmp", runners.MacOrLinux, []int{8}},
 		{"escaped backslash cd on Windows", `cd ".\\sub"; echo hi > out.txt`, "", runners.Windows, []int{8}},
+		{"ANSI-C quoted target", `echo hi > $'out.txt'`, "", runners.MacOrLinux, []int{8}},
+		{"ANSI-C hex and octal escapes", `echo hi > $'out\x2e\164xt'`, "", runners.MacOrLinux, []int{8}},
+		{"ANSI-C Unicode escape", `echo hi > $'é.txt'`, "", runners.MacOrLinux, []int{8}},
+		{"ANSI-C backslash on Windows", `echo hi > $'sub\\out.txt'`, "", runners.Windows, []int{8}},
+		{"ANSI-C escaped parent", `echo hi > $'..\x2fout.txt'`, "", runners.MacOrLinux, nil},
+		{"ANSI-C escaped root", `echo hi > $'\x2ftmp\x2fout.txt'`, "", runners.MacOrLinux, nil},
+		{"ANSI-C NUL", `echo hi > $'out\0.txt'`, "", runners.MacOrLinux, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
