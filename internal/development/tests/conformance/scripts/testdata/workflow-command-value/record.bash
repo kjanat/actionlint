@@ -39,9 +39,15 @@ cases=(
   'exec into a tee process substitution|||exec > >(tee -a /dev/null)\necho "::notice::$TITLE"'
   'builtin with a path|||builtin /bin/echo "::notice::$TITLE" 2>/dev/null || true'
   'echo into a tee and cat pipeline process substitution|||echo "::notice::$TITLE" > >(tee -a /dev/null | cat)'
+  'tee to /dev/stderr|||echo "::notice::$TITLE" | tee /dev/stderr >/dev/null'
+  'tee to a cat process substitution|||echo "::notice::$TITLE" | tee >(cat) >/dev/null'
+  'cat with standard input among files|||echo "::notice::$TITLE" | cat - /dev/null'
+  'echo to /dev/stderr|||echo "::notice::$TITLE" >/dev/stderr'
+  'echo to /dev/fd/2|||echo "::notice::$TITLE" >/dev/fd/2'
 )
 script=$(mktemp)
 output=$(mktemp)
+errors=$(mktemp)
 for entry in "${cases[@]}"; do
   IFS='|' read -r name shell bashopts body <<<"$entry"
   body=$(printf '%b' "$body")
@@ -58,13 +64,18 @@ for entry in "${cases[@]}"; do
   done
   environment=(PATH="$PATH" CI=true JSON='"x\n::error::forged"' TITLE=$'x\n::error::forged')
   if [[ -n $bashopts ]]; then environment+=(BASHOPTS="$bashopts"); fi
-  env -i "${environment[@]}" bash "${args[@]}" | cat >"$output" || true
+  { env -i "${environment[@]}" bash "${args[@]}" 2>&1 1>&3 | cat >"$errors"; } 3>&1 | cat >"$output" || true
   stdout=$(
     cat "$output"
     printf x
   )
   stdout=${stdout%x}
-  jq -cn --arg name "$name" --arg shell "$shell" --arg bashopts "$bashopts" --arg script "$body" --arg stdout "$stdout" \
-    '{name: $name, shell: $shell, bashopts: $bashopts, script: $script, stdout: $stdout}'
+  stderr=$(
+    cat "$errors"
+    printf x
+  )
+  stderr=${stderr%x}
+  jq -cn --arg name "$name" --arg shell "$shell" --arg bashopts "$bashopts" --arg script "$body" --arg stdout "$stdout" --arg stderr "$stderr" \
+    '{name: $name, shell: $shell, bashopts: $bashopts, script: $script, stdout: $stdout, stderr: $stderr}'
 done
-rm "$script" "$output"
+rm "$script" "$output" "$errors"

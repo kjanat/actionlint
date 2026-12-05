@@ -21,6 +21,7 @@ type workflowCommandValueReference struct {
 	BASHOPTS string `json:"bashopts"`
 	Script   string `json:"script"`
 	Stdout   string `json:"stdout"`
+	Stderr   string `json:"stderr"`
 }
 
 func workflowCommandValueReferences(t *testing.T) []workflowCommandValueReference {
@@ -41,14 +42,14 @@ func workflowCommandValueReferences(t *testing.T) []workflowCommandValueReferenc
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 38 {
-		t.Fatalf("got %d reference cases, want 38", len(cases))
+	if len(cases) != 43 {
+		t.Fatalf("got %d reference cases, want 43", len(cases))
 	}
 	return cases
 }
 
-func injectedWorkflowCommand(stdout string) bool {
-	for line := range strings.SplitSeq(stdout, "\n") {
+func injectedWorkflowCommand(output string) bool {
+	for line := range strings.SplitSeq(output, "\n") {
 		if strings.HasPrefix(line, "::error::") {
 			return true
 		}
@@ -82,7 +83,7 @@ func TestWorkflowCommandValueReferenceRecorded(t *testing.T) {
 				t.Fatal(err)
 			}
 			reported := len(result.Diagnostics) != 0
-			if injected := injectedWorkflowCommand(tc.Stdout); reported != injected {
+			if injected := injectedWorkflowCommand(tc.Stdout) || injectedWorkflowCommand(tc.Stderr); reported != injected {
 				t.Fatalf("reported=%v, Bash printed a separate ::error:: line=%v; findings=%+v workflow:\n%s", reported, injected, result.Diagnostics, workflow)
 			}
 		})
@@ -126,8 +127,8 @@ func TestWorkflowCommandValueReferenceLive(t *testing.T) {
 			if err := command.Run(); err != nil {
 				t.Fatal(fmt.Errorf("%w: %s", err, stderr.String()))
 			}
-			if stdout.String() != tc.Stdout || stderr.Len() != 0 {
-				t.Fatalf("stdout=%q stderr=%q; want stdout=%q", stdout.String(), stderr.String(), tc.Stdout)
+			if stdout.String() != tc.Stdout || stderr.String() != tc.Stderr {
+				t.Fatalf("stdout=%q stderr=%q; want stdout=%q stderr=%q", stdout.String(), stderr.String(), tc.Stdout, tc.Stderr)
 			}
 		})
 	}
