@@ -66,6 +66,8 @@ cases=(
   'pipe into an until read loop before cat|||echo "::notice::$TITLE" | { until read -r first; do :; done; cat; }'
   'pipe into a while read loop that breaks before cat|||echo "::notice::$TITLE" | { while read -r line; do break; done; cat; }'
   'pipe into a loop that reads until a conditional break before cat|||echo "::notice::$TITLE" | { while true; do read -r line || break; done; cat; }'
+  'pipe into a subshell that exits before cat|||echo "::notice::$TITLE" | { ( exit 0 ); cat; }'
+  'pipe into a function that exits before cat|||stop() { exit 0; }\necho "::notice::$TITLE" | { stop; cat; }'
 )
 script=$(mktemp)
 output=$(mktemp)
