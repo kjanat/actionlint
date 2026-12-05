@@ -106,6 +106,9 @@ test('persisted rule outcomes keep counts and reject malformed records', () => {
 			{ rule: record.rule, collected: 2 },
 			{ ...suppression, added_during_suppression_evaluation: 0 },
 			{ ...suppression, added_during_suppression_evaluation: '1' },
+			{ ...suppression, added_during_suppression_evaluation: 1.5 },
+			{ ...record, completed: null },
+			{ rule: suppression.rule, added_during_suppression_evaluation: 1 },
 		]
 	) {
 		assert.throws(() => parseResult({ ...base, rules: [invalid] }));

@@ -118,10 +118,20 @@ func TestCheckJSONFailureKeepsProvidersAndRules(t *testing.T) {
 	if result.Error == "" || result.Completed || result.Status != "failure" {
 		t.Fatalf("failure result = %s", log)
 	}
-	if !slices.ContainsFunc(result.Providers, func(p report.ProviderStatus) bool {
+	shellcheck := slices.IndexFunc(result.Providers, func(p report.ProviderStatus) bool {
 		return p.Kind == report.ToolProvider && p.Name == "shellcheck"
+	})
+	if shellcheck < 0 {
+		t.Fatalf("providers = %+v, want the failing shellcheck tool", result.Providers)
+	}
+	failed := result.Providers[shellcheck]
+	if failed.Inactive == "" || !slices.ContainsFunc(failed.Incomplete, func(reason string) bool { return strings.Contains(reason, "exited with status 1") }) {
+		t.Errorf("shellcheck provider = %+v, want inactive with the tool error in incomplete", failed)
+	}
+	if !slices.ContainsFunc(result.IncompleteChecks, func(check report.IncompleteCheck) bool {
+		return check.Rule == "shellcheck" && strings.Contains(check.Reason, "exited with status 1")
 	}) {
-		t.Errorf("providers = %+v, want the failing shellcheck tool", result.Providers)
+		t.Errorf("incomplete_checks = %+v, want the shellcheck failure", result.IncompleteChecks)
 	}
 	if !slices.ContainsFunc(result.RuleOutcomes, func(o report.RuleOutcome) bool { return o.Rule == "expression" }) {
 		t.Errorf("rules = %+v, want the rules that ran", result.RuleOutcomes)

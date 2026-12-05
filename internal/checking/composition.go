@@ -53,7 +53,7 @@ func (s *analysisSession) buildChecks(context define.RuleInputs, toolContext con
 			}
 			continue
 		}
-		selected.scripts.Analyzers = append(selected.scripts.Analyzers, contract.Tool{Name: registration.Name, Runner: adapter})
+		selected.scripts.Analyzers = append(selected.scripts.Analyzers, contract.Tool{Name: registration.Name, Runner: adapter, Failed: toolContext.Failed})
 		selected.registeredTools = append(selected.registeredTools, registration)
 		selected.ScriptInfo = append(selected.ScriptInfo, registration.Descriptor)
 		selected.resolveExecution = selected.resolveExecution || registration.RequiresExecution
