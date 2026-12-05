@@ -187,7 +187,7 @@ func (w workspaceWriters) of(step workflows.BoundStep) (workspaceWriter, bool) {
 	if directory.Kind != execution.DirectoryKnown {
 		return checkout, true
 	}
-	if relative, known := execution.RunnerRelativePath(strings.TrimSpace(directory.Path), w.platform); known {
+	if relative, known := runnerRelative(strings.TrimSpace(directory.Path), w.platform); known {
 		checkout.workspace = path.Clean(relative) == "."
 	}
 	return checkout, true
@@ -213,8 +213,13 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 	if err != nil {
 		return false
 	}
-	directory := execution.Paths{Platform: w.platform}.EffectiveDirectory(workflows.Scalar(run.WorkingDirectory), w.jobDir, w.workflowDir)
-	base, inWorkspace := execution.RunnerRelativePath(directory.Path, w.platform)
+	directory := execution.Paths{Platform: w.platform}.WorkingDirectory(workflows.Scalar(run.WorkingDirectory))
+	for _, fallback := range []execution.Directory{w.jobDir, w.workflowDir, {Kind: execution.DirectoryKnown}} {
+		if directory.Kind == execution.DirectoryUnspecified {
+			directory = fallback
+		}
+	}
+	base, inWorkspace := runnerRelative(directory.Path, w.platform)
 	inWorkspace = inWorkspace && directory.Kind == execution.DirectoryKnown && !inParent(path.Clean(base))
 	scan := scriptScan{platform: w.platform, variant: variant, functions: map[string]*syntax.FuncDecl{}, called: map[string]bool{}}
 	syntax.Walk(file, func(node syntax.Node) bool {
@@ -333,7 +338,7 @@ func destination(arguments []*syntax.Word, state *shellState, platform runners.P
 	}
 	word, literal := scripts.LiteralShellWord(arguments[0].Parts)
 	if literal {
-		relative, representable := execution.RunnerRelativePath(word, platform)
+		relative, representable := runnerRelative(word, platform)
 		if !state.directory.known || !representable || relative != "." && relative != ".." && !strings.HasPrefix(relative, "./") && !strings.HasPrefix(relative, "../") {
 			return workingDirectory{}
 		}
@@ -419,7 +424,7 @@ func (s *scriptScan) redirect(redirect *syntax.Redirect, state *shellState) {
 		return
 	}
 	if target, literal := scripts.LiteralShellWord(redirect.Word.Parts); literal {
-		relative, representable := execution.RunnerRelativePath(target, s.platform)
+		relative, representable := runnerRelative(target, s.platform)
 		s.writes = s.writes || state.directory.known && representable && relative != "" && !inParent(path.Join(state.directory.path, relative))
 	} else if target, rooted := workspaceRooted(redirect.Word.Parts); rooted && target != "." {
 		s.writes = s.writes || !state.reassigned
@@ -488,6 +493,22 @@ func namesExecutablePath(parts []syntax.WordPart) bool {
 		}
 	}
 	return false
+}
+
+func runnerRelative(value string, platform runners.Platform) (string, bool) {
+	switch platform {
+	case runners.MacOrLinux:
+	case runners.Windows:
+		value = strings.ReplaceAll(value, `\`, "/")
+		if strings.ContainsRune(value, ':') {
+			return "", false
+		}
+	case runners.Any:
+		if strings.ContainsAny(value, `:\`) {
+			return "", false
+		}
+	}
+	return value, !strings.HasPrefix(value, "/")
 }
 
 func inParent(relative string) bool {

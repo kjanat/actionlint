@@ -2,6 +2,7 @@ package suspicious_test
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
@@ -497,20 +498,30 @@ func concurrentWorkspaceCheckoutFindings(t *testing.T, source string, knowledge 
 	return findings
 }
 
-func TestConcurrentWorkspaceCheckoutDriveQualifiedRedirect(t *testing.T) {
+func TestConcurrentWorkspaceCheckoutRunnerPathSyntax(t *testing.T) {
 	t.Parallel()
-	const source = "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - parallel:\n          - uses: actions/checkout@v6\n          - run: echo hi > C:/Windows/Temp/build.log\n            shell: bash\n"
 	for _, tc := range []struct {
-		name     string
-		platform runners.Platform
-		lines    []int
+		name, script, directory string
+		platform                runners.Platform
+		lines                   []int
 	}{
-		{"Windows", runners.Windows, nil},
-		{"unknown platform", runners.Any, nil},
-		{"Linux", runners.MacOrLinux, []int{8}},
+		{"drive path on Windows", "echo hi > C:/Windows/Temp/build.log", "", runners.Windows, nil},
+		{"drive path on an unknown platform", "echo hi > C:/Windows/Temp/build.log", "", runners.Any, nil},
+		{"drive-like relative path on Linux", "echo hi > C:/Windows/Temp/build.log", "", runners.MacOrLinux, []int{8}},
+		{"backslash separator on Windows", `echo hi > 'logs\build.log'`, "", runners.Windows, []int{8}},
+		{"backslash parent on Windows", `echo hi > '..\build.log'`, "", runners.Windows, nil},
+		{"backslash file name on Linux", `echo hi > 'logs\build.log'`, "", runners.MacOrLinux, []int{8}},
+		{"backslash on an unknown platform", `echo hi > 'logs\build.log'`, "", runners.Any, nil},
+		{"colon directory on Linux", "echo hi > out.txt", "a:b", runners.MacOrLinux, []int{8}},
+		{"drive directory on Windows", "echo hi > out.txt", `D:\work`, runners.Windows, nil},
+		{"rooted directory on Windows", "echo hi > out.txt", `\work`, runners.Windows, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			source := "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - parallel:\n          - uses: actions/checkout@v6\n          - run: " + strconv.Quote(tc.script) + "\n            shell: bash\n"
+			if tc.directory != "" {
+				source += "            working-directory: " + strconv.Quote(tc.directory) + "\n"
+			}
 			var lines []int
 			for _, finding := range concurrentWorkspaceCheckoutFindings(t, source, runners.JobKnowledge{Platform: tc.platform}) {
 				lines = append(lines, finding.Start.Line)
