@@ -63,11 +63,14 @@ func TestUnencodedWorkflowCommandValuesOfBoundSteps(t *testing.T) {
 
 func TestUnencodedWorkflowCommandValues(t *testing.T) {
 	t.Parallel()
-	untrusted := func(name string) string {
-		if name == "TITLE" || name == "BODY" {
-			return "${{ github.event.issue.title }}"
+	untrusted := func(name string) lineBreakTaint {
+		switch name {
+		case "TITLE", "BODY":
+			return untrustedTaint("${{ github.event.issue.title }}")
+		case "SERIALIZED":
+			return lineBreakTaint{source: "${{ toJSON(github.event.issue.title) }}", backslash: true}
 		}
-		return ""
+		return lineBreakTaint{}
 	}
 	for _, tc := range []struct {
 		name, script string
@@ -122,6 +125,12 @@ func TestUnencodedWorkflowCommandValues(t *testing.T) {
 		{"stop token from environment", "echo \"::stop-commands::$OTHER\"\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
 		{"output after resume", "token=\"$(uuidgen)\"\necho \"::stop-commands::$token\"\necho \"::warning::$BODY\"\necho \"::$token::\"\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
 		{"stop in one branch", "token=\"$(uuidgen)\"\nif test -n x; then echo \"::stop-commands::$token\"; fi\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
+		{"serialized expression with escaping echo", `echo -e "::notice::${{ toJSON(github.event.issue.title) }}"`, false, []string{"notice ${{ toJSON(github.event.issue.title) }}"}},
+		{"serialized expression in sh", `echo "::notice::${{ toJSON(github.event.issue.title) }}"`, true, []string{"notice ${{ toJSON(github.event.issue.title) }}"}},
+		{"serialized variable with escaping echo", `echo -e "::notice::$SERIALIZED"`, false, []string{"notice $SERIALIZED"}},
+		{"loop over untrusted value", "for message in \"$TITLE\"; do echo \"::notice::$message\"; done", false, []string{"notice $message"}},
+		{"quoted echo option", `echo '-n' "::notice::"` + "\necho \"$TITLE\"", false, []string{"notice $TITLE"}},
+		{"double-quoted echo option", `echo "-n" "::notice::$TITLE"`, false, []string{"notice $TITLE"}},
 		{"echo prints name", "echo TITLE\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
 		{"command reads name", "printenv TITLE > /dev/null\necho \"::notice::${TITLE}\"", false, []string{"notice ${TITLE}"}},
 		{"assignment in one branch", "if test -n x; then TITLE=x; fi\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
@@ -149,6 +158,9 @@ func TestUnencodedWorkflowCommandValues(t *testing.T) {
 		{"branch name expression", `echo "::notice::${{ github.head_ref }}"`, false, nil},
 		{"workflow run branch", `echo "::notice::${{ github.event.workflow_run.pull_requests[0].head.ref }}"`, false, nil},
 		{"serialized expression", `echo "::notice::${{ toJSON(github.event.issue.title) }}"`, false, nil},
+		{"serialized variable", `echo "::notice::$SERIALIZED"`, false, nil},
+		{"loop over literal words", "for message in a b; do echo \"::notice::$message\"; done", false, nil},
+		{"loop over positional parameters", "for TITLE; do echo \"::notice::$TITLE\"; done", false, nil},
 		{"formatted serialized expression", `echo "::notice::${{ format('{0}', toJSON(github.event.issue.body)) }}"`, false, nil},
 		{"not a command line", `echo "Version $TITLE"`, false, nil},
 		{"value before command", `echo "$TITLE ::warning::"`, false, nil},

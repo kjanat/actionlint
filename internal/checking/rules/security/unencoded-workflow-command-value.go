@@ -59,8 +59,8 @@ func UnencodedWorkflowCommandValues(step workflows.BoundStep, runnerKnowledge *r
 		return nil
 	}
 	declaration := scripts.FromRun(run)
-	values := unencodedWorkflowCommandValues(declaration.Text, variant, func(name string) string {
-		return untrustedEnvironmentSource(step, name)
+	values := unencodedWorkflowCommandValues(declaration.Text, variant, func(name string) lineBreakTaint {
+		return untrustedEnvironmentValue(step, name)
 	})
 	findings := make([]reporting.StepFinding, 0, len(values))
 	for _, unencodedValue := range values {
@@ -104,7 +104,7 @@ func workflowCommandShellVariant(step workflows.BoundStep, run *definition.ExecR
 	return shellsyntax.LangBash, false
 }
 
-func untrustedEnvironmentSource(step workflows.BoundStep, name string) string {
+func untrustedEnvironmentValue(step workflows.BoundStep, name string) lineBreakTaint {
 	layers := []*definition.Env{step.Env}
 	if job := step.Job(); job.Present() {
 		layers = append(layers, job.Env)
@@ -117,24 +117,23 @@ func untrustedEnvironmentSource(step workflows.BoundStep, name string) string {
 			continue
 		}
 		if env.Expression != nil || len(env.Insertions) != 0 {
-			return ""
+			return lineBreakTaint{}
 		}
 		for _, variable := range env.Vars {
 			if variable.Name == nil || !strings.EqualFold(variable.Name.Value, name) {
 				continue
 			}
+			var taint lineBreakTaint
 			if variable.Name.Value != name || variable.Value == nil {
-				return ""
+				return taint
 			}
 			for _, expression := range lineBreakExpressions(variable.Value.Value) {
-				if expression.untrusted {
-					return variable.Value.Value[expression.first:expression.last]
-				}
+				taint = taint.join(expression.taint)
 			}
-			return ""
+			return taint
 		}
 	}
-	return ""
+	return lineBreakTaint{}
 }
 
 // Git rejects control characters in ref names, see git-check-ref-format(1).
@@ -182,8 +181,8 @@ func untrustedInputsWithoutGitReferences(input *UntrustedInputMap, parent string
 	return NewUntrustedInputMap(input.Name, children...)
 }
 
-// toJSON escapes control characters in JSON strings.
-func untrustedLineBreakExpression(expression syntax.Node) bool {
+// toJSON escapes control characters in JSON strings as backslash sequences.
+func expressionLineBreakTaint(expression syntax.Node, source string) lineBreakTaint {
 	checker := NewUntrustedInputChecker(lineBreakUntrustedInputRoots)
 	var serialized []syntax.Span
 	syntax.Visit(expression, func(node, _ syntax.Node, entering bool) {
@@ -197,21 +196,23 @@ func untrustedLineBreakExpression(expression syntax.Node) bool {
 		}
 	})
 	checker.OnVisitEnd()
+	var taint lineBreakTaint
 	for _, found := range checker.Errs() {
 		inside := false
 		for _, span := range serialized {
 			inside = inside || span.Start <= found.Offset && found.EndOffset <= span.End
 		}
 		if !inside {
-			return true
+			return untrustedTaint(source)
 		}
+		taint = lineBreakTaint{source: source, backslash: true}
 	}
-	return false
+	return taint
 }
 
 type lineBreakExpression struct {
 	first, last int
-	untrusted   bool
+	taint       lineBreakTaint
 }
 
 func lineBreakExpressions(text string) []lineBreakExpression {
@@ -228,7 +229,7 @@ func lineBreakExpressions(text string) []lineBreakExpression {
 			return nil
 		}
 		last := first + 3 + lexer.Offset()
-		expressions = append(expressions, lineBreakExpression{first: first, last: last, untrusted: untrustedLineBreakExpression(node)})
+		expressions = append(expressions, lineBreakExpression{first: first, last: last, taint: expressionLineBreakTaint(node, text[first:last])})
 		offset = last
 	}
 	return expressions
@@ -409,13 +410,13 @@ type workflowCommandAnalysis struct {
 	text              string
 	expressions       map[int]lineBreakExpression
 	echoes            []echoBehavior
-	untrustedVariable func(string) string
+	untrustedVariable func(string) lineBreakTaint
 	environment       map[string]lineBreakTaint
 	values            []workflowCommandValue
 	reported          map[[2]int]bool
 }
 
-func unencodedWorkflowCommandValues(text string, variant shellsyntax.LangVariant, untrustedVariable func(string) string) []workflowCommandValue {
+func unencodedWorkflowCommandValues(text string, variant shellsyntax.LangVariant, untrustedVariable func(string) lineBreakTaint) []workflowCommandValue {
 	expressions := lineBreakExpressions(text)
 	if strings.Contains(text, "${{") && expressions == nil {
 		return nil
@@ -454,9 +455,7 @@ func (a *workflowCommandAnalysis) lookup(state shellState, name string) lineBrea
 	}
 	taint, ok := a.environment[name]
 	if !ok {
-		if source := a.untrustedVariable(name); source != "" {
-			taint = untrustedTaint(source)
-		}
+		taint = a.untrustedVariable(name)
 		a.environment[name] = taint
 	}
 	return taint
@@ -537,11 +536,11 @@ func (a *workflowCommandAnalysis) command(command shellsyntax.Command, state she
 	case *shellsyntax.WhileClause:
 		return a.loop(command.Cond, command.Do, nil, state, output)
 	case *shellsyntax.ForClause:
-		var name string
-		if iteration, ok := command.Loop.(*shellsyntax.WordIter); ok && iteration.Name != nil {
-			name = iteration.Name.Value
+		iteration, ok := command.Loop.(*shellsyntax.WordIter)
+		if !ok || iteration.Name == nil {
+			return a.loop(nil, command.Do, nil, state, output)
 		}
-		return a.loop(nil, command.Do, &name, state, output)
+		return a.loop(nil, command.Do, iteration, state, output)
 	case *shellsyntax.CaseClause:
 		joined := state
 		for _, item := range command.Items {
@@ -577,14 +576,18 @@ func (a *workflowCommandAnalysis) ifClause(clause *shellsyntax.IfClause, state s
 	return a.join(then, otherwise)
 }
 
-func (a *workflowCommandAnalysis) loop(condition, body []*shellsyntax.Stmt, variable *string, state shellState, output bool) shellState {
+func (a *workflowCommandAnalysis) loop(condition, body []*shellsyntax.Stmt, words *shellsyntax.WordIter, state shellState, output bool) shellState {
 	entry := state
 	for range 2 {
 		entry = a.statements(condition, entry, output)
 		iteration := entry.clone()
-		if variable != nil && *variable != "" {
-			iteration.variables[*variable] = lineBreakTaint{}
-			delete(iteration.unpredictable, *variable)
+		if words != nil {
+			var taint lineBreakTaint
+			for _, word := range words.Items {
+				taint = taint.join(a.wordTaint(word.Parts, entry))
+			}
+			iteration.variables[words.Name.Value] = taint
+			delete(iteration.unpredictable, words.Name.Value)
 		}
 		entry = a.join(entry, a.statements(body, iteration, output))
 	}
@@ -705,7 +708,7 @@ func (a *workflowCommandAnalysis) echo(arguments []*shellsyntax.Word, state shel
 func (a *workflowCommandAnalysis) echoWith(behavior echoBehavior, arguments []*shellsyntax.Word, state shellState) outputLine {
 	interprets, newline := behavior.interpretsByDefault, true
 	for len(arguments) > 0 {
-		option := arguments[0].Lit()
+		option, _ := scripts.LiteralShellWord(arguments[0].Parts)
 		if len(option) < 2 || option[0] != '-' || strings.Trim(option[1:], behavior.options) != "" {
 			break
 		}
@@ -802,11 +805,7 @@ func (a *workflowCommandAnalysis) literalSegments(first, last int, unquote func(
 		if offset < expression.first {
 			segments = append(segments, echoSegment{literal: unquote(a.text[offset:expression.first]), isLiteral: true})
 		}
-		segment := echoSegment{first: expression.first, last: expression.last}
-		if expression.untrusted {
-			segment.taint = untrustedTaint(a.text[expression.first:expression.last])
-		}
-		segments = append(segments, segment)
+		segments = append(segments, echoSegment{first: expression.first, last: expression.last, taint: expression.taint})
 		offset = expression.last
 	}
 	return segments

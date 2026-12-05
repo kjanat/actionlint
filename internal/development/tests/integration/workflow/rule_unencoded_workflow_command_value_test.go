@@ -60,6 +60,11 @@ func TestUnencodedWorkflowCommandValueWorkflows(t *testing.T) {
 			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: windows-latest\n    env:\n      TITLE: " + issueTitle + "\n    steps:\n      - run: echo \"::warning::$TITLE\"\n",
 		},
 		{
+			name:     "serialized value with escaping echo",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      TITLE: ${{ toJSON(github.event.issue.title) }}\n    steps:\n      - run: echo -e \"::warning::$TITLE\"\n",
+			want:     []string{"9:34-9:40 error"},
+		},
+		{
 			name:     "step overrides job value",
 			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      TITLE: " + issueTitle + "\n    steps:\n      - env:\n          TITLE: ${{ github.sha }}\n        run: echo \"::warning::$TITLE\"\n",
 		},
