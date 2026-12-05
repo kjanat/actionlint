@@ -42,8 +42,8 @@ func workflowCommandValueReferences(t *testing.T) []workflowCommandValueReferenc
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 61 {
-		t.Fatalf("got %d reference cases, want 61", len(cases))
+	if len(cases) != 65 {
+		t.Fatalf("got %d reference cases, want 65", len(cases))
 	}
 	return cases
 }

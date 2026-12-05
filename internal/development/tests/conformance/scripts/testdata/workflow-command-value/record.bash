@@ -62,6 +62,10 @@ cases=(
   'pipe into a while loop before cat|||echo "::notice::$TITLE" | { while false; do :; done; cat; }'
   'pipe into a read from another descriptor and cat|||echo "::notice::$TITLE" | { read -r -u 3 x 3</dev/null || true; cat; }'
   'pipe into a while loop that drains the input before cat|||echo "::notice::$TITLE" | { while read -r line; do :; done; cat; }'
+  'pipe into a for loop that reads once before cat|||echo "::notice::$TITLE" | { for i in 1; do read -r first; done; cat; }'
+  'pipe into an until read loop before cat|||echo "::notice::$TITLE" | { until read -r first; do :; done; cat; }'
+  'pipe into a while read loop that breaks before cat|||echo "::notice::$TITLE" | { while read -r line; do break; done; cat; }'
+  'pipe into a loop that reads until a conditional break before cat|||echo "::notice::$TITLE" | { while true; do read -r line || break; done; cat; }'
 )
 script=$(mktemp)
 output=$(mktemp)
