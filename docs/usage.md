@@ -918,7 +918,8 @@ the config unchanged.
 
 `plugin install`, `plugin update` and `plugin remove` accept `--verbose`. It writes the
 configuration path, each added, kept, updated or removed declaration, and whether the file
-changed to stderr:
+changed to stderr. A declaration with a `registry` shows it after the reference, such as
+`(registry https://mirror.example/)`:
 
 ```text
 verbose: configuration: .github/actionlint.yaml

@@ -212,11 +212,11 @@ func TestRegistryVerboseReportsDeclarationChanges(t *testing.T) {
 		args    []string
 		want    string
 	}{
-		{nil, []string{"install", plugin + "@v1.9.0", "--registry", fixtureregistry.FixtureRegistryURL, "--verbose"}, "verbose: configuration: actionlint.yaml\nverbose: added " + plugin + "@v1.9.0\nverbose: actionlint.yaml changed\n"},
-		{nil, []string{"update", "-v"}, "verbose: configuration: actionlint.yaml\nverbose: kept " + plugin + "@v1.9.0\nverbose: actionlint.yaml unchanged\n"},
-		{comment, []string{"update", "-v"}, "verbose: configuration: actionlint.yaml\nverbose: kept " + plugin + "@v1.9.0\nverbose: actionlint.yaml unchanged\n"},
-		{nil, []string{"update", plugin, "--version", "latest", "--verbose"}, "verbose: configuration: actionlint.yaml\nverbose: updated " + plugin + "@v1.9.0 to " + plugin + "@v1.10.0\nverbose: actionlint.yaml changed\n"},
-		{nil, []string{"remove", plugin, "-v"}, "verbose: configuration: actionlint.yaml\nverbose: removed " + plugin + "@v1.10.0\nverbose: actionlint.yaml changed\n"},
+		{nil, []string{"install", plugin + "@v1.9.0", "--registry", fixtureregistry.FixtureRegistryURL, "--verbose"}, "verbose: configuration: actionlint.yaml\nverbose: added " + plugin + "@v1.9.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml changed\n"},
+		{nil, []string{"update", "-v"}, "verbose: configuration: actionlint.yaml\nverbose: kept " + plugin + "@v1.9.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml unchanged\n"},
+		{comment, []string{"update", "-v"}, "verbose: configuration: actionlint.yaml\nverbose: kept " + plugin + "@v1.9.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml unchanged\n"},
+		{nil, []string{"update", plugin, "--version", "latest", "--verbose"}, "verbose: configuration: actionlint.yaml\nverbose: updated " + plugin + "@v1.9.0 (registry " + fixtureregistry.FixtureRegistryURL + ") to " + plugin + "@v1.10.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml changed\n"},
+		{nil, []string{"remove", plugin, "-v"}, "verbose: configuration: actionlint.yaml\nverbose: removed " + plugin + "@v1.10.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml changed\n"},
 		{nil, []string{"install", plugin + "@v1.9.0", "--registry", fixtureregistry.FixtureRegistryURL, "--verbose", "--quiet"}, ""},
 	} {
 		if step.prepare != nil {

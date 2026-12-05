@@ -394,6 +394,12 @@ func writeDeclarationChanges(w io.Writer, path string, before, after []pluginref
 		}
 		return ref.Name() + "\x00" + ref.Registry()
 	}
+	label := func(ref pluginreference.Reference) string {
+		if ref.DirectSource() == "" && ref.Registry() != "" {
+			return ref.String() + " (registry " + ref.Registry() + ")"
+		}
+		return ref.String()
+	}
 	previous := make(map[string]pluginreference.Reference, len(before))
 	for _, ref := range before {
 		previous[identity(ref)] = ref
@@ -404,18 +410,18 @@ func writeDeclarationChanges(w io.Writer, path string, before, after []pluginref
 		delete(previous, identity(ref))
 		switch {
 		case !found:
-			lines = append(lines, "added "+ref.String())
+			lines = append(lines, "added "+label(ref))
 		case old == ref:
-			lines = append(lines, "kept "+ref.String())
+			lines = append(lines, "kept "+label(ref))
 		case old.String() == ref.String() && old.CandidateDigest() != ref.CandidateDigest():
-			lines = append(lines, "updated "+old.String()+" sha256:"+old.CandidateDigest()+" to "+ref.String()+" sha256:"+ref.CandidateDigest())
+			lines = append(lines, "updated "+label(old)+" sha256:"+old.CandidateDigest()+" to "+label(ref)+" sha256:"+ref.CandidateDigest())
 		default:
-			lines = append(lines, "updated "+old.String()+" to "+ref.String())
+			lines = append(lines, "updated "+label(old)+" to "+label(ref))
 		}
 	}
 	for _, ref := range before {
 		if _, removed := previous[identity(ref)]; removed {
-			lines = append(lines, "removed "+ref.String())
+			lines = append(lines, "removed "+label(ref))
 		}
 	}
 	if changed {
