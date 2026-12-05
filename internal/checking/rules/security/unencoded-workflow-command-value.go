@@ -826,71 +826,92 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 	return state
 }
 
-// Bash gives a background command in a script /dev/null as its standard input.
-func statementsInputFlow(statements []*shellsyntax.Stmt, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
-	return listInputFlow(statements, false, descriptors, functions)
+type inputFlow struct {
+	copies, unread, exits, stops bool
 }
 
-func listInputFlow(statements []*shellsyntax.Stmt, subshell bool, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
+var (
+	inputConsumed = inputFlow{}
+	inputUnread   = inputFlow{unread: true}
+)
+
+func (f inputFlow) continues() bool {
+	return !f.copies && f.unread && !f.exits && !f.stops
+}
+
+func joinInputFlows(flows ...inputFlow) inputFlow {
+	joined := inputFlow{unread: true, exits: true, stops: true}
+	for _, flow := range flows {
+		joined.copies = joined.copies || flow.copies
+		joined.unread = joined.unread && flow.unread
+		joined.exits = joined.exits && flow.exits
+		joined.stops = joined.stops && (flow.stops || flow.exits)
+	}
+	joined.stops = joined.stops && !joined.exits
+	return joined
+}
+
+// Bash gives a background command in a script /dev/null as its standard input.
+func listInputFlow(statements []*shellsyntax.Stmt, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) inputFlow {
 	for _, statement := range statements {
 		if statement.Background {
 			continue
 		}
-		if call, ok := statement.Cmd.(*shellsyntax.CallExpr); ok && len(call.Args) > 0 {
-			switch call.Args[0].Lit() {
-			case "break", "continue", "return":
-				return false, true
-			case "exit":
-				return false, subshell
-			}
-		}
-		if copiesInputToOutput(statement, descriptors, functions) {
-			return true, false
-		}
-		if !leavesInputUnread(statement, descriptors, functions) {
-			return false, false
+		if flow := statementInputFlow(statement, descriptors, functions); !flow.continues() {
+			return flow
 		}
 	}
-	return false, true
+	return inputUnread
 }
 
-func ifInputFlow(clause *shellsyntax.IfClause, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
-	if copies, unread := statementsInputFlow(clause.Cond, descriptors, functions); copies || !unread {
-		return copies, false
+func ifInputFlow(clause *shellsyntax.IfClause, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) inputFlow {
+	if len(clause.Cond) == 0 {
+		return listInputFlow(clause.Then, descriptors, functions)
 	}
-	thenCopies, thenUnread := statementsInputFlow(clause.Then, descriptors, functions)
-	elseCopies, elseUnread := false, true
+	if condition := listInputFlow(clause.Cond, descriptors, functions); !condition.continues() {
+		return condition
+	}
+	otherwise := inputUnread
 	if clause.Else != nil {
-		elseCopies, elseUnread = ifInputFlow(clause.Else, descriptors, functions)
+		otherwise = ifInputFlow(clause.Else, descriptors, functions)
 	}
-	return thenCopies || elseCopies, thenUnread && elseUnread
+	return joinInputFlows(listInputFlow(clause.Then, descriptors, functions), otherwise)
 }
 
-func substitutesCommands(node shellsyntax.Node) bool {
-	substitutes := false
+func substitutionReadsInput(node shellsyntax.Node) bool {
+	reads := false
 	shellsyntax.Walk(node, func(node shellsyntax.Node) bool {
-		switch node.(type) {
-		case *shellsyntax.CmdSubst, *shellsyntax.ProcSubst:
-			substitutes = true
+		switch node := node.(type) {
+		case *shellsyntax.CmdSubst:
+			reads = true
+		case *shellsyntax.ProcSubst:
+			reads = reads || node.Op == shellsyntax.CmdIn
+			return false
 		}
-		return !substitutes
+		return !reads
 	})
-	return substitutes
+	return reads
 }
 
-func caseInputFlow(clause *shellsyntax.CaseClause, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
-	if substitutesCommands(clause.Word) {
-		return false, false
+func caseInputFlow(clause *shellsyntax.CaseClause, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) inputFlow {
+	if substitutionReadsInput(clause.Word) {
+		return inputConsumed
 	}
-	unread = true
+	var flows []inputFlow
+	exhaustive := false
 	for _, item := range clause.Items {
-		if slices.ContainsFunc(item.Patterns, func(pattern *shellsyntax.Word) bool { return substitutesCommands(pattern) }) {
-			return false, false
+		for _, pattern := range item.Patterns {
+			if substitutionReadsInput(pattern) {
+				return inputConsumed
+			}
+			exhaustive = exhaustive || pattern.Lit() == "*"
 		}
-		itemCopies, itemUnread := statementsInputFlow(item.Stmts, descriptors, functions)
-		copies, unread = copies || itemCopies, unread && itemUnread
+		flows = append(flows, listInputFlow(item.Stmts, descriptors, functions))
 	}
-	return copies, unread
+	if !exhaustive {
+		flows = append(flows, inputUnread)
+	}
+	return joinInputFlows(flows...)
 }
 
 var commandsWithoutInput = map[string]bool{
@@ -920,73 +941,90 @@ func readLeavesInput(arguments []*shellsyntax.Word) bool {
 	return true
 }
 
-func leavesInputUnread(statement *shellsyntax.Stmt, inherited map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
-	if substitutesCommands(statement) {
-		return false
-	}
+func statementInputFlow(statement *shellsyntax.Stmt, inherited map[string]bool, functions map[string][]*shellsyntax.Stmt) inputFlow {
+	redirected := false
 	for _, redirect := range statement.Redirs {
+		if redirect.Word != nil && substitutionReadsInput(redirect.Word) || redirect.Hdoc != nil && substitutionReadsInput(redirect.Hdoc) {
+			return inputConsumed
+		}
 		switch redirect.Op {
 		case shellsyntax.RdrIn, shellsyntax.RdrInOut, shellsyntax.DplIn, shellsyntax.Hdoc, shellsyntax.DashHdoc, shellsyntax.WordHdoc:
-			if redirect.N == nil || redirect.N.Value == "0" {
-				return true
-			}
+			redirected = redirected || redirect.N == nil || redirect.N.Value == "0"
 		case shellsyntax.RdrOut, shellsyntax.AppOut, shellsyntax.DplOut, shellsyntax.RdrClob, shellsyntax.AppClob,
 			shellsyntax.RdrAll, shellsyntax.RdrAllClob, shellsyntax.AppAll, shellsyntax.AppAllClob:
 		}
 	}
-	descriptors := redirectedDescriptors(inherited, functions, statement.Redirs)
-	switch command := statement.Cmd.(type) {
-	case *shellsyntax.DeclClause, *shellsyntax.ArithmCmd, *shellsyntax.TestClause:
-		return true
-	case *shellsyntax.CallExpr:
-		if len(command.Args) == 0 {
-			return true
-		}
-		name := command.Args[0].Lit()
-		if _, defined := functions[name]; defined {
-			return false
-		}
-		return commandsWithoutInput[name] || name == "read" && readLeavesInput(command.Args[1:])
-	case *shellsyntax.BinaryCmd:
-		if command.Op == shellsyntax.Pipe || command.Op == shellsyntax.PipeAll {
-			return leavesInputUnread(command.X, descriptors, functions)
-		}
+	flow := commandInputFlow(statement.Cmd, inherited, redirectedDescriptors(inherited, functions, statement.Redirs), functions)
+	if redirected {
+		return inputFlow{unread: true, exits: flow.exits, stops: flow.stops}
 	}
-	_, unread := compoundInputFlow(statement.Cmd, descriptors, functions)
-	return unread
+	return flow
 }
 
-func compoundInputFlow(command shellsyntax.Command, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
+func commandInputFlow(command shellsyntax.Command, inherited, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) inputFlow {
 	switch command := command.(type) {
+	case *shellsyntax.CallExpr:
+		return callInputFlow(command, inherited, descriptors, functions)
+	case *shellsyntax.DeclClause, *shellsyntax.ArithmCmd, *shellsyntax.TestClause:
+		if substitutionReadsInput(command) {
+			return inputConsumed
+		}
+		return inputUnread
+	case *shellsyntax.FuncDecl:
+		return inputUnread
 	case *shellsyntax.Block:
-		return statementsInputFlow(command.Stmts, descriptors, functions)
+		return listInputFlow(command.Stmts, descriptors, functions)
 	case *shellsyntax.Subshell:
-		return listInputFlow(command.Stmts, true, descriptors, functions)
+		flow := listInputFlow(command.Stmts, descriptors, functions)
+		return inputFlow{copies: flow.copies, unread: flow.unread}
 	case *shellsyntax.IfClause:
 		return ifInputFlow(command, descriptors, functions)
 	case *shellsyntax.CaseClause:
 		return caseInputFlow(command, descriptors, functions)
 	case *shellsyntax.BinaryCmd:
-		if command.Op == shellsyntax.AndStmt || command.Op == shellsyntax.OrStmt {
-			return statementsInputFlow([]*shellsyntax.Stmt{command.X, command.Y}, descriptors, functions)
+		switch command.Op {
+		case shellsyntax.Pipe, shellsyntax.PipeAll:
+			piped := maps.Clone(descriptors)
+			piped["1"] = true
+			if command.Op == shellsyntax.PipeAll {
+				piped["2"] = true
+			}
+			first := statementInputFlow(command.X, piped, functions)
+			if first.copies {
+				return inputFlow{copies: statementInputFlow(command.Y, descriptors, functions).copies}
+			}
+			return inputFlow{unread: first.unread}
+		case shellsyntax.AndStmt, shellsyntax.OrStmt:
+			first := statementInputFlow(command.X, descriptors, functions)
+			if !first.continues() {
+				return first
+			}
+			return joinInputFlows(inputUnread, statementInputFlow(command.Y, descriptors, functions))
 		}
 	case *shellsyntax.WhileClause:
 		finite := command.Until && readsLines(command.Cond) || breaksUnconditionally(command.Do)
 		return loopInputFlow(slices.Concat(command.Cond, command.Do), finite, descriptors, functions)
 	case *shellsyntax.ForClause:
-		if substitutesCommands(command.Loop) {
-			return false, false
+		if substitutionReadsInput(command.Loop) {
+			return inputConsumed
 		}
 		_, words := command.Loop.(*shellsyntax.WordIter)
 		return loopInputFlow(command.Do, words || breaksUnconditionally(command.Do), descriptors, functions)
+	case *shellsyntax.TimeClause:
+		if command.Stmt != nil {
+			return statementInputFlow(command.Stmt, descriptors, functions)
+		}
 	}
-	return false, false
+	return inputConsumed
 }
 
 // A loop that runs read without a bound repeats it until the input ends, and an until loop ends at the first successful read.
-func loopInputFlow(statements []*shellsyntax.Stmt, finite bool, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
-	copies, unread = statementsInputFlow(statements, descriptors, functions)
-	return copies, unread && (finite || !readsLines(statements))
+func loopInputFlow(statements []*shellsyntax.Stmt, finite bool, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) inputFlow {
+	flow := listInputFlow(statements, descriptors, functions)
+	if flow.exits {
+		return inputConsumed
+	}
+	return inputFlow{copies: flow.copies, unread: flow.unread && (finite || !readsLines(statements))}
 }
 
 func readsLines(statements []*shellsyntax.Stmt) bool {
@@ -1008,31 +1046,32 @@ func breaksUnconditionally(statements []*shellsyntax.Stmt) bool {
 	})
 }
 
+func copiesInputToOutput(statement *shellsyntax.Stmt, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
+	return statementInputFlow(statement, descriptors, functions).copies
+}
+
 // Bash expands process substitutions in the arguments of a command before it applies the command's redirections.
-func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
-	descriptors := redirectedDescriptors(inherited, functions, statement.Redirs)
-	if pipeline, ok := statement.Cmd.(*shellsyntax.BinaryCmd); ok && (pipeline.Op == shellsyntax.Pipe || pipeline.Op == shellsyntax.PipeAll) {
-		piped := maps.Clone(descriptors)
-		piped["1"] = true
-		if pipeline.Op == shellsyntax.PipeAll {
-			piped["2"] = true
-		}
-		return copiesInputToOutput(pipeline.X, piped, functions) && copiesInputToOutput(pipeline.Y, descriptors, functions)
-	}
-	call, ok := statement.Cmd.(*shellsyntax.CallExpr)
-	if !ok {
-		copies, _ := compoundInputFlow(statement.Cmd, descriptors, functions)
-		return copies
+func callInputFlow(call *shellsyntax.CallExpr, inherited, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) inputFlow {
+	if substitutionReadsInput(call) {
+		return inputConsumed
 	}
 	if len(call.Args) == 0 {
-		return false
+		return inputUnread
 	}
-	if bodies, defined := functions[call.Args[0].Lit()]; defined {
+	name := call.Args[0].Lit()
+	if bodies, defined := functions[name]; defined {
 		inner := maps.Clone(functions)
-		delete(inner, call.Args[0].Lit())
-		return slices.ContainsFunc(bodies, func(body *shellsyntax.Stmt) bool {
-			return body != nil && copiesInputToOutput(body, descriptors, inner)
-		})
+		delete(inner, name)
+		flows := make([]inputFlow, 0, len(bodies))
+		for _, body := range bodies {
+			flow := inputUnread
+			if body != nil {
+				flow = statementInputFlow(body, descriptors, inner)
+				flow.stops = false
+			}
+			flows = append(flows, flow)
+		}
+		return joinInputFlows(flows...)
 	}
 	var operands []*shellsyntax.Word
 	for _, argument := range call.Args[1:] {
@@ -1040,28 +1079,40 @@ func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool,
 			operands = append(operands, argument)
 		}
 	}
-	switch call.Args[0].Lit() {
-	case "tee":
-		if descriptors["1"] {
-			return true
+	switch name {
+	case "break", "continue", "return":
+		return inputFlow{unread: true, stops: true}
+	case "exit":
+		return inputFlow{unread: true, exits: true}
+	case "read":
+		if readLeavesInput(call.Args[1:]) {
+			return inputUnread
 		}
+	case "tee":
+		copies := descriptors["1"]
 		for _, operand := range operands {
 			if _, substituted := operand.Parts[0].(*shellsyntax.ProcSubst); substituted && outputTargetReachesRunner(operand, inherited, functions) || !substituted && outputTargetReachesRunner(operand, descriptors, functions) {
-				return true
+				copies = true
 			}
 		}
+		return inputFlow{copies: copies}
 	case "cat":
-		if !descriptors["1"] {
-			return false
-		}
+		reads := len(operands) == 0
 		for _, operand := range operands {
 			if word, _ := scripts.LiteralShellWord(operand.Parts); word == "-" {
-				return true
+				reads = true
 			}
 		}
-		return len(operands) == 0
+		if !reads {
+			return inputUnread
+		}
+		return inputFlow{copies: descriptors["1"]}
+	default:
+		if commandsWithoutInput[name] {
+			return inputUnread
+		}
 	}
-	return false
+	return inputConsumed
 }
 
 func (a *workflowCommandAnalysis) assign(assignments []*shellsyntax.Assign, state shellState) shellState {
