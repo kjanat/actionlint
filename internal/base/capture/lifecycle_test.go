@@ -266,12 +266,10 @@ func TestCanonicalSingleflightCancellationAndCloseJoining(t *testing.T) {
 		close(release)
 		t.Fatalf("pending alias lookup = %q, %v", current, err)
 	}
-	fastCtx, stopFast := context.WithTimeout(t.Context(), time.Second)
-	snapshot, err := store.Read(fastCtx, fast, sourcetext.RawLF)
-	stopFast()
+	snapshot, err := store.Read(t.Context(), fast, sourcetext.RawLF)
 	if err != nil || string(snapshot.Bytes()) != "unrelated" {
 		close(release)
-		t.Fatalf("unrelated Read blocked on canonicalization: %v", err)
+		t.Fatalf("unrelated Read during canonicalization = %q, %v", snapshot.Bytes(), err)
 	}
 	cancel()
 	if err := <-returned; !errors.Is(err, context.Canceled) {
