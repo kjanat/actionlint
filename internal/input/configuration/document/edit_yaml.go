@@ -74,6 +74,18 @@ func setYAMLMember(original []byte, root *yaml.Node, member string, sequence *ya
 			}
 			end = lineStart
 		}
+		if value.Kind == yaml.SequenceNode && len(value.Content) != 0 && containsYAMLBlockScalar(value.Content[len(value.Content)-1]) {
+			for end < len(original) {
+				line := original[end:]
+				if newline := bytes.IndexByte(line, '\n'); newline >= 0 {
+					line = line[:newline+1]
+				}
+				if !isYAMLBlank(line) {
+					break
+				}
+				end += len(line)
+			}
+		}
 		break
 	}
 	indent, compact := yamlBlockIndent(lines, root, member)
@@ -87,7 +99,7 @@ func setYAMLMember(original []byte, root *yaml.Node, member string, sequence *ya
 		}
 	}
 	if key != nil && value.Kind == yaml.SequenceNode && value.Style&yaml.FlowStyle == 0 && len(value.Content) != 0 && len(sequence.Content) != 0 {
-		if data, ok, err := spliceYAMLItems(original, lines, key, value.Content, sequence.Content, end, indent, compact, dump); ok || err != nil {
+		if data, ok, err := spliceYAMLItems(original, lines, key, value.Content, sequence.Content, end, dump); ok || err != nil {
 			return data, err
 		}
 	}
@@ -187,19 +199,12 @@ func lineIndexAtOffset(lines [][]byte, end int) int {
 	return len(lines)
 }
 
-func spliceYAMLItems(original []byte, lines [][]byte, key *yaml.Node, items, next []*yaml.Node, end, indent int, compact bool, dump func(*yaml.Node) ([]byte, error)) ([]byte, bool, error) {
+func spliceYAMLItems(original []byte, lines [][]byte, key *yaml.Node, items, next []*yaml.Node, end int, dump func(*yaml.Node) ([]byte, error)) ([]byte, bool, error) {
 	if items[0].Line > len(lines) {
 		return nil, false, nil
 	}
 	first := lines[items[0].Line-1]
-	dash := len(first) - len(bytes.TrimLeft(first, " ")) + 1
-	if compact && dash != key.Column || !compact && dash != key.Column+indent {
-		for _, item := range next {
-			if !slices.Contains(items, item) {
-				return nil, false, nil
-			}
-		}
-	}
+	dash := len(first) - len(bytes.TrimLeft(first, " "))
 	endLine := lineIndexAtOffset(lines, end)
 	separators, starts := make([]int, len(items)), make([]int, len(items))
 	index := make(map[*yaml.Node]int, len(items))
@@ -248,7 +253,8 @@ func spliceYAMLItems(original []byte, lines [][]byte, key *yaml.Node, items, nex
 			if err != nil {
 				return nil, true, err
 			}
-			chunk = indentYAMLLines(data[bytes.IndexByte(data, '\n')+1:], key.Column-1)
+			chunk = data[bytes.IndexByte(data, '\n')+1:]
+			chunk = shiftYAMLLines(chunk, dash-(len(chunk)-len(bytes.TrimLeft(chunk, " "))))
 		}
 		if !bytes.HasSuffix(out, []byte("\n")) {
 			out = append(out, lineEnding(original)...)
@@ -316,12 +322,16 @@ func spliceYAMLFlowItems(original []byte, lines [][]byte, sequence *yaml.Node, n
 	entries[len(entries)-1].trail = lastTrail
 	var indentation []byte
 	multiline := len(lastTrail) != 0
-	for _, entry := range entries {
-		if entry.leadAtLineStart {
+	separator := []byte(" ")
+	for k, entry := range entries {
+		switch {
+		case entry.leadAtLineStart:
 			multiline = true
 			if indentation == nil {
 				indentation = entry.lead[bytes.LastIndexByte(entry.lead, '\n')+1:]
 			}
+		case k > 0:
+			separator = entry.lead
 		}
 	}
 	eol := lineEnding(original)
@@ -331,8 +341,12 @@ func spliceYAMLFlowItems(original []byte, lines [][]byte, sequence *yaml.Node, n
 		var entry yamlFlowEntry
 		if k, kept := index[item]; kept {
 			entry = entries[k]
-			if position == 0 && !entry.leadAtLineStart {
+			switch {
+			case entry.leadAtLineStart:
+			case position == 0:
 				entry.lead, entry.leadAtLineStart = entries[0].lead, entries[0].leadAtLineStart
+			case k == 0:
+				entry.lead = separator
 			}
 		} else {
 			text, err := yamlFlowItemText(item)
@@ -340,27 +354,28 @@ func spliceYAMLFlowItems(original []byte, lines [][]byte, sequence *yaml.Node, n
 				return nil, true, err
 			}
 			entry = yamlFlowEntry{lead: indentation, body: text, leadAtLineStart: multiline}
-			if multiline {
+			switch {
+			case multiline:
 				entry.trail = eol
+			case position > 0:
+				entry.lead = separator
 			}
 		}
-		switch {
-		case entry.leadAtLineStart:
-			if !bytes.HasSuffix(out, newline) {
-				out = append(out, eol...)
-			}
-		case bytes.HasSuffix(out, newline):
+		if entry.leadAtLineStart && !bytes.HasSuffix(out, newline) {
+			out = append(out, eol...)
+		} else if !entry.leadAtLineStart && bytes.HasSuffix(out, newline) {
 			entry.lead = indentation
-		case position > 0 && len(entry.lead) == 0:
-			entry.lead = []byte(" ")
 		}
 		out = append(out, entry.lead...)
 		out = append(out, entry.body...)
-		if position+1 < len(next) || entries[len(entries)-1].comma {
+		switch {
+		case position+1 < len(next) || entries[len(entries)-1].comma:
 			if entry.comma {
 				out = append(out, entry.mid...)
 			}
 			out = append(out, ',')
+		case entry.comma:
+			out = append(out, entry.mid[:bytes.LastIndexByte(entry.mid, '\n')+1]...)
 		}
 		out = append(out, entry.trail...)
 	}
@@ -545,6 +560,18 @@ func indentYAMLLines(data []byte, width int) []byte {
 			out = append(out, prefix...)
 		}
 		out = append(out, line...)
+	}
+	return out
+}
+
+func shiftYAMLLines(data []byte, width int) []byte {
+	if width >= 0 {
+		return indentYAMLLines(data, width)
+	}
+	var out []byte
+	for _, line := range bytes.SplitAfter(data, []byte{'\n'}) {
+		trimmed := bytes.TrimLeft(line, " ")
+		out = append(out, line[min(-width, len(line)-len(trimmed)):]...)
 	}
 	return out
 }

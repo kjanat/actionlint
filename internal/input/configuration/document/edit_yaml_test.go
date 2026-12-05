@@ -77,6 +77,14 @@ func TestEditorSetListKeepsYAMLItemBytes(t *testing.T) {
 		},
 		{"flow comma on the line after its entry", "plugins: [\n  first # one\n  , second,\n  third\n]\n", []any{"first", "third"}, "plugins: [\n  first # one\n  ,\n  third\n]\n"},
 		{"plain flow entry folded over two lines", "plugins: [\n  a\n  b,\n  second,\n]\n", []any{"a b"}, "plugins: [\n  a\n  b,\n]\n"},
+		{"new entry after a final keep block scalar", "plugins:\n  - |+\n    first\n\nlint:\n  experimental: true\n", []any{"first\n\n", "second"}, "plugins:\n  - |+\n    first\n\n  - second\nlint:\n  experimental: true\n"},
+		{"removed final keep block scalar", "plugins:\n  - first\n  - |+\n    second\n\n# lint\nlint:\n  experimental: true\n", []any{"first"}, "plugins:\n  - first\n# lint\nlint:\n  experimental: true\n"},
+		{"new entry in a one-space list", "plugins:\n - first # kept\n", []any{"first", "second"}, "plugins:\n - first # kept\n - second\n"},
+		{"new mapping entry in a one-space list", "plugins:\n - first\n", []any{"first", map[string]any{"name": "custom", "registry": "https://example.test/"}}, "plugins:\n - first\n - name: custom\n   registry: https://example.test/\n"},
+		{"unchanged flow list without spaces", "plugins: [" + s + "," + r + "]\n", []any{s, r}, "plugins: [" + s + "," + r + "]\n"},
+		{"reordered flow list without spaces", "plugins: [" + s + "," + r + "]\n", []any{r, s}, "plugins: [" + r + "," + s + "]\n"},
+		{"new entry in a flow list without spaces", "plugins: [" + s + "," + r + "]\n", []any{s, r, "third"}, "plugins: [" + s + "," + r + ",third]\n"},
+		{"comment before a removed comma", "plugins: [\n  first # pinned\n  , second\n]\n", []any{"first"}, "plugins: [\n  first # pinned\n]\n"},
 		{"alias in a flow list", "plugins: [&a " + s + ", *a, " + r + "]\n", []any{s, s}, "plugins: [&a " + s + ", " + s + "]\n"},
 		{"reordered single-line flow list", "plugins: [" + s + ", " + r + "]\n", []any{r, s}, "plugins: [" + r + ", " + s + "]\n"},
 		{"new entry in a single-line flow list", "plugins: [" + s + "]\n", []any{s, r}, "plugins: [" + s + ", " + r + "]\n"},
@@ -120,7 +128,6 @@ func TestEditorSetListReencodesYAMLItemsItCannotKeep(t *testing.T) {
 		entries      []any
 		want         string
 	}{
-		{"new entry in a one-space list", "plugins:\n - first # kept\n", []any{"first", "second"}, "plugins:\n    - first # kept\n    - second\n"},
 		{"alias to a removed entry", "plugins:\n  - name: a\n    registry: &r https://example.test/\n  - name: b\n    registry: *r\n", []any{custom("b")}, "plugins:\n  - name: b\n    registry: https://example.test/\n"},
 		{"alias to an entry moved after it", "plugins:\n  - name: a\n    registry: &r https://example.test/\n  - name: b\n    registry: *r\n", []any{custom("b"), custom("a")}, "plugins:\n  - name: b\n    registry: https://example.test/\n  - name: a\n    registry: &r https://example.test/\n"},
 	} {
