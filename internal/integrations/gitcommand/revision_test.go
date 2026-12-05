@@ -90,6 +90,7 @@ func TestWorkTreeTopLevelDirectoryFindsRootFromSubdirectory(t *testing.T) {
 func TestCheckOutCommitIntoSeparateRepositoryLeavesSourceUntouched(t *testing.T) {
 	t.Parallel()
 	root, git := worktreeFixture(t)
+	git("config", "core.autocrlf", "false")
 	writeWorktreeFile(t, root, ".github/workflows/ci.yml", "on: push\n")
 	git("add", ".")
 	git("commit", "--quiet", "--no-verify", "-m", "base")
@@ -125,5 +126,25 @@ func TestCheckOutCommitIntoSeparateRepositoryLeavesSourceUntouched(t *testing.T)
 	}
 	if got := git("status", "--porcelain"); got != "M .github/workflows/ci.yml" {
 		t.Fatalf("source status = %q, want only the uncommitted edit", got)
+	}
+}
+
+func TestCheckOutCommitIntoSeparateRepositoryConvertsLineEndingsLikeSource(t *testing.T) {
+	t.Parallel()
+	root, git := worktreeFixture(t)
+	writeWorktreeFile(t, root, ".github/workflows/ci.yml", "on: push\n")
+	git("add", ".")
+	git("commit", "--quiet", "--no-verify", "-m", "base")
+	git("config", "core.autocrlf", "true")
+	destination := t.TempDir()
+	if err := gitcommand.CheckOutCommitIntoSeparateRepository(t.Context(), root, git("rev-parse", "HEAD"), destination); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(destination, ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "on: push\r\n" {
+		t.Fatalf("checked-out content = %q, want CRLF line endings from the source's core.autocrlf", content)
 	}
 }

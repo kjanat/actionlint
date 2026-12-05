@@ -83,7 +83,18 @@ func CheckOutCommitIntoSeparateRepository(ctx context.Context, root, commit, des
 	if err := os.WriteFile(filepath.Join(information, "alternates"), []byte(filepath.ToSlash(objectDirectory)+"\n"), 0o600); err != nil {
 		return err
 	}
-	checkout := Command(ctx, git, destination, "read-tree", "--reset", "-u", commit)
+	var lineEndingSettings []string
+	for _, key := range []string{"core.autocrlf", "core.eol"} {
+		value, err := Query(ctx, git, root, nil, "config", "--get", key)
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read Git %s: %w", key, err)
+		}
+		lineEndingSettings = append(lineEndingSettings, "-c", key+"="+strings.TrimSpace(string(value.Stdout)))
+	}
+	checkout := Command(ctx, git, destination, append(lineEndingSettings, "read-tree", "--reset", "-u", commit)...)
 	// Git LFS has no remote to fetch from in this repository and writes pointer files with this variable.
 	checkout.Env = append(checkout.Env, "GIT_LFS_SKIP_SMUDGE=1")
 	var stderr bytes.Buffer
