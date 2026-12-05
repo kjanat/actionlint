@@ -331,7 +331,7 @@ func spliceYAMLFlowItems(original []byte, lines [][]byte, sequence *yaml.Node, n
 		var entry yamlFlowEntry
 		if k, kept := index[item]; kept {
 			entry = entries[k]
-			if position == 0 && !bytes.Contains(entry.lead, []byte("#")) {
+			if position == 0 && !entry.leadAtLineStart {
 				entry.lead, entry.leadAtLineStart = entries[0].lead, entries[0].leadAtLineStart
 			}
 		} else {
