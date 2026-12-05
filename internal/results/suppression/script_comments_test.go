@@ -205,6 +205,18 @@ func TestScriptSuppressionUnmappedPositions(t *testing.T) {
 	}
 }
 
+func TestBlockIndentationDependsOnLineWithoutYAML(t *testing.T) {
+	t.Parallel()
+	content := []byte("run: [\n  // a\n    b\n")
+	if blockIndentationDependsOnLine(content, sourcemap.NewDocument(string(content)), 2) {
+		t.Fatal("invalid YAML has no block scalar")
+	}
+	content = []byte("run: |\n  // a\n")
+	if blockIndentationDependsOnLine(content, sourcemap.NewDocument(string(content)), 2) {
+		t.Fatal("the last content line sets no indentation for later lines")
+	}
+}
+
 func TestScriptSuppressionEdits(t *testing.T) {
 	t.Parallel()
 	allowed := []string{"expression", "shellcheck"}
@@ -226,6 +238,8 @@ func TestScriptSuppressionEdits(t *testing.T) {
 		{"partial spelled", "    f(); // actionlint:ignore expression,shellcheck\n", "    f(); // actionlint:ignore shellcheck\n", []string{"expression"}},
 		{"next line", "    // actionlint-ignore-next-line expression\n    f();\n", "    f();\n", []string{"expression"}},
 		{"do not activate preceding directive", "    // ignore-next-line expression\n    // ignore-next-line shellcheck\n    f();\n", "    // ignore-next-line expression\n\n    f();\n", []string{"shellcheck"}},
+		{"keep block indentation", "    // actionlint-ignore-next-line expression\n      const t = `a\n        b`;\n", "    //\n      const t = `a\n        b`;\n", []string{"expression"}},
+		{"later line keeps no marker", "    f();\n    // actionlint-ignore-next-line expression\n      g();\n", "    f();\n      g();\n", []string{"expression"}},
 	} {
 		for _, ending := range []string{"\n", "\r\n"} {
 			t.Run("remove/"+tc.name+ending, func(t *testing.T) {

@@ -580,10 +580,12 @@ An `ignore-next-line` comment on its own line covers the line directly below it.
 covers its own line. The comments accept the same spellings, `RULE` and `RULE/CODE` selectors, and reasons as YAML
 directives.
 
-A `/` after `}`, `${{ }}`, `await`, `of` or `yield` can start a regular expression or divide. actionlint reads the rest
-of the script both ways and applies a directive only when both readings see the same comment. When the readings
-disagree, the directive reports `inline-suppression` and suppresses nothing. Move it to its own line as
-`// actionlint:ignore-next-line RULE`. A directive after JSX markup such as `<div>` reports the same finding.
+Every `/` can start a regular expression or divide, and every `<` can start JSX markup or compare. actionlint reads the
+rest of the script both ways at each of them and drops a reading that leaves a string, regular expression or JSX element
+open. A directive applies only when every remaining reading sees the same comment. When the readings disagree, the
+directive reports `inline-suppression` with the character that forked the readings and suppresses nothing. A trailing
+directive after a division on its line can report this finding. Move it to its own line as
+`// actionlint:ignore-next-line RULE`.
 
 actionlint reads these comments when the step `shell`, or the inherited `defaults.run.shell`, runs `node`, `deno`,
 `bun`, `tsx` or `ts-node`, directly or through `actions-shell`. `inline-suppression` reports a `//` directive at the

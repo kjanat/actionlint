@@ -64,10 +64,10 @@ func TestJavaScriptCommentSuppressionScripts(t *testing.T) {
 		{"trailing directive", "        run: |\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
 		{"url after template literal", "        run: |\n          const u = `${a}`; const t = '${{ github.event.issue.title }}'; const v = 'http://x'; // actionlint:ignore script-injection\n", map[string][]int{}},
 		{"braces in expression string", "        run: |\n          const a = '${{ format('{0}}}', github.event.issue.title) }}'; // actionlint:ignore script-injection\n", map[string][]int{}},
-		{"division after postfix increment", "        run: |\n          let i = 0; console.log('${{ github.event.issue.title }}'); const h = i++ / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}}},
+		{"division after postfix increment", "        run: |\n          let i = 0; console.log('${{ github.event.issue.title }}'); const h = i++ / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}, "inline-suppression": {9}}},
 		{"regex after block", "        run: |\n          if (ok) { f(); } /'/.test('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
 		{"regex after function body", "        run: |\n          function g() {}\n          /'/.test('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
-		{"division after keyword property", "        run: |\n          console.log('${{ github.event.issue.title }}'); const h = obj.return / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}}},
+		{"division after keyword property", "        run: |\n          console.log('${{ github.event.issue.title }}'); const h = obj.return / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}, "inline-suppression": {9}}},
 		{"division after actions expression", "        run: |\n          console.log('${{ github.event.issue.title }}'); const n = ${{ github.run_number }} / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}, "script-interpolation": {9}, "inline-suppression": {9}}},
 		{"division after function expression", "        run: |\n          console.log('${{ github.event.issue.title }}'); const r = function () {} / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}, "inline-suppression": {9}}},
 		{"division after class expression", "        run: |\n          console.log('${{ github.event.issue.title }}'); const r = class {} / 2; const s = 'a/ // actionlint:ignore script-injection -- x';\n", map[string][]int{"script-injection": {9}, "inline-suppression": {9}}},
@@ -98,7 +98,7 @@ func TestJavaScriptCommentSuppressionScripts(t *testing.T) {
 		{"next line before kept blank line", "        run: |+\n          // actionlint:ignore-next-line script-injection\n\n", map[string][]int{"inline-suppression": {9}}},
 		{"tab indentation", "        run: |\n          if (x) {\n          \tconsole.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n          }\n", map[string][]int{}},
 		{"indentation indicator", "        run: |2\n            console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
-		{"apostrophe in JSX text", "        run: |\n          const el = <p>Don't</p>; console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{"script-injection": {9}}},
+		{"apostrophe in JSX text", "        run: |\n          const el = <p>Don't</p>; console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
 		{"next line before a multi-line template", "        run: |\n          // actionlint:ignore-next-line script-injection\n          const t = `line1\n          ${'${{ github.event.issue.title }}'}`;\n", map[string][]int{"unused-suppression": {9}, "script-injection": {11}}},
 		{"multi-line block comment", "        run: |\n          /* header\n             actionlint:ignore script-injection */\n          console.log('${{ github.event.issue.title }}');\n", map[string][]int{"script-injection": {11}}},
 		{"non-ASCII before directive", "        run: |\n          console.log('é€😀 ${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
@@ -113,5 +113,25 @@ func TestJavaScriptCommentSuppressionScripts(t *testing.T) {
 	source := strings.ReplaceAll(header+"        run: |\n          // actionlint:ignore-next-line script-injection\n          console.log('${{ github.event.issue.title }}');\n          console.log('${{ github.event.issue.body }}'); // ignore script-injection\n", "\n", "\r\n")
 	if got := scriptCommentFindings(testutil.WorkflowDiagnostics(t, source, "")); len(got) != 0 {
 		t.Fatalf("CRLF script directives: %v", got)
+	}
+	for _, tc := range []struct {
+		name, shell, script string
+		want                map[string][]int
+	}{
+		{"division after number with trailing dot", "node {0}", "console.log('${{ github.event.issue.title }}'); const h = 1. / 2; const s = 'a/ // actionlint:ignore script-injection -- x';", map[string][]int{"script-injection": {9}, "inline-suppression": {9}}},
+		{"division after non-null assertion", "tsx {0}", "console.log('${{ github.event.issue.title }}'); const h = a! / 2; const s = 'a/ // actionlint:ignore script-injection -- x';", map[string][]int{"script-injection": {9}, "inline-suppression": {9}}},
+		{"generic arrow before directive", "tsx {0}", "const id = <T,>(x: T): T => x;\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection", map[string][]int{}},
+		{"angle-bracket cast before directive", "ts-node {0}", "const v = <string>input;\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection", map[string][]int{}},
+		{"line-continued string after regex", "node {0}", "if (a) {} /'/.test(x); const p = 'p\\\n          q'; console.log('${{ github.event.issue.title }}'); const t = 'a/ // actionlint:ignore script-injection -- x';", map[string][]int{"script-injection": {10}, "inline-suppression": {10}}},
+		{"less-than comparison before directive", "node {0}", "if (a < b) f();\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection", map[string][]int{}},
+		{"unspaced division after non-null assertion", "deno run {0}", "console.log('${{ github.event.issue.title }}'); const n = m!/2; const s = 'a/ // actionlint:ignore script-injection -- x';", map[string][]int{"script-injection": {9}, "inline-suppression": {9}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := strings.Replace(header, "node {0}", tc.shell, 1) + "        run: |\n          " + tc.script + "\n"
+			if got := scriptCommentFindings(testutil.WorkflowDiagnostics(t, source, "")); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

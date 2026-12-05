@@ -8,6 +8,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
+	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
 	"actionlint.kjanat.dev/v2/internal/model/commands"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
@@ -140,6 +141,8 @@ func scriptSuppressionComments(source *definition.ScriptSource, javaScript bool,
 			problem = `actionlint reads "//" suppression comments only in scripts that run with node, deno, bun, tsx or ts-node. put a "#" directive on the "run" line to cover the whole script`
 		case comment.block:
 			problem = `use a "//" line comment for a suppression inside a script`
+		case comment.ambiguous && comment.ambiguityCharacter == '<':
+			problem = `the directive position is ambiguous. an earlier "<" can start JSX markup or compare. put the directive on its own line as "// actionlint:ignore-next-line RULE", outside strings, templates, comments and markup`
 		case comment.ambiguous:
 			problem = `the directive position is ambiguous. an earlier "/" can start a regular expression or divide. put the directive on its own line as "// actionlint:ignore-next-line RULE", outside strings, templates and comments`
 		case !endsPhysicalLine(source, index, *pos, lines):
@@ -161,6 +164,41 @@ func endsPhysicalLine(source *definition.ScriptSource, index int, start sourcete
 	}
 	physical := []rune(lines[end.Line-1])
 	return strings.TrimSpace(string(physical[min(end.Column-1, len(physical)):])) == ""
+}
+
+func blockIndentationDependsOnLine(content []byte, document *sourcemap.Document, line int) bool {
+	root, err := codec.ParseYAML(content)
+	if err != nil {
+		return false
+	}
+	nextContentLine := func(after int) int {
+		for next := after; next < document.LineCount(); next++ {
+			if text, _ := document.Line(next); strings.TrimSpace(text) != "" {
+				return next + 1
+			}
+		}
+		return 0
+	}
+	firstContentLine := false
+	var visit func(*codec.Node)
+	visit = func(node *codec.Node) {
+		if node.Kind == codec.ScalarNode && node.Style&(codec.LiteralStyle|codec.FoldedStyle) != 0 && nextContentLine(node.Line) == line {
+			firstContentLine = true
+		}
+		for _, child := range node.Content {
+			visit(child)
+		}
+	}
+	visit(root)
+	following := nextContentLine(line)
+	if !firstContentLine || following == 0 {
+		return false
+	}
+	indentation := func(number int) int {
+		text, _ := document.Line(number - 1)
+		return len(text) - len(strings.TrimLeft(text, " "))
+	}
+	return indentation(following) > indentation(line)
 }
 
 func commentBody(comment string) string {

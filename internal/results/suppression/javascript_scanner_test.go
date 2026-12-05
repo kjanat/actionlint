@@ -13,9 +13,13 @@ const (
 	directiveIgnored scriptDirectiveOutcome = iota
 	directiveAccepted
 	directiveAmbiguous
+	directiveAmbiguousMarkup
 )
 
-const ambiguousDirectiveMessage = `the directive position is ambiguous. an earlier "/" can start a regular expression or divide. put the directive on its own line as "// actionlint:ignore-next-line RULE", outside strings, templates and comments`
+const (
+	ambiguousDirectiveMessage       = `the directive position is ambiguous. an earlier "/" can start a regular expression or divide. put the directive on its own line as "// actionlint:ignore-next-line RULE", outside strings, templates and comments`
+	ambiguousMarkupDirectiveMessage = `the directive position is ambiguous. an earlier "<" can start JSX markup or compare. put the directive on its own line as "// actionlint:ignore-next-line RULE", outside strings, templates, comments and markup`
+)
 
 func scriptDirectiveOutcomeOf(t *testing.T, script string) scriptDirectiveOutcome {
 	t.Helper()
@@ -28,6 +32,8 @@ func scriptDirectiveOutcomeOf(t *testing.T, script string) scriptDirectiveOutcom
 		return directiveAccepted
 	case len(directives) == 0 && len(findings) == 1 && findings[0].Message == ambiguousDirectiveMessage:
 		return directiveAmbiguous
+	case len(directives) == 0 && len(findings) == 1 && findings[0].Message == ambiguousMarkupDirectiveMessage:
+		return directiveAmbiguousMarkup
 	}
 	t.Fatalf("script %q: directives=%+v findings=%+v", script, directives, findings)
 	return directiveIgnored
@@ -55,13 +61,13 @@ func TestScriptSuppressionLexer(t *testing.T) {
 		{"regex after nested control-flow parenthesis", "while (f(x)) /'/.test(x); // actionlint:ignore expression", directiveAccepted},
 		{"division after call parenthesis", "const a = f(x) / 2; const b = '/'; // actionlint:ignore expression", directiveAccepted},
 		{"unbalanced parenthesis", ")\nf(); // actionlint:ignore expression", directiveAccepted},
-		{"division", "const a = b / c; // actionlint:ignore expression", directiveAccepted},
+		{"division", "const a = b / c; // actionlint:ignore expression", directiveAmbiguous},
 		{"division after actions expression", "const n = ${{ github.run_number }} / 2; const s = 'a/ // actionlint:ignore expression';", directiveAmbiguous},
-		{"division after postfix increment", "const h = i++ / 2; const s = 'a/ // actionlint:ignore expression';", directiveIgnored},
-		{"division after postfix decrement", "const h = i-- / 2; const s = 'a/ // actionlint:ignore expression';", directiveIgnored},
-		{"division after keyword property", "const h = obj.return / 2; const s = 'a/ // actionlint:ignore expression';", directiveIgnored},
-		{"division after optional keyword property", "const h = obj?.in / 2; const s = 'a/ // actionlint:ignore expression';", directiveIgnored},
-		{"division after private field", "const h = this.#count / 2; const s = 'a/ // actionlint:ignore expression';", directiveIgnored},
+		{"division after postfix increment", "const h = i++ / 2; const s = 'a/ // actionlint:ignore expression';", directiveAmbiguous},
+		{"division after postfix decrement", "const h = i-- / 2; const s = 'a/ // actionlint:ignore expression';", directiveAmbiguous},
+		{"division after keyword property", "const h = obj.return / 2; const s = 'a/ // actionlint:ignore expression';", directiveAmbiguous},
+		{"division after optional keyword property", "const h = obj?.in / 2; const s = 'a/ // actionlint:ignore expression';", directiveAmbiguous},
+		{"division after private field", "const h = this.#count / 2; const s = 'a/ // actionlint:ignore expression';", directiveAmbiguous},
 		{"division after await identifier", "const h = await / 2; const s = 'a/ // actionlint:ignore expression';", directiveAmbiguous},
 		{"division after object literal", "const a = {b: 1} / 2; const s = 'a/ // actionlint:ignore expression';", directiveAmbiguous},
 		{"division after returned object literal", "return {b: 1} / 2; const s = 'a/ // actionlint:ignore expression';", directiveAmbiguous},
@@ -93,8 +99,14 @@ func TestScriptSuppressionLexer(t *testing.T) {
 		{"doubled quote in actions literal", "const a = '${{ format('it''s }}', x) }}'; // actionlint:ignore expression", directiveAccepted},
 		{"unterminated actions literal", "const a = ${{ format('x // actionlint:ignore expression", directiveIgnored},
 		{"function expression division before quoted slash", "const n = function() {} / 2; const s = '/'; console.log('${{ github.ref }}'); // ignore[expression]", directiveAccepted},
-		{"JSX text", "const view = <div>// ignore[expression] -- x</div>;", directiveAmbiguous},
+		{"JSX text", "const view = <div>// ignore[expression] -- x</div>;", directiveAmbiguousMarkup},
+		{"JSX element over lines", "const view = <Box title=\"a\" {...props}>\n  // ignore[expression]\n  <br/>{x}\n</Box>;", directiveAmbiguousMarkup},
+		{"JSX fragment", "const view = <>// ignore[expression]</>;", directiveAmbiguousMarkup},
+		{"JSX with mismatched closing tag", "x = a <b> c </d> e; // actionlint:ignore expression", directiveAmbiguous},
 		{"less-than comparison", "if (a < b) f(); // actionlint:ignore expression", directiveAccepted},
+		{"generic arrow", "const id = <T,>(x: T): T => x;\nf(); // actionlint:ignore expression", directiveAccepted},
+		{"angle-bracket cast", "const v = <string>input;\nf(); // actionlint:ignore expression", directiveAccepted},
+		{"regex containing actions expression", "const r = /${{ contains('a/ // ignore[expression] -- x', github.ref) }}/; f();", directiveIgnored},
 		{"url string", "import x from 'https://example.com/a.ts'; // actionlint:ignore expression", directiveAccepted},
 		{"prose", "f(); // ignore the result", directiveIgnored},
 		{"unterminated actions expression", "const a = ${{ github.sha // actionlint:ignore expression", directiveIgnored},
@@ -119,17 +131,27 @@ func TestScriptSuppressionSlashReadings(t *testing.T) {
 		name, operand string
 		want          expected
 	}{
-		{"identifier", "a", expected{directiveIgnored, directiveIgnored, directiveAccepted}},
-		{"closing parenthesis", "f(x)", expected{directiveIgnored, directiveIgnored, directiveAccepted}},
-		{"closing bracket", "a[0]", expected{directiveIgnored, directiveIgnored, directiveAccepted}},
+		{"identifier", "a", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"closing parenthesis", "f(x)", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"closing bracket", "a[0]", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
 		{"block", "if (x) {}", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
 		{"object literal", "x = {}", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
 		{"function expression", "x = function () {}", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
 		{"class expression", "x = class {}", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
-		{"keyword", "return", expected{directiveAccepted, directiveAccepted, directiveIgnored}},
-		{"keyword as property", "o.return", expected{directiveIgnored, directiveIgnored, directiveAccepted}},
-		{"postfix increment", "i++", expected{directiveIgnored, directiveIgnored, directiveAccepted}},
+		{"keyword", "return", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"keyword as property", "o.return", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"postfix increment", "i++", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
 		{"actions expression", "${{ github.run_number }}", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"non-null assertion", "a!", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"double non-null assertion", "a!!", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"type assertion", "x as T", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"generic arrow", "(<T,>(x: T) => x)", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"angle-bracket cast", "(<string>input)", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"optional property", "a?.b", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"nullish operand", "a ?? b", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"optional call", "a?.b()", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"regex with slash in class", "/[/]/", expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
+		{"regex containing double slash", `/a\/\/b/`, expected{directiveAmbiguous, directiveAccepted, directiveAmbiguous}},
 	} {
 		for _, pattern := range []struct {
 			suffix string
@@ -145,6 +167,62 @@ func TestScriptSuppressionSlashReadings(t *testing.T) {
 					t.Fatalf("outcome %d, want %d", got, pattern.want)
 				}
 			})
+		}
+	}
+}
+
+func TestScriptSuppressionDirectiveInsideStringAfterDivision(t *testing.T) {
+	t.Parallel()
+	operands := []string{
+		"a", "a1", "_a", "$a", "a.b", "a?.b", "a?.b()", "a[0]", "a[b[0]]", "f()", "f(x, y)", "(a)", "((a))", "a!", "a!!",
+		"x as T", "this", "this.#a", "1", "1.", ".5", "0x1f", "1e3", "'s'", `"s"`, "`t`", "`${a}`", "/r/", "/[/]/", `/a\/\/b/`,
+		"/r/g", "i++", "i--", "o.return", "o.in", "o.of", "await", "yield", "of", "{}", "{a: 1}", "[]", "[1, 2]", "function () {}",
+		"class {}", "new C()", "${{ github.run_number }}", "${{ toJSON(x) }}", "(<T,>(x: T) => x)", "(<string>input)", "a < b", "a > b",
+	}
+	quotes := []string{`"`, "'"}
+	prefixes := []string{"", "x = ", "f(", "[", "return ", "if (c) ", "y = c ? 1 : "}
+	cases := 0
+	for _, operand := range operands {
+		for _, quote := range quotes {
+			for _, prefix := range prefixes {
+				script := prefix + operand + " / 2 + " + quote + "// actionlint:ignore expression -- x" + quote
+				if got := scriptDirectiveOutcomeOf(t, script); got == directiveAccepted {
+					t.Errorf("script %q honored a directive inside a string", script)
+				}
+				cases++
+			}
+		}
+	}
+	if cases < 300 {
+		t.Fatalf("generated %d cases", cases)
+	}
+}
+
+func TestSkipJSXElement(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		markup  string
+		element bool
+	}{
+		{"<a b={'}'} c=\"x\" d='y' e={`t`} f={${{ x }}} g=<i/> h/>", true},
+		{"<a {...p}>${{ x }}<b>{c}</b></a>", true},
+		{"<a b={'x", false},
+		{"<a b={`x", false},
+		{"<a b={${{ x", false},
+		{"<a b={x", false},
+		{"<a {x", false},
+		{"<a b= ", false},
+		{"<a b=x>", false},
+		{"<a b=\"x", false},
+		{"<a b", false},
+		{"<a>${{ x", false},
+		{"<a><b</a>", false},
+		{"<a>{x</a>", false},
+		{"<a>x</b>", false},
+		{"<1>", false},
+	} {
+		if _, element := skipJSXElement(tc.markup, 0); element != tc.element {
+			t.Errorf("markup %q: element %t, want %t", tc.markup, element, tc.element)
 		}
 	}
 }

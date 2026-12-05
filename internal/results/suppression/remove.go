@@ -48,7 +48,9 @@ func Remove(content []byte, position sourcetext.Position, rules, allowed []strin
 	if len(remaining) == 0 {
 		prefix := strings.TrimRight(line[:column], " \t")
 		edit.Start.Column = utf8.RuneCountInString(prefix) + 1
-		if prefix == "" && ending != "" {
+		if prefix == "" && ending != "" && strings.HasPrefix(comment, "//") && blockIndentationDependsOnLine(content, document, position.Line) {
+			edit.Start, edit.Replacement = position, "//"
+		} else if prefix == "" && ending != "" {
 			// Do not activate an earlier next-line directive by moving it
 			// immediately above a declaration it did not previously cover.
 			previous := ""
