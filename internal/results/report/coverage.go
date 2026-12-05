@@ -7,30 +7,68 @@ import (
 	"strings"
 )
 
-func (a Analysis) ProviderStatusesMergedAcrossBatches() []ProviderStatus {
-	// Each repository batch reports its own providers.
-	statuses := slices.Clone(a.Providers)
-	slices.SortStableFunc(statuses, func(x, y ProviderStatus) int {
-		return cmp.Or(strings.Compare(string(x.Kind), string(y.Kind)), strings.Compare(x.Name, y.Name), strings.Compare(x.Inactive, y.Inactive))
-	})
-	return slices.CompactFunc(statuses, func(x, y ProviderStatus) bool {
-		return x.Kind == y.Kind && x.Name == y.Name && x.Version == y.Version && x.Digest == y.Digest &&
-			x.OnDemand == y.OnDemand && x.Inactive == y.Inactive && slices.Equal(x.Incomplete, y.Incomplete)
-	})
+type RuleOutcome struct {
+	Rule                             string `json:"rule"`
+	Collected                        int    `json:"collected"`
+	AddedDuringSuppressionEvaluation int    `json:"added_during_suppression_evaluation,omitempty"`
+	Completed                        *int   `json:"completed,omitempty"`
 }
 
-func (a Analysis) RuleCollectionsMergedAcrossBatches() []RuleCollection {
-	merged := map[string]RuleCollection{}
+func (a *Analysis) ProviderStatusesMergedAcrossBatches() []ProviderStatus {
+	// Each repository batch reports its own providers.
+	statuses := slices.Clone(a.Providers)
+	slices.SortFunc(statuses, compareProviderStatuses)
+	return slices.CompactFunc(statuses, func(x, y ProviderStatus) bool { return compareProviderStatuses(x, y) == 0 })
+}
+
+func compareProviderStatuses(x, y ProviderStatus) int {
+	return cmp.Or(
+		strings.Compare(string(x.Kind), string(y.Kind)),
+		strings.Compare(x.Name, y.Name),
+		strings.Compare(x.Version, y.Version),
+		strings.Compare(x.Digest, y.Digest),
+		compareBools(x.OnDemand, y.OnDemand),
+		strings.Compare(x.Inactive, y.Inactive),
+		slices.Compare(x.Incomplete, y.Incomplete),
+	)
+}
+
+func compareBools(x, y bool) int {
+	switch {
+	case x == y:
+		return 0
+	case x:
+		return 1
+	default:
+		return -1
+	}
+}
+
+func (a *Analysis) RuleOutcomesMergedAcrossBatches() []RuleOutcome {
+	merged := map[string]RuleOutcome{}
 	for _, collection := range a.CollectedByRule {
-		total := merged[collection.Rule]
-		total.Rule = collection.Rule
-		total.Findings += collection.Findings
-		total.Completed += collection.Completed
-		merged[collection.Rule] = total
+		outcome := merged[collection.Rule]
+		outcome.Rule = collection.Rule
+		outcome.Collected += collection.Findings
+		outcome.Completed = new(collection.Completed + valueOrZero(outcome.Completed))
+		merged[collection.Rule] = outcome
 	}
-	collections := make([]RuleCollection, 0, len(merged))
+	for _, added := range a.FindingsAddedDuringSuppressionEvaluationByRule {
+		outcome := merged[added.Rule]
+		outcome.Rule = added.Rule
+		outcome.AddedDuringSuppressionEvaluation += added.Findings
+		merged[added.Rule] = outcome
+	}
+	outcomes := make([]RuleOutcome, 0, len(merged))
 	for _, name := range slices.Sorted(maps.Keys(merged)) {
-		collections = append(collections, merged[name])
+		outcomes = append(outcomes, merged[name])
 	}
-	return collections
+	return outcomes
+}
+
+func valueOrZero(count *int) int {
+	if count == nil {
+		return 0
+	}
+	return *count
 }

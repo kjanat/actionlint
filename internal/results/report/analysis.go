@@ -49,9 +49,9 @@ type LintedFile struct {
 }
 
 type RuleCollection struct {
-	Rule      string `json:"rule"`
-	Findings  int    `json:"collected"`
-	Completed int    `json:"completed"`
+	Rule      string
+	Findings  int
+	Completed int
 }
 
 type RuleFindingCount struct {

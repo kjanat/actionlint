@@ -1238,16 +1238,19 @@
       }
     },
     "rules": {
-      "description": "Rules that ran, sorted by name. Collected counts findings before inline suppressions, rule levels and ignore settings. Completed counts the analyzed documents on which the rule finished.",
+      "description": "Rules that ran, sorted by name. Collected counts findings before inline suppressions, rule levels and ignore settings. added_during_suppression_evaluation counts the findings from suppression evaluation. Completed counts the analyzed documents on which the rule finished. A rule that runs only during suppression evaluation has no completed count.",
       "type": "array",
       "items": {
         "type": "object",
         "required": [
           "collected",
-          "completed",
           "rule"
         ],
         "properties": {
+          "added_during_suppression_evaluation": {
+            "type": "integer",
+            "minimum": 1
+          },
           "collected": {
             "type": "integer",
             "minimum": 0
@@ -1260,7 +1263,19 @@
             "type": "string",
             "minLength": 1
           }
-        }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "completed"
+            ]
+          },
+          {
+            "required": [
+              "added_during_suppression_evaluation"
+            ]
+          }
+        ]
       }
     },
     "sarif": {
