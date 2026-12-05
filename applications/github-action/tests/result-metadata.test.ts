@@ -115,6 +115,132 @@ test('persisted rule outcomes keep counts and reject malformed records', () => {
 	}
 });
 
+test('persisted entry files keep analysis status and configuration and reject malformed records', () => {
+	const record = {
+		path: '.github/workflows/ci.yml',
+		analysis: 'incomplete',
+		configuration: ['.github/actionlint.yaml'],
+	};
+	const value = { ...base, files: [record, { path: 'action.yml', analysis: 'failed' }] };
+	assert.deepEqual(parseResult(value), value);
+	for (
+		const invalid of [
+			null,
+			{ ...record, path: '' },
+			{ ...record, analysis: 'skipped' },
+			{ ...record, configuration: '.github/actionlint.yaml' },
+			{ ...record, configuration: [''] },
+		]
+	) {
+		assert.throws(() => parseResult({ ...base, files: [invalid] }));
+	}
+});
+
+const callID = 'a'.repeat(64);
+const nestedCallID = 'b'.repeat(64);
+const compositeStep = {
+	path: '.github/actions/setup/action.yml',
+	address: 'runs.steps[0]',
+	start: { line: 6, column: 7 },
+};
+
+test('persisted invocations keep call sites, targets and parents and reject malformed records', () => {
+	const call = {
+		entry: '.github/workflows/ci.yml',
+		id: callID,
+		site: { path: '.github/workflows/ci.yml', address: 'jobs["build"].steps[0]', start: { line: 11, column: 9 } },
+		uses: './.github/actions/setup',
+		outcome: 'expanded',
+		target: { path: '.github/actions/setup/action.yml', address: '$' },
+	};
+	const nested = { ...call, id: nestedCallID, parent: callID, site: compositeStep, uses: 'actions/checkout@v6' };
+	const unavailable = {
+		entry: call.entry,
+		id: call.id,
+		site: call.site,
+		uses: 'example/action@v1',
+		outcome: 'unavailable',
+		reason: 'not-fetched',
+	};
+	const value = { ...base, invocations: [call, nested, unavailable] };
+	assert.deepEqual(parseResult(value), value);
+	for (
+		const invalid of [
+			null,
+			{ ...call, entry: '' },
+			{ ...call, id: 'A'.repeat(64) },
+			{ ...call, parent: 'parent' },
+			{ ...call, site: { path: 'ci.yml', address: '' } },
+			{ ...call, site: { path: 'ci.yml', address: '$', start: { line: 0, column: 1 } } },
+			{ ...call, outcome: '' },
+			{ ...call, reason: '' },
+			{ ...call, target: { path: '', address: '$' } },
+		]
+	) {
+		assert.throws(() => parseResult({ ...base, invocations: [invalid] }));
+	}
+});
+
+test('persisted run steps keep shell and working directory and reject malformed records', () => {
+	const step = {
+		entry: '.github/workflows/ci.yml',
+		invocation: callID,
+		step: compositeStep,
+		shell: 'bash',
+		implicit_shell: true,
+		working_directory: 'app',
+	};
+	const value = { ...base, run_steps: [step, { entry: '.github/workflows/ci.yml', step: compositeStep }] };
+	assert.deepEqual(parseResult(value), value);
+	for (
+		const invalid of [
+			null,
+			{ ...step, entry: '' },
+			{ ...step, step: null },
+			{ ...step, invocation: 'call' },
+			{ ...step, shell: '' },
+			{ ...step, implicit_shell: false },
+			{ ...step, working_directory: '' },
+		]
+	) {
+		assert.throws(() => parseResult({ ...base, run_steps: [invalid] }));
+	}
+});
+
+test('persisted outlines keep diagnostic counts and reject negative or fractional counts', () => {
+	const step = { kind: 'run', diagnostic_count: 1 };
+	const job = { id: 'build', needs: [], steps: [step], diagnostic_count: 1 };
+	const workflow = {
+		kind: 'workflow',
+		path: 'ci.yml',
+		parse_status: 'complete',
+		triggers: ['push'],
+		jobs: [job],
+		diagnostic_count: 2,
+	};
+	const action = {
+		kind: 'action',
+		path: 'action.yml',
+		parse_status: 'complete',
+		inputs: [],
+		outputs: [],
+		runs: { kind: 'composite', steps: [{ kind: 'run', diagnostic_count: 0 }] },
+		diagnostic_count: 0,
+	};
+	const value = { ...base, documents: [workflow, action] };
+	assert.deepEqual(parseResult(value), value);
+	for (
+		const invalid of [
+			{ ...workflow, diagnostic_count: -1 },
+			{ ...workflow, jobs: [{ ...job, diagnostic_count: 1.5 }] },
+			{ ...workflow, jobs: [{ ...job, steps: [{ ...step, diagnostic_count: '1' }] }] },
+			{ ...action, runs: { kind: 'composite', steps: [{ kind: 'run', diagnostic_count: -1 }] } },
+		]
+	) {
+		assert.throws(() => parseResult({ ...base, documents: [invalid] }));
+	}
+});
+
 const selection = {
 	host: 'github.com',
 	repository: 'owner/repository',

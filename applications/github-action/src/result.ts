@@ -1,5 +1,6 @@
 import type {
 	ActionInputOutline,
+	ActionInvocation,
 	ActionMetadata,
 	ActionMetadataProblem,
 	ActionOutputOutline,
@@ -10,6 +11,7 @@ import type {
 	Diagnostic,
 	DocumentOutline,
 	Edit,
+	EntryFileAnalysis,
 	Fix,
 	IncompleteCheck,
 	JobOutline,
@@ -18,6 +20,8 @@ import type {
 	ResultConfig,
 	ResultData,
 	RuleOutcome,
+	RunStepExecution,
+	SourceLocation,
 	SourceReference,
 	StepOutline,
 	UsesReference,
@@ -124,8 +128,12 @@ function usesReference(value: unknown): value is UsesReference {
 	}
 }
 
+function diagnosticCount(value: Record<string, unknown>): boolean {
+	return value.diagnostic_count === undefined || integer(value.diagnostic_count, 0);
+}
+
 function stepOutline(value: unknown): value is StepOutline {
-	return object(value) && typeof value.kind === 'string'
+	return object(value) && typeof value.kind === 'string' && diagnosticCount(value)
 		&& (value.id === undefined || typeof value.id === 'string')
 		&& (value.name === undefined || typeof value.name === 'string')
 		&& (value.start === undefined || position(value.start))
@@ -135,7 +143,7 @@ function stepOutline(value: unknown): value is StepOutline {
 }
 
 function jobOutline(value: unknown): value is JobOutline {
-	return object(value) && typeof value.id === 'string' && strings(value.needs)
+	return object(value) && typeof value.id === 'string' && strings(value.needs) && diagnosticCount(value)
 		&& (value.name === undefined || typeof value.name === 'string')
 		&& (value.start === undefined || position(value.start))
 		&& (value.uses === undefined || typeof value.uses === 'string')
@@ -192,7 +200,7 @@ function actionRuns(value: unknown): value is ActionRunsOutline {
 
 function documentOutline(value: unknown): value is DocumentOutline {
 	if (
-		!object(value) || typeof value.path !== 'string' || !optionalStrings(value, ['name'])
+		!object(value) || typeof value.path !== 'string' || !optionalStrings(value, ['name']) || !diagnosticCount(value)
 		|| (value.parse_status !== 'complete' && value.parse_status !== 'partial' && value.parse_status !== 'failed')
 	) return false;
 	if (value.kind === 'workflow') {
@@ -283,6 +291,38 @@ function ruleOutcome(value: unknown): value is RuleOutcome {
 		&& (value.completed !== undefined || value.added_during_suppression_evaluation !== undefined);
 }
 
+function invocationID(value: unknown): value is string {
+	return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+}
+
+function entryFileAnalysis(value: unknown): value is EntryFileAnalysis {
+	return object(value) && nonEmptyString(value.path)
+		&& (value.analysis === 'complete' || value.analysis === 'incomplete' || value.analysis === 'failed')
+		&& (value.configuration === undefined
+			|| Array.isArray(value.configuration) && value.configuration.every(nonEmptyString));
+}
+
+function sourceLocation(value: unknown): value is SourceLocation {
+	return object(value) && nonEmptyString(value.path) && nonEmptyString(value.address)
+		&& (value.start === undefined || position(value.start));
+}
+
+function actionInvocation(value: unknown): value is ActionInvocation {
+	return object(value) && nonEmptyString(value.entry) && invocationID(value.id)
+		&& (value.parent === undefined || invocationID(value.parent)) && sourceLocation(value.site)
+		&& (value.uses === undefined || typeof value.uses === 'string') && nonEmptyString(value.outcome)
+		&& (value.reason === undefined || nonEmptyString(value.reason))
+		&& (value.target === undefined || sourceLocation(value.target));
+}
+
+function runStepExecution(value: unknown): value is RunStepExecution {
+	return object(value) && nonEmptyString(value.entry) && sourceLocation(value.step)
+		&& (value.invocation === undefined || invocationID(value.invocation))
+		&& (value.shell === undefined || nonEmptyString(value.shell))
+		&& (value.implicit_shell === undefined || value.implicit_shell === true)
+		&& (value.working_directory === undefined || nonEmptyString(value.working_directory));
+}
+
 export function parseResult(value: unknown): ActionResult {
 	if (
 		!object(value) || value.schema_version !== 1
@@ -302,6 +342,11 @@ export function parseResult(value: unknown): ActionResult {
 		|| (value.providers !== undefined
 			&& (!Array.isArray(value.providers) || !value.providers.every(providerStatus)))
 		|| (value.rules !== undefined && (!Array.isArray(value.rules) || !value.rules.every(ruleOutcome)))
+		|| (value.files !== undefined && (!Array.isArray(value.files) || !value.files.every(entryFileAnalysis)))
+		|| (value.invocations !== undefined
+			&& (!Array.isArray(value.invocations) || !value.invocations.every(actionInvocation)))
+		|| (value.run_steps !== undefined
+			&& (!Array.isArray(value.run_steps) || !value.run_steps.every(runStepExecution)))
 	) throw new Error('actionlint returned an invalid or unsupported persisted result');
 	const data: ResultData = {
 		...value,
@@ -318,6 +363,9 @@ export function parseResult(value: unknown): ActionResult {
 	if (value.incomplete_checks !== undefined) data.incomplete_checks = value.incomplete_checks;
 	if (value.providers !== undefined) data.providers = value.providers;
 	if (value.rules !== undefined) data.rules = value.rules;
+	if (value.files !== undefined) data.files = value.files;
+	if (value.invocations !== undefined) data.invocations = value.invocations;
+	if (value.run_steps !== undefined) data.run_steps = value.run_steps;
 	if (
 		value.completed === true && value.status === 'success' && value.exit_code === 0
 	) {

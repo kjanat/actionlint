@@ -1,14 +1,18 @@
 // Compile against the package export, as an npm consumer would.
 import type {
+	ActionInvocation,
 	ActionRunsOutline,
 	CheckResult,
 	CheckResultV1,
 	DiagnosticRecord,
 	DocumentOutline,
+	EntryFileAnalysis,
 	JobOutline,
 	ProviderStatus,
 	RelatedLocation,
 	RuleOutcome,
+	RunStepExecution,
+	SourceLocation,
 	SourceRevision,
 	StepOutline,
 	UsesReference,
@@ -79,6 +83,24 @@ export function inactiveProviders(result: CheckResult): ProviderStatus[] {
 
 export function rulesWithCollectedFindings(result: CheckResult): RuleOutcome[] {
 	return (result.rules ?? []).filter((rule) => rule.collected > 0);
+}
+
+export function filesWithIncompleteAnalysis(result: CheckResult): EntryFileAnalysis[] {
+	return (result.files ?? []).filter((file) => file.analysis !== 'complete');
+}
+
+export function actionSourcesCalledFrom(result: CheckResult, path: string): SourceLocation[] {
+	return (result.invocations ?? []).flatMap((call: ActionInvocation) =>
+		call.site.path === path && call.target !== undefined ? [call.target] : []
+	);
+}
+
+export function runStepShells(result: CheckResult): string[] {
+	return (result.run_steps ?? []).flatMap((step: RunStepExecution) => step.shell === undefined ? [] : [step.shell]);
+}
+
+export function stepDiagnosticCount(step: StepOutline): number {
+	return step.diagnostic_count ?? 0;
 }
 
 export function referenceHost(reference: UsesReference): string | undefined {

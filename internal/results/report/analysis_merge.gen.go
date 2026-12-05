@@ -17,4 +17,7 @@ func appendAnalysis(dst *Analysis, part Analysis) {
 	dst.InlineSuppressions = append(dst.InlineSuppressions, part.InlineSuppressions...)
 	dst.configuredIgnores = append(dst.configuredIgnores, part.configuredIgnores...)
 	dst.Providers = append(dst.Providers, part.Providers...)
+	dst.EntryFileAnalyses = append(dst.EntryFileAnalyses, part.EntryFileAnalyses...)
+	dst.ActionInvocations = append(dst.ActionInvocations, part.ActionInvocations...)
+	dst.RunStepExecutions = append(dst.RunStepExecutions, part.RunStepExecutions...)
 }

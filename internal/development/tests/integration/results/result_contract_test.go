@@ -16,6 +16,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/results"
 
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
+	"actionlint.kjanat.dev/v2/internal/results/outline"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 	validator "github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -39,6 +40,17 @@ func TestCheckResultSchema(t *testing.T) {
 	}
 	partial.CollectedByRule = []report.RuleCollection{{Rule: "shellcheck", Findings: 0, Completed: 0}, {Rule: "workflow-run-names", Findings: 1, Completed: 0}}
 	partial.FindingsAddedDuringSuppressionEvaluationByRule = []report.RuleFindingCount{{Rule: "unused-suppression", Findings: 1}}
+	call := invocation.ID(strings.Repeat("b", 64))
+	compositeStep := report.SourceLocation{Path: "action.yml", Address: "runs.steps[0]", Start: &sourcetext.Position{Line: 6, Column: 7}}
+	partial.EntryFileAnalyses = []report.EntryFileAnalysis{{Path: "ci.yml", Status: report.EntryFileAnalysisIncomplete, ConfigurationSources: []string{".github/actionlint.yaml"}}}
+	partial.ActionInvocations = []report.ActionInvocation{
+		{Entry: "ci.yml", ID: call, Site: report.SourceLocation{Path: "ci.yml", Address: `jobs["build"].steps[0]`}, Uses: "./action", Outcome: "expanded", Target: &report.SourceLocation{Path: "action.yml", Address: "$"}},
+		{Entry: "ci.yml", ID: invocation.ID(strings.Repeat("c", 64)), Parent: call, Site: compositeStep, Uses: "example/action@v1", Outcome: "unavailable", Reason: "not-fetched"},
+	}
+	partial.RunStepExecutions = []report.RunStepExecution{{Entry: "ci.yml", Invocation: call, Step: compositeStep, Shell: "bash", ImplicitShell: true, WorkingDirectory: "app"}}
+	partial.Documents = outline.Outlines{outline.WorkflowOutline{Path: "ci.yml", ParseStatus: "complete", Triggers: []string{"push"}, Jobs: []outline.JobOutline{
+		{ID: "build", Needs: []string{}, Steps: []outline.StepOutline{{Kind: "uses", Uses: "./action"}}},
+	}}}
 	encoded, err := json.Marshal(exitcode.AnalysisResult(partial, false))
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +80,12 @@ func TestCheckResultSchema(t *testing.T) {
 	if len(providers) != 2 || len(rules) != 3 {
 		t.Fatalf("providers or rules missing from result: %s", encoded)
 	}
+	files, _ := projected["files"].([]any)
+	invocations, _ := projected["invocations"].([]any)
+	runSteps, _ := projected["run_steps"].([]any)
+	if len(files) != 1 || len(invocations) != 2 || len(runSteps) != 1 {
+		t.Fatalf("files, invocations or run steps missing from result: %s", encoded)
+	}
 	for _, malformed := range []struct{ field, records string }{
 		{"providers", `[{"kind":"linter","name":"ruff"}]`},
 		{"providers", `[{"kind":"plugin","name":"p","digest":"ABC"}]`},
@@ -80,6 +98,14 @@ func TestCheckResultSchema(t *testing.T) {
 		{"rules", `[{"rule":"shellcheck","completed":1}]`},
 		{"rules", `[{"rule":"shellcheck","collected":0,"completed":null}]`},
 		{"rules", `[{"rule":"unused-suppression","collected":0,"added_during_suppression_evaluation":1.5}]`},
+		{"files", `[{"path":"ci.yml","analysis":"skipped"}]`},
+		{"files", `[{"path":"ci.yml"}]`},
+		{"invocations", `[{"entry":"ci.yml","id":"call","outcome":"expanded","site":{"path":"ci.yml","address":"$"}}]`},
+		{"invocations", `[{"entry":"ci.yml","id":"` + strings.Repeat("a", 64) + `","outcome":"expanded","site":{"path":"ci.yml","address":""}}]`},
+		{"run_steps", `[{"entry":"ci.yml","step":{"path":"ci.yml","address":"$"},"implicit_shell":false}]`},
+		{"run_steps", `[{"entry":"ci.yml"}]`},
+		{"documents", `[{"kind":"workflow","path":"ci.yml","parse_status":"complete","triggers":[],"jobs":[],"diagnostic_count":-1}]`},
+		{"documents", `[{"kind":"workflow","path":"ci.yml","parse_status":"complete","triggers":[],"jobs":[{"id":"build","needs":[],"steps":[{"kind":"run","diagnostic_count":1.5}]}]}]`},
 	} {
 		original := projected[malformed.field]
 		var value any

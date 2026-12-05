@@ -162,6 +162,20 @@ func runLinter(req *lintRequest) *lintResult {
 		for i := range analysis.Diagnostics {
 			analysis.Diagnostics[i].Diagnostic = diagnosticPaths(analysis.Diagnostics[i].Diagnostic, restorePath)
 		}
+		for i := range analysis.EntryFileAnalyses {
+			analysis.EntryFileAnalyses[i].Path = restorePath(analysis.EntryFileAnalyses[i].Path)
+		}
+		for i := range analysis.ActionInvocations {
+			call := &analysis.ActionInvocations[i]
+			call.Entry, call.Site.Path = restorePath(call.Entry), restorePath(call.Site.Path)
+			if call.Target != nil {
+				call.Target = &report.SourceLocation{Path: restorePath(call.Target.Path), Address: call.Target.Address, Start: call.Target.Start}
+			}
+		}
+		for i := range analysis.RunStepExecutions {
+			step := &analysis.RunStepExecutions[i]
+			step.Entry, step.Step.Path = restorePath(step.Entry), restorePath(step.Step.Path)
+		}
 		hints := result.report.Hints
 		result.report = report.FromAnalysis(*analysis)
 		result.report.Hints = hints

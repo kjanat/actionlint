@@ -60,6 +60,8 @@ type analysisSession struct {
 	runnerReports   []runnerapi.Report
 	environment     ExecutionEnvironment
 
+	entryDocumentStructures entryDocumentStructuresByPath
+
 	checks               *registeredChecks
 	loadScriptEngine     func(context.Context, string) (scriptengine.Backend, error)
 	allowConfigProcesses bool
@@ -174,6 +176,7 @@ func (s *analysisSession) analyzeDocument(path, sourcePath string, captured capt
 		if composed.Sources == nil {
 			return nil, outline, nil, analysisErr
 		}
+		s.entryDocumentStructures.record(path, entryDocumentStructureFromComposition(path, canonicalWorkingDir, canonicalRoot, composed))
 		all = append(all, composed.Findings...)
 	}
 	references := map[string]facts.SourceIndex{sourcePath: snapshot.BoundDocument().SourceIndex()}

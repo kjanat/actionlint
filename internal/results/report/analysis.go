@@ -37,6 +37,9 @@ type Analysis struct {
 	InlineSuppressions []InlineSuppression        `merge:"append"`
 	configuredIgnores  []ConfiguredIgnoreEvidence `merge:"append"`
 	Providers          []ProviderStatus           `merge:"append"`
+	EntryFileAnalyses  []EntryFileAnalysis        `merge:"append"`
+	ActionInvocations  []ActionInvocation         `merge:"append"`
+	RunStepExecutions  []RunStepExecution         `merge:"append"`
 }
 
 // LintedFile identifies one entry document by its selected path and the

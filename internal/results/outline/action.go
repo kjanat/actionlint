@@ -8,13 +8,14 @@ import (
 
 // Action has a nil Runs when no execution runtime was decoded.
 type Action struct {
-	Path        string                `json:"path"`
-	Name        string                `json:"name,omitempty"`
-	Description string                `json:"description,omitempty"`
-	ParseStatus string                `json:"parse_status"`
-	Inputs      []ActionInputOutline  `json:"inputs"`
-	Outputs     []ActionOutputOutline `json:"outputs"`
-	Runs        ActionRuns            `json:"runs"`
+	Path            string                `json:"path"`
+	Name            string                `json:"name,omitempty"`
+	Description     string                `json:"description,omitempty"`
+	ParseStatus     string                `json:"parse_status"`
+	Inputs          []ActionInputOutline  `json:"inputs"`
+	Outputs         []ActionOutputOutline `json:"outputs"`
+	Runs            ActionRuns            `json:"runs"`
+	DiagnosticCount int                   `json:"diagnostic_count"`
 }
 
 // ActionInputOutline keeps an explicit required: true alongside a default.

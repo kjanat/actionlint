@@ -25,6 +25,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 	"actionlint.kjanat.dev/v2/internal/integrations/buildinfo"
 	"actionlint.kjanat.dev/v2/internal/output"
+	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
@@ -100,7 +101,7 @@ jobs:
 	if err := json.Unmarshal(rendered.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(report.Documents, analysis.Documents) {
+	if !reflect.DeepEqual(report.Documents, analysis.Documents.WithDiagnosticCounts(results.Diagnostics(analysis.Diagnostics))) {
 		t.Fatalf("JSON lost outlines: %s", &rendered)
 	}
 	if strings.Contains(rendered.String(), "echo hi") {
@@ -167,7 +168,7 @@ permissions: {}
 	if err := json.Unmarshal(data, &result); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(result.Documents, analysis.Documents) {
+	if !reflect.DeepEqual(result.Documents, analysis.Documents.WithDiagnosticCounts(results.Diagnostics(analysis.Diagnostics))) {
 		t.Fatalf("document roundtrip lost data: %s", data)
 	}
 }
