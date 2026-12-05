@@ -44,6 +44,9 @@ cases=(
   'cat with standard input among files|||echo "::notice::$TITLE" | cat - /dev/null'
   'echo to /dev/stderr|||echo "::notice::$TITLE" >/dev/stderr'
   'echo to /dev/fd/2|||echo "::notice::$TITLE" >/dev/fd/2'
+  'pipe into a function that wraps tee|||log() { tee -a /dev/null; }\necho "::notice::$TITLE" | log'
+  'pipe into a function that wraps tee to stderr|||log() { tee /dev/fd/2 >/dev/null; }\necho "::notice::$TITLE" | log'
+  'pipe into a function that shadows tee|||tee() { cat >/dev/null; }\necho "::notice::$TITLE" | tee'
 )
 script=$(mktemp)
 output=$(mktemp)

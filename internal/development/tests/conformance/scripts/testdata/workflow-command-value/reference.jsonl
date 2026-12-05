@@ -41,3 +41,6 @@
 {"name":"cat with standard input among files","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | cat - /dev/null","stdout":"::notice::x\n::error::forged\n","stderr":""}
 {"name":"echo to /dev/stderr","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" >/dev/stderr","stdout":"","stderr":"::notice::x\n::error::forged\n"}
 {"name":"echo to /dev/fd/2","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" >/dev/fd/2","stdout":"","stderr":"::notice::x\n::error::forged\n"}
+{"name":"pipe into a function that wraps tee","shell":"","bashopts":"","script":"log() { tee -a /dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function that wraps tee to stderr","shell":"","bashopts":"","script":"log() { tee /dev/fd/2 >/dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"","stderr":"::notice::x\n::error::forged\n"}
+{"name":"pipe into a function that shadows tee","shell":"","bashopts":"","script":"tee() { cat >/dev/null; }\necho \"::notice::$TITLE\" | tee","stdout":"","stderr":""}

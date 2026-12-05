@@ -605,7 +605,7 @@ func (a *workflowCommandAnalysis) statements(statements []*shellsyntax.Stmt, sta
 }
 
 // The runner processes workflow commands on stdout and stderr, and the shell applies redirections from left to right.
-func redirectedDescriptors(descriptors map[string]bool, redirects []*shellsyntax.Redirect) map[string]bool {
+func redirectedDescriptors(descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt, redirects []*shellsyntax.Redirect) map[string]bool {
 	reachesRunner := maps.Clone(descriptors)
 	for _, redirect := range redirects {
 		descriptor := "1"
@@ -615,10 +615,10 @@ func redirectedDescriptors(descriptors map[string]bool, redirects []*shellsyntax
 		switch redirect.Op {
 		case shellsyntax.RdrIn, shellsyntax.DplIn, shellsyntax.Hdoc, shellsyntax.DashHdoc, shellsyntax.WordHdoc:
 		case shellsyntax.RdrAll, shellsyntax.AppAll, shellsyntax.RdrAllClob, shellsyntax.AppAllClob:
-			copies := outputTargetReachesRunner(redirect.Word, reachesRunner)
+			copies := outputTargetReachesRunner(redirect.Word, reachesRunner, functions)
 			reachesRunner["1"], reachesRunner["2"] = copies, copies
 		case shellsyntax.RdrOut, shellsyntax.AppOut, shellsyntax.RdrClob, shellsyntax.AppClob, shellsyntax.RdrInOut:
-			reachesRunner[descriptor] = outputTargetReachesRunner(redirect.Word, reachesRunner)
+			reachesRunner[descriptor] = outputTargetReachesRunner(redirect.Word, reachesRunner, functions)
 		case shellsyntax.DplOut:
 			reachesRunner[descriptor] = redirect.Word != nil && reachesRunner[redirect.Word.Lit()]
 		}
@@ -627,12 +627,12 @@ func redirectedDescriptors(descriptors map[string]bool, redirects []*shellsyntax
 }
 
 // Bash and Linux open /dev/stdout, /dev/stderr, /dev/fd/N and /proc/self/fd/N as a copy of the descriptor in effect.
-func outputTargetReachesRunner(word *shellsyntax.Word, descriptors map[string]bool) bool {
+func outputTargetReachesRunner(word *shellsyntax.Word, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
 	if word == nil || len(word.Parts) == 0 {
 		return false
 	}
 	if substitution, ok := word.Parts[0].(*shellsyntax.ProcSubst); ok {
-		return len(word.Parts) == 1 && substitution.Op == shellsyntax.CmdOut && len(substitution.Stmts) == 1 && copiesInputToOutput(substitution.Stmts[0], descriptors)
+		return len(word.Parts) == 1 && substitution.Op == shellsyntax.CmdOut && len(substitution.Stmts) == 1 && copiesInputToOutput(substitution.Stmts[0], descriptors, functions)
 	}
 	target, literal := scripts.LiteralShellWord(word.Parts)
 	if !literal {
@@ -712,7 +712,7 @@ func envOperands(arguments []*shellsyntax.Word) ([]*shellsyntax.Word, bool) {
 }
 
 func (a *workflowCommandAnalysis) statement(statement *shellsyntax.Stmt, state shellState, output bool) shellState {
-	descriptors := redirectedDescriptors(state.descriptors, statement.Redirs)
+	descriptors := redirectedDescriptors(state.descriptors, state.functions, statement.Redirs)
 	output = output && descriptors["1"]
 	if statement.Background || statement.Coprocess || statement.Disown {
 		a.command(statement.Cmd, state.clone(), output)
@@ -816,7 +816,7 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 		left := a.statement(command.X, state, output)
 		return a.join(left, a.statement(command.Y, left.clone(), output))
 	}
-	passes := output && copiesInputToOutput(command.Y, state.descriptors)
+	passes := output && copiesInputToOutput(command.Y, state.descriptors, state.functions)
 	left := a.statement(command.X, state.clone(), passes)
 	right := a.statement(command.Y, state.clone(), output)
 	state.line = right.line
@@ -827,19 +827,34 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 }
 
 // Bash expands process substitutions in the arguments of a command before it applies the command's redirections.
-func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool) bool {
-	descriptors := redirectedDescriptors(inherited, statement.Redirs)
-	if pipeline, ok := statement.Cmd.(*shellsyntax.BinaryCmd); ok && (pipeline.Op == shellsyntax.Pipe || pipeline.Op == shellsyntax.PipeAll) {
+func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
+	descriptors := redirectedDescriptors(inherited, functions, statement.Redirs)
+	switch command := statement.Cmd.(type) {
+	case *shellsyntax.BinaryCmd:
+		if command.Op != shellsyntax.Pipe && command.Op != shellsyntax.PipeAll {
+			return false
+		}
 		piped := maps.Clone(descriptors)
 		piped["1"] = true
-		if pipeline.Op == shellsyntax.PipeAll {
+		if command.Op == shellsyntax.PipeAll {
 			piped["2"] = true
 		}
-		return copiesInputToOutput(pipeline.X, piped) && copiesInputToOutput(pipeline.Y, descriptors)
+		return copiesInputToOutput(command.X, piped, functions) && copiesInputToOutput(command.Y, descriptors, functions)
+	case *shellsyntax.Block:
+		return len(command.Stmts) == 1 && copiesInputToOutput(command.Stmts[0], descriptors, functions)
+	case *shellsyntax.Subshell:
+		return len(command.Stmts) == 1 && copiesInputToOutput(command.Stmts[0], descriptors, functions)
 	}
 	call, ok := statement.Cmd.(*shellsyntax.CallExpr)
 	if !ok || len(call.Args) == 0 {
 		return false
+	}
+	if bodies, defined := functions[call.Args[0].Lit()]; defined {
+		inner := maps.Clone(functions)
+		delete(inner, call.Args[0].Lit())
+		return slices.ContainsFunc(bodies, func(body *shellsyntax.Stmt) bool {
+			return body != nil && copiesInputToOutput(body, descriptors, inner)
+		})
 	}
 	var operands []*shellsyntax.Word
 	for _, argument := range call.Args[1:] {
@@ -853,7 +868,7 @@ func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool)
 			return true
 		}
 		for _, operand := range operands {
-			if _, substituted := operand.Parts[0].(*shellsyntax.ProcSubst); substituted && outputTargetReachesRunner(operand, inherited) || !substituted && outputTargetReachesRunner(operand, descriptors) {
+			if _, substituted := operand.Parts[0].(*shellsyntax.ProcSubst); substituted && outputTargetReachesRunner(operand, inherited, functions) || !substituted && outputTargetReachesRunner(operand, descriptors, functions) {
 				return true
 			}
 		}
