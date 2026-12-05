@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 )
 
@@ -391,4 +392,74 @@ jobs:
         run: echo "${{ github.event.issue.body }}"
 `)
 	assertReportedFindings(t, testRunCommand("", "check", "--no-config", "--json", "--new-from-rev", base), 1, "script-injection .github/workflows/ci.yml:15")
+}
+
+func TestCheckNewFromRevisionUsesNewlyExtendedConfiguration(t *testing.T) {
+	root, base, _ := baseRevisionRepository(t, map[string]string{
+		".github/workflows/ci.yml": `on: issues
+permissions: {}
+jobs:
+  a:
+    runs-on: [self-hosted, gpu-box]
+    steps:
+      - run: echo "${{ github.event.issue.title }}"
+`,
+		".github/actionlint.yaml": "{}\n",
+	})
+	t.Chdir(root)
+	writeBaseRevisionFile(t, root, ".github/actionlint.yaml", "extends: [./shared.yaml]\n")
+	writeBaseRevisionFile(t, root, ".github/shared.yaml", "repository:\n  runners: [gpu-box]\n")
+	assertReportedFindings(t, testRunCommand("", "check", "--json"), 1, "script-injection .github/workflows/ci.yml:7")
+	assertReportedFindings(t, testRunCommand("", "check", "--json", "--new-from-rev", base), 0)
+}
+
+func TestCheckNewFromRevisionUsesCurrentToolBackend(t *testing.T) {
+	module, err := os.ReadFile(filepath.Join(componentTestdata, "..", "..", "module", "testdata", "engines", "echo.wasm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module, err = testutil.ReplaceWasmDataString(module, []byte(`"engine":{"name":"echo"`), []byte(`"engine":{"name":"ruff"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, base, _ := baseRevisionRepository(t, map[string]string{
+		".github/workflows/ci.yml": pythonWorkflow,
+		".github/actionlint.yaml":  "tools:\n  ruff:\n    backend:\n      wasm: {path: ../engines/ruff.wasm}\n",
+	})
+	if err := os.MkdirAll(filepath.Join(root, "engines"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "engines", "ruff.wasm"), module, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	if got := runWithDefaultRuff(""); got.Status != 1 || !strings.Contains(got.Stdout, "F821") {
+		t.Fatalf("current check: status %d, stdout %q, stderr %q; want the engine's F821 finding", got.Status, got.Stdout, got.Stderr)
+	}
+	if got := runWithDefaultRuff("", "--new-from-rev", base); got.Status != 0 || got.Stdout != "" {
+		t.Fatalf("status %d, stdout %q, stderr %q; want the base check to run the current engine", got.Status, got.Stdout, got.Stderr)
+	}
+}
+
+func TestCheckNewFromRevisionLeavesFilesBehindBaseSymlinksUntouched(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating a symlink requires a privilege on Windows")
+	}
+	outside := t.TempDir()
+	writeBaseRevisionFile(t, outside, "actionlint.yaml", "# outside\n{}\n")
+	root, _, git := baseRevisionRepository(t, map[string]string{"README.md": "base\n"})
+	if err := os.Symlink(outside, filepath.Join(root, ".github")); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".github")
+	git("commit", "--quiet", "--no-verify", "-m", "link")
+	base := git("rev-parse", "HEAD")
+	git("rm", "--quiet", ".github")
+	writeBaseRevisionFile(t, root, ".github/workflows/ci.yml", baseRevisionWorkflow)
+	writeBaseRevisionFile(t, root, ".github/actionlint.yaml", "{}\n")
+	t.Chdir(root)
+	testRunCommand("", "check", "--json", "--new-from-rev", base)
+	if content, err := os.ReadFile(filepath.Join(outside, "actionlint.yaml")); err != nil || string(content) != "# outside\n{}\n" {
+		t.Fatalf("file behind the base revision's .github symlink: content %q, err %v; want it unchanged", content, err)
+	}
 }

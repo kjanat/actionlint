@@ -533,8 +533,8 @@ to gate a pull request on the findings it adds.
 actionlint check --new-from-rev origin/main
 ```
 
-actionlint checks the same files again as they were at `REV`, with the current configuration files
-and the files they extend. Each finding at `REV` hides one current finding with the same rule,
+actionlint checks the same files again as they were at `REV`, with the current configuration. Files
+that the configuration extends or names, such as tool backends, come from the current checkout. Each finding at `REV` hides one current finding with the same rule,
 file, job, step, message subject, line text and column. A step is identified by its `id`, then its
 `name`. Steps with neither match any step of the same job. The message subject is the message up
 to the end of its first quoted value, with line and column numbers removed. A finding that moves to
