@@ -3,6 +3,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,54 +15,115 @@ import (
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
-func TestCheckJSONReportsProvidersAndRulesThatRan(t *testing.T) {
-	t.Parallel()
+func runCheckJSONForCoverage(t *testing.T, workflow string, args ...string) (int, []byte, []byte) {
+	t.Helper()
 	var out, log bytes.Buffer
 	command := Command{
-		Stdin:       strings.NewReader("on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"),
+		Stdin:       strings.NewReader(workflow),
 		Stdout:      &out,
 		Stderr:      &log,
 		Acquisition: dependencycache.Acquisition{UserCacheDir: t.TempDir()},
 	}
-	status := command.MainContext(t.Context(), []string{"actionlint", "check", "--no-config", "--offline", "--no-tool=shellcheck", "--no-tool=ruff", "--json", "--summary=false", "-"})
+	status := command.MainContext(t.Context(), append(append([]string{"actionlint", "check", "--no-config", "--offline", "--json", "--summary=false"}, args...), "-"))
+	return status, out.Bytes(), log.Bytes()
+}
+
+func TestCheckJSONReportsProvidersAndRulesThatRan(t *testing.T) {
+	t.Parallel()
+	status, out, log := runCheckJSONForCoverage(t, "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n", "--no-tool=shellcheck", "--no-tool=ruff")
 	var result report.CheckResult
-	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
-		t.Fatalf("status=%d error=%v stderr=%s stdout=%s", status, err, &log, &out)
+	if err := json.Unmarshal(out, &result); err != nil {
+		t.Fatalf("status=%d error=%v stderr=%s stdout=%s", status, err, log, out)
 	}
 	if status != 1 {
-		t.Fatalf("status = %d, want 1; stderr=%s stdout=%s", status, &log, &out)
+		t.Fatalf("status = %d, want 1; stderr=%s stdout=%s", status, log, out)
 	}
 	disabled := "disabled by --no-tool or disable-tools"
 	wantProviders := []report.ProviderStatus{
 		{Kind: report.ToolProvider, Name: "ruff", Inactive: disabled},
 		{Kind: report.ToolProvider, Name: "shellcheck", Inactive: disabled},
 	}
-	if !slices.EqualFunc(result.Providers, wantProviders, func(a, b report.ProviderStatus) bool {
-		return a.Kind == b.Kind && a.Name == b.Name && a.Inactive == b.Inactive && a.Version == b.Version &&
-			a.Digest == b.Digest && a.OnDemand == b.OnDemand && slices.Equal(a.Incomplete, b.Incomplete)
-	}) {
+	if !reflect.DeepEqual(result.Providers, wantProviders) {
 		t.Fatalf("providers = %+v, want %+v", result.Providers, wantProviders)
 	}
-	if !slices.IsSortedFunc(result.RuleCollections, func(a, b report.RuleCollection) int { return strings.Compare(a.Rule, b.Rule) }) {
-		t.Fatalf("rules are unsorted: %+v", result.RuleCollections)
+	if !slices.IsSortedFunc(result.RuleOutcomes, func(a, b report.RuleOutcome) int { return strings.Compare(a.Rule, b.Rule) }) {
+		t.Fatalf("rules are unsorted: %+v", result.RuleOutcomes)
 	}
-	var permissions *report.RuleCollection
-	for i, collection := range result.RuleCollections {
-		if collection.Completed != 1 {
-			t.Errorf("rule %s completed on %d documents, want 1", collection.Rule, collection.Completed)
+	var permissions *report.RuleOutcome
+	for i, outcome := range result.RuleOutcomes {
+		if outcome.Completed == nil || *outcome.Completed != 1 {
+			t.Errorf("rule %s completed = %v, want 1 document", outcome.Rule, outcome.Completed)
 		}
-		switch collection.Rule {
+		switch outcome.Rule {
 		case "missing-permissions":
-			permissions = &result.RuleCollections[i]
+			permissions = &result.RuleOutcomes[i]
 		case "shellcheck", "ruff":
-			t.Errorf("disabled tool rule %s reported as run", collection.Rule)
+			t.Errorf("disabled tool rule %s reported as run", outcome.Rule)
 		default:
-			if collection.Findings != 0 {
-				t.Errorf("rule %s collected %d findings, want 0", collection.Rule, collection.Findings)
+			if outcome.Collected != 0 || outcome.AddedDuringSuppressionEvaluation != 0 {
+				t.Errorf("rule %s = %+v, want no findings", outcome.Rule, outcome)
 			}
 		}
 	}
-	if permissions == nil || permissions.Findings != 1 {
-		t.Fatalf("missing-permissions collection = %+v, want 1 collected finding", permissions)
+	if permissions == nil || permissions.Collected != 1 {
+		t.Fatalf("missing-permissions outcome = %+v, want 1 collected finding", permissions)
+	}
+}
+
+func TestCheckJSONRulesIncludeEveryReportedRule(t *testing.T) {
+	t.Parallel()
+	status, out, log := runCheckJSONForCoverage(t, "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok # actionlint:ignore expression\n", "--no-tool=shellcheck", "--no-tool=ruff")
+	var result report.CheckResult
+	if err := json.Unmarshal(out, &result); err != nil {
+		t.Fatalf("status=%d error=%v stderr=%s stdout=%s", status, err, log, out)
+	}
+	ran := map[string]report.RuleOutcome{}
+	for _, outcome := range result.RuleOutcomes {
+		ran[outcome.Rule] = outcome
+	}
+	for _, diagnostic := range result.Diagnostics {
+		if _, ok := ran[diagnostic.Rule]; !ok {
+			t.Errorf("diagnostic rule %s missing from rules %+v", diagnostic.Rule, result.RuleOutcomes)
+		}
+	}
+	unused, ok := ran["unused-suppression"]
+	if !ok || unused.Collected != 0 || unused.AddedDuringSuppressionEvaluation != 1 || unused.Completed != nil {
+		t.Fatalf("unused-suppression outcome = %+v, want 1 finding added during suppression evaluation; stdout=%s", unused, out)
+	}
+}
+
+func TestFailingShellcheckHelper(t *testing.T) {
+	t.Parallel()
+	if !slices.Contains(os.Args, "--") {
+		return
+	}
+	os.Exit(1)
+}
+
+func TestCheckJSONFailureKeepsProvidersAndRules(t *testing.T) {
+	t.Parallel()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := fmt.Sprintf(`"%s" -test.run=^TestFailingShellcheckHelper$ --`, filepath.ToSlash(executable))
+	status, out, log := runCheckJSONForCoverage(t, "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo $FOO\n", "--tool=shellcheck="+failing, "--no-tool=ruff")
+	if status != 3 {
+		t.Fatalf("status = %d, want 3; stderr=%s stdout=%s", status, log, out)
+	}
+	var result report.CheckResult
+	if err := json.Unmarshal(log, &result); err != nil {
+		t.Fatalf("error=%v stderr=%s", err, log)
+	}
+	if result.Error == "" || result.Completed || result.Status != "failure" {
+		t.Fatalf("failure result = %s", log)
+	}
+	if !slices.ContainsFunc(result.Providers, func(p report.ProviderStatus) bool {
+		return p.Kind == report.ToolProvider && p.Name == "shellcheck"
+	}) {
+		t.Errorf("providers = %+v, want the failing shellcheck tool", result.Providers)
+	}
+	if !slices.ContainsFunc(result.RuleOutcomes, func(o report.RuleOutcome) bool { return o.Rule == "expression" }) {
+		t.Errorf("rules = %+v, want the rules that ran", result.RuleOutcomes)
 	}
 }

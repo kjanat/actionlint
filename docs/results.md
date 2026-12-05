@@ -112,7 +112,7 @@ Known step kinds are `run`, `uses`, `wait`, `cancel`, `parallel` and `unknown`. 
 
 An idle provider carries its reason in `inactive`. When a provider's checks stop early, `incomplete` lists why. `digest` is the SHA-256 digest of a plugin artifact, and `on_demand: true` marks a plugin that loads only when a script needs it. When projects configure a provider differently, the provider appears once per state.
 
-`collected` counts a rule's findings before inline suppressions, rule levels and ignore settings apply. `completed` counts the analyzed documents on which the rule finished. In the example, `missing-permissions` checks the workflow and `shellcheck` checks the workflow and its local composite action. Both lists are sorted. A result omits an empty list.
+`collected` counts a rule's findings before inline suppressions, rule levels and ignore settings apply. `completed` counts the analyzed documents on which the rule finished. `added_during_suppression_evaluation` counts the `inline-suppression`, `forbidden-suppression` and `unused-suppression` findings from suppression evaluation. A rule that runs only during suppression evaluation has no `completed` count. In the example, `missing-permissions` checks the workflow and `shellcheck` checks the workflow and its local composite action. Both lists are sorted. A result omits an empty list.
 
 ## TypeScript and compatibility
 

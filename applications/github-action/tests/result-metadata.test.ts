@@ -84,9 +84,18 @@ test('persisted providers keep plugin identity and inactive reasons and reject m
 	}
 });
 
-test('persisted rule collections keep counts and reject malformed records', () => {
+test('persisted rule outcomes keep counts and reject malformed records', () => {
 	const record = { rule: 'missing-permissions', collected: 2, completed: 1 };
-	const value = { ...base, rules: [record, { rule: 'shellcheck', collected: 0, completed: 0 }] };
+	const suppression = { rule: 'unused-suppression', collected: 0, added_during_suppression_evaluation: 1 };
+	const value = {
+		...base,
+		rules: [
+			record,
+			{ rule: 'shellcheck', collected: 0, completed: 0 },
+			{ rule: 'inline-suppression', collected: 0, completed: 1, added_during_suppression_evaluation: 2 },
+			suppression,
+		],
+	};
 	assert.deepEqual(parseResult(value), value);
 	for (
 		const invalid of [
@@ -95,6 +104,8 @@ test('persisted rule collections keep counts and reject malformed records', () =
 			{ ...record, collected: -1 },
 			{ ...record, completed: 1.5 },
 			{ rule: record.rule, collected: 2 },
+			{ ...suppression, added_during_suppression_evaluation: 0 },
+			{ ...suppression, added_during_suppression_evaluation: '1' },
 		]
 	) {
 		assert.throws(() => parseResult({ ...base, rules: [invalid] }));

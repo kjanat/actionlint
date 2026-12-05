@@ -14,7 +14,7 @@ import (
 type CheckResult struct {
 	IncompleteChecks []IncompleteCheck        `json:"incomplete_checks,omitempty"`
 	Providers        []ProviderStatus         `json:"providers,omitempty"`
-	RuleCollections  []RuleCollection         `json:"rules,omitempty"`
+	RuleOutcomes     []RuleOutcome            `json:"rules,omitempty"`
 	ActionMetadata   []actions.MetadataReport `json:"action_metadata"`
 	SchemaVersion    int                      `json:"schema_version"`
 	Status           string                   `json:"status"`
@@ -45,7 +45,7 @@ func FromAnalysis(analysis Analysis) CheckResult {
 	r.Documents = analysis.Documents
 	r.IncompleteChecks = append([]IncompleteCheck(nil), analysis.IncompleteChecks...)
 	r.Providers = analysis.ProviderStatusesMergedAcrossBatches()
-	r.RuleCollections = analysis.RuleCollectionsMergedAcrossBatches()
+	r.RuleOutcomes = analysis.RuleOutcomesMergedAcrossBatches()
 	if analysis.Diagnostics != nil {
 		r.Diagnostics = results.Diagnostics(analysis.Diagnostics)
 	}

@@ -38,6 +38,7 @@ func TestCheckResultSchema(t *testing.T) {
 		{Kind: report.ToolProvider, Name: "shellcheck", Inactive: "completed no check", Incomplete: []string{"tool unavailable"}},
 	}
 	partial.CollectedByRule = []report.RuleCollection{{Rule: "shellcheck", Findings: 0, Completed: 0}, {Rule: "workflow-run-names", Findings: 1, Completed: 0}}
+	partial.FindingsAddedDuringSuppressionEvaluationByRule = []report.RuleFindingCount{{Rule: "unused-suppression", Findings: 1}}
 	encoded, err := json.Marshal(exitcode.AnalysisResult(partial, false))
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +65,7 @@ func TestCheckResultSchema(t *testing.T) {
 	}
 	providers, _ := projected["providers"].([]any)
 	rules, _ := projected["rules"].([]any)
-	if len(providers) != 2 || len(rules) != 2 {
+	if len(providers) != 2 || len(rules) != 3 {
 		t.Fatalf("providers or rules missing from result: %s", encoded)
 	}
 	for _, malformed := range []struct{ field, records string }{
@@ -75,6 +76,8 @@ func TestCheckResultSchema(t *testing.T) {
 		{"providers", `[{"kind":"tool"}]`},
 		{"rules", `[{"rule":"shellcheck","collected":-1,"completed":0}]`},
 		{"rules", `[{"rule":"shellcheck","collected":0}]`},
+		{"rules", `[{"rule":"unused-suppression","collected":0,"added_during_suppression_evaluation":0}]`},
+		{"rules", `[{"rule":"shellcheck","completed":1}]`},
 	} {
 		original := projected[malformed.field]
 		var value any

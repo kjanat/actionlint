@@ -8,7 +8,7 @@ import type {
 	JobOutline,
 	ProviderStatus,
 	RelatedLocation,
-	RuleCollection,
+	RuleOutcome,
 	SourceRevision,
 	StepOutline,
 	UsesReference,
@@ -77,7 +77,7 @@ export function inactiveProviders(result: CheckResult): ProviderStatus[] {
 	return (result.providers ?? []).filter((provider) => provider.inactive !== undefined);
 }
 
-export function rulesWithCollectedFindings(result: CheckResult): RuleCollection[] {
+export function rulesWithCollectedFindings(result: CheckResult): RuleOutcome[] {
 	return (result.rules ?? []).filter((rule) => rule.collected > 0);
 }
 

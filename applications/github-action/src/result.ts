@@ -17,7 +17,7 @@ import type {
 	ProviderStatus,
 	ResultConfig,
 	ResultData,
-	RuleCollection,
+	RuleOutcome,
 	SourceReference,
 	StepOutline,
 	UsesReference,
@@ -275,8 +275,12 @@ function providerStatus(value: unknown): value is ProviderStatus {
 			|| Array.isArray(value.incomplete) && value.incomplete.every(nonEmptyString));
 }
 
-function ruleCollection(value: unknown): value is RuleCollection {
-	return object(value) && nonEmptyString(value.rule) && integer(value.collected, 0) && integer(value.completed, 0);
+function ruleOutcome(value: unknown): value is RuleOutcome {
+	return object(value) && nonEmptyString(value.rule) && integer(value.collected, 0)
+		&& (value.completed === undefined || integer(value.completed, 0))
+		&& (value.added_during_suppression_evaluation === undefined
+			|| integer(value.added_during_suppression_evaluation, 1))
+		&& (value.completed !== undefined || value.added_during_suppression_evaluation !== undefined);
 }
 
 export function parseResult(value: unknown): ActionResult {
@@ -297,7 +301,7 @@ export function parseResult(value: unknown): ActionResult {
 			&& (!Array.isArray(value.incomplete_checks) || !value.incomplete_checks.every(incompleteCheck)))
 		|| (value.providers !== undefined
 			&& (!Array.isArray(value.providers) || !value.providers.every(providerStatus)))
-		|| (value.rules !== undefined && (!Array.isArray(value.rules) || !value.rules.every(ruleCollection)))
+		|| (value.rules !== undefined && (!Array.isArray(value.rules) || !value.rules.every(ruleOutcome)))
 	) throw new Error('actionlint returned an invalid or unsupported persisted result');
 	const data: ResultData = {
 		...value,
