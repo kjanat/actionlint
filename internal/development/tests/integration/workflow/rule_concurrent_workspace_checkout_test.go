@@ -128,6 +128,16 @@ func TestConcurrentWorkspaceCheckoutProbes(t *testing.T) {
 		"147-linux-dquote-plain.yaml":                  {8},
 		"148-windows-dquote-escaped-backslash.yaml":    {8},
 		"149-windows-unquoted-escaped-backslash.yaml":  {8},
+		"150-dq-kept-backslash.yaml":                   {8},
+		"151-escaped-tilde.yaml":                       {8},
+		"152-tilde-home-fp.yaml":                       nil,
+		"153-dq-tilde.yaml":                            {8},
+		"154-dq-glob.yaml":                             {8},
+		"155-sq-brace.yaml":                            {8},
+		"156-brace-ambiguous-fp.yaml":                  nil,
+		"157-ansi-c-quote.yaml":                        {8},
+		"158-line-continuation.yaml":                   {8},
+		"159-ws-suffix-escaped.yaml":                   {8},
 	}
 	dir := filepath.Join("internal", "development", "tests", "integration", "workflow", "testdata", "concurrent_workspace_checkout")
 	entries, err := os.ReadDir(dir)
