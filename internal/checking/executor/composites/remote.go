@@ -40,7 +40,12 @@ func (analysis *compositeAnalyzer) checkRemoteMetadata(address string, meta *act
 			if err != nil {
 				return err
 			}
-			document.metadataFindings = append(document.metadataFindings, validation.Errs()...)
+			for _, item := range validation.Errs() {
+				if item.Path == "" {
+					item.Path = address
+				}
+				document.metadataFindings = append(document.metadataFindings, item)
+			}
 		}
 		document.metadataChecked = true
 		analysis.remoteDocuments[address] = document
