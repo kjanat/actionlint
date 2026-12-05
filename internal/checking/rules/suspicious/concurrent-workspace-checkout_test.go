@@ -353,10 +353,59 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
       - parallel:
           - uses: actions/checkout@v6
           - run: '"$RUNNER_TEMP/tool" > report.txt'`, []int{8}},
-		{"computed command name", `
+		{"computed command name with its own redirect", `
       - parallel:
           - uses: actions/checkout@v6
-          - run: '"$TOOL" > report.txt'`, nil},
+          - run: '"$TOOL" > report.txt'`, []int{8}},
+		{"computed command name before a redirect", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: '"$TOOL"; echo hi > report.txt'`, nil},
+		{"write before a GITHUB_WORKSPACE assignment", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > "$GITHUB_WORKSPACE/out.txt"; GITHUB_WORKSPACE=/tmp`, []int{8}},
+		{"write before unset", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > "$GITHUB_WORKSPACE/out.txt"; unset GITHUB_WORKSPACE`, []int{8}},
+		{"write before cd", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > out.txt; cd /tmp`, []int{8}},
+		{"redirect of the cd itself", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd /tmp > out.txt`, []int{8}},
+		{"assignment in a subshell", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: (GITHUB_WORKSPACE=/tmp); echo hi > "$GITHUB_WORKSPACE/out.txt"`, []int{8}},
+		{"cd in a subshell", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: (cd /tmp); echo hi > out.txt`, []int{8}},
+		{"cd in a command substitution", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: dir=$(cd /tmp && pwd); echo hi > out.txt`, []int{8}},
+		{"cd early in a pipeline", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd /tmp | true; echo hi > out.txt`, []int{8}},
+		{"cd in the background", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd /tmp & wait; echo hi > out.txt`, []int{8}},
+		{"changes that reach later writes", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: true | cd /tmp; echo hi > out.txt
+          - run: '{ cd /tmp; }; echo hi > out.txt'
+          - run: if true; then cd /tmp; fi; echo hi > out.txt
+          - run: (cd /tmp; echo hi > out.txt)
+          - run: export GITHUB_WORKSPACE=/tmp; echo hi > "$GITHUB_WORKSPACE/out.txt"
+          - run: for GITHUB_WORKSPACE in /tmp; do :; done; echo hi > "$GITHUB_WORKSPACE/out.txt"`, nil},
 		{"constant false run step", `
       - parallel:
           - uses: actions/checkout@v6

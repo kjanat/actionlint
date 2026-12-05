@@ -216,63 +216,143 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 	directory := execution.Paths{Platform: w.platform}.EffectiveDirectory(workflows.Scalar(run.WorkingDirectory), w.jobDir, w.workflowDir)
 	base, inWorkspace := execution.RunnerRelativePath(directory.Path, w.platform)
 	inWorkspace = inWorkspace && directory.Kind == execution.DirectoryKnown && !inParent(path.Clean(base))
-	functions := map[string]*syntax.FuncDecl{}
+	scan := scriptScan{
+		platform: w.platform, variant: variant, base: base, inWorkspace: inWorkspace,
+		functions: map[string]*syntax.FuncDecl{}, called: map[string]bool{},
+	}
 	syntax.Walk(file, func(node syntax.Node) bool {
 		if function, ok := node.(*syntax.FuncDecl); ok && function.Name != nil {
-			functions[function.Name.Value] = function
+			scan.functions[function.Name.Value] = function
 		}
 		return true
 	})
-	called := map[string]bool{}
-	writesRelative, writesWorkspace, moves, reassigns := false, false, false, false
-	var inspect func(syntax.Node) bool
-	inspect = func(node syntax.Node) bool {
-		switch node := node.(type) {
-		case *syntax.FuncDecl:
+	scan.statements(file.Stmts, &shellState{})
+	return scan.writes
+}
+
+type shellState struct {
+	moved, reassigned bool
+}
+
+type scriptScan struct {
+	platform    runners.Platform
+	variant     syntax.LangVariant
+	base        string
+	inWorkspace bool
+	functions   map[string]*syntax.FuncDecl
+	called      map[string]bool
+	writes      bool
+}
+
+func (s *scriptScan) statements(statements []*syntax.Stmt, state *shellState) {
+	for _, statement := range statements {
+		s.statement(statement, state)
+	}
+}
+
+// Bash runs asynchronous commands and pipeline builtins in a subshell: https://www.gnu.org/software/bash/manual/bash.html#Command-Execution-Environment
+func (s *scriptScan) statement(statement *syntax.Stmt, state *shellState) {
+	if statement.Background || statement.Coprocess {
+		state = &shellState{moved: state.moved, reassigned: state.reassigned}
+	}
+	for _, redirect := range statement.Redirs {
+		s.redirect(redirect, state)
+	}
+	if statement.Cmd != nil {
+		s.command(statement.Cmd, state)
+	}
+}
+
+func (s *scriptScan) command(command syntax.Command, state *shellState) {
+	switch command := command.(type) {
+	case *syntax.FuncDecl:
+	case *syntax.Subshell:
+		s.statements(command.Stmts, &shellState{moved: state.moved, reassigned: state.reassigned})
+	case *syntax.BinaryCmd:
+		left := state
+		if command.Op == syntax.Pipe || command.Op == syntax.PipeAll {
+			left = &shellState{moved: state.moved, reassigned: state.reassigned}
+		}
+		s.statement(command.X, left)
+		s.statement(command.Y, state)
+	case *syntax.DeclClause:
+		s.expansions(command, state)
+		for _, assign := range command.Args {
+			state.reassigned = state.reassigned || assign.Name != nil && assign.Name.Value == "GITHUB_WORKSPACE"
+		}
+	case *syntax.CallExpr:
+		s.expansions(command, state)
+		s.call(command, state)
+	default:
+		s.expansions(command, state)
+	}
+}
+
+func (s *scriptScan) call(call *syntax.CallExpr, state *shellState) {
+	if len(call.Args) == 0 {
+		for _, assign := range call.Assigns {
+			state.reassigned = state.reassigned || assign.Name != nil && assign.Name.Value == "GITHUB_WORKSPACE"
+		}
+		return
+	}
+	name, literal := scripts.LiteralShellWord(call.Args[0].Parts)
+	switch name {
+	case "read", "unset", "printf", "mapfile", "readarray", "getopts":
+		for _, argument := range call.Args[1:] {
+			variable, literal := scripts.LiteralShellWord(argument.Parts)
+			state.reassigned = state.reassigned || literal && variable == "GITHUB_WORKSPACE"
+		}
+	}
+	switch function := s.functions[name]; {
+	case !literal && !namesExecutablePath(call.Args[0].Parts), name == "cd", name == "pushd", name == "popd":
+		state.moved = true
+	case function != nil && !s.called[name]:
+		s.called[name] = true
+		s.statement(function.Body, state)
+	}
+}
+
+func (s *scriptScan) expansions(node syntax.Node, state *shellState) {
+	syntax.Walk(node, func(child syntax.Node) bool {
+		switch child := child.(type) {
+		case *syntax.CmdSubst:
+			s.statements(child.Stmts, &shellState{moved: state.moved, reassigned: state.reassigned})
 			return false
-		case *syntax.DeclClause:
-			for _, assign := range node.Args {
-				reassigns = reassigns || assign.Name != nil && assign.Name.Value == "GITHUB_WORKSPACE"
+		case *syntax.ProcSubst:
+			s.statements(child.Stmts, &shellState{moved: state.moved, reassigned: state.reassigned})
+			return false
+		case *syntax.Stmt:
+			if child != node {
+				s.statement(child, state)
+				return false
 			}
 		case *syntax.WordIter:
-			reassigns = reassigns || node.Name != nil && node.Name.Value == "GITHUB_WORKSPACE"
-		case *syntax.CallExpr:
-			if len(node.Args) == 0 {
-				for _, assign := range node.Assigns {
-					reassigns = reassigns || assign.Name != nil && assign.Name.Value == "GITHUB_WORKSPACE"
-				}
-				break
+			for _, item := range child.Items {
+				s.expansions(item, state)
 			}
-			command, literal := scripts.LiteralShellWord(node.Args[0].Parts)
-			switch command {
-			case "read", "unset", "printf", "mapfile", "readarray", "getopts":
-				for _, argument := range node.Args[1:] {
-					name, literal := scripts.LiteralShellWord(argument.Parts)
-					reassigns = reassigns || literal && name == "GITHUB_WORKSPACE"
-				}
-			}
-			switch function := functions[command]; {
-			case !literal && !namesExecutablePath(node.Args[0].Parts), command == "cd", command == "pushd", command == "popd":
-				moves = true
-			case function != nil && !called[command]:
-				called[command] = true
-				syntax.Walk(function.Body, inspect)
-			}
-		case *syntax.Redirect:
-			if node.Word == nil || !writesFile(node, variant) {
-				return true
-			}
-			if target, literal := scripts.LiteralShellWord(node.Word.Parts); literal {
-				relative, representable := execution.RunnerRelativePath(target, w.platform)
-				writesRelative = writesRelative || inWorkspace && representable && relative != "" && !inParent(path.Join(base, relative))
-			} else if workspaceRootedWord(node.Word.Parts) {
-				writesWorkspace = true
-			}
+			state.reassigned = state.reassigned || child.Name != nil && child.Name.Value == "GITHUB_WORKSPACE"
+			return false
+		case *syntax.FuncDecl:
+			return false
 		}
 		return true
+	})
+}
+
+func (s *scriptScan) redirect(redirect *syntax.Redirect, state *shellState) {
+	if redirect.Word == nil {
+		return
 	}
-	syntax.Walk(file, inspect)
-	return writesWorkspace && !reassigns || writesRelative && !moves
+	s.expansions(redirect.Word, state)
+	if !writesFile(redirect, s.variant) {
+		return
+	}
+	if target, literal := scripts.LiteralShellWord(redirect.Word.Parts); literal {
+		relative, representable := execution.RunnerRelativePath(target, s.platform)
+		s.writes = s.writes || !state.moved && s.inWorkspace && representable && relative != "" && !inParent(path.Join(s.base, relative))
+	} else if workspaceRootedWord(redirect.Word.Parts) {
+		s.writes = s.writes || !state.reassigned
+	}
 }
 
 // Bash reads >&word as &>word unless word is a number or '-': https://www.gnu.org/software/bash/manual/bash.html#Redirecting-Standard-Output-and-Standard-Error
