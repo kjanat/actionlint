@@ -423,3 +423,69 @@ func TestCompositeScriptEnvironmentProofsMatchSpelling(t *testing.T) {
 		t.Fatalf("want one script-interpolation finding for env.value on line 10; got %+v", result.Diagnostics)
 	}
 }
+
+func TestScriptEnvironmentProofsFollowEachJobRunner(t *testing.T) {
+	t.Parallel()
+	const workflow = `on: push
+permissions: {}
+jobs:
+  win:
+    runs-on: windows-latest
+    steps:
+      - env: {VALUE: safe}
+        shell: bash
+        run: echo ${{ env.value }}
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - env: {VALUE: safe}
+        run: echo ${{ env.value }}
+  win-matrix:
+    strategy:
+      matrix:
+        os: [windows-latest, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - env: {VALUE: safe}
+        shell: bash
+        run: echo ${{ env.value }}
+  mixed-matrix:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - env: {VALUE: safe}
+        shell: bash
+        run: echo ${{ env.value }}
+  self-hosted-win:
+    runs-on: [self-hosted, Windows]
+    steps:
+      - env: {VALUE: safe}
+        shell: bash
+        run: echo ${{ env.value }}
+  win-after-linux:
+    runs-on: windows-latest
+    steps:
+      - env: {VALUE: safe}
+        shell: bash
+        run: echo ${{ env.VALUE }} ${{ env.value }}
+`
+	cfg, err := checking.ConfigurationRules().ParseConfig([]byte("tools: {shellcheck: false, ruff: false}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := checking.Analyze(t.Context(), checking.Options{}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(workflow), Config: cfg}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, diagnostic := range result.Diagnostics {
+		if diagnostic.Rule == "script-interpolation" {
+			got = append(got, fmt.Sprintf("%d:%d", diagnostic.Start.Line, diagnostic.Start.Column))
+		}
+	}
+	if want := []string{"14:23", "32:23"}; !slices.Equal(got, want) {
+		t.Fatalf("script-interpolation at %q, want %q: %+v", got, want, result.Diagnostics)
+	}
+}
