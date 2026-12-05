@@ -2,6 +2,8 @@ package security
 
 import (
 	"fmt"
+	"maps"
+	"strconv"
 	"strings"
 
 	shellsyntax "mvdan.cc/sh/v3/syntax"
@@ -40,11 +42,6 @@ var UnencodedWorkflowCommandValueRule = &define.Rule{
 			return UnencodedWorkflowCommandValues(step, inputs.Runners)
 		}}
 	},
-}
-
-type workflowCommandExpression struct {
-	first, last int
-	untrusted   bool
 }
 
 type workflowCommandValue struct {
@@ -129,7 +126,7 @@ func untrustedEnvironmentSource(step workflows.BoundStep, name string) string {
 			if variable.Name.Value != name || variable.Value == nil {
 				return ""
 			}
-			for _, expression := range workflowCommandExpressions(variable.Value.Value) {
+			for _, expression := range lineBreakExpressions(variable.Value.Value) {
 				if expression.untrusted {
 					return variable.Value.Value[expression.first:expression.last]
 				}
@@ -140,8 +137,85 @@ func untrustedEnvironmentSource(step workflows.BoundStep, name string) string {
 	return ""
 }
 
-func workflowCommandExpressions(text string) []workflowCommandExpression {
-	var expressions []workflowCommandExpression
+// Git rejects control characters in ref names, see git-check-ref-format(1).
+var gitReferenceUntrustedInputs = map[string]bool{
+	"github.head_ref":                                          true,
+	"github.event.pull_request.head.ref":                       true,
+	"github.event.pull_request.head.label":                     true,
+	"github.event.pull_request.head.repo.default_branch":       true,
+	"github.event.workflow_run.head_branch":                    true,
+	"github.event.workflow_run.head_repository.default_branch": true,
+	"github.event.workflow_run.pull_requests.*.head.ref":       true,
+	"github.event.workflow_run.referenced_workflows.*.ref":     true,
+}
+
+var lineBreakUntrustedInputRoots = func() UntrustedInputSearchRoots {
+	roots := UntrustedInputSearchRoots{}
+	for _, root := range BuiltinUntrustedInputs {
+		if copied := untrustedInputsWithoutGitReferences(root, ""); copied != nil {
+			roots.AddRoot(copied)
+		}
+	}
+	return roots
+}()
+
+func untrustedInputsWithoutGitReferences(input *UntrustedInputMap, parent string) *UntrustedInputMap {
+	path := input.Name
+	if parent != "" {
+		path = parent + "." + input.Name
+	}
+	if gitReferenceUntrustedInputs[path] {
+		return nil
+	}
+	if len(input.Children) == 0 {
+		return NewUntrustedInputMap(input.Name)
+	}
+	var children []*UntrustedInputMap
+	for _, child := range input.Children {
+		if copied := untrustedInputsWithoutGitReferences(child, path); copied != nil {
+			children = append(children, copied)
+		}
+	}
+	if len(children) == 0 {
+		return nil
+	}
+	return NewUntrustedInputMap(input.Name, children...)
+}
+
+// toJSON escapes control characters in JSON strings.
+func untrustedLineBreakExpression(expression syntax.Node) bool {
+	checker := NewUntrustedInputChecker(lineBreakUntrustedInputRoots)
+	var serialized []syntax.Span
+	syntax.Visit(expression, func(node, _ syntax.Node, entering bool) {
+		if entering {
+			if call, ok := node.(*syntax.FuncCallNode); ok && strings.EqualFold(call.Callee, "toJSON") {
+				serialized = append(serialized, syntax.ExpressionSpan(call))
+			}
+			checker.OnVisitNodeEnter(node)
+		} else {
+			checker.OnVisitNodeLeave(node)
+		}
+	})
+	checker.OnVisitEnd()
+	for _, found := range checker.Errs() {
+		inside := false
+		for _, span := range serialized {
+			inside = inside || span.Start <= found.Offset && found.EndOffset <= span.End
+		}
+		if !inside {
+			return true
+		}
+	}
+	return false
+}
+
+type lineBreakExpression struct {
+	first, last int
+	untrusted   bool
+}
+
+func lineBreakExpressions(text string) []lineBreakExpression {
+	var expressions []lineBreakExpression
 	for offset := 0; offset < len(text); {
 		index := strings.Index(text[offset:], "${{")
 		if index < 0 {
@@ -154,213 +228,47 @@ func workflowCommandExpressions(text string) []workflowCommandExpression {
 			return nil
 		}
 		last := first + 3 + lexer.Offset()
-		expressions = append(expressions, workflowCommandExpression{first: first, last: last, untrusted: len(checkUntrustedInputs(node)) != 0})
+		expressions = append(expressions, lineBreakExpression{first: first, last: last, untrusted: untrustedLineBreakExpression(node)})
 		offset = last
 	}
 	return expressions
 }
 
-func unencodedWorkflowCommandValues(text string, variant shellsyntax.LangVariant, untrustedVariable func(string) string) []workflowCommandValue {
-	expressions := workflowCommandExpressions(text)
-	if strings.Contains(text, "${{") && expressions == nil {
-		return nil
-	}
-	masked := []byte(text)
-	for _, expression := range expressions {
-		for i := expression.first; i < expression.last; i++ {
-			if masked[i] != '\n' && masked[i] != '\r' {
-				masked[i] = '0'
-			}
-		}
-	}
-	file, err := shellsyntax.NewParser(shellsyntax.Variant(variant)).Parse(strings.NewReader(string(masked)), "")
-	if err != nil {
-		return nil
-	}
-	scan := workflowCommandScan{text: text, expressions: expressions, untrustedVariable: untrustedVariable, assigned: assignedShellNames(file)}
-	captured := map[*shellsyntax.Stmt]bool{}
-	shellsyntax.Walk(file, func(node shellsyntax.Node) bool {
-		switch node := node.(type) {
-		case *shellsyntax.CmdSubst, *shellsyntax.ProcSubst:
-			return false
-		case *shellsyntax.BinaryCmd:
-			if node.Op == shellsyntax.Pipe || node.Op == shellsyntax.PipeAll {
-				captured[node.X] = true
-			}
-		case *shellsyntax.Stmt:
-			if captured[node] || !stdoutKept(node.Redirs) {
-				return false
-			}
-			if call, ok := node.Cmd.(*shellsyntax.CallExpr); ok {
-				scan.echo(call)
-			}
-		}
-		return true
-	})
-	return scan.values
+// An echo that interprets escapes turns a backslash sequence into a line break.
+type lineBreakTaint struct {
+	source                              string
+	lineFeed, carriageReturn, backslash bool
 }
 
-// The runner processes workflow commands on stdout and stderr.
-func stdoutKept(redirects []*shellsyntax.Redirect) bool {
-	for _, redirect := range redirects {
-		redirectsStdout := redirect.N == nil || redirect.N.Value == "1"
-		switch redirect.Op {
-		case shellsyntax.RdrIn, shellsyntax.DplIn, shellsyntax.Hdoc, shellsyntax.DashHdoc, shellsyntax.WordHdoc:
-		case shellsyntax.RdrAll, shellsyntax.AppAll, shellsyntax.RdrAllClob, shellsyntax.AppAllClob:
-			return false
-		case shellsyntax.RdrOut, shellsyntax.AppOut, shellsyntax.RdrInOut, shellsyntax.RdrClob, shellsyntax.AppClob:
-			if redirectsStdout {
-				return false
-			}
-		case shellsyntax.DplOut:
-			if redirectsStdout && (redirect.Word == nil || redirect.Word.Lit() != "2") {
-				return false
-			}
-		}
-	}
-	return true
+func untrustedTaint(source string) lineBreakTaint {
+	return lineBreakTaint{source: source, lineFeed: true, carriageReturn: true, backslash: true}
 }
 
-func assignedShellNames(file *shellsyntax.File) map[string]bool {
-	assigned := map[string]bool{}
-	shellsyntax.Walk(file, func(node shellsyntax.Node) bool {
-		switch node := node.(type) {
-		case *shellsyntax.Assign:
-			if node.Name != nil {
-				assigned[node.Name.Value] = true
-			}
-		case *shellsyntax.WordIter:
-			if node.Name != nil {
-				assigned[node.Name.Value] = true
-			}
-		case *shellsyntax.CallExpr:
-			for _, argument := range node.Args[min(1, len(node.Args)):] {
-				if name := argument.Lit(); name != "" {
-					assigned[name] = true
-				}
-			}
-		case *shellsyntax.ParamExp:
-			if node.Param != nil && node.Exp != nil && (node.Exp.Op == shellsyntax.AssignUnset || node.Exp.Op == shellsyntax.AssignUnsetOrNull) {
-				assigned[node.Param.Value] = true
-			}
-		}
-		return true
-	})
-	return assigned
+func (t lineBreakTaint) reportable(interpretsEscapes bool) bool {
+	return t.lineFeed || t.carriageReturn || interpretsEscapes && t.backslash
 }
 
-type workflowCommandSegment struct {
-	literal             string
-	isLiteral           bool
-	first, last         int
-	untrusted, variable string
+func (t lineBreakTaint) join(other lineBreakTaint) lineBreakTaint {
+	if t.source == "" || !t.reportable(true) {
+		t.source = other.source
+	}
+	t.lineFeed = t.lineFeed || other.lineFeed
+	t.carriageReturn = t.carriageReturn || other.carriageReturn
+	t.backslash = t.backslash || other.backslash
+	if !t.reportable(true) {
+		t.source = ""
+	}
+	return t
 }
 
-type workflowCommandScan struct {
-	text              string
-	expressions       []workflowCommandExpression
-	untrustedVariable func(string) string
-	assigned          map[string]bool
-	values            []workflowCommandValue
-}
-
-func (s *workflowCommandScan) echo(call *shellsyntax.CallExpr) {
-	if len(call.Args) < 2 || call.Args[0].Lit() != "echo" {
-		return
+func (t lineBreakTaint) without(characters map[byte]bool) lineBreakTaint {
+	t.lineFeed = t.lineFeed && !characters['\n']
+	t.carriageReturn = t.carriageReturn && !characters['\r']
+	t.backslash = t.backslash && !characters['\\']
+	if !t.reportable(true) {
+		t.source = ""
 	}
-	arguments := call.Args[1:]
-	for len(arguments) > 0 && echoOption(arguments[0].Lit()) {
-		arguments = arguments[1:]
-	}
-	var segments []workflowCommandSegment
-	for i, argument := range arguments {
-		if i > 0 {
-			segments = append(segments, workflowCommandSegment{literal: " ", isLiteral: true})
-		}
-		var ok bool
-		if segments, ok = s.wordSegments(argument.Parts, segments); !ok {
-			return
-		}
-	}
-	s.report(segments)
-}
-
-func echoOption(argument string) bool {
-	if len(argument) < 2 || argument[0] != '-' {
-		return false
-	}
-	return strings.Trim(argument[1:], "neE") == ""
-}
-
-// Dash's echo translates backslash escapes into line breaks.
-func (s *workflowCommandScan) wordSegments(parts []shellsyntax.WordPart, segments []workflowCommandSegment) ([]workflowCommandSegment, bool) {
-	for _, part := range parts {
-		switch part := part.(type) {
-		case *shellsyntax.Lit:
-			first, last := int(part.Pos().Offset()), int(part.End().Offset())
-			if strings.Contains(s.text[first:last], `\`) {
-				return nil, false
-			}
-			segments = s.literalSegments(first, last, segments)
-		case *shellsyntax.SglQuoted:
-			if part.Dollar {
-				return nil, false
-			}
-			first, last := int(part.Left.Offset())+1, int(part.Right.Offset())
-			if strings.Contains(s.text[first:last], `\`) {
-				return nil, false
-			}
-			segments = s.literalSegments(first, last, segments)
-		case *shellsyntax.DblQuoted:
-			if part.Dollar {
-				return nil, false
-			}
-			var ok bool
-			if segments, ok = s.wordSegments(part.Parts, segments); !ok {
-				return nil, false
-			}
-		case *shellsyntax.ParamExp:
-			segment := workflowCommandSegment{first: int(part.Pos().Offset()), last: int(part.End().Offset())}
-			if name := plainParameter(part); name != "" && !s.assigned[name] {
-				segment.variable = name
-				segment.untrusted = s.untrustedVariable(name)
-			}
-			segments = append(segments, segment)
-		default:
-			segments = append(segments, workflowCommandSegment{first: int(part.Pos().Offset()), last: int(part.End().Offset())})
-		}
-	}
-	return segments, true
-}
-
-func plainParameter(expansion *shellsyntax.ParamExp) string {
-	if expansion.Param == nil || expansion.Flags != nil || expansion.Excl || expansion.Length || expansion.Width || expansion.IsSet ||
-		expansion.NestedParam != nil || expansion.Index != nil || len(expansion.Modifiers) != 0 ||
-		expansion.Slice != nil || expansion.Repl != nil || expansion.Names != 0 || expansion.Exp != nil {
-		return ""
-	}
-	return expansion.Param.Value
-}
-
-func (s *workflowCommandScan) literalSegments(first, last int, segments []workflowCommandSegment) []workflowCommandSegment {
-	for _, expression := range s.expressions {
-		if expression.first < first || expression.last > last {
-			continue
-		}
-		if first < expression.first {
-			segments = append(segments, workflowCommandSegment{literal: s.text[first:expression.first], isLiteral: true})
-		}
-		segment := workflowCommandSegment{first: expression.first, last: expression.last}
-		if expression.untrusted {
-			segment.untrusted = s.text[expression.first:expression.last]
-		}
-		segments = append(segments, segment)
-		first = expression.last
-	}
-	if first < last {
-		segments = append(segments, workflowCommandSegment{literal: s.text[first:last], isLiteral: true})
-	}
-	return segments
+	return t
 }
 
 type workflowCommandLine uint8
@@ -371,40 +279,78 @@ const (
 	commandLineOther
 )
 
+type outputLine struct {
+	state                             workflowCommandLine
+	prefix, command, shape, stopToken string
+}
+
+const (
+	variableMarker     = "\x00"
+	unknownValueMarker = "\x01"
+)
+
 // The runner reads output with StreamReader.ReadLine, which ends a line at \r or \n.
-func (s *workflowCommandScan) report(segments []workflowCommandSegment) {
-	state, prefix, command := commandPrefixPending, "", ""
-	for _, segment := range segments {
-		if !segment.isLiteral {
-			switch state {
-			case commandPrefixPending:
-				state = commandLineOther
-			case commandLineKnown:
-				if segment.untrusted != "" {
-					s.values = append(s.values, workflowCommandValue{first: segment.first, last: segment.last, command: command, variable: segment.variable, source: segment.untrusted})
-				}
-			case commandLineOther:
-			}
-			continue
+func (l outputLine) write(text string) outputLine {
+	for {
+		line := text
+		index := strings.IndexAny(text, "\r\n")
+		if index >= 0 {
+			line = text[:index]
 		}
-		text := segment.literal
-		for {
-			line := text
-			index := strings.IndexAny(text, "\r\n")
-			if index >= 0 {
-				line = text[:index]
-			}
-			if state == commandPrefixPending {
-				prefix += line
-				state, command = workflowCommandPrefix(prefix)
-			}
-			if index < 0 {
-				break
-			}
-			text = text[index+1:]
-			state, prefix, command = commandPrefixPending, "", ""
+		l.shape += line
+		if l.state == commandPrefixPending {
+			l.prefix += line
+			l.state, l.command = workflowCommandPrefix(l.prefix)
 		}
+		if index < 0 {
+			return l
+		}
+		text = text[index+1:]
+		l = l.end()
 	}
+}
+
+func (l outputLine) value(marker string) outputLine {
+	if l.state == commandPrefixPending {
+		l.state = commandLineOther
+	}
+	l.shape += marker
+	return l
+}
+
+// The runner stops processing at ::stop-commands::TOKEN and resumes at a line
+// that starts with ::TOKEN::, see actions/runner ActionCommandManager.TryProcessCommand.
+func (l outputLine) end() outputLine {
+	shape := strings.TrimLeft(l.shape, " \t\v\f")
+	const stop = "::stop-commands::"
+	switch {
+	case l.stopToken == "" && len(shape) > len(stop) && strings.EqualFold(shape[:len(stop)], stop):
+		if token := shape[len(stop):]; strings.Count(token, variableMarker) == 2 && strings.HasPrefix(token, variableMarker) && strings.HasSuffix(token, variableMarker) {
+			l.stopToken = strings.Trim(token, variableMarker)
+		}
+	case l.stopToken != "" && strings.HasPrefix(shape, "::"+variableMarker+l.stopToken+variableMarker+"::"):
+		l.stopToken = ""
+	}
+	return outputLine{stopToken: l.stopToken}
+}
+
+func (l outputLine) reset() outputLine {
+	return outputLine{stopToken: l.stopToken}
+}
+
+func (l outputLine) join(other outputLine) outputLine {
+	stopToken := l.stopToken
+	if stopToken != other.stopToken {
+		stopToken = ""
+	}
+	l.stopToken, other.stopToken = stopToken, stopToken
+	switch {
+	case l == other, l.state == commandLineKnown:
+		return l
+	case other.state == commandLineKnown:
+		return other
+	}
+	return outputLine{state: commandLineOther, stopToken: stopToken}
 }
 
 func workflowCommandPrefix(prefix string) (workflowCommandLine, string) {
@@ -432,4 +378,712 @@ func workflowCommandPrefix(prefix string) (workflowCommandLine, string) {
 		return commandLineOther, ""
 	}
 	return commandLineKnown, name
+}
+
+type shellState struct {
+	variables     map[string]lineBreakTaint
+	unpredictable map[string]bool
+	line          outputLine
+}
+
+func newShellState() shellState {
+	return shellState{variables: map[string]lineBreakTaint{}, unpredictable: map[string]bool{}}
+}
+
+func (s shellState) clone() shellState {
+	return shellState{variables: maps.Clone(s.variables), unpredictable: maps.Clone(s.unpredictable), line: s.line}
+}
+
+// The echo of dash, Ubuntu's sh, accepts only -n and always interprets escapes, and the echo of bash and BusyBox interprets them only with -e.
+type echoBehavior struct {
+	options                          string
+	interpretsByDefault, hexadecimal bool
+}
+
+var (
+	bashEcho = echoBehavior{options: "neE", hexadecimal: true}
+	dashEcho = echoBehavior{options: "n", interpretsByDefault: true}
+)
+
+type workflowCommandAnalysis struct {
+	text              string
+	expressions       map[int]lineBreakExpression
+	echoes            []echoBehavior
+	untrustedVariable func(string) string
+	environment       map[string]lineBreakTaint
+	values            []workflowCommandValue
+	reported          map[[2]int]bool
+}
+
+func unencodedWorkflowCommandValues(text string, variant shellsyntax.LangVariant, untrustedVariable func(string) string) []workflowCommandValue {
+	expressions := lineBreakExpressions(text)
+	if strings.Contains(text, "${{") && expressions == nil {
+		return nil
+	}
+	masked := []byte(text)
+	analysis := workflowCommandAnalysis{
+		text:              text,
+		expressions:       map[int]lineBreakExpression{},
+		echoes:            []echoBehavior{bashEcho},
+		untrustedVariable: untrustedVariable,
+		environment:       map[string]lineBreakTaint{},
+		reported:          map[[2]int]bool{},
+	}
+	if variant == shellsyntax.LangPOSIX {
+		analysis.echoes = []echoBehavior{dashEcho, bashEcho}
+	}
+	for _, expression := range expressions {
+		analysis.expressions[expression.first] = expression
+		for i := expression.first; i < expression.last; i++ {
+			if masked[i] != '\n' && masked[i] != '\r' {
+				masked[i] = '0'
+			}
+		}
+	}
+	file, err := shellsyntax.NewParser(shellsyntax.Variant(variant)).Parse(strings.NewReader(string(masked)), "")
+	if err != nil {
+		return nil
+	}
+	analysis.statements(file.Stmts, newShellState(), true)
+	return analysis.values
+}
+
+func (a *workflowCommandAnalysis) lookup(state shellState, name string) lineBreakTaint {
+	if taint, ok := state.variables[name]; ok {
+		return taint
+	}
+	taint, ok := a.environment[name]
+	if !ok {
+		if source := a.untrustedVariable(name); source != "" {
+			taint = untrustedTaint(source)
+		}
+		a.environment[name] = taint
+	}
+	return taint
+}
+
+func (a *workflowCommandAnalysis) join(left, right shellState) shellState {
+	joined := newShellState()
+	joined.line = left.line.join(right.line)
+	for _, variables := range []map[string]lineBreakTaint{left.variables, right.variables} {
+		for name := range variables {
+			joined.variables[name] = a.lookup(left, name).join(a.lookup(right, name))
+		}
+	}
+	for name := range left.unpredictable {
+		if left.unpredictable[name] && right.unpredictable[name] {
+			joined.unpredictable[name] = true
+		}
+	}
+	return joined
+}
+
+func (a *workflowCommandAnalysis) statements(statements []*shellsyntax.Stmt, state shellState, output bool) shellState {
+	for _, statement := range statements {
+		state = a.statement(statement, state, output)
+	}
+	return state
+}
+
+// The runner processes workflow commands on stdout and stderr, and the shell applies redirections from left to right.
+func stdoutKept(redirects []*shellsyntax.Redirect) bool {
+	reachesRunner := map[string]bool{"1": true, "2": true}
+	for _, redirect := range redirects {
+		descriptor := "1"
+		if redirect.N != nil {
+			descriptor = redirect.N.Value
+		}
+		switch redirect.Op {
+		case shellsyntax.RdrIn, shellsyntax.DplIn, shellsyntax.Hdoc, shellsyntax.DashHdoc, shellsyntax.WordHdoc:
+		case shellsyntax.RdrAll, shellsyntax.AppAll, shellsyntax.RdrAllClob, shellsyntax.AppAllClob:
+			reachesRunner["1"], reachesRunner["2"] = false, false
+		case shellsyntax.RdrOut, shellsyntax.AppOut, shellsyntax.RdrInOut, shellsyntax.RdrClob, shellsyntax.AppClob:
+			reachesRunner[descriptor] = false
+		case shellsyntax.DplOut:
+			reachesRunner[descriptor] = redirect.Word != nil && reachesRunner[redirect.Word.Lit()]
+		}
+	}
+	return reachesRunner["1"]
+}
+
+func (a *workflowCommandAnalysis) statement(statement *shellsyntax.Stmt, state shellState, output bool) shellState {
+	output = output && stdoutKept(statement.Redirs)
+	if statement.Background || statement.Coprocess || statement.Disown {
+		a.command(statement.Cmd, state.clone(), output)
+		state.line = state.line.reset()
+		return state
+	}
+	after := a.command(statement.Cmd, state, output)
+	if !output {
+		after.line = state.line
+	}
+	return after
+}
+
+func (a *workflowCommandAnalysis) command(command shellsyntax.Command, state shellState, output bool) shellState {
+	switch command := command.(type) {
+	case *shellsyntax.CallExpr:
+		return a.call(command, state, output)
+	case *shellsyntax.DeclClause:
+		return a.assign(command.Args, state)
+	case *shellsyntax.Block:
+		return a.statements(command.Stmts, state, output)
+	case *shellsyntax.Subshell:
+		inner := a.statements(command.Stmts, state.clone(), output)
+		state.line = inner.line
+		return state
+	case *shellsyntax.IfClause:
+		return a.ifClause(command, state, output)
+	case *shellsyntax.WhileClause:
+		return a.loop(command.Cond, command.Do, nil, state, output)
+	case *shellsyntax.ForClause:
+		var name string
+		if iteration, ok := command.Loop.(*shellsyntax.WordIter); ok && iteration.Name != nil {
+			name = iteration.Name.Value
+		}
+		return a.loop(nil, command.Do, &name, state, output)
+	case *shellsyntax.CaseClause:
+		joined := state
+		for _, item := range command.Items {
+			joined = a.join(joined, a.statements(item.Stmts, state.clone(), output))
+		}
+		return joined
+	case *shellsyntax.BinaryCmd:
+		return a.binary(command, state, output)
+	case *shellsyntax.FuncDecl:
+		if command.Body != nil {
+			a.statement(command.Body, state.clone(), output)
+		}
+		return state
+	case *shellsyntax.TimeClause:
+		if command.Stmt != nil {
+			return a.statement(command.Stmt, state, output)
+		}
+	}
+	state.line = state.line.reset()
+	return state
+}
+
+func (a *workflowCommandAnalysis) ifClause(clause *shellsyntax.IfClause, state shellState, output bool) shellState {
+	if len(clause.Cond) == 0 {
+		return a.statements(clause.Then, state, output)
+	}
+	condition := a.statements(clause.Cond, state, output)
+	then := a.statements(clause.Then, condition.clone(), output)
+	otherwise := condition
+	if clause.Else != nil {
+		otherwise = a.ifClause(clause.Else, condition.clone(), output)
+	}
+	return a.join(then, otherwise)
+}
+
+func (a *workflowCommandAnalysis) loop(condition, body []*shellsyntax.Stmt, variable *string, state shellState, output bool) shellState {
+	entry := state
+	for range 2 {
+		entry = a.statements(condition, entry, output)
+		iteration := entry.clone()
+		if variable != nil && *variable != "" {
+			iteration.variables[*variable] = lineBreakTaint{}
+			delete(iteration.unpredictable, *variable)
+		}
+		entry = a.join(entry, a.statements(body, iteration, output))
+	}
+	return entry
+}
+
+func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state shellState, output bool) shellState {
+	if command.Op == shellsyntax.AndStmt || command.Op == shellsyntax.OrStmt {
+		left := a.statement(command.X, state, output)
+		return a.join(left, a.statement(command.Y, left.clone(), output))
+	}
+	passes := output && copiesInputToOutput(command.Y)
+	left := a.statement(command.X, state.clone(), passes)
+	right := a.statement(command.Y, state.clone(), output)
+	state.line = right.line
+	if passes {
+		state.line = left.line
+	}
+	return state
+}
+
+func copiesInputToOutput(statement *shellsyntax.Stmt) bool {
+	call, ok := statement.Cmd.(*shellsyntax.CallExpr)
+	if !ok || len(call.Args) == 0 || !stdoutKept(statement.Redirs) {
+		return false
+	}
+	switch call.Args[0].Lit() {
+	case "tee":
+		return true
+	case "cat":
+		for _, argument := range call.Args[1:] {
+			if !strings.HasPrefix(argument.Lit(), "-") {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (a *workflowCommandAnalysis) assign(assignments []*shellsyntax.Assign, state shellState) shellState {
+	for _, assignment := range assignments {
+		if assignment.Name == nil || assignment.Naked {
+			continue
+		}
+		name := assignment.Name.Value
+		var taint lineBreakTaint
+		substituted := false
+		if assignment.Value != nil {
+			taint = a.wordTaint(assignment.Value.Parts, state)
+			shellsyntax.Walk(assignment.Value, func(node shellsyntax.Node) bool {
+				_, command := node.(*shellsyntax.CmdSubst)
+				substituted = substituted || command
+				return !command
+			})
+		}
+		if assignment.Append {
+			taint = a.lookup(state, name).join(taint)
+			substituted = substituted || state.unpredictable[name]
+		}
+		state.variables[name] = taint
+		state.unpredictable[name] = substituted && !taint.reportable(true)
+	}
+	return state
+}
+
+func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellState, output bool) shellState {
+	if len(call.Args) == 0 {
+		return a.assign(call.Assigns, state)
+	}
+	arguments := call.Args[1:]
+	switch call.Args[0].Lit() {
+	case "echo":
+		if output {
+			state.line = a.echo(arguments, state)
+		}
+		return state
+	case "read", "mapfile", "readarray", "unset", "getopts":
+		for _, argument := range arguments {
+			if name := argument.Lit(); name != "" && !strings.HasPrefix(name, "-") {
+				state.variables[name] = lineBreakTaint{}
+				delete(state.unpredictable, name)
+			}
+		}
+	case "printf":
+		for i := 0; i+1 < len(arguments); i++ {
+			if arguments[i].Lit() == "-v" {
+				state.variables[arguments[i+1].Lit()] = lineBreakTaint{}
+				delete(state.unpredictable, arguments[i+1].Lit())
+			}
+		}
+	}
+	state.line = state.line.reset()
+	return state
+}
+
+type echoSegment struct {
+	literal             string
+	isLiteral           bool
+	first, last         int
+	variable, parameter string
+	taint               lineBreakTaint
+}
+
+func (a *workflowCommandAnalysis) echo(arguments []*shellsyntax.Word, state shellState) outputLine {
+	var joined outputLine
+	for i, behavior := range a.echoes {
+		line := a.echoWith(behavior, arguments, state)
+		if i == 0 {
+			joined = line
+		} else {
+			joined = joined.join(line)
+		}
+	}
+	return joined
+}
+
+func (a *workflowCommandAnalysis) echoWith(behavior echoBehavior, arguments []*shellsyntax.Word, state shellState) outputLine {
+	interprets, newline := behavior.interpretsByDefault, true
+	for len(arguments) > 0 {
+		option := arguments[0].Lit()
+		if len(option) < 2 || option[0] != '-' || strings.Trim(option[1:], behavior.options) != "" {
+			break
+		}
+		for _, flag := range option[1:] {
+			switch flag {
+			case 'n':
+				newline = false
+			case 'e':
+				interprets = true
+			case 'E':
+				interprets = false
+			}
+		}
+		arguments = arguments[1:]
+	}
+	var segments []echoSegment
+	for i, argument := range arguments {
+		if i > 0 {
+			segments = append(segments, echoSegment{literal: " ", isLiteral: true})
+		}
+		segments = a.wordSegments(argument.Parts, false, state, segments)
+	}
+	line := state.line
+	for _, segment := range segments {
+		if !segment.isLiteral {
+			span := [2]int{segment.first, segment.last}
+			if line.state == commandLineKnown && line.stopToken == "" && segment.taint.reportable(interprets) && !a.reported[span] {
+				a.reported[span] = true
+				a.values = append(a.values, workflowCommandValue{first: segment.first, last: segment.last, command: line.command, variable: segment.variable, source: segment.taint.source})
+			}
+			marker := unknownValueMarker
+			if segment.parameter != "" && state.unpredictable[segment.parameter] {
+				marker = variableMarker + segment.parameter + variableMarker
+			}
+			line = line.value(marker)
+			continue
+		}
+		text, stopped := segment.literal, false
+		if interprets {
+			text, stopped = echoEscapes(text, behavior.hexadecimal)
+		}
+		line = line.write(text)
+		if stopped {
+			return line
+		}
+	}
+	if newline {
+		return line.end()
+	}
+	return line
+}
+
+func (a *workflowCommandAnalysis) wordSegments(parts []shellsyntax.WordPart, quoted bool, state shellState, segments []echoSegment) []echoSegment {
+	for _, part := range parts {
+		switch part := part.(type) {
+		case *shellsyntax.Lit:
+			unquote := unquotedShellText
+			if quoted {
+				unquote = doubleQuotedShellText
+			}
+			segments = a.literalSegments(int(part.Pos().Offset()), int(part.End().Offset()), unquote, segments)
+		case *shellsyntax.SglQuoted:
+			last := int(part.Right.Offset())
+			first := last - len(part.Value)
+			unquote := func(text string) string { return text }
+			if part.Dollar {
+				unquote = ansiCQuotedText
+			}
+			segments = a.literalSegments(first, last, unquote, segments)
+		case *shellsyntax.DblQuoted:
+			segments = a.wordSegments(part.Parts, true, state, segments)
+		case *shellsyntax.ParamExp:
+			segment := echoSegment{first: int(part.Pos().Offset()), last: int(part.End().Offset()), taint: a.parameterTaint(part, state)}
+			if part.Param != nil && segment.taint.source != "" {
+				segment.variable = part.Param.Value
+			}
+			if part.Param != nil && part.Exp == nil && part.Repl == nil && part.Slice == nil && part.Index == nil && !part.Excl && !part.Length && part.Names == 0 {
+				segment.parameter = part.Param.Value
+			}
+			segments = append(segments, segment)
+		default:
+			segments = append(segments, echoSegment{first: int(part.Pos().Offset()), last: int(part.End().Offset())})
+		}
+	}
+	return segments
+}
+
+func (a *workflowCommandAnalysis) literalSegments(first, last int, unquote func(string) string, segments []echoSegment) []echoSegment {
+	for offset := first; offset < last; {
+		expression, ok := a.expressionWithin(offset, last)
+		if !ok {
+			return append(segments, echoSegment{literal: unquote(a.text[offset:last]), isLiteral: true})
+		}
+		if offset < expression.first {
+			segments = append(segments, echoSegment{literal: unquote(a.text[offset:expression.first]), isLiteral: true})
+		}
+		segment := echoSegment{first: expression.first, last: expression.last}
+		if expression.untrusted {
+			segment.taint = untrustedTaint(a.text[expression.first:expression.last])
+		}
+		segments = append(segments, segment)
+		offset = expression.last
+	}
+	return segments
+}
+
+func (a *workflowCommandAnalysis) expressionWithin(first, last int) (lineBreakExpression, bool) {
+	for offset := first; offset < last; offset++ {
+		if expression, ok := a.expressions[offset]; ok && expression.last <= last {
+			return expression, true
+		}
+	}
+	return lineBreakExpression{}, false
+}
+
+func (a *workflowCommandAnalysis) wordTaint(parts []shellsyntax.WordPart, state shellState) lineBreakTaint {
+	var taint lineBreakTaint
+	for _, segment := range a.wordSegments(parts, false, state, nil) {
+		taint = taint.join(segment.taint)
+	}
+	return taint
+}
+
+func (a *workflowCommandAnalysis) parameterTaint(expansion *shellsyntax.ParamExp, state shellState) lineBreakTaint {
+	if expansion.Param == nil || expansion.Excl || expansion.Length || expansion.Width || expansion.IsSet || expansion.Names != 0 || expansion.NestedParam != nil {
+		return lineBreakTaint{}
+	}
+	taint := a.lookup(state, expansion.Param.Value)
+	if expansion.Repl != nil {
+		var replacement lineBreakTaint
+		if expansion.Repl.With != nil {
+			replacement = a.wordTaint(expansion.Repl.With.Parts, state)
+		}
+		if expansion.Repl.All && expansion.Repl.Orig != nil {
+			taint = taint.without(patternCharacters(expansion.Repl.Orig))
+		}
+		return taint.join(replacement)
+	}
+	if expansion.Exp == nil {
+		return taint
+	}
+	var word lineBreakTaint
+	if expansion.Exp.Word != nil {
+		word = a.wordTaint(expansion.Exp.Word.Parts, state)
+	}
+	switch expansion.Exp.Op {
+	case shellsyntax.AlternateUnset, shellsyntax.AlternateUnsetOrNull:
+		return word
+	case shellsyntax.DefaultUnset, shellsyntax.DefaultUnsetOrNull, shellsyntax.AssignUnset, shellsyntax.AssignUnsetOrNull, shellsyntax.ErrorUnset, shellsyntax.ErrorUnsetOrNull:
+		return taint.join(word)
+	case shellsyntax.OtherParamOps:
+		switch expansion.Exp.Word.Lit() {
+		case "Q", "A", "K", "k", "a":
+			return lineBreakTaint{}
+		case "E", "P":
+			if taint.backslash {
+				taint.lineFeed, taint.carriageReturn = true, true
+			}
+		}
+	case shellsyntax.RemSmallSuffix, shellsyntax.RemLargeSuffix, shellsyntax.RemSmallPrefix, shellsyntax.RemLargePrefix,
+		shellsyntax.MatchEmpty, shellsyntax.ArrayExclude, shellsyntax.ArrayIntersect,
+		shellsyntax.UpperFirst, shellsyntax.UpperAll, shellsyntax.LowerFirst, shellsyntax.LowerAll:
+	}
+	return taint
+}
+
+type patternCharacter struct {
+	character byte
+	quoted    bool
+}
+
+func patternCharacters(word *shellsyntax.Word) map[byte]bool {
+	var pattern []patternCharacter
+	add := func(text string, quoted bool) {
+		for i := range len(text) {
+			pattern = append(pattern, patternCharacter{text[i], quoted})
+		}
+	}
+	for _, part := range word.Parts {
+		switch part := part.(type) {
+		case *shellsyntax.Lit:
+			raw := part.Value
+			for i := 0; i < len(raw); i++ {
+				if raw[i] == '\\' && i+1 < len(raw) {
+					i++
+					pattern = append(pattern, patternCharacter{raw[i], true})
+					continue
+				}
+				pattern = append(pattern, patternCharacter{raw[i], false})
+			}
+		case *shellsyntax.SglQuoted:
+			if part.Dollar {
+				add(ansiCQuotedText(part.Value), true)
+			} else {
+				add(part.Value, true)
+			}
+		case *shellsyntax.DblQuoted:
+			for _, inner := range part.Parts {
+				literal, ok := inner.(*shellsyntax.Lit)
+				if !ok {
+					return nil
+				}
+				add(doubleQuotedShellText(literal.Value), true)
+			}
+		default:
+			return nil
+		}
+	}
+	matched := map[byte]bool{}
+	if len(pattern) == 1 && (pattern[0].quoted || !strings.ContainsRune("*?[", rune(pattern[0].character))) {
+		matched[pattern[0].character] = true
+		return matched
+	}
+	if len(pattern) < 3 || pattern[0] != (patternCharacter{'[', false}) || pattern[len(pattern)-1] != (patternCharacter{']', false}) {
+		return nil
+	}
+	members := pattern[1 : len(pattern)-1]
+	if !members[0].quoted && (members[0].character == '!' || members[0].character == '^') {
+		return nil
+	}
+	for i := 0; i < len(members); i++ {
+		member := members[i]
+		if !member.quoted && member.character == '[' {
+			end := i + 1
+			for end < len(members) && members[end] != (patternCharacter{']', false}) {
+				end++
+			}
+			class := make([]byte, 0, end-i)
+			for _, c := range members[i:min(end+1, len(members))] {
+				class = append(class, c.character)
+			}
+			switch string(class) {
+			case "[:space:]", "[:cntrl:]":
+				matched['\n'], matched['\r'] = true, true
+			case "[:punct:]":
+				matched['\\'] = true
+			}
+			i = end
+			continue
+		}
+		if i+2 < len(members) && members[i+1] == (patternCharacter{'-', false}) {
+			for c := int(member.character); c <= int(members[i+2].character); c++ {
+				matched[byte(c)] = true
+			}
+			i += 2
+			continue
+		}
+		matched[member.character] = true
+	}
+	return matched
+}
+
+func unquotedShellText(text string) string {
+	var unquoted strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\\' && i+1 < len(text) {
+			i++
+			if text[i] == '\n' {
+				continue
+			}
+		}
+		unquoted.WriteByte(text[i])
+	}
+	return unquoted.String()
+}
+
+func doubleQuotedShellText(text string) string {
+	var unquoted strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\\' && i+1 < len(text) && strings.IndexByte("$`\"\\\n", text[i+1]) >= 0 {
+			i++
+			if text[i] == '\n' {
+				continue
+			}
+		}
+		unquoted.WriteByte(text[i])
+	}
+	return unquoted.String()
+}
+
+func ansiCQuotedText(text string) string {
+	var decoded strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] != '\\' || i+1 == len(text) {
+			decoded.WriteByte(text[i])
+			continue
+		}
+		i++
+		switch text[i] {
+		case 'n':
+			decoded.WriteByte('\n')
+		case 'r':
+			decoded.WriteByte('\r')
+		case 't':
+			decoded.WriteByte('\t')
+		case 'v':
+			decoded.WriteByte('\v')
+		case 'f':
+			decoded.WriteByte('\f')
+		case 'a':
+			decoded.WriteByte('\a')
+		case 'b':
+			decoded.WriteByte('\b')
+		case 'e', 'E':
+			decoded.WriteByte(0x1b)
+		case 'x':
+			digits := leadingDigits(text[i+1:], 2, 16)
+			number, _ := strconv.ParseUint(digits, 16, 8)
+			decoded.WriteByte(byte(number))
+			i += len(digits)
+		case '0', '1', '2', '3', '4', '5', '6', '7':
+			digits := leadingDigits(text[i:], 3, 8)
+			number, _ := strconv.ParseUint(digits, 8, 8)
+			decoded.WriteByte(byte(number))
+			i += len(digits) - 1
+		default:
+			decoded.WriteByte(text[i])
+		}
+	}
+	return decoded.String()
+}
+
+func echoEscapes(text string, hexadecimal bool) (string, bool) {
+	var decoded strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] != '\\' || i+1 == len(text) {
+			decoded.WriteByte(text[i])
+			continue
+		}
+		i++
+		switch text[i] {
+		case 'c':
+			return decoded.String(), true
+		case 'n':
+			decoded.WriteByte('\n')
+		case 'r':
+			decoded.WriteByte('\r')
+		case 't':
+			decoded.WriteByte('\t')
+		case 'v':
+			decoded.WriteByte('\v')
+		case 'f':
+			decoded.WriteByte('\f')
+		case '\\':
+			decoded.WriteByte('\\')
+		case '0':
+			digits := leadingDigits(text[i+1:], 3, 8)
+			number, _ := strconv.ParseUint("0"+digits, 8, 8)
+			decoded.WriteByte(byte(number))
+			i += len(digits)
+		case 'x':
+			if !hexadecimal {
+				decoded.WriteString(`\x`)
+				continue
+			}
+			digits := leadingDigits(text[i+1:], 2, 16)
+			if digits == "" {
+				decoded.WriteString(`\x`)
+				continue
+			}
+			number, _ := strconv.ParseUint(digits, 16, 8)
+			decoded.WriteByte(byte(number))
+			i += len(digits)
+		default:
+			decoded.WriteByte('\\')
+			decoded.WriteByte(text[i])
+		}
+	}
+	return decoded.String(), false
+}
+
+func leadingDigits(text string, limit, base int) string {
+	end := 0
+	for end < len(text) && end < limit {
+		if _, err := strconv.ParseUint(text[end:end+1], base, 8); err != nil {
+			break
+		}
+		end++
+	}
+	return text[:end]
 }
