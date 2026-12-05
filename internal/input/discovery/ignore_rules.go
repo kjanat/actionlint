@@ -43,7 +43,12 @@ func PathsMatchedByGitIgnoreRules(ctx context.Context, directory string, paths [
 		if err != nil {
 			return nil, err
 		}
-		ignored, err := git.checkIgnore(filepath.ToSlash(fromDirectory))
+		checked := filepath.ToSlash(fromDirectory)
+		// git check-ignore matches a pattern such as dist/ against an absent directory only when the path ends in a slash.
+		if strings.HasSuffix(path, "/") {
+			checked += "/"
+		}
+		ignored, err := git.checkIgnore(checked)
 		if err != nil {
 			return nil, err
 		}

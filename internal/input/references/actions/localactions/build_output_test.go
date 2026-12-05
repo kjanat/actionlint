@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
@@ -98,6 +99,8 @@ func TestMissingLocalActionInIgnoredDirectoryIsBuildOutput(t *testing.T) {
 	}{
 		{false, "./dist/generated", buildOutput},
 		{true, "./dist/generated", buildOutput},
+		{false, "./dist", strings.ReplaceAll(buildOutput, "./dist/generated", "./dist")},
+		{true, "./dist/", strings.ReplaceAll(buildOutput, "./dist/generated", "./dist/")},
 		{false, "./missing", `local action "./missing" has no action.yml, action.yaml, Dockerfile or dockerfile; check the path and ensure the action is available when linting`},
 		{true, "./missing", `cannot resolve local action "./missing": its path is missing or ambiguous under case-insensitive lookup`},
 	} {

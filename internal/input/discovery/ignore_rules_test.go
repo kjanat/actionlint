@@ -17,7 +17,7 @@ func TestPathsMatchedByGitIgnoreRules(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	root := t.TempDir()
 	git := gitFixture(t, root)
-	writeFixture(t, root, ".gitignore", "dist/\n")
+	writeFixture(t, root, ".gitignore", "dist/\nbuild/\n")
 	writeFixture(t, root, "action/.gitignore", "*.gen.js\n")
 	writeFixture(t, root, "action/action.yml", "name: fixture\n")
 	writeFixture(t, root, "dist/tracked.mjs", "")
@@ -31,11 +31,11 @@ func TestPathsMatchedByGitIgnoreRules(t *testing.T) {
 	}
 	recorded := map[string]bool{}
 	reader := files.New(t.Context(), nil, func(path string) { recorded[path] = true })
-	got, err := PathsMatchedByGitIgnoreRules(t.Context(), filepath.Join(root, "action"), []string{"../dist/main.mjs", "./out.gen.js", "lib/typo.mjs", "../dist/tracked.mjs", "../../outside.mjs"}, reader, nil)
+	got, err := PathsMatchedByGitIgnoreRules(t.Context(), filepath.Join(root, "action"), []string{"../dist/main.mjs", "../build/", "./out.gen.js", "lib/typo.mjs", "../dist/tracked.mjs", "../../outside.mjs"}, reader, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"../dist/main.mjs": true, "./out.gen.js": true}; !maps.Equal(got, want) {
+	if want := map[string]bool{"../dist/main.mjs": true, "../build/": true, "./out.gen.js": true}; !maps.Equal(got, want) {
 		t.Fatalf("PathsMatchedByGitIgnoreRules = %v, want %v", got, want)
 	}
 	for _, path := range []string{filepath.Join(physical, ".gitignore"), filepath.Join(physical, "action", ".gitignore"), filepath.Join(physical, ".git", "config"), filepath.Join(filepath.Dir(os.Getenv("GIT_CONFIG_GLOBAL")), "gitconfig"), filepath.Join(filepath.Dir(os.Getenv("GIT_CONFIG_GLOBAL")), "excludes")} {

@@ -248,8 +248,9 @@ func (c *ManifestCache) missingLocalActionMetadata(spec string) error {
 }
 
 func (c *ManifestCache) buildOutputLocalAction(spec string) (UnresolvedError, bool) {
-	ignored, err := discovery.PathsMatchedByGitIgnoreRules(c.ctx, c.sourceRoot, []string{spec}, c.reader, nil)
-	if err != nil || !ignored[spec] {
+	directory := strings.TrimSuffix(spec, "/") + "/"
+	ignored, err := discovery.PathsMatchedByGitIgnoreRules(c.ctx, c.sourceRoot, []string{directory}, c.reader, nil)
+	if err != nil || !ignored[directory] {
 		return "", false
 	}
 	return UnresolvedError(fmt.Sprintf("local action %q is build output absent from the checkout: it has no action.yml, action.yaml, Dockerfile or dockerfile, and the repository's Git ignore rules match it. add a local-actions entry that maps %q to the checked-in directory that holds its action.yml", spec, spec)), true
