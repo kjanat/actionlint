@@ -28,12 +28,13 @@ func TestEditorSetListKeepsOtherBytes(t *testing.T) {
 	}{
 		{"x.toml", "# head\nitems = []\r\nother = 1 # kept\r\n", []any{"plain", custom}, "# head\nitems = [\"plain\", { name = \"custom\", registry = \"https://example.test/\" }]\r\nother = 1 # kept\r\n"},
 		{"x.toml", "other = 1\n\n[[items]]\nname = 'old'\n", []any{custom}, "other = 1\n\n[[items]]\nname = \"custom\"\nregistry = \"https://example.test/\"\n"},
-		{"x.yaml", "items: [old]\n# note\nother: 1 # kept\n", []any{"plain", custom}, "items:\n    - plain\n    - name: custom\n      registry: https://example.test/\n# note\nother: 1 # kept\n"},
+		{"x.yaml", "items: [old]\n# note\nother: 1 # kept\n", []any{"plain", custom}, "items: [plain, {name: custom, registry: 'https://example.test/'}]\n# note\nother: 1 # kept\n"},
+		{"x.yaml", "# note\nother: 1 # kept\n", []any{"plain", custom}, "# note\nother: 1 # kept\nitems:\n    - plain\n    - name: custom\n      registry: https://example.test/\n"},
 		{"x.yaml", "---\nitems:\n  - old\n\nother:\n    nested: 1\n", []any{"plain", custom}, "---\nitems:\n  - plain\n  - name: custom\n    registry: https://example.test/\n\nother:\n    nested: 1\n"},
 		{"x.yaml", "items:\n- old\nother: 1\n", []any{"plain", custom}, "items:\n- plain\n- name: custom\n  registry: https://example.test/\nother: 1\n"},
 		{"x.yaml", "items:\n   - old\n", []any{"plain"}, "items:\n   - plain\n"},
 		{"x.yaml", "items:\n - old\n", []any{"plain"}, "items:\n    - plain\n"},
-		{"x.yaml", "other:\n  nested: 1\nitems: [old]\n", []any{"plain", custom}, "other:\n  nested: 1\nitems:\n  - plain\n  - name: custom\n    registry: https://example.test/\n"},
+		{"x.yaml", "other:\n  nested: 1\n", []any{"plain", custom}, "other:\n  nested: 1\nitems:\n  - plain\n  - name: custom\n    registry: https://example.test/\n"},
 		{"x.yaml", "other:\n  - nested\n", []any{"plain"}, "other:\n  - nested\nitems:\n  - plain\n"},
 		{"x.jsonc", "{\n  // note\n  \"items\": [],\n  \"other\": 1,\n}\n", []any{"plain", custom}, "{\n  // note\n  \"items\": [\"plain\",{\"name\":\"custom\",\"registry\":\"https://example.test/\"}],\n  \"other\": 1,\n}\n"},
 	} {
