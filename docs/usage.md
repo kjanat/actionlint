@@ -168,8 +168,9 @@ names a step that uses the action, with the step's position and its `uses:` valu
 
 `--verbose` and `--debug` log the inputs and settings behind the findings. Each `rules at` line
 groups the rules that ran by maturity, effective level and the setting that chose the level.
-`default` marks a rule at its declared default level. Without `--experimental`, the `flags` line
-shows the effective nursery selection, such as
+`default` marks the built-in selection. It keeps recommended stable rules at their declared level
+and sets nursery rules and stable rules outside the recommended set to `off`. Without
+`--experimental`, the `flags` line shows the effective nursery selection, such as
 `experimental=unset (effective true from lint.experimental)`. Compare these lines when two runs
 disagree:
 

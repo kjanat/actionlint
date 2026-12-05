@@ -407,6 +407,8 @@ func writeDeclarationChanges(w io.Writer, path string, before, after []pluginref
 			lines = append(lines, "added "+ref.String())
 		case old == ref:
 			lines = append(lines, "kept "+ref.String())
+		case old.String() == ref.String() && old.CandidateDigest() != ref.CandidateDigest():
+			lines = append(lines, "updated "+old.String()+" sha256:"+old.CandidateDigest()+" to "+ref.String()+" sha256:"+ref.CandidateDigest())
 		default:
 			lines = append(lines, "updated "+old.String()+" to "+ref.String())
 		}

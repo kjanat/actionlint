@@ -513,6 +513,9 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 		result.recordRuleSelections()
 	}
 	err = errors.Join(err, result.publishDiagnostics())
+	if level >= LogLevelVerbose {
+		result.recordRuleSelections()
+	}
 	result.Rules = selection.Templates()
 	for _, file := range result.files {
 		for _, descriptor := range file.rules {
@@ -711,7 +714,13 @@ func (r *analysisResult) publishDiagnostics() error {
 
 func (r *analysisResult) recordRuleSelections() {
 	selections := map[report.RuleSelection]bool{}
+	for _, selection := range r.RuleSelections {
+		selections[selection] = true
+	}
 	experimental := map[report.ExperimentalSetting]bool{}
+	for _, setting := range r.ExperimentalSettings {
+		experimental[setting] = true
+	}
 	for _, file := range r.files {
 		if file.publication == nil || file.publication.Policy.Scope == nil {
 			continue

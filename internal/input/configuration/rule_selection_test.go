@@ -67,3 +67,29 @@ func TestRuleSelectionNamesTheDecidingSetting(t *testing.T) {
 		t.Errorf("nursery rule without configuration: got %+v, want %+v", got, want)
 	}
 }
+
+func TestRuleSelectionMatchesDiagnosticLevelAfterResolution(t *testing.T) {
+	t.Parallel()
+	rules := checking.ConfigurationRules()
+	for _, tc := range []struct {
+		name   string
+		change func(*configuration.Config)
+		want   configuration.RuleSelection
+	}{
+		{"lint disabled", func(cfg *configuration.Config) { cfg.Lint.Enabled = new(false) }, configuration.RuleSelection{Level: "off", Source: "lint.enabled=false"}},
+		{"rule disabled", func(cfg *configuration.Config) { cfg.Lint.Rules.Disable = []string{"script-interpolation"} }, configuration.RuleSelection{Level: "off", Source: "lint.rules.disable"}},
+	} {
+		parsed, err := rules.ParseConfig([]byte("{lint: {rules: {correctness: {script-interpolation: warn}}}}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resolved, err := rules.ResolveSettings(configuration.Presets{}, parsed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tc.change(resolved)
+		if got := rules.Selection(resolved, "script-interpolation"); got != tc.want || string(got.Level) != string(rules.DiagnosticLevel(resolved, "script-interpolation")) {
+			t.Errorf("%s: Selection = %+v, DiagnosticLevel = %s, want %+v", tc.name, got, rules.DiagnosticLevel(resolved, "script-interpolation"), tc.want)
+		}
+	}
+}

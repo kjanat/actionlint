@@ -199,7 +199,11 @@ func spliceYAMLItems(original []byte, lines [][]byte, key *yaml.Node, items, nex
 		if dash < lower {
 			return nil, false, nil
 		}
-		for dash > lower && isYAMLComment(lines[dash-1]) {
+		head := 0
+		if item.HeadComment != "" {
+			head = strings.Count(item.HeadComment, "\n") + 1
+		}
+		for ; head > 0 && dash > lower && isYAMLComment(lines[dash-1]); head-- {
 			dash--
 		}
 		starts[k] = dash

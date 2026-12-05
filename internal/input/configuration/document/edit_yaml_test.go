@@ -1,6 +1,9 @@
 package document
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestEditorSetListKeepsYAMLItemBytes(t *testing.T) {
 	t.Parallel()
@@ -32,6 +35,12 @@ func TestEditorSetListKeepsYAMLItemBytes(t *testing.T) {
 		{"reordered entries", "plugins:\n  - " + s + " # first\n  - " + r + " # second\n", []any{r, s}, "plugins:\n  - " + r + " # second\n  - " + s + " # first\n"},
 		{"last line without newline", "plugins:\n  - " + s + "\n  - " + r, []any{r, s}, "plugins:\n  - " + r + "\n  - " + s + "\n"},
 		{"empty plugins key", "plugins:\nlint:\n  experimental: true\n", []any{s}, "plugins:\n  - " + s + "\nlint:\n  experimental: true\n"},
+		{
+			"quoted entry continued on a line that starts with a hash",
+			"plugins:\n  - \"https://example.com/p.wasm\\\n      #sha256=" + strings.Repeat("a", 64) + "\"\n  - " + r + "\n",
+			[]any{"https://example.com/p.wasm#sha256=" + strings.Repeat("a", 64)},
+			"plugins:\n  - \"https://example.com/p.wasm\\\n      #sha256=" + strings.Repeat("a", 64) + "\"\n",
+		},
 	} {
 		editor, err := NewEditor("actionlint.yaml", []byte(test.source))
 		if err != nil {

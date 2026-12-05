@@ -157,6 +157,11 @@ ignores:
 			t.Errorf("verbose log lacks %q:\n%s", want, log)
 		}
 	}
+	for _, name := range []string{"forbidden-suppression", "inline-suppression", "unused-suppression"} {
+		if !regexp.MustCompile(`(?m)^verbose: rules at \S+ from \S+ \(stable\): .*\b` + name + `\b`).MatchString(log) {
+			t.Errorf("no rules at line names %s:\n%s", name, log)
+		}
+	}
 }
 
 func TestCheckVerboseExplainsRunContext(t *testing.T) {

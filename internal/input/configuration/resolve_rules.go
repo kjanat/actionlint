@@ -189,6 +189,12 @@ type RuleSelection struct {
 func (ruleSet RuleSet) Selection(cfg *Config, name string) RuleSelection {
 	name = ruleSet.ResolveAlias(name)
 	if cfg != nil {
+		if cfg.Lint.Enabled != nil && !*cfg.Lint.Enabled {
+			return RuleSelection{Level: "off", Source: "lint.enabled=false"}
+		}
+		if ruleSet.disabled(cfg.Lint.Rules.Disable, name) {
+			return RuleSelection{Level: "off", Source: "lint.rules.disable"}
+		}
 		if level, ok := cfg.Lint.Rules.ResolvedLevel(name); ok {
 			return RuleSelection{Level: level, Source: cfg.Lint.Rules.resolvedSources[name]}
 		}
