@@ -63,3 +63,5 @@
 {"name":"pipe into an until read loop before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { until read -r first; do :; done; cat; }","stdout":"::error::forged\n","stderr":""}
 {"name":"pipe into a while read loop that breaks before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { while read -r line; do break; done; cat; }","stdout":"::error::forged\n","stderr":""}
 {"name":"pipe into a loop that reads until a conditional break before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { while true; do read -r line || break; done; cat; }","stdout":"","stderr":""}
+{"name":"pipe into a subshell that exits before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { ( exit 0 ); cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function that exits before cat","shell":"","bashopts":"","script":"stop() { exit 0; }\necho \"::notice::$TITLE\" | { stop; cat; }","stdout":"","stderr":""}

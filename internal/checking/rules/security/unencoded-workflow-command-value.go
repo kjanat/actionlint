@@ -828,6 +828,10 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 
 // Bash gives a background command in a script /dev/null as its standard input.
 func statementsInputFlow(statements []*shellsyntax.Stmt, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
+	return listInputFlow(statements, false, descriptors, functions)
+}
+
+func listInputFlow(statements []*shellsyntax.Stmt, subshell bool, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
 	for _, statement := range statements {
 		if statement.Background {
 			continue
@@ -837,7 +841,7 @@ func statementsInputFlow(statements []*shellsyntax.Stmt, descriptors map[string]
 			case "break", "continue", "return":
 				return false, true
 			case "exit":
-				return false, false
+				return false, subshell
 			}
 		}
 		if copiesInputToOutput(statement, descriptors, functions) {
@@ -957,7 +961,7 @@ func compoundInputFlow(command shellsyntax.Command, descriptors map[string]bool,
 	case *shellsyntax.Block:
 		return statementsInputFlow(command.Stmts, descriptors, functions)
 	case *shellsyntax.Subshell:
-		return statementsInputFlow(command.Stmts, descriptors, functions)
+		return listInputFlow(command.Stmts, true, descriptors, functions)
 	case *shellsyntax.IfClause:
 		return ifInputFlow(command, descriptors, functions)
 	case *shellsyntax.CaseClause:
