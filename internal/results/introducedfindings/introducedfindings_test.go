@@ -18,6 +18,12 @@ func finding(rule, path string, line, column int, text string) results.Published
 
 func unchangedPath(path string) string { return path }
 
+func locatedBy(path func(string) string) func(results.PublishedDiagnostic) introducedfindings.FindingLocation {
+	return func(f results.PublishedDiagnostic) introducedfindings.FindingLocation {
+		return introducedfindings.LocationOfFinding(f, path(f.Path), introducedfindings.EnclosingNodeOfFinding(f, nil))
+	}
+}
+
 func describe(findings []results.PublishedDiagnostic) string {
 	described := make([]string, 0, len(findings))
 	for _, f := range findings {
@@ -37,7 +43,7 @@ func TestRemoveFindingsPresentAtBaseIgnoresLineShifts(t *testing.T) {
 		finding("script-injection", "ci.yml", 8, 23, "      - run: echo ${{ github.event.head_commit.message }}"),
 		finding("script-injection", "ci.yml", 9, 23, "      - run: echo ${{ github.event.pull_request.title }}"),
 	}
-	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, unchangedPath, base, unchangedPath)
+	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, locatedBy(unchangedPath), base, locatedBy(unchangedPath))
 	if removed != 2 || describe(introduced) != "script-injection@ci.yml:- run: echo ${{ github.event.pull_request.title }}" {
 		t.Fatalf("introduced = [%s], removed = %d", describe(introduced), removed)
 	}
@@ -50,7 +56,7 @@ func TestRemoveFindingsPresentAtBaseCountsRepeatedLocations(t *testing.T) {
 		finding("runner-label", "ci.yml", 4, 14, "    runs-on: linux-latest"),
 		finding("runner-label", "ci.yml", 9, 14, "    runs-on: linux-latest"),
 	}
-	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, unchangedPath, base, unchangedPath)
+	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, locatedBy(unchangedPath), base, locatedBy(unchangedPath))
 	if removed != 1 || len(introduced) != 1 || introduced[0].Start.Line != 9 {
 		t.Fatalf("introduced = %+v, removed = %d; want the second occurrence reported", introduced, removed)
 	}
@@ -65,7 +71,7 @@ func TestRemoveFindingsPresentAtBaseKeepsOtherRulesColumnsAndFiles(t *testing.T)
 		finding("expression", "release.yml", 5, 20, "      - run: echo ${{ a }} ${{ b }}"),
 		finding("expression", "ci.yml", 5, 20, "      - run: echo ${{ a }}  ${{ b }}"),
 	}
-	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, unchangedPath, base, unchangedPath)
+	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, locatedBy(unchangedPath), base, locatedBy(unchangedPath))
 	if removed != 0 || len(introduced) != len(current) {
 		t.Fatalf("introduced = [%s], removed = %d; want every finding reported", describe(introduced), removed)
 	}
@@ -81,7 +87,7 @@ func TestRemoveFindingsPresentAtBaseComparesMappedPaths(t *testing.T) {
 		}
 		return path
 	}
-	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, unchangedPath, base, basePath)
+	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, locatedBy(unchangedPath), base, locatedBy(basePath))
 	if removed != 1 || len(introduced) != 0 {
 		t.Fatalf("introduced = [%s], removed = %d; want the renamed file's finding removed", describe(introduced), removed)
 	}
@@ -105,7 +111,7 @@ func TestRemoveFindingsPresentAtBaseComparesMessageSubjects(t *testing.T) {
 		findingWithMessage(`jobs["a"].steps[2]`, `missing input "token" which is required by action "x". all required inputs are "environment", "token"`),
 		findingWithMessage(`jobs["a"].steps[2]`, `the checkout at line 13 and the checkout at 15:7 share a workspace`),
 	}
-	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, unchangedPath, base, unchangedPath)
+	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, locatedBy(unchangedPath), base, locatedBy(unchangedPath))
 	if removed != 2 || len(introduced) != 1 || introduced[0].Message != current[0].Message {
 		t.Fatalf("introduced = %+v, removed = %d; want only the environment finding reported", introduced, removed)
 	}
@@ -116,8 +122,43 @@ func TestRemoveFindingsPresentAtBaseKeepsFindingsOfOtherJobs(t *testing.T) {
 	const message = `"github.event.issue.title" is potentially untrusted`
 	base := []results.PublishedDiagnostic{findingWithMessage(`jobs["a"].steps[0]`, message)}
 	current := []results.PublishedDiagnostic{findingWithMessage(`jobs["b"].steps[0]`, message)}
-	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, unchangedPath, base, unchangedPath)
+	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, locatedBy(unchangedPath), base, locatedBy(unchangedPath))
 	if removed != 0 || len(introduced) != 1 {
 		t.Fatalf("introduced = %+v, removed = %d; want the finding in the new job reported", introduced, removed)
+	}
+}
+
+func TestStableAddressNamesStepsByIDOrName(t *testing.T) {
+	t.Parallel()
+	const workflow = `jobs:
+  a:
+    steps:
+      - id: greet
+        name: Greet
+        run: echo hi
+      - name: Announce
+        run: echo hi
+      - run: echo hi
+`
+	for address, want := range map[string]string{
+		`jobs["a"].steps[0]`: `jobs["a"].steps[id="greet"]`,
+		`jobs["a"].steps[1]`: `jobs["a"].steps[name="Announce"]`,
+		`jobs["a"].steps[2]`: `jobs["a"].steps[]`,
+		`jobs["a"].steps[9]`: `jobs["a"].steps[]`,
+		`jobs["a"]`:          `jobs["a"]`,
+		`$`:                  ``,
+	} {
+		if got := introducedfindings.StableAddress([]byte(workflow), address); got != want {
+			t.Errorf("StableAddress(%q) = %q, want %q", address, got, want)
+		}
+	}
+	for _, unreadable := range []struct{ document, address, want string }{
+		{"", `jobs["a"].steps[1]`, `jobs["a"].steps[]`},
+		{"jobs: [", `jobs["a"].steps[1]`, `jobs["a"].steps[]`},
+		{workflow, `jobs["a"]..steps[1]`, `jobs["a"]..steps[]`},
+	} {
+		if got := introducedfindings.StableAddress([]byte(unreadable.document), unreadable.address); got != unreadable.want {
+			t.Errorf("StableAddress(%q, %q) = %q, want the address without indices", unreadable.document, unreadable.address, got)
+		}
 	}
 }

@@ -360,3 +360,35 @@ func TestCheckNewFromRevisionFetchesBaseFilesOfPartialClone(t *testing.T) {
 	}
 	assertReportedFindings(t, testRunCommand("", "check", "--no-config", "--json", "--new-from-rev", "HEAD~1"), 1, "script-injection .github/workflows/ci.yml:8")
 }
+
+func TestCheckNewFromRevisionIdentifiesStepsByIDOrName(t *testing.T) {
+	root, base, _ := baseRevisionRepository(t, map[string]string{".github/workflows/ci.yml": `on: issues
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - id: greet
+        run: echo "${{ github.event.issue.title }}"
+      - name: report
+        run: echo "${{ github.event.issue.body }}"
+`})
+	t.Chdir(root)
+	writeBaseRevisionFile(t, root, ".github/workflows/ci.yml", `on: issues
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo setup
+      - id: greet
+        run: echo "${{ github.event.issue.title }}"
+      - name: report
+        run: echo "$BODY"
+        env:
+          BODY: ${{ github.event.issue.body }}
+      - name: announce
+        run: echo "${{ github.event.issue.body }}"
+`)
+	assertReportedFindings(t, testRunCommand("", "check", "--no-config", "--json", "--new-from-rev", base), 1, "script-injection .github/workflows/ci.yml:15")
+}

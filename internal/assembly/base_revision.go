@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/files"
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
@@ -18,6 +19,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configsource"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
+	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/introducedfindings"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
@@ -99,10 +101,29 @@ func RemoveFindingsPresentAtBaseRevision(ctx context.Context, base BaseRevision,
 		return 0, err
 	}
 	result.Diagnostics, removed = introducedfindings.RemoveFindingsPresentAtBase(
-		result.Diagnostics, repositoryFindingPath(options.WorkingDir, root, nil),
-		baseResult.Diagnostics, repositoryFindingPath(baseWorkingDir, baseRoot, currentPathByBasePath),
+		result.Diagnostics, findingLocations(ctx, repositoryFindingPath(options.WorkingDir, root, nil)),
+		baseResult.Diagnostics, findingLocations(ctx, repositoryFindingPath(baseWorkingDir, baseRoot, currentPathByBasePath)),
 	)
 	return removed, nil
+}
+
+func findingLocations(ctx context.Context, findingPath func(string) string) func(results.PublishedDiagnostic) introducedfindings.FindingLocation {
+	reader := files.New(ctx, nil, nil)
+	enclosingNodes := map[sourcetext.Reference]string{}
+	return func(finding results.PublishedDiagnostic) introducedfindings.FindingLocation {
+		enclosingNode := ""
+		if finding.Reference != nil {
+			reference := sourcetext.Reference{Document: finding.Reference.Document, Address: finding.Reference.Address}
+			cached, known := enclosingNodes[reference]
+			if !known {
+				document, _ := reader.ReadFile(filepath.FromSlash(reference.Document))
+				cached = introducedfindings.EnclosingNodeOfFinding(finding, document)
+				enclosingNodes[reference] = cached
+			}
+			enclosingNode = cached
+		}
+		return introducedfindings.LocationOfFinding(finding, findingPath(finding.Path), enclosingNode)
+	}
 }
 
 func replaceRepositoryConfigurationWithCurrent(ctx context.Context, currentRoot, baseRoot string, configurations []configreport.Report) error {
