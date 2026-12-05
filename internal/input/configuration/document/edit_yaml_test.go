@@ -110,6 +110,19 @@ func TestEditorSetListKeepsYAMLItemBytes(t *testing.T) {
 			[]any{"https://example.com/p.wasm#sha256=" + strings.Repeat("a", 64), r},
 			"plugins:\n  - \"https://example.com/p.wasm\\\n      #sha256=" + strings.Repeat("a", 64) + "\"\n  - " + r + "\n# lint\nlint:\n  experimental: true\n",
 		},
+		{"k01 append after a folded scalar", "plugins:\n  - >-\n    " + r + "\n", []any{r, s}, "plugins:\n  - >-\n    " + r + "\n  - " + s + "\n"},
+		{"k02 append after a multi-line double-quoted entry", "plugins:\n  - \"github.com/kjanat/\\\n    actionlint-plugin-ruff@v0.2.0\"\n", []any{r, s}, "plugins:\n  - \"github.com/kjanat/\\\n    actionlint-plugin-ruff@v0.2.0\"\n  - " + s + "\n"},
+		{"k05 append after a deeper comment", "plugins:\n  - " + r + "\n    # note about ruff\nlint:\n  experimental: true\n", []any{r, s}, "plugins:\n  - " + r + "\n    # note about ruff\n  - " + s + "\nlint:\n  experimental: true\n"},
+		{"k07 append to a multi-line flow list", "plugins: [\n  " + r + ", # r\n]\n", []any{r, s}, "plugins: [\n  " + r + ", # r\n  " + s + ",\n]\n"},
+		{"k08 append to a single-entry flow list", "plugins: [" + r + "]\n", []any{r, s}, "plugins: [" + r + ", " + s + "]\n"},
+		{"k09 append under an indented root", "  plugins:\n    - " + r + "  # r\n  lint:\n    experimental: true\n", []any{r, s}, "  plugins:\n    - " + r + "  # r\n    - " + s + "\n  lint:\n    experimental: true\n"},
+		{"k10 append to a one-space list", "plugins:\n - " + r + "\nlint:\n  experimental: true\n", []any{r, s}, "plugins:\n - " + r + "\n - " + s + "\nlint:\n  experimental: true\n"},
+		{"k11 append before a blank separator", "plugins:\n  - " + r + "\n\nlint:\n  experimental: true\n", []any{r, s}, "plugins:\n  - " + r + "\n  - " + s + "\n\nlint:\n  experimental: true\n"},
+		{"k12 append with CRLF", "plugins:\r\n  # r\r\n  - " + r + "\r\n", []any{r, s}, "plugins:\r\n  # r\r\n  - " + r + "\r\n  - " + s + "\r\n"},
+		{"k13 append to an empty flow list", "plugins: []\nlint:\n  experimental: true\n", []any{s}, "plugins: [" + s + "]\nlint:\n  experimental: true\n"},
+		{"k14 append to a compact list", "plugins:\n- " + r + "\nlint:\n    experimental: true\n", []any{r, s}, "plugins:\n- " + r + "\n- " + s + "\nlint:\n    experimental: true\n"},
+		{"k15 append to a null plugins key", "plugins:\nlint:\n  experimental: true\n", []any{s}, "plugins:\n  - " + s + "\nlint:\n  experimental: true\n"},
+		{"k16 append after a strip block scalar and a list comment", "plugins:\n  - |-\n    " + r + "\n  # trailing\n", []any{r, s}, "plugins:\n  - |-\n    " + r + "\n  - " + s + "\n  # trailing\n"},
 		{"alias in a flow list", "plugins: [&a " + s + ", *a, " + r + "]\n", []any{s, s}, "plugins: [&a " + s + ", " + s + "]\n"},
 		{"reordered single-line flow list", "plugins: [" + s + ", " + r + "]\n", []any{r, s}, "plugins: [" + r + ", " + s + "]\n"},
 		{"new entry in a single-line flow list", "plugins: [" + s + "]\n", []any{s, r}, "plugins: [" + s + ", " + r + "]\n"},
@@ -159,6 +172,7 @@ func TestEditorSetListReencodesYAMLItemsItCannotKeep(t *testing.T) {
 		entries      []any
 		want         string
 	}{
+		{"k03 append after a keep block scalar without a final line break", "plugins:\n  - |+\n    github.com/kjanat/actionlint-plugin-ruff@v0.2.0", []any{"github.com/kjanat/actionlint-plugin-ruff@v0.2.0", "github.com/kjanat/actionlint-plugin-shellcheck@v0.3.1"}, "plugins:\n  - |-\n    github.com/kjanat/actionlint-plugin-ruff@v0.2.0\n  - github.com/kjanat/actionlint-plugin-shellcheck@v0.3.1\n"},
 		{"new entry after a keep block scalar without a final line break", "plugins:\n  - |+\n    first", []any{"first", "second"}, "plugins:\n  - |-\n    first\n  - second\n"},
 		{"alias to a removed entry", "plugins:\n  - name: a\n    registry: &r https://example.test/\n  - name: b\n    registry: *r\n", []any{custom("b")}, "plugins:\n  - name: b\n    registry: https://example.test/\n"},
 		{"alias to an entry moved after it", "plugins:\n  - name: a\n    registry: &r https://example.test/\n  - name: b\n    registry: *r\n", []any{custom("b"), custom("a")}, "plugins:\n  - name: b\n    registry: https://example.test/\n  - name: a\n    registry: &r https://example.test/\n"},
