@@ -53,11 +53,19 @@ func (a *Analysis) RuleOutcomesMergedAcrossBatches() []RuleOutcome {
 		outcome.Completed = new(collection.Completed + valueOrZero(outcome.Completed))
 		merged[collection.Rule] = outcome
 	}
+	addSuppressionFindings := func(rule string, findings int) {
+		outcome := merged[rule]
+		outcome.Rule = rule
+		outcome.AddedDuringSuppressionEvaluation += findings
+		merged[rule] = outcome
+	}
 	for _, added := range a.FindingsAddedDuringSuppressionEvaluationByRule {
-		outcome := merged[added.Rule]
-		outcome.Rule = added.Rule
-		outcome.AddedDuringSuppressionEvaluation += added.Findings
-		merged[added.Rule] = outcome
+		addSuppressionFindings(added.Rule, added.Findings)
+	}
+	for _, diagnostic := range a.Diagnostics {
+		if diagnostic.ConfiguredIgnoreNotice {
+			addSuppressionFindings(diagnostic.Rule, 1)
+		}
 	}
 	outcomes := make([]RuleOutcome, 0, len(merged))
 	for _, name := range slices.Sorted(maps.Keys(merged)) {

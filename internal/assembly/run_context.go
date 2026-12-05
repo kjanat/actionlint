@@ -452,25 +452,19 @@ func networkState(ctx context.Context, getenv func(string) string, metadata []ac
 func ruleOutcomes(result *report.Analysis) (int, []RuleOutcome) {
 	collected := map[string]int{}
 	addedDuringSuppressionEvaluation := map[string]int{}
-	for _, item := range result.CollectedByRule {
-		collected[item.Rule] += item.Findings
-	}
-	for _, item := range result.FindingsAddedDuringSuppressionEvaluationByRule {
-		addedDuringSuppressionEvaluation[item.Rule] += item.Findings
+	rulesRun := 0
+	names := map[string]bool{}
+	for _, outcome := range result.RuleOutcomesMergedAcrossBatches() {
+		collected[outcome.Rule] = outcome.Collected
+		addedDuringSuppressionEvaluation[outcome.Rule] = outcome.AddedDuringSuppressionEvaluation
+		names[outcome.Rule] = true
+		if outcome.Completed != nil {
+			rulesRun++
+		}
 	}
 	reported := map[string]int{}
 	for _, diagnostic := range result.Diagnostics {
 		reported[diagnostic.Rule]++
-		if diagnostic.ConfiguredIgnoreNotice {
-			addedDuringSuppressionEvaluation[diagnostic.Rule]++
-		}
-	}
-	names := map[string]bool{}
-	for name := range collected {
-		names[name] = true
-	}
-	for name := range addedDuringSuppressionEvaluation {
-		names[name] = true
 	}
 	for name := range reported {
 		names[name] = true
@@ -481,5 +475,5 @@ func ruleOutcomes(result *report.Analysis) (int, []RuleOutcome) {
 			outcomes = append(outcomes, RuleOutcome{Rule: name, Collected: collected[name], AddedDuringSuppressionEvaluation: addedDuringSuppressionEvaluation[name], Reported: reported[name]})
 		}
 	}
-	return len(collected), outcomes
+	return rulesRun, outcomes
 }

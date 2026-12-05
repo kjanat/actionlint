@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
@@ -40,6 +41,34 @@ func TestCheckResultReportsProvidersAndRuleOutcomesFromEveryProject(t *testing.T
 		`{"rule":"unused-suppression","collected":0,"added_during_suppression_evaluation":3}]}`
 	if string(got) != want {
 		t.Fatalf("coverage JSON = %s\nwant %s", got, want)
+	}
+}
+
+func TestRuleOutcomesCountConfiguredIgnoreNotices(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		added []report.RuleFindingCount
+		want  string
+	}{
+		{"notices only", nil, `[{"rule":"unused-suppression","collected":0,"added_during_suppression_evaluation":2}]`},
+		{"notices and inline findings", []report.RuleFindingCount{{Rule: "unused-suppression", Findings: 1}}, `[{"rule":"unused-suppression","collected":0,"added_during_suppression_evaluation":3}]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			notice := results.PublishedDiagnostic{Rule: "unused-suppression", ConfiguredIgnoreNotice: true}
+			analysis := report.Analysis{
+				FindingsAddedDuringSuppressionEvaluationByRule: tc.added,
+				Diagnostics: []results.PublishedDiagnostic{notice, {Rule: "unused-suppression"}, notice},
+			}
+			got, err := json.Marshal(report.FromAnalysis(analysis).RuleOutcomes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.want {
+				t.Fatalf("rules = %s, want %s", got, tc.want)
+			}
+		})
 	}
 }
 
