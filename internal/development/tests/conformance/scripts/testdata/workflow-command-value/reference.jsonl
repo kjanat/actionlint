@@ -1,0 +1,19 @@
+{"name":"xpg_echo set","shell":"","bashopts":"","script":"shopt -s xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo set then unset","shell":"","bashopts":"","script":"shopt -s xpg_echo\nshopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"xpg_echo set in one branch","shell":"","bashopts":"","script":"if [ -n \"${CI:-}\" ]; then shopt -s xpg_echo; fi\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo set in a subshell","shell":"","bashopts":"","script":"( shopt -s xpg_echo )\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"xpg_echo set in an uncalled function","shell":"","bashopts":"","script":"enable_xpg() { shopt -s xpg_echo; }\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"xpg_echo set in a called function","shell":"","bashopts":"","script":"enable_xpg() { shopt -s xpg_echo; }\nenable_xpg\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo among several options","shell":"","bashopts":"","script":"shopt -s extglob xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo quiet set","shell":"","bashopts":"","script":"shopt -qs xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo on the shell line","shell":"bash -O xpg_echo {0}","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo after other shell options","shell":"bash --noprofile --norc -eo pipefail -O xpg_echo {0}","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo off on the shell line and set in the script","shell":"bash +O xpg_echo {0}","bashopts":"","script":"shopt -s xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo on the shell line and unset in the script","shell":"bash -O xpg_echo {0}","bashopts":"","script":"shopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"xpg_echo after the script placeholder","shell":"bash {0} -O xpg_echo","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"BASHOPTS with xpg_echo","shell":"","bashopts":"xpg_echo","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"BASHOPTS overridden on the shell line","shell":"bash +O xpg_echo {0}","bashopts":"xpg_echo","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo set after the echo","shell":"","bashopts":"","script":"echo \"::notice::${JSON}\"\nshopt -s xpg_echo","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"xpg_echo set in a block","shell":"","bashopts":"","script":"{ shopt -s xpg_echo; }\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
+{"name":"xpg_echo set in a pipeline stage","shell":"","bashopts":"","script":"shopt -s xpg_echo | cat\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"plain bash shell","shell":"bash","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}

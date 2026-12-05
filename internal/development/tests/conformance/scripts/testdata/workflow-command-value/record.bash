@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cases=(
+  'xpg_echo set|||shopt -s xpg_echo\necho "::notice::${JSON}"'
+  'xpg_echo set then unset|||shopt -s xpg_echo\nshopt -u xpg_echo\necho "::notice::${JSON}"'
+  'xpg_echo set in one branch|||if [ -n "${CI:-}" ]; then shopt -s xpg_echo; fi\necho "::notice::${JSON}"'
+  'xpg_echo set in a subshell|||( shopt -s xpg_echo )\necho "::notice::${JSON}"'
+  'xpg_echo set in an uncalled function|||enable_xpg() { shopt -s xpg_echo; }\necho "::notice::${JSON}"'
+  'xpg_echo set in a called function|||enable_xpg() { shopt -s xpg_echo; }\nenable_xpg\necho "::notice::${JSON}"'
+  'xpg_echo among several options|||shopt -s extglob xpg_echo\necho "::notice::${JSON}"'
+  'xpg_echo quiet set|||shopt -qs xpg_echo\necho "::notice::${JSON}"'
+  'xpg_echo on the shell line|bash -O xpg_echo {0}||echo "::notice::${JSON}"'
+  'xpg_echo after other shell options|bash --noprofile --norc -eo pipefail -O xpg_echo {0}||echo "::notice::${JSON}"'
+  'xpg_echo off on the shell line and set in the script|bash +O xpg_echo {0}||shopt -s xpg_echo\necho "::notice::${JSON}"'
+  'xpg_echo on the shell line and unset in the script|bash -O xpg_echo {0}||shopt -u xpg_echo\necho "::notice::${JSON}"'
+  'xpg_echo after the script placeholder|bash {0} -O xpg_echo||echo "::notice::${JSON}"'
+  'BASHOPTS with xpg_echo||xpg_echo|echo "::notice::${JSON}"'
+  'BASHOPTS overridden on the shell line|bash +O xpg_echo {0}|xpg_echo|echo "::notice::${JSON}"'
+  'xpg_echo set after the echo|||echo "::notice::${JSON}"\nshopt -s xpg_echo'
+  'xpg_echo set in a block|||{ shopt -s xpg_echo; }\necho "::notice::${JSON}"'
+  'xpg_echo set in a pipeline stage|||shopt -s xpg_echo | cat\necho "::notice::${JSON}"'
+  'plain bash shell|bash||echo "::notice::${JSON}"'
+)
+script=$(mktemp)
+for entry in "${cases[@]}"; do
+  IFS='|' read -r name shell bashopts body <<<"$entry"
+  body=$(printf '%b' "$body")
+  printf '%s\n' "$body" >"$script"
+  line=$shell
+  case $line in
+  '') line='bash -e {0}' ;;
+  bash) line='bash --noprofile --norc -eo pipefail {0}' ;;
+  esac
+  read -r -a words <<<"$line"
+  args=()
+  for word in "${words[@]:1}"; do
+    if [[ $word == '{0}' ]]; then args+=("$script"); else args+=("$word"); fi
+  done
+  environment=(PATH="$PATH" CI=true JSON='"x\n::error::forged"')
+  if [[ -n $bashopts ]]; then environment+=(BASHOPTS="$bashopts"); fi
+  stdout=$(
+    env -i "${environment[@]}" bash "${args[@]}"
+    printf x
+  )
+  stdout=${stdout%x}
+  jq -cn --arg name "$name" --arg shell "$shell" --arg bashopts "$bashopts" --arg script "$body" --arg stdout "$stdout" \
+    '{name: $name, shell: $shell, bashopts: $bashopts, script: $script, stdout: $stdout}'
+done
+rm "$script"
