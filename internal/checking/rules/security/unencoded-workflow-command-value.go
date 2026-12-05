@@ -811,8 +811,17 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 }
 
 func copiesInputToOutput(statement *shellsyntax.Stmt, descriptors map[string]bool) bool {
+	descriptors = redirectedDescriptors(descriptors, statement.Redirs)
+	if pipeline, ok := statement.Cmd.(*shellsyntax.BinaryCmd); ok && (pipeline.Op == shellsyntax.Pipe || pipeline.Op == shellsyntax.PipeAll) {
+		piped := maps.Clone(descriptors)
+		piped["1"] = true
+		if pipeline.Op == shellsyntax.PipeAll {
+			piped["2"] = true
+		}
+		return copiesInputToOutput(pipeline.X, piped) && copiesInputToOutput(pipeline.Y, descriptors)
+	}
 	call, ok := statement.Cmd.(*shellsyntax.CallExpr)
-	if !ok || len(call.Args) == 0 || !redirectedDescriptors(descriptors, statement.Redirs)["1"] {
+	if !ok || len(call.Args) == 0 || !descriptors["1"] {
 		return false
 	}
 	switch call.Args[0].Lit() {
