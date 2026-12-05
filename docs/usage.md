@@ -527,6 +527,36 @@ arguments.
 actionlint passes `--norc` by default. Set [`tools.shellcheck.config`](config.md#shellcheck) to an
 inline mapping or an rc file.
 
+### Report only new findings
+
+`actionlint check --new-from-rev REV` reports only the findings that the commit `REV` lacks. Use it
+to gate a pull request on the findings it adds.
+
+```sh
+actionlint check --new-from-rev origin/main
+```
+
+actionlint checks the same files again as they were at `REV`, with the current configuration. Files
+that the configuration extends or names, such as tool backends, come from the current checkout. Each finding at `REV` hides one current finding with the same rule,
+file, job, step, message subject, line text and column. A step is identified by its `id`, then its
+`name`. Steps with neither match any step of the same job. The message subject is the message up
+to the end of its first quoted value, with line and column numbers removed. A finding that moves to
+another line together with its text stays hidden. actionlint follows files that Git detects as
+renamed since `REV`. Files that `REV` lacks report every finding. The exit status counts only the
+reported findings. `--log-level info` prints how many findings `REV` already has.
+
+`REV` must be a commit in the local repository. A partial clone fetches the missing files of `REV`
+from its promisor remote, and `--offline` stops that fetch. In a pull request workflow, fetch the history before
+the check:
+
+```yaml
+- uses: actions/checkout@v7
+  with: { fetch-depth: 0, persist-credentials: false }
+- env:
+    BASE: ${{ github.event.pull_request.base.sha }}
+  run: actionlint check --new-from-rev "$BASE"
+```
+
 <a id="format"></a>
 
 ### Format error messages

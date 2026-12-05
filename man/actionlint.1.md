@@ -191,6 +191,11 @@ Repeatable.
 **--ignore** *RULE*
 : Ignore a *RULE*, diagnostic code or rule/code. Repeatable.
 
+**--new-from-rev** *REV*
+: On **check**, report only the findings that the commit *REV* lacks. actionlint checks the
+same files at *REV* with the current configuration and matches findings by rule, file, job,
+step, message subject, line text and column. It follows files that Git detects as renamed since *REV*.
+
 **--plugin** *PATH*
 : Load a WebAssembly component plugin from a file or an
 `oci://`*HOST*`/`*REPOSITORY*`@sha256:`*HEX* reference. Repeatable. Each analysis gets 64 MiB
