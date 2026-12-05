@@ -78,6 +78,14 @@ func TestConcurrentWorkspaceCheckoutProbes(t *testing.T) {
 		"71-readwrite-open.yaml":                       {8},
 		"72-computed-cmd.yaml":                         {8},
 		"73-windows-backslash-fp.yaml":                 nil,
+		"80-assign-after-write.yaml":                   {8},
+		"81-unset-after-write.yaml":                    {8},
+		"82-cd-after-write.yaml":                       {8},
+		"83-subshell-assign.yaml":                      {8},
+		"84-subshell-cd.yaml":                          {8},
+		"85-export-before-fp.yaml":                     nil,
+		"86-cd-before-fp.yaml":                         nil,
+		"87-pipeline-cd.yaml":                          {8},
 	}
 	dir := filepath.Join("internal", "development", "tests", "integration", "workflow", "testdata", "concurrent_workspace_checkout")
 	entries, err := os.ReadDir(dir)
