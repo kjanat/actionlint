@@ -1089,7 +1089,7 @@ test.yaml:8:19: actions/checkout into the workspace root runs at the same time a
 actionlint reports a checkout without `path`, or with `path: ${{ github.workspace }}`, when one of these steps runs at the same time:
 
 - another `actions/checkout` step
-- a Bash or sh `run:` step that redirects output with `>`, `>>`, `>|`, `<>`, `&>`, `&>>` or Bash's `>&` to a file below `$GITHUB_WORKSPACE`, or to a literal relative path while the shell sits in the workspace. A `cd`, `pushd` or `popd` keeps the shell in the workspace when it goes to `$GITHUB_WORKSPACE` or a directory below it, or back to a directory inside it. actionlint reads a function body only when the script calls the function.
+- a Bash or sh `run:` step that redirects output with `>`, `>>`, `>|`, `<>`, `&>`, `&>>` or Bash's `>&` to a file below `$GITHUB_WORKSPACE`, or to a literal relative path while the shell sits in the workspace. A `cd`, `pushd` or `popd` keeps the shell in the workspace when it goes to `$GITHUB_WORKSPACE`, a directory below it, a `./` or `../` path that stays inside it, or back to a directory inside it. actionlint reads a function body only when the script calls the function.
 
 Two steps run at the same time when they share a `parallel` group, or when the first has `background: true` and no `wait` or `wait-all` step for it comes before the second. A step with a constant false `if:` never runs. Run the steps one after another, or give each checkout its own `path`.
 

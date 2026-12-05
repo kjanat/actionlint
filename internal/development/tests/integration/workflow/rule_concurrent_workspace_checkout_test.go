@@ -95,6 +95,17 @@ func TestConcurrentWorkspaceCheckoutProbes(t *testing.T) {
 		"96-cd-back-dash.yaml":                         {8},
 		"97-cd-github-workspace.yaml":                  {8},
 		"98-cd-github-workspace-sub.yaml":              {8},
+		"100-sub-up-one.yaml":                          {8},
+		"101-sub-up-two-fp.yaml":                       nil,
+		"102-sub-dotdot.yaml":                          {8},
+		"104-or-exit.yaml":                             {8},
+		"106-pushd-ws-sub.yaml":                        {8},
+		"108-export-then-cd-fp.yaml":                   nil,
+		"109-dash-to-tmp-fp.yaml":                      nil,
+		"110-dash-to-start.yaml":                       {8},
+		"111-wd-sub-cd-dotdot.yaml":                    {8},
+		"112-wd-sub-cd-dot-slash.yaml":                 {8},
+		"113-cd-tmp-dotdot-fp.yaml":                    nil,
 	}
 	dir := filepath.Join("internal", "development", "tests", "integration", "workflow", "testdata", "concurrent_workspace_checkout")
 	entries, err := os.ReadDir(dir)
