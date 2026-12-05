@@ -100,6 +100,34 @@ func TestUnencodedWorkflowCommandValueWorkflows(t *testing.T) {
 			config:   onlyUnencodedWorkflowCommandValue,
 		},
 		{
+			name:     "BASHOPTS in the step environment",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      JSON: ${{ toJSON(github.event.issue.title) }}\n    steps:\n      - env:\n          BASHOPTS: extglob:xpg_echo\n        run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
+			want:     []string{"11:30-11:37 error"},
+		},
+		{
+			name:     "BASHOPTS in the workflow environment",
+			workflow: "on: issues\npermissions: {}\nenv:\n  BASHOPTS: xpg_echo\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      JSON: ${{ toJSON(github.event.issue.title) }}\n    steps:\n      - run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
+			want:     []string{"11:30-11:37 error"},
+		},
+		{
+			name:     "BASHOPTS applied after +O on the shell line",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      JSON: ${{ toJSON(github.event.issue.title) }}\n    steps:\n      - shell: bash +O xpg_echo {0}\n        env:\n          BASHOPTS: xpg_echo\n        run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
+			want:     []string{"12:30-12:37 error"},
+		},
+		{
+			name:     "BASHOPTS from an expression",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      JSON: ${{ toJSON(github.event.issue.title) }}\n    steps:\n      - env:\n          BASHOPTS: ${{ vars.OPTIONS }}\n        run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
+		},
+		{
+			name:     "BASHOPTS without xpg_echo",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      JSON: ${{ toJSON(github.event.issue.title) }}\n    steps:\n      - env:\n          BASHOPTS: extglob\n        run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
+		},
+		{
 			name:     "step overrides job value",
 			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      TITLE: " + issueTitle + "\n    steps:\n      - env:\n          TITLE: ${{ github.sha }}\n        run: echo \"::warning::$TITLE\"\n",
 		},
@@ -150,6 +178,10 @@ func TestUnencodedWorkflowCommandValueReviewFixtures(t *testing.T) {
 		"partial-encoding.yml": {"10:30 ${TITLE//$'\\n'/%0A}"},
 		"positions.yml":        positions,
 		"positions-crlf.yml":   positions,
+		"xpg.yml": {
+			"13:27 ${JSON}", "22:27 ${JSON}", "35:27 ${JSON}", "39:27 ${JSON}", "43:27 ${JSON}", "46:30 ${JSON}",
+			"49:30 ${JSON}", "54:27 ${JSON}", "66:30 ${JSON}", "74:27 ${JSON}", "89:30 ${JSON}",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

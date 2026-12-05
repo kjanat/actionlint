@@ -128,6 +128,9 @@ func TestUnencodedWorkflowCommandValues(t *testing.T) {
 		{"serialized expression with escaping echo", `echo -e "::notice::${{ toJSON(github.event.issue.title) }}"`, false, []string{"notice ${{ toJSON(github.event.issue.title) }}"}},
 		{"serialized expression in sh", `echo "::notice::${{ toJSON(github.event.issue.title) }}"`, true, []string{"notice ${{ toJSON(github.event.issue.title) }}"}},
 		{"serialized variable with xpg_echo", "shopt -s xpg_echo\necho \"::notice::${SERIALIZED}\"", false, []string{"notice ${SERIALIZED}"}},
+		{"xpg_echo quiet set", "shopt -qs xpg_echo\necho \"::notice::$SERIALIZED\"", false, []string{"notice $SERIALIZED"}},
+		{"xpg_echo in a called function", "enable_xpg() { shopt -s xpg_echo; }\nenable_xpg\necho \"::notice::$SERIALIZED\"", false, []string{"notice $SERIALIZED"}},
+		{"assignment in a called function", "load() { COPY=\"$TITLE\"; }\nload\necho \"::notice::$COPY\"", false, []string{"notice $COPY"}},
 		{"xpg_echo status query", "shopt -s xpg_echo\nshopt xpg_echo\necho \"::notice::$SERIALIZED\"", false, []string{"notice $SERIALIZED"}},
 		{"xpg_echo in one branch", "if test -n x; then shopt -s xpg_echo; fi\necho \"::notice::$SERIALIZED\"", false, []string{"notice $SERIALIZED"}},
 		{"serialized variable with escaping echo", `echo -e "::notice::$SERIALIZED"`, false, []string{"notice $SERIALIZED"}},
@@ -165,6 +168,10 @@ func TestUnencodedWorkflowCommandValues(t *testing.T) {
 		{"xpg_echo unset again", "shopt -s xpg_echo\nshopt -u xpg_echo\necho \"::notice::$SERIALIZED\"", false, nil},
 		{"xpg_echo with escapes disabled", "shopt -s xpg_echo\necho -E \"::notice::$SERIALIZED\"", false, nil},
 		{"other shell option", "shopt -s extglob\necho \"::notice::$SERIALIZED\"", false, nil},
+		{"set option namespace", "shopt -so xpg_echo\necho \"::notice::$SERIALIZED\"", false, nil},
+		{"xpg_echo in an uncalled function", "enable_xpg() { shopt -s xpg_echo; }\necho \"::notice::$SERIALIZED\"", false, nil},
+		{"function called before its definition", "enable_xpg\nenable_xpg() { shopt -s xpg_echo; }\necho \"::notice::$SERIALIZED\"", false, nil},
+		{"recursive function", "again() { again; }\nagain\necho \"::notice::$SERIALIZED\"", false, nil},
 		{"loop over literal words", "for message in a b; do echo \"::notice::$message\"; done", false, nil},
 		{"loop over positional parameters", "for TITLE; do echo \"::notice::$TITLE\"; done", false, nil},
 		{"formatted serialized expression", `echo "::notice::${{ format('{0}', toJSON(github.event.issue.body)) }}"`, false, nil},
@@ -339,19 +346,24 @@ func TestWorkflowCommandPatternCharacters(t *testing.T) {
 func TestWorkflowCommandShellLineXPGEcho(t *testing.T) {
 	t.Parallel()
 	for shell, want := range map[string]bool{
-		"bash":                                         false,
-		"bash -O xpg_echo {0}":                         true,
-		"bash --noprofile -O xpg_echo -e {0}":          true,
-		"bash -O xpg_echo +O xpg_echo {0}":             false,
-		"bash +O xpg_echo -O xpg_echo {0}":             true,
-		"bash -O extglob {0}":                          false,
-		"bash {0} -O xpg_echo":                         false,
-		"bash --rcfile -O -O xpg_echo {0}":             true,
-		"bash -O":                                      false,
-		"/usr/bin/bash -e -O xpg_echo -o pipefail {0}": true,
+		"bash":                                                 false,
+		"bash -O xpg_echo {0}":                                 true,
+		"bash --noprofile -O xpg_echo -e {0}":                  true,
+		"bash -O xpg_echo +O xpg_echo {0}":                     false,
+		"bash +O xpg_echo -O xpg_echo {0}":                     true,
+		"bash -O extglob {0}":                                  false,
+		"bash {0} -O xpg_echo":                                 false,
+		"bash -- -O xpg_echo":                                  false,
+		"bash --rcfile -O -O xpg_echo {0}":                     true,
+		"bash -O":                                              false,
+		"/usr/bin/bash -e -O xpg_echo -o pipefail {0}":         true,
+		"bash --noprofile --norc -eo pipefail -O xpg_echo {0}": true,
+		"bash -eO xpg_echo {0}":                                true,
+		"bash -oO pipefail xpg_echo {0}":                       true,
+		"bash --noprofile --norc -eo pipefail {0} -O xpg_echo": false,
 	} {
-		if got := startsWithXPGEcho(shell); got != want {
-			t.Errorf("startsWithXPGEcho(%q) = %v, want %v", shell, got, want)
+		if got := shellLineXPGEcho(shell); got != want {
+			t.Errorf("shellLineXPGEcho(%q) = %v, want %v", shell, got, want)
 		}
 	}
 }
