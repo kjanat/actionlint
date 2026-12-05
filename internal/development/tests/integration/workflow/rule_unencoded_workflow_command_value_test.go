@@ -12,6 +12,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/results"
 )
 
+const onlyUnencodedWorkflowCommandValue = "lint: {rules: {preset: none, security: {unencoded-workflow-command-value: on}}}"
+
 func TestUnencodedWorkflowCommandValueWorkflows(t *testing.T) {
 	t.Parallel()
 	const issueTitle = "${{ github.event.issue.title }}"
@@ -68,6 +70,34 @@ func TestUnencodedWorkflowCommandValueWorkflows(t *testing.T) {
 			name:     "serialized value with xpg_echo",
 			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          JSON: ${{ toJSON(github.event.issue.title) }}\n        run: |\n          shopt -s xpg_echo\n          echo \"::notice::${JSON}\"\n",
 			want:     []string{"11:27-11:34 error"},
+		},
+		{
+			name:     "xpg_echo on the step shell line",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash -O xpg_echo {0}\n        env:\n          JSON: ${{ toJSON(github.event.issue.title) }}\n        run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
+			want:     []string{"10:30-10:37 error"},
+		},
+		{
+			name:     "xpg_echo on the job default shell line",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        shell: bash -O xpg_echo {0}\n    steps:\n      - env:\n          JSON: ${{ toJSON(github.event.issue.title) }}\n        run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
+			want:     []string{"12:30-12:37 error"},
+		},
+		{
+			name:     "xpg_echo on the workflow default shell line",
+			workflow: "on: issues\npermissions: {}\ndefaults:\n  run:\n    shell: bash -O xpg_echo {0}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          JSON: ${{ toJSON(github.event.issue.title) }}\n        run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
+			want:     []string{"12:30-12:37 error"},
+		},
+		{
+			name:     "xpg_echo switched off on the shell line",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash -O xpg_echo +O xpg_echo {0}\n        env:\n          JSON: ${{ toJSON(github.event.issue.title) }}\n        run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
+		},
+		{
+			name:     "other shell option on the shell line",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash -O extglob {0}\n        env:\n          JSON: ${{ toJSON(github.event.issue.title) }}\n        run: echo \"::notice::${JSON}\"\n",
+			config:   onlyUnencodedWorkflowCommandValue,
 		},
 		{
 			name:     "step overrides job value",
