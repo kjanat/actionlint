@@ -81,7 +81,7 @@ func setYAMLMember(original []byte, root *yaml.Node, member string, sequence *ya
 		return bytes.ReplaceAll(data, []byte("\n"), lineEnding(original)), err
 	}
 	if key != nil && value.Kind == yaml.SequenceNode && value.Style&yaml.FlowStyle == 0 && len(value.Content) != 0 && len(sequence.Content) != 0 {
-		if data, ok, err := spliceYAMLItems(original, lines, key, value.Content, sequence.Content, end, dump); ok || err != nil {
+		if data, ok, err := spliceYAMLItems(original, lines, key, value.Content, sequence.Content, end, indent, compact, dump); ok || err != nil {
 			return data, err
 		}
 	}
@@ -143,7 +143,7 @@ func reuseYAMLItems(previous, next []*yaml.Node) []*yaml.Node {
 	values := make([]any, len(previous))
 	decoded := make([]bool, len(previous))
 	for i, item := range previous {
-		decoded[i] = item.Decode(&values[i]) == nil
+		decoded[i] = !containsYAMLAlias(item) && item.Decode(&values[i]) == nil
 	}
 	result := slices.Clone(next)
 	for i, item := range next {
@@ -161,9 +161,22 @@ func reuseYAMLItems(previous, next []*yaml.Node) []*yaml.Node {
 	return result
 }
 
-func spliceYAMLItems(original []byte, lines [][]byte, key *yaml.Node, items, next []*yaml.Node, end int, dump func(*yaml.Node) ([]byte, error)) ([]byte, bool, error) {
-	if key.Column != 1 {
+func containsYAMLAlias(node *yaml.Node) bool {
+	return node.Kind == yaml.AliasNode || slices.ContainsFunc(node.Content, containsYAMLAlias)
+}
+
+func spliceYAMLItems(original []byte, lines [][]byte, key *yaml.Node, items, next []*yaml.Node, end, indent int, compact bool, dump func(*yaml.Node) ([]byte, error)) ([]byte, bool, error) {
+	if key.Column != 1 || items[0].Line > len(lines) {
 		return nil, false, nil
+	}
+	first := lines[items[0].Line-1]
+	dash := len(first) - len(bytes.TrimLeft(first, " ")) + 1
+	if compact && dash != key.Column || !compact && dash != key.Column+indent {
+		for _, item := range next {
+			if !slices.Contains(items, item) {
+				return nil, false, nil
+			}
+		}
 	}
 	endLine := len(lines)
 	for i, offset := 0, 0; i < len(lines); i++ {

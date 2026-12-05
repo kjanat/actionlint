@@ -46,3 +46,31 @@ func TestEditorSetListKeepsYAMLItemBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorSetListReencodesYAMLItemsItCannotKeep(t *testing.T) {
+	t.Parallel()
+	custom := func(name string) map[string]any {
+		return map[string]any{"name": name, "registry": "https://example.test/"}
+	}
+	for _, test := range []struct {
+		name, source string
+		entries      []any
+		want         string
+	}{
+		{"new entry in a one-space list", "plugins:\n - first # kept\n", []any{"first", "second"}, "plugins:\n    - first # kept\n    - second\n"},
+		{"alias to a removed entry", "plugins:\n  - name: a\n    registry: &r https://example.test/\n  - name: b\n    registry: *r\n", []any{custom("b")}, "plugins:\n  - name: b\n    registry: https://example.test/\n"},
+		{"alias to an entry moved after it", "plugins:\n  - name: a\n    registry: &r https://example.test/\n  - name: b\n    registry: *r\n", []any{custom("b"), custom("a")}, "plugins:\n  - name: b\n    registry: https://example.test/\n  - name: a\n    registry: &r https://example.test/\n"},
+	} {
+		editor, err := NewEditor("actionlint.yaml", []byte(test.source))
+		if err != nil {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+		got, err := editor.SetList("plugins", test.entries, orderedFields)
+		if err != nil {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+		if string(got) != test.want {
+			t.Errorf("%s:\ngot  %q\nwant %q", test.name, got, test.want)
+		}
+	}
+}
