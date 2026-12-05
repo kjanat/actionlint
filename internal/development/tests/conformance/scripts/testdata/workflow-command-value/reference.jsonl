@@ -44,3 +44,7 @@
 {"name":"pipe into a function that wraps tee","shell":"","bashopts":"","script":"log() { tee -a /dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
 {"name":"pipe into a function that wraps tee to stderr","shell":"","bashopts":"","script":"log() { tee /dev/fd/2 >/dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"","stderr":"::notice::x\n::error::forged\n"}
 {"name":"pipe into a function that shadows tee","shell":"","bashopts":"","script":"tee() { cat >/dev/null; }\necho \"::notice::$TITLE\" | tee","stdout":"","stderr":""}
+{"name":"pipe into a function that declares a local first","shell":"","bashopts":"","script":"log() { local file=/dev/null; tee -a \"$file\"; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function that echoes first","shell":"","bashopts":"","script":"log() { echo \"log start\"; cat; }\necho \"::notice::$TITLE\" | log","stdout":"log start\n::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function that creates a directory first","shell":"","bashopts":"","script":"log() { mkdir -p /tmp; tee -a /dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function whose first command consumes the input","shell":"","bashopts":"","script":"log() { wc -l; cat; }\necho \"::notice::$TITLE\" | log","stdout":"2\n","stderr":""}

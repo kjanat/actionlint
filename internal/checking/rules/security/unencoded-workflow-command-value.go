@@ -826,6 +826,63 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 	return state
 }
 
+// Bash gives a background command in a script /dev/null as its standard input.
+func statementsCopyInputToOutput(statements []*shellsyntax.Stmt, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
+	for _, statement := range statements {
+		if statement.Background {
+			continue
+		}
+		if copiesInputToOutput(statement, descriptors, functions) {
+			return true
+		}
+		if !leavesInputUnread(statement, functions) {
+			return false
+		}
+	}
+	return false
+}
+
+var commandsWithoutInput = map[string]bool{
+	":": true, "true": true, "false": true, "echo": true, "printf": true, "test": true, "[": true,
+	"cd": true, "mkdir": true, "touch": true, "set": true, "shopt": true, "unset": true, "shift": true, "export": true,
+}
+
+func leavesInputUnread(statement *shellsyntax.Stmt, functions map[string][]*shellsyntax.Stmt) bool {
+	substitutes := false
+	shellsyntax.Walk(statement, func(node shellsyntax.Node) bool {
+		switch node.(type) {
+		case *shellsyntax.CmdSubst, *shellsyntax.ProcSubst:
+			substitutes = true
+		}
+		return !substitutes
+	})
+	if substitutes {
+		return false
+	}
+	for _, redirect := range statement.Redirs {
+		switch redirect.Op {
+		case shellsyntax.RdrIn, shellsyntax.RdrInOut, shellsyntax.DplIn, shellsyntax.Hdoc, shellsyntax.DashHdoc, shellsyntax.WordHdoc:
+			if redirect.N == nil || redirect.N.Value == "0" {
+				return true
+			}
+		case shellsyntax.RdrOut, shellsyntax.AppOut, shellsyntax.DplOut, shellsyntax.RdrClob, shellsyntax.AppClob,
+			shellsyntax.RdrAll, shellsyntax.RdrAllClob, shellsyntax.AppAll, shellsyntax.AppAllClob:
+		}
+	}
+	switch command := statement.Cmd.(type) {
+	case *shellsyntax.DeclClause, *shellsyntax.ArithmCmd, *shellsyntax.TestClause:
+		return true
+	case *shellsyntax.CallExpr:
+		if len(command.Args) == 0 {
+			return true
+		}
+		name := command.Args[0].Lit()
+		_, defined := functions[name]
+		return !defined && commandsWithoutInput[name]
+	}
+	return false
+}
+
 // Bash expands process substitutions in the arguments of a command before it applies the command's redirections.
 func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
 	descriptors := redirectedDescriptors(inherited, functions, statement.Redirs)
@@ -841,9 +898,9 @@ func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool,
 		}
 		return copiesInputToOutput(command.X, piped, functions) && copiesInputToOutput(command.Y, descriptors, functions)
 	case *shellsyntax.Block:
-		return len(command.Stmts) == 1 && copiesInputToOutput(command.Stmts[0], descriptors, functions)
+		return statementsCopyInputToOutput(command.Stmts, descriptors, functions)
 	case *shellsyntax.Subshell:
-		return len(command.Stmts) == 1 && copiesInputToOutput(command.Stmts[0], descriptors, functions)
+		return statementsCopyInputToOutput(command.Stmts, descriptors, functions)
 	}
 	call, ok := statement.Cmd.(*shellsyntax.CallExpr)
 	if !ok || len(call.Args) == 0 {

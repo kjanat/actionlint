@@ -47,6 +47,10 @@ cases=(
   'pipe into a function that wraps tee|||log() { tee -a /dev/null; }\necho "::notice::$TITLE" | log'
   'pipe into a function that wraps tee to stderr|||log() { tee /dev/fd/2 >/dev/null; }\necho "::notice::$TITLE" | log'
   'pipe into a function that shadows tee|||tee() { cat >/dev/null; }\necho "::notice::$TITLE" | tee'
+  'pipe into a function that declares a local first|||log() { local file=/dev/null; tee -a "$file"; }\necho "::notice::$TITLE" | log'
+  'pipe into a function that echoes first|||log() { echo "log start"; cat; }\necho "::notice::$TITLE" | log'
+  'pipe into a function that creates a directory first|||log() { mkdir -p /tmp; tee -a /dev/null; }\necho "::notice::$TITLE" | log'
+  'pipe into a function whose first command consumes the input|||log() { wc -l; cat; }\necho "::notice::$TITLE" | log'
 )
 script=$(mktemp)
 output=$(mktemp)
