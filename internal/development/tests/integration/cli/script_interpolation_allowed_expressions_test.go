@@ -223,3 +223,36 @@ runs:
 		".github/workflows/ci.yml:25:72", "inner/action.yml:7:21", "inner/action.yml:10:34",
 	}, "--no-config")
 }
+
+func TestAllowedEnvironmentExpressionsAcrossConfigurationSources(t *testing.T) {
+	steps := func(names ...string) string {
+		var source strings.Builder
+		source.WriteString("on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n")
+		for _, name := range names {
+			source.WriteString("      - run: echo ${{ " + name + " }}\n")
+		}
+		return source.String()
+	}
+	t.Run("toml", func(t *testing.T) {
+		root := allowedExpressionsRepository(t, map[string]string{
+			".github/actionlint.toml":  allowedExpressionsToolConfigFor(".toml") + "[lint.rules.correctness.script-interpolation]\nlevel = \"error\"\n[lint.rules.correctness.script-interpolation.options]\nallow-expressions = [\"ENV.Safe_Value\"]\n",
+			".github/workflows/ci.yml": steps("env.SAFE_VALUE", "ENV.SAFE_VALUE", "env.Safe_Value", "env.safe_value"),
+		})
+		t.Chdir(root)
+		checkAllowedExpressions(t, 1, []string{".github/workflows/ci.yml:7:23", ".github/workflows/ci.yml:8:23", ".github/workflows/ci.yml:10:23"})
+	})
+	t.Run("extends and overrides", func(t *testing.T) {
+		workflow := steps("env.SAFE_VALUE", "env.safe_value", "env.Other", "env.OTHER")
+		root := allowedExpressionsRepository(t, map[string]string{
+			"base.yaml":                     allowedExpressionsToolConfig + "lint: {rules: {correctness: {script-interpolation: {level: error, options: {allow-expressions: [env.SAFE_VALUE]}}}}}\n",
+			".github/actionlint.yaml":       "extends: [../base.yaml]\noverrides:\n  - includes: [.github/workflows/release.yml]\n    lint: {rules: {correctness: {script-interpolation: {level: error, options: {allow-expressions: [env.Other]}}}}}\n",
+			".github/workflows/ci.yml":      workflow,
+			".github/workflows/release.yml": workflow,
+		})
+		t.Chdir(root)
+		checkAllowedExpressions(t, 1, []string{
+			".github/workflows/ci.yml:8:23", ".github/workflows/ci.yml:9:23", ".github/workflows/ci.yml:10:23",
+			".github/workflows/release.yml:7:23", ".github/workflows/release.yml:8:23", ".github/workflows/release.yml:10:23",
+		})
+	})
+}

@@ -16,6 +16,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 
+	"actionlint.kjanat.dev/v2/internal/model/runners/runnerapi"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/matrix"
 )
 
@@ -45,9 +46,20 @@ func (rule *Visitor) safeScriptEnv(name string, argument bool) bool {
 	if rule.scriptEnv == nil {
 		return false
 	}
-	semantic := workflows.Environment(rule.scriptEnv).LookupExact(name)
-	text, known := semantic.ScalarString()
+	text, known := rule.lookupScriptEnv(name).ScalarString()
 	return known && scriptLiteralProof(text).safe(argument)
+}
+
+func (rule *Visitor) lookupScriptEnv(name string) value.Value {
+	systems := []runnerapi.OS{runnerapi.UnknownOS}
+	if rule.scriptJob.Present() {
+		systems = rule.dependencies.Runners.Job(rule.scriptJob).OperatingSystems()
+	}
+	env := workflows.Environment(rule.scriptEnv)
+	if environmentNameComparisonFor(systems).caseSensitivePossible {
+		return env.LookupExact(name)
+	}
+	return env.Lookup(name)
 }
 
 func environmentVariableReference(node syntax.Node) (string, bool) {
@@ -65,7 +77,7 @@ func (rule *Visitor) safeScriptArgumentList(node syntax.Node) bool {
 		if rule.scriptEnv == nil {
 			return false
 		}
-		values, complete = workflows.Environment(rule.scriptEnv).LookupExact(name).StringAlternatives()
+		values, complete = rule.lookupScriptEnv(name).StringAlternatives()
 	} else {
 		values, complete = evaluate.StringAlternatives(node)
 	}
