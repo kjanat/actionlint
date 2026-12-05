@@ -19,3 +19,7 @@
 {"name":"plain bash shell","shell":"bash","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
 {"name":"function defined per branch","shell":"","bashopts":"","script":"if [ -n \"${CI:-}\" ]; then toggle() { shopt -s xpg_echo; }; else toggle() { :; }; fi\ntoggle\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}
 {"name":"function defined in a subshell","shell":"","bashopts":"","script":"( enable_xpg() { shopt -s xpg_echo; } )\nenable_xpg 2>/dev/null || true\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"function removed with unset -f","shell":"","bashopts":"","script":"enable_xpg() { shopt -s xpg_echo; }\nunset -f enable_xpg\nenable_xpg 2>/dev/null || true\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"command skips a shadowing function","shell":"","bashopts":"","script":"shopt() { builtin shopt -s xpg_echo; }\ncommand shopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"positional parameter in a function","shell":"","bashopts":"","script":"notice() { echo \"::notice::$1\"; }\nnotice \"$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
+{"name":"function shadows shopt","shell":"","bashopts":"","script":"shopt() { builtin shopt -s xpg_echo; }\nshopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n"}

@@ -41,8 +41,8 @@ func workflowCommandValueReferences(t *testing.T) []workflowCommandValueReferenc
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 21 {
-		t.Fatalf("got %d reference cases, want 21", len(cases))
+	if len(cases) != 25 {
+		t.Fatalf("got %d reference cases, want 25", len(cases))
 	}
 	return cases
 }
@@ -76,7 +76,7 @@ func TestWorkflowCommandValueReferenceRecorded(t *testing.T) {
 			if tc.BASHOPTS != "" {
 				step.WriteString("        env:\n          BASHOPTS: " + tc.BASHOPTS + "\n")
 			}
-			workflow := "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      JSON: ${{ toJSON(github.event.issue.title) }}\n    steps:\n" + step.String()
+			workflow := "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      JSON: ${{ toJSON(github.event.issue.title) }}\n      TITLE: ${{ github.event.issue.title }}\n    steps:\n" + step.String()
 			result, err := checking.Analyze(t.Context(), checking.Options{}, []workspace.InputFile{{Path: "reference.yml", Content: []byte(workflow), Config: config}})
 			if err != nil {
 				t.Fatal(err)
@@ -117,7 +117,7 @@ func TestWorkflowCommandValueReferenceLive(t *testing.T) {
 				args = append(args, word)
 			}
 			command := exec.CommandContext(t.Context(), bash, args...)
-			command.Env = []string{"PATH=" + os.Getenv("PATH"), "CI=true", `JSON="x\n::error::forged"`}
+			command.Env = []string{"PATH=" + os.Getenv("PATH"), "CI=true", `JSON="x\n::error::forged"`, "TITLE=x\n::error::forged"}
 			if tc.BASHOPTS != "" {
 				command.Env = append(command.Env, "BASHOPTS="+tc.BASHOPTS)
 			}

@@ -22,6 +22,10 @@ cases=(
   'plain bash shell|bash||echo "::notice::${JSON}"'
   'function defined per branch|||if [ -n "${CI:-}" ]; then toggle() { shopt -s xpg_echo; }; else toggle() { :; }; fi\ntoggle\necho "::notice::${JSON}"'
   'function defined in a subshell|||( enable_xpg() { shopt -s xpg_echo; } )\nenable_xpg 2>/dev/null || true\necho "::notice::${JSON}"'
+  'function removed with unset -f|||enable_xpg() { shopt -s xpg_echo; }\nunset -f enable_xpg\nenable_xpg 2>/dev/null || true\necho "::notice::${JSON}"'
+  'command skips a shadowing function|||shopt() { builtin shopt -s xpg_echo; }\ncommand shopt -u xpg_echo\necho "::notice::${JSON}"'
+  'positional parameter in a function|||notice() { echo "::notice::$1"; }\nnotice "$TITLE"'
+  'function shadows shopt|||shopt() { builtin shopt -s xpg_echo; }\nshopt -u xpg_echo\necho "::notice::${JSON}"'
 )
 script=$(mktemp)
 for entry in "${cases[@]}"; do
@@ -38,7 +42,7 @@ for entry in "${cases[@]}"; do
   for word in "${words[@]:1}"; do
     if [[ $word == '{0}' ]]; then args+=("$script"); else args+=("$word"); fi
   done
-  environment=(PATH="$PATH" CI=true JSON='"x\n::error::forged"')
+  environment=(PATH="$PATH" CI=true JSON='"x\n::error::forged"' TITLE=$'x\n::error::forged')
   if [[ -n $bashopts ]]; then environment+=(BASHOPTS="$bashopts"); fi
   stdout=$(
     env -i "${environment[@]}" bash "${args[@]}"
