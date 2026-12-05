@@ -2598,6 +2598,52 @@ test.yaml:8:22: workflow command "set-output" was deprecated. use `echo "{name}=
 
 [Playground](https://kjanat.github.io/actionlint/#eNpsyjFOAzEQRuHep/hlIaXyBUZKChqgChK7NbKXCbso8VieGRrE3ZFJu9Ur3ieV0FzXEL6kKAXAWG0U6F41DeDFq3m65vH+lxo3vSsgDUngZRUciJQtiVtzQ803Pl5EiEruhx0eLyLHknvE6YT48PQyPc+P7+d5ep2nuOeJPrj4J9EbG2xlnBeTJRu+c99yuXIMjfttU92kKuHn928A7dBFAA==)
 
+<a id="check-unencoded-workflow-command-values"></a>
+
+## Unencoded values in workflow commands
+
+Example input:
+
+```yaml
+on: issues
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TITLE: ${{ github.event.issue.title }}
+        run: |
+          # ERROR: A line break in the title starts another workflow command
+          echo "::notice::Opened: ${TITLE}"
+      - env:
+          TITLE: ${{ github.event.issue.title }}
+        # OK: The script encodes the value first
+        run: |
+          TITLE="${TITLE//'%'/'%25'}"
+          TITLE="${TITLE//$'\r'/'%0D'}"
+          TITLE="${TITLE//$'\n'/'%0A'}"
+          echo "::notice::Opened: ${TITLE}"
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:11:35: Workflow command "notice" writes environment variable "TITLE" without encoding. Its value comes from the untrusted input ${{ github.event.issue.title }} and can contain a line break that starts another workflow command. Encode % as %25, \r as %0D and \n as %0A first. [unencoded-workflow-command-value]
+   |
+11 |           echo "::notice::Opened: ${TITLE}"
+   |                                   ^~~~~~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNq0j79LxzAQxff8FUf4lkxtRXA5cBB0EASXji62HjZSLyV36VLzv0viL1zs5C3H8T7vPS4wghdJJMa8hFHQACiJlg0QE0tbkDQm1tQuj0Wrkiit8kEBtEC8fR1lhtvh7gbhtO/w7HVOY0cbsXa1qlOvC0HO34aYGOHN/PhpmgNYRA7qJ0K8X4npqQTW5Gz/q7j6L+1nT9+7xvWuOb9w2f5BndxDLNzZ9SHHlbv6zR2/u1J89SI+sCDs+X0Ap3N0yA==)
+
+The runner reads step output one line at a time and runs each line that starts with `::` as a [workflow command](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands). Both `\n` and `\r` end a line. An issue title that contains a line break followed by `::error::forged` creates a second annotation. A title that contains `::stop-commands::` can stop command processing for the rest of the job.
+
+The `unencoded-workflow-command-value` rule reports an untrusted value that a Bash or `sh` script prints with `echo` into a workflow command line. The value can come from a `${{ }}` expression in the script. It can also come from a shell variable whose `env:` value in the step, job or workflow holds an untrusted expression. The rule follows assignments to other variables, `if` and `case` branches, loops, calls to shell functions with their arguments, `shift` and `set --`, `exec` redirections, redirections to `/dev/stderr` and `/dev/fd/N`, `echo` through `exec`, `env` or a path, a pipe or process substitution into `tee`, `cat` or a shell function that runs one of them, and an `echo -n` that starts the command line. A quoted variable keeps its line breaks, and so do `${TITLE:-x}`, `${TITLE^^}` and `${TITLE%:*}`. Encode `%` as `%25`, `\r` as `%0D` and `\n` as `%0A` before the `echo`. A replacement of only `\n` leaves `\r`, which also ends a line. A value cut at its first `:` keeps its line breaks and loses the rest of a URL.
+
+The rule accepts a value after the script replaces every `\r` and `\n`, for example with `${TITLE//[$'\r\n']/ }`. An `echo` that interprets backslash escapes, such as `echo -e`, the `echo` of `dash` or the Bash `echo` after `shopt -s xpg_echo` or under `shell: bash -O xpg_echo {0}`, also needs every `\` replaced. The rule reads `-O xpg_echo` and `+O xpg_echo` from the step shell and from `defaults.run.shell` of the job and the workflow, `shopt` calls in the script and in functions that the script calls, and a `BASHOPTS` value in the step, job or workflow `env:`. Bash applies `BASHOPTS` after the `+O` options of the shell line. The rule skips Git ref names such as `github.head_ref`, and it skips `toJSON()` output in an `echo` that prints backslashes as they are. Git rejects control characters and backslashes in ref names. JSON writes a line break as `\n`, and an `echo` that interprets escapes turns it back into a line break. It also skips a variable that the script reads with `read` or sets from a command, such as `TITLE="$(encode "$TITLE")"`. After `echo "::stop-commands::$token"` with `token="$(uuidgen)"`, the rule skips output until the script prints `::$token::`. The rule keeps reporting after a literal token. An attacker can read that token in the workflow file and put `::token::` into the value.
+
 <a id="if-cond-constant"></a>
 
 ## Constant conditions at `if:`
