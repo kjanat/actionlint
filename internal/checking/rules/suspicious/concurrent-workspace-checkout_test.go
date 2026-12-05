@@ -332,6 +332,31 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
           - run: echo hi 2>& build.log
           - run: make >& build.log
             shell: sh`, nil},
+		{"prefix assignment of GITHUB_WORKSPACE", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: GITHUB_WORKSPACE=/tmp true > "$GITHUB_WORKSPACE/out.txt"`, []int{8}},
+		{"persistent changes of GITHUB_WORKSPACE", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: declare GITHUB_WORKSPACE=/tmp; echo hi > "$GITHUB_WORKSPACE/out.txt"
+          - run: readonly GITHUB_WORKSPACE=/tmp; echo hi > "$GITHUB_WORKSPACE/out.txt"
+          - run: read -r GITHUB_WORKSPACE; echo hi > "$GITHUB_WORKSPACE/out.txt"
+          - run: unset GITHUB_WORKSPACE; echo hi > "$GITHUB_WORKSPACE/out.txt"
+          - run: for GITHUB_WORKSPACE in /tmp; do echo hi > "$GITHUB_WORKSPACE/out.txt"; done
+          - run: 'f() { local GITHUB_WORKSPACE=/tmp; echo hi > "$GITHUB_WORKSPACE/out.txt"; }; f'`, nil},
+		{"read-write open", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: exec 3<> out.txt`, []int{8}},
+		{"computed command path", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: '"$RUNNER_TEMP/tool" > report.txt'`, []int{8}},
+		{"computed command name", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: '"$TOOL" > report.txt'`, nil},
 		{"constant false run step", `
       - parallel:
           - uses: actions/checkout@v6
