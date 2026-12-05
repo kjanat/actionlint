@@ -117,13 +117,24 @@ func (rule *validator) checkRunsFileExists(file, dir, prop, name string, pos *so
 	if f == "" {
 		return
 	}
-	if rule.files.Lookup(file) == actionmeta.FileMissing {
-		if meta := rule.metadata; meta != nil && meta.Root != nil {
-			position := actionMetadataFieldPosition(meta, pos, "runs", prop)
-			rule.metadataErrorfAt(meta, position.Line, position.Column, nil, actionmeta.CodeMissingFile, `file %q does not exist in %q. it is specified at %q key in "runs" section in %q action`, f, dir, prop, name)
-			return
-		}
-		rule.Errorf(pos, actionmeta.CodeMissingFile, `file %q does not exist in %q. it is specified at %q key in "runs" section in %q action`, f, dir, prop, name)
+	availability := rule.files.Lookup(file)
+	var message string
+	switch availability {
+	case actionmeta.FileMissing:
+		message = fmt.Sprintf(`file %q does not exist in %q. it is specified at %q key in "runs" section in %q action`, f, dir, prop, name)
+	case actionmeta.FileMissingMatchedByGitIgnoreRules:
+		message = fmt.Sprintf(`file %q is build output: it is absent from %q and the repository's Git ignore rules match it. it is specified at %q key in "runs" section in %q action. build it before a workflow uses the action from this checkout, and commit it to the refs that other repositories use`, f, dir, prop, name)
+	default:
+		return
+	}
+	if meta := rule.metadata; meta != nil && meta.Root != nil {
+		position := actionMetadataFieldPosition(meta, pos, "runs", prop)
+		rule.metadataErrorfAt(meta, position.Line, position.Column, nil, actionmeta.CodeMissingFile, "%s", message)
+	} else {
+		rule.Error(pos, actionmeta.CodeMissingFile, message)
+	}
+	if availability == actionmeta.FileMissingMatchedByGitIgnoreRules {
+		rule.errs[len(rule.errs)-1].Severity = severity.Info
 	}
 }
 

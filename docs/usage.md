@@ -603,6 +603,8 @@ actionlint unescapes backslash escapes such as `\n` in the format string.
 | `3`         | Could not initialize or complete, including invalid config, regex or template                             |
 
 Errors fail a check. With `--strict`, warnings also fail it. Informational findings never do.
+[`missing-file`](rules.md#missing-file) reports a missing action entry point that the repository's Git ignore rules
+match as build output at the `info` level.
 Dependency findings fail a check only when [`lint.dependencies`](config.md#findings-in-dependencies)
 selects them. Known execution errors in downloaded actions always count.
 

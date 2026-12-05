@@ -72,20 +72,28 @@ func documentGitFilter(ctx context.Context, path string, reader *files.Reader, o
 	if options.NoIgnore {
 		return nil, nil
 	}
-	if repositoryRoot(path, reader.Filesystem()) == "" {
-		if options.QueryGit == nil {
-			return nil, nil
-		}
-		// A scoped host may not expose the repository's .git directory.
-		_, err := options.QueryGit(ctx, path, "rev-parse", "--show-toplevel")
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("could not locate the Git work tree for %q: %w", path, err)
-		}
+	if inside, err := insideGitWorkTree(ctx, path, reader, options.QueryGit); err != nil || !inside {
+		return nil, err
 	}
 	return gitFilterWithQuery(ctx, path, reader, options.QueryGit)
+}
+
+func insideGitWorkTree(ctx context.Context, path string, reader *files.Reader, query GitQuery) (bool, error) {
+	if repositoryRoot(path, reader.Filesystem()) != "" {
+		return true, nil
+	}
+	if query == nil {
+		return false, nil
+	}
+	// A scoped host may not expose the repository's .git directory.
+	_, err := query(ctx, path, "rev-parse", "--show-toplevel")
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("could not locate the Git work tree for %q: %w", path, err)
+	}
+	return true, nil
 }
 
 // Documents skips Git metadata and directory symlinks.

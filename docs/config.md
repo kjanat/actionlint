@@ -490,6 +490,10 @@ local-actions:
 actionlint reads the action metadata from the source directory. Both paths are relative to the repository root. A
 missing source is an error. Overrides can give different workflows different mappings.
 
+Map only a directory whose `action.yml` is generated. Lint an action with a checked-in `action.yml` and built entry
+points, such as `runs.main: dist/main.mjs` with `dist/` in `.gitignore`, from its own directory. The
+[`missing-file`](rules.md#missing-file) rule reports those entry points as build output at the `info` level.
+
 Local action lookup tries `action.yml`, `action.yaml`, `Dockerfile`, then `dockerfile`. actionlint accepts any input for
 a Dockerfile-only action.
 
