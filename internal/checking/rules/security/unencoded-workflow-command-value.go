@@ -289,7 +289,13 @@ func lineBreakExpressions(text string) []lineBreakExpression {
 // An echo that interprets escapes turns a backslash sequence into a line break.
 type lineBreakTaint struct {
 	source                              string
+	origin                              *valueOrigin
 	lineFeed, carriageReturn, backslash bool
+}
+
+type valueOrigin struct {
+	first, last int
+	variable    string
 }
 
 func untrustedTaint(source string) lineBreakTaint {
@@ -302,13 +308,13 @@ func (t lineBreakTaint) reportable(interpretsEscapes bool) bool {
 
 func (t lineBreakTaint) join(other lineBreakTaint) lineBreakTaint {
 	if t.source == "" || !t.reportable(true) {
-		t.source = other.source
+		t.source, t.origin = other.source, other.origin
 	}
 	t.lineFeed = t.lineFeed || other.lineFeed
 	t.carriageReturn = t.carriageReturn || other.carriageReturn
 	t.backslash = t.backslash || other.backslash
 	if !t.reportable(true) {
-		t.source = ""
+		t.source, t.origin = "", nil
 	}
 	return t
 }
@@ -318,7 +324,7 @@ func (t lineBreakTaint) without(characters map[byte]bool) lineBreakTaint {
 	t.carriageReturn = t.carriageReturn && !characters['\r']
 	t.backslash = t.backslash && !characters['\\']
 	if !t.reportable(true) {
-		t.source = ""
+		t.source, t.origin = "", nil
 	}
 	return t
 }
@@ -739,26 +745,24 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 	if len(call.Args) == 0 {
 		return a.assign(call.Assigns, state)
 	}
-	arguments := call.Args[1:]
-	name := call.Args[0].Lit()
-	if bodies, defined := state.functions[name]; defined && !a.calling[name] {
-		a.calling[name] = true
-		var joined shellState
-		for i, body := range bodies {
-			result := state.clone()
-			if body == nil {
-				result.line = result.line.reset()
-			} else {
-				result = a.statement(body, result, output)
+	name, arguments := call.Args[0].Lit(), call.Args[1:]
+	skipsFunctions := false
+	for (name == "builtin" || name == "command") && len(arguments) > 0 {
+		prefix := name
+		for prefix == "command" && len(arguments) > 0 && strings.HasPrefix(arguments[0].Lit(), "-") {
+			if option := arguments[0].Lit(); strings.ContainsAny(option, "vV") {
+				state.line = state.line.reset()
+				return state
 			}
-			if i == 0 {
-				joined = result
-			} else {
-				joined = a.join(joined, result)
-			}
+			arguments = arguments[1:]
 		}
-		delete(a.calling, name)
-		return joined
+		if len(arguments) == 0 {
+			break
+		}
+		name, arguments, skipsFunctions = arguments[0].Lit(), arguments[1:], true
+	}
+	if bodies, defined := state.functions[name]; defined && !skipsFunctions && !a.calling[name] {
+		return a.callFunction(name, bodies, arguments, state, output)
 	}
 	switch name {
 	case "echo":
@@ -766,7 +770,25 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 			state.line = a.echo(arguments, state)
 		}
 		return state
-	case "read", "mapfile", "readarray", "unset", "getopts":
+	case "unset":
+		functions, variables := false, false
+		for _, argument := range arguments {
+			word := argument.Lit()
+			if strings.HasPrefix(word, "-") {
+				functions = functions || strings.ContainsRune(word, 'f')
+				variables = variables || strings.ContainsRune(word, 'v')
+				continue
+			}
+			_, assigned := state.variables[word]
+			if functions || !variables && !assigned {
+				delete(state.functions, word)
+			}
+			if !functions {
+				state.variables[word] = lineBreakTaint{}
+				delete(state.unpredictable, word)
+			}
+		}
+	case "read", "mapfile", "readarray", "getopts":
 		for _, argument := range arguments {
 			if name := argument.Lit(); name != "" && !strings.HasPrefix(name, "-") {
 				state.variables[name] = lineBreakTaint{}
@@ -797,6 +819,66 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 	}
 	state.line = state.line.reset()
 	return state
+}
+
+var positionalParameters = []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "@", "*"}
+
+func (a *workflowCommandAnalysis) callFunction(name string, bodies []*shellsyntax.Stmt, arguments []*shellsyntax.Word, state shellState, output bool) shellState {
+	saved := map[string]lineBreakTaint{}
+	for _, parameter := range positionalParameters {
+		if taint, ok := state.variables[parameter]; ok {
+			saved[parameter] = taint
+		}
+	}
+	bound := state.clone()
+	var all lineBreakTaint
+	for i, parameter := range positionalParameters[:9] {
+		var taint lineBreakTaint
+		if i < len(arguments) {
+			taint = a.argumentTaint(arguments[i].Parts, state)
+		}
+		bound.variables[parameter] = taint
+		all = all.join(taint)
+	}
+	for _, argument := range arguments[min(9, len(arguments)):] {
+		all = all.join(a.argumentTaint(argument.Parts, state))
+	}
+	bound.variables["@"], bound.variables["*"] = all, all
+	a.calling[name] = true
+	var joined shellState
+	for i, body := range bodies {
+		result := bound.clone()
+		if body == nil {
+			result.line = result.line.reset()
+		} else {
+			result = a.statement(body, result, output)
+		}
+		if i == 0 {
+			joined = result
+		} else {
+			joined = a.join(joined, result)
+		}
+	}
+	delete(a.calling, name)
+	for _, parameter := range positionalParameters {
+		if taint, ok := saved[parameter]; ok {
+			joined.variables[parameter] = taint
+		} else {
+			delete(joined.variables, parameter)
+		}
+	}
+	return joined
+}
+
+func (a *workflowCommandAnalysis) argumentTaint(parts []shellsyntax.WordPart, state shellState) lineBreakTaint {
+	var taint lineBreakTaint
+	for _, segment := range a.wordSegments(parts, false, state, nil) {
+		if segment.taint.reportable(true) && segment.taint.origin == nil {
+			segment.taint.origin = &valueOrigin{first: segment.first, last: segment.last, variable: segment.variable}
+		}
+		taint = taint.join(segment.taint)
+	}
+	return taint
 }
 
 type echoSegment struct {
@@ -849,10 +931,14 @@ func (a *workflowCommandAnalysis) echoWith(behavior echoBehavior, arguments []*s
 	line := state.line
 	for _, segment := range segments {
 		if !segment.isLiteral {
-			span := [2]int{segment.first, segment.last}
+			origin := valueOrigin{first: segment.first, last: segment.last, variable: segment.variable}
+			if segment.taint.origin != nil {
+				origin = *segment.taint.origin
+			}
+			span := [2]int{origin.first, origin.last}
 			if line.state == commandLineKnown && line.stopToken == "" && segment.taint.reportable(interprets) && !a.reported[span] {
 				a.reported[span] = true
-				a.values = append(a.values, workflowCommandValue{first: segment.first, last: segment.last, command: line.command, variable: segment.variable, source: segment.taint.source})
+				a.values = append(a.values, workflowCommandValue{first: origin.first, last: origin.last, command: line.command, variable: origin.variable, source: segment.taint.source})
 			}
 			marker := unknownValueMarker
 			if segment.parameter != "" && state.unpredictable[segment.parameter] {

@@ -24,7 +24,7 @@ Remove-Item -Recurse $referenceDir
 
 Remove .NET build messages from `runner-current.jsonl`, then compare it with `testdata/runner-reference.jsonl`.
 
-`workflow-command-value/record.bash` runs each `unencoded-workflow-command-value` case in Bash with `JSON='"x\n::error::forged"'`, `CI=true` and the case's shell line and `BASHOPTS`. `workflow-command-value/reference.jsonl` holds the stdout of each case. `TestWorkflowCommandValueReferenceRecorded` expects a finding exactly when that stdout has a line that starts with `::error::`.
+`workflow-command-value/record.bash` runs each `unencoded-workflow-command-value` case in Bash with `JSON='"x\n::error::forged"'`, `TITLE=$'x\n::error::forged'`, `CI=true` and the case's shell line and `BASHOPTS`. `workflow-command-value/reference.jsonl` holds the stdout of each case. `TestWorkflowCommandValueReferenceRecorded` expects a finding exactly when that stdout has a line that starts with `::error::`.
 
 To repeat the capture from this directory:
 
