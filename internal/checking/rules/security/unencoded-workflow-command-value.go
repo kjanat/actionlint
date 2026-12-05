@@ -3,6 +3,7 @@ package security
 import (
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -443,16 +444,17 @@ type shellState struct {
 	unpredictable map[string]bool
 	functions     map[string][]*shellsyntax.Stmt
 	positional    []lineBreakTaint
+	descriptors   map[string]bool
 	line          outputLine
 	xpgEcho       bool
 }
 
 func newShellState() shellState {
-	return shellState{variables: map[string]lineBreakTaint{}, unpredictable: map[string]bool{}, functions: map[string][]*shellsyntax.Stmt{}}
+	return shellState{variables: map[string]lineBreakTaint{}, unpredictable: map[string]bool{}, functions: map[string][]*shellsyntax.Stmt{}, descriptors: map[string]bool{"1": true, "2": true}}
 }
 
 func (s shellState) clone() shellState {
-	return shellState{variables: maps.Clone(s.variables), unpredictable: maps.Clone(s.unpredictable), functions: maps.Clone(s.functions), positional: slices.Clone(s.positional), line: s.line, xpgEcho: s.xpgEcho}
+	return shellState{variables: maps.Clone(s.variables), unpredictable: maps.Clone(s.unpredictable), functions: maps.Clone(s.functions), positional: slices.Clone(s.positional), descriptors: maps.Clone(s.descriptors), line: s.line, xpgEcho: s.xpgEcho}
 }
 
 func (s shellState) allPositional() lineBreakTaint {
@@ -547,6 +549,12 @@ func (a *workflowCommandAnalysis) join(left, right shellState) shellState {
 	joined := newShellState()
 	joined.line = left.line.join(right.line)
 	joined.xpgEcho = left.xpgEcho || right.xpgEcho
+	joined.descriptors = map[string]bool{}
+	for _, descriptors := range []map[string]bool{left.descriptors, right.descriptors} {
+		for descriptor := range descriptors {
+			joined.descriptors[descriptor] = left.descriptors[descriptor] || right.descriptors[descriptor]
+		}
+	}
 	for i := range max(len(left.positional), len(right.positional)) {
 		var taint lineBreakTaint
 		for _, side := range [][]lineBreakTaint{left.positional, right.positional} {
@@ -597,8 +605,8 @@ func (a *workflowCommandAnalysis) statements(statements []*shellsyntax.Stmt, sta
 }
 
 // The runner processes workflow commands on stdout and stderr, and the shell applies redirections from left to right.
-func stdoutKept(redirects []*shellsyntax.Redirect) bool {
-	reachesRunner := map[string]bool{"1": true, "2": true}
+func redirectedDescriptors(descriptors map[string]bool, redirects []*shellsyntax.Redirect) map[string]bool {
+	reachesRunner := maps.Clone(descriptors)
 	for _, redirect := range redirects {
 		descriptor := "1"
 		if redirect.N != nil {
@@ -614,14 +622,78 @@ func stdoutKept(redirects []*shellsyntax.Redirect) bool {
 			reachesRunner[descriptor] = redirect.Word != nil && reachesRunner[redirect.Word.Lit()]
 		}
 	}
-	return reachesRunner["1"]
+	return reachesRunner
+}
+
+func execOperands(arguments []*shellsyntax.Word) []*shellsyntax.Word {
+	for len(arguments) > 0 && strings.HasPrefix(arguments[0].Lit(), "-") {
+		option := arguments[0].Lit()
+		arguments = arguments[1:]
+		if option == "--" {
+			break
+		}
+		if strings.HasSuffix(option, "a") && len(arguments) > 0 {
+			arguments = arguments[1:]
+		}
+	}
+	return arguments
+}
+
+// GNU env takes an argument after -a, -u, -C and -S, and -S splits its argument into further words.
+func envOperands(arguments []*shellsyntax.Word) ([]*shellsyntax.Word, bool) {
+	for len(arguments) > 0 {
+		option, _ := scripts.LiteralShellWord(arguments[0].Parts)
+		if option != "-" && (len(option) < 2 || option[0] != '-') {
+			break
+		}
+		arguments = arguments[1:]
+		if option == "--" {
+			break
+		}
+		if long, found := strings.CutPrefix(option, "--"); found {
+			name, _, attached := strings.Cut(long, "=")
+			switch name {
+			case "split-string":
+				return nil, false
+			case "argv0", "unset", "chdir", "env0-from":
+				if !attached && len(arguments) > 0 {
+					arguments = arguments[1:]
+				}
+			}
+			continue
+		}
+		for i := 1; i < len(option); i++ {
+			if option[i] == 'S' {
+				return nil, false
+			}
+			if strings.IndexByte("auC", option[i]) >= 0 {
+				if i == len(option)-1 && len(arguments) > 0 {
+					arguments = arguments[1:]
+				}
+				break
+			}
+		}
+	}
+	for len(arguments) > 0 {
+		literal, ok := arguments[0].Parts[0].(*shellsyntax.Lit)
+		if !ok || !strings.Contains(literal.Value, "=") {
+			break
+		}
+		arguments = arguments[1:]
+	}
+	return arguments, true
 }
 
 func (a *workflowCommandAnalysis) statement(statement *shellsyntax.Stmt, state shellState, output bool) shellState {
-	output = output && stdoutKept(statement.Redirs)
+	descriptors := redirectedDescriptors(state.descriptors, statement.Redirs)
+	output = output && descriptors["1"]
 	if statement.Background || statement.Coprocess || statement.Disown {
 		a.command(statement.Cmd, state.clone(), output)
 		state.line = state.line.reset()
+		return state
+	}
+	if call, ok := statement.Cmd.(*shellsyntax.CallExpr); ok && len(call.Args) > 0 && call.Args[0].Lit() == "exec" && len(execOperands(call.Args[1:])) == 0 {
+		state.descriptors = descriptors
 		return state
 	}
 	after := a.command(statement.Cmd, state, output)
@@ -717,7 +789,7 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 		left := a.statement(command.X, state, output)
 		return a.join(left, a.statement(command.Y, left.clone(), output))
 	}
-	passes := output && copiesInputToOutput(command.Y)
+	passes := output && copiesInputToOutput(command.Y, state.descriptors)
 	left := a.statement(command.X, state.clone(), passes)
 	right := a.statement(command.Y, state.clone(), output)
 	state.line = right.line
@@ -727,9 +799,9 @@ func (a *workflowCommandAnalysis) binary(command *shellsyntax.BinaryCmd, state s
 	return state
 }
 
-func copiesInputToOutput(statement *shellsyntax.Stmt) bool {
+func copiesInputToOutput(statement *shellsyntax.Stmt, descriptors map[string]bool) bool {
 	call, ok := statement.Cmd.(*shellsyntax.CallExpr)
-	if !ok || len(call.Args) == 0 || !stdoutKept(statement.Redirs) {
+	if !ok || len(call.Args) == 0 || !redirectedDescriptors(descriptors, statement.Redirs)["1"] {
 		return false
 	}
 	switch call.Args[0].Lit() {
@@ -778,26 +850,36 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 	}
 	name, arguments := call.Args[0].Lit(), call.Args[1:]
 	skipsFunctions, external := false, false
-	for (name == "builtin" || name == "command" || name == "exec") && !external && len(arguments) > 0 {
-		prefix := name
-		for prefix != "builtin" && len(arguments) > 0 && strings.HasPrefix(arguments[0].Lit(), "-") {
-			option := arguments[0].Lit()
-			if prefix == "command" && strings.ContainsAny(option, "vV") {
+	for len(arguments) > 0 && (name == "env" || !external && (name == "builtin" || name == "command" || name == "exec")) {
+		switch name {
+		case "env":
+			operands, parsed := envOperands(arguments)
+			if !parsed {
 				state.line = state.line.reset()
 				return state
 			}
-			arguments = arguments[1:]
-			if prefix == "exec" && strings.HasSuffix(option, "a") && len(arguments) > 0 {
+			arguments, external = operands, true
+		case "exec":
+			arguments, external = execOperands(arguments), true
+		case "command":
+			for len(arguments) > 0 && strings.HasPrefix(arguments[0].Lit(), "-") {
+				if strings.ContainsAny(arguments[0].Lit(), "vV") {
+					state.line = state.line.reset()
+					return state
+				}
 				arguments = arguments[1:]
 			}
 		}
 		if len(arguments) == 0 {
 			break
 		}
-		name, arguments, skipsFunctions, external = arguments[0].Lit(), arguments[1:], true, prefix == "exec"
+		name, arguments, skipsFunctions = arguments[0].Lit(), arguments[1:], true
 	}
 	if bodies, defined := state.functions[name]; defined && !skipsFunctions && !a.calling[name] {
 		return a.callFunction(name, bodies, arguments, state, output)
+	}
+	if strings.Contains(name, "/") {
+		name, external = path.Base(name), true
 	}
 	if external {
 		if name == "echo" && output {

@@ -30,3 +30,6 @@
 {"name":"tenth function argument by number","shell":"","bashopts":"","script":"notice() { echo \"::notice::${10}\"; }\nnotice 1 2 3 4 5 6 7 8 9 \"$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
 {"name":"set -- in a function keeps the caller parameters","shell":"","bashopts":"","script":"reset() { set -- safe; }\nset -- \"$TITLE\"\nreset\necho \"::notice::$1\"","stdout":"::notice::x\n::error::forged\n"}
 {"name":"exec echo ignores xpg_echo","shell":"","bashopts":"","script":"shopt -s xpg_echo\nexec echo \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n"}
+{"name":"exec discards stdout","shell":"","bashopts":"","script":"exec >/dev/null\necho \"::notice::$TITLE\"","stdout":""}
+{"name":"echo by path","shell":"","bashopts":"","script":"/usr/bin/echo \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
+{"name":"env echo","shell":"","bashopts":"","script":"env echo \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n"}
