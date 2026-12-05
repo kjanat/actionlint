@@ -69,3 +69,70 @@ func TestEditorRewriteTOMLReplacesOnlyMembers(t *testing.T) {
 		t.Fatalf("values %#v", reparsed.Value())
 	}
 }
+
+func TestEditorSetListPreservesMultilineLayoutAndComments(t *testing.T) {
+	t.Parallel()
+	shellcheck := "github.com/kjanat/actionlint-plugin-shellcheck@v0.3.1"
+	shellcheckUpdated := "github.com/kjanat/actionlint-plugin-shellcheck@v0.4.0"
+	ruff := "github.com/kjanat/actionlint-plugin-ruff@v0.2.0"
+
+	for _, test := range []struct {
+		name, path, source string
+		entries            []any
+		want               string
+	}{
+		{
+			name:   "toml remove keeps comment and trailing comma",
+			path:   "actionlint.toml",
+			source: "plugins = [\n  # shellcheck first\n  \"" + shellcheck + "\",\n  \"" + ruff + "\",\n]\n",
+			entries: []any{
+				shellcheck,
+			},
+			want: "plugins = [\n  # shellcheck first\n  \"" + shellcheck + "\",\n]\n",
+		},
+		{
+			name:   "toml update keeps comment and adds appended entry cleanly",
+			path:   "actionlint.toml",
+			source: "plugins = [\n  # shellcheck first\n  \"" + shellcheck + "\",\n]\n",
+			entries: []any{
+				shellcheckUpdated,
+				ruff,
+			},
+			want: "plugins = [\n  # shellcheck first\n  \"" + shellcheckUpdated + "\",\n  \"" + ruff + "\",\n]\n",
+		},
+		{
+			name:   "jsonc remove keeps comment and multiline layout",
+			path:   "actionlint.jsonc",
+			source: "{\n  \"plugins\": [\n    // shellcheck first\n    \"" + shellcheck + "\",\n    \"" + ruff + "\"\n  ]\n}\n",
+			entries: []any{
+				shellcheck,
+			},
+			want: "{\n  \"plugins\": [\n    // shellcheck first\n    \"" + shellcheck + "\"\n  ]\n}\n",
+		},
+		{
+			name:   "jsonc trailing comma and append preserves style",
+			path:   "actionlint.jsonc",
+			source: "{\n  \"plugins\": [\n    // shellcheck first\n    \"" + shellcheck + "\",\n  ],\n}\n",
+			entries: []any{
+				shellcheck,
+				ruff,
+			},
+			want: "{\n  \"plugins\": [\n    // shellcheck first\n    \"" + shellcheck + "\",\n    \"" + ruff + "\",\n  ],\n}\n",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			editor, err := NewEditor(test.path, []byte(test.source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := editor.SetList("plugins", test.entries, orderedFields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != test.want {
+				t.Errorf("\ngot:\n%s\nwant:\n%s", got, test.want)
+			}
+		})
+	}
+}
