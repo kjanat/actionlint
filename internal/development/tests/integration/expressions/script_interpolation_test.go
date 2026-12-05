@@ -367,3 +367,59 @@ func TestLogicalScriptWordProofs(t *testing.T) {
 		})
 	}
 }
+
+func TestScriptEnvironmentProofsFollowRunnerSystems(t *testing.T) {
+	t.Parallel()
+	const steps = "    steps:\n      - env: { VALUE: safe, ARGS: --flag value }\n        shell: bash\n        run: |\n" +
+		"          echo ${{ env.VALUE }}\n          echo ${{ env.value }}\n          tool ${{ env.args }}\n"
+	for _, tc := range []struct {
+		name, runsOn, strategy string
+		want                   []string
+	}{
+		{name: "ubuntu", runsOn: "ubuntu-latest", want: []string{"11:20", "12:20"}},
+		{name: "windows", runsOn: "windows-latest", want: []string{}},
+		{name: "mixed matrix", runsOn: "${{ matrix.os }}", strategy: "[ubuntu-latest, windows-latest]", want: []string{"11:20", "12:20"}},
+		{name: "self-hosted", runsOn: "self-hosted", want: []string{"11:20", "12:20"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			content := "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: " + tc.runsOn + "\n" + steps
+			if tc.strategy != "" {
+				content += "    strategy:\n      matrix:\n        os: " + tc.strategy + "\n"
+			}
+			cfg, err := checking.ConfigurationRules().ParseConfig([]byte("tools: {shellcheck: false, ruff: false}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := checking.Analyze(t.Context(), checking.Options{}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(content), Config: cfg}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, diagnostic := range result.Diagnostics {
+				if diagnostic.Rule == "script-interpolation" {
+					got = append(got, fmt.Sprintf("%d:%d", diagnostic.Start.Line, diagnostic.Start.Column))
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("script-interpolation at %q, want %q: %+v", got, tc.want, result.Diagnostics)
+			}
+		})
+	}
+}
+
+func TestCompositeScriptEnvironmentProofsMatchSpelling(t *testing.T) {
+	t.Parallel()
+	const action = "name: inner\ndescription: inner\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      env: { VALUE: safe }\n      run: |\n        echo ${{ env.VALUE }}\n        echo ${{ env.value }}\n"
+	cfg, err := checking.ConfigurationRules().ParseConfig([]byte("tools: {shellcheck: false, ruff: false}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := checking.Analyze(t.Context(), checking.Options{}, []workspace.InputFile{{Path: "action.yml", Content: []byte(action), Config: cfg}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Diagnostics) != 1 || result.Diagnostics[0].Rule != "script-interpolation" || result.Diagnostics[0].Start.Line != 10 {
+		t.Fatalf("want one script-interpolation finding for env.value on line 10; got %+v", result.Diagnostics)
+	}
+}

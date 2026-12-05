@@ -269,3 +269,51 @@ func TestStepLocalEnvReference(t *testing.T) {
 		})
 	}
 }
+
+func TestStepLocalEnvReferenceFollowsRunnerSystems(t *testing.T) {
+	t.Parallel()
+	linux := []string{"10:24 FILE 8"}
+	windows := []string{"11:24 Mixed 8"}
+	both := []string{"10:24 FILE 8", "11:24 Mixed 8"}
+	for _, tc := range []struct {
+		name, runsOn, strategy string
+		want                   []string
+	}{
+		{name: "ubuntu", runsOn: "ubuntu-latest", want: linux},
+		{name: "macos", runsOn: "macos-latest", want: linux},
+		{name: "self-hosted linux", runsOn: "[self-hosted, linux]", want: linux},
+		{name: "linux matrix", runsOn: "${{ matrix.os }}", strategy: "[ubuntu-latest, ubuntu-24.04]", want: linux},
+		{name: "windows", runsOn: "windows-latest", want: windows},
+		{name: "self-hosted windows", runsOn: "[self-hosted, Windows, X64]", want: windows},
+		{name: "windows matrix", runsOn: "${{ matrix.os }}", strategy: "[windows-latest, windows-2025]", want: windows},
+		{name: "mixed matrix", runsOn: "${{ matrix.os }}", strategy: "[ubuntu-latest, windows-latest]", want: both},
+		{name: "expression", runsOn: "${{ vars.RUNNER }}", want: both},
+		{name: "self-hosted", runsOn: "self-hosted", want: both},
+		{name: "runner group", runsOn: "{group: my-group}", want: both},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: " + tc.runsOn + "\n    env: { file: a }\n    steps:\n" +
+				"      - env: { FILE: b, Mixed: m }\n        run: 'true'\n" +
+				"      - run: echo \"${{ env.FILE }}\"\n      - run: echo \"${{ env.mixed }}\"\n"
+			if tc.strategy != "" {
+				source += "    strategy:\n      matrix:\n        os: " + tc.strategy + "\n"
+			}
+			got := []string{}
+			for _, finding := range testutil.WorkflowDiagnostics(t, source, "") {
+				if finding.Rule != "step-local-env-reference" {
+					continue
+				}
+				var name string
+				var line int
+				if _, err := fmt.Sscanf(finding.Message, "%q is declared only at line %d,", &name, &line); err != nil {
+					t.Fatalf("message %q: %v", finding.Message, err)
+				}
+				got = append(got, fmt.Sprintf("%d:%d %s %d", finding.Start.Line, finding.Start.Column, name, line))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("findings=%q, want %q\n%s", got, tc.want, source)
+			}
+		})
+	}
+}
