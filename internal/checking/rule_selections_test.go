@@ -56,6 +56,25 @@ func TestRuleSelectionsUseEachEntryConfiguration(t *testing.T) {
 	}
 }
 
+func TestRuleSelectionsReadCleanLocalActionOverrides(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeSuppressionFixture(t, root, ".git/HEAD", "ref: refs/heads/master\n")
+	writeSuppressionFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\noverrides:\n  - includes: ['.github/actions/**']\n    lint: {experimental: true}\n")
+	writeSuppressionFixture(t, root, ".github/actions/probe/action.yml", "name: Probe\ndescription: Probe\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ok\n")
+	path := writeSuppressionFixture(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/probe\n")
+	result, err := Check(t.Context(), Options{WorkingDir: root, Verbose: true}, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{path}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(result.ExperimentalSettings, report.ExperimentalSetting{Value: true, Configured: true}) {
+		t.Errorf("ExperimentalSettings lack the action override: %+v", result.ExperimentalSettings)
+	}
+	if want := (report.RuleSelection{Rule: "errexit-status", Maturity: "nursery", Level: "warn", Source: "lint.experimental=true"}); !slices.Contains(result.RuleSelections, want) {
+		t.Errorf("RuleSelections lack %+v: %+v", want, result.RuleSelections)
+	}
+}
+
 func TestRuleSelectionsReadFileOverrides(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

@@ -740,9 +740,15 @@ func (r *analysisResult) recordRuleSelections() {
 			experimental[setting] = true
 		}
 		maturities := map[string]string{}
+		scopes := file.publication.Policy.Bindings.Scopes()
+		if !slices.Contains(scopes, entry) {
+			scopes = append(scopes, entry)
+		}
 		for _, descriptor := range file.rules {
 			maturities[descriptor.Name] = descriptor.Maturity
-			add(entry, descriptor.Name, descriptor.Maturity)
+			for _, scope := range scopes {
+				add(scope, descriptor.Name, descriptor.Maturity)
+			}
 		}
 		for _, finding := range file.errors {
 			maturity, found := maturities[finding.Rule]
