@@ -11,9 +11,10 @@ import (
 )
 
 type Invocation struct {
-	Bindings   *rulebinding.Scope
-	Context    invocation.Context
-	ActionPath string
+	Bindings     *rulebinding.Scope
+	Context      invocation.Context
+	InvokingStep workflows.BoundStep
+	ActionPath   string
 
 	Path    string
 	Source  parsing.SourceSnapshot

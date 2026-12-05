@@ -13,6 +13,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/parsing"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
 )
 
 func visitStandaloneAction(meta *actionmeta.Metadata, deployment scriptanalysis.Deployment, rules []workflowvisit.Rule, analysis *compositeAnalyzer) error {
@@ -50,7 +51,7 @@ func visitStandaloneAction(meta *actionmeta.Metadata, deployment scriptanalysis.
 		}
 	}
 	if strings.EqualFold(view.Using(), "composite") {
-		if _, err := analysis.visitMetadataScripts(meta, snapshot, deployment.Address(), analysis.invocations.RootContext(), scripts); err != nil {
+		if _, err := analysis.visitMetadataScripts(meta, snapshot, deployment.Address(), analysis.invocations.RootContext(), workflows.BoundStep{}, scripts); err != nil {
 			return err
 		}
 	}
