@@ -83,6 +83,7 @@ type SourceScalar struct {
 	HasSource bool
 	Evaluated bool
 	Kind      codec.NodeKind
+	Style     codec.Style
 	Tag       string
 	Value     string
 	Pos       sourcetext.Position
@@ -637,6 +638,7 @@ type RawYAMLString struct {
 	Value string
 	// A tag rejected by the parser is recorded as "!!str".
 	Tag      string
+	Style    codec.Style
 	Position *sourcetext.Position
 }
 

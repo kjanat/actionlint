@@ -18,7 +18,7 @@ func (p *Parser) ExpressionSources(root *codec.Node) map[sourcetext.Position]*de
 			return
 		}
 		seen[node] = true
-		if node.Kind == codec.ScalarNode && (condition || strings.Contains(node.Value, "${{")) {
+		if node.Kind == codec.ScalarNode && (condition || node.Tag == definition.YamlTagFloat || strings.Contains(node.Value, "${{")) {
 			if source := p.ScriptSource(node); source != nil {
 				sources[*PosAt(node)] = source
 			}

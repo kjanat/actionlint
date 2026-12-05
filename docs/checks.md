@@ -137,6 +137,64 @@ test.yaml:12:26: expecting a single ${{...}} expression or float number literal,
 
 [Playground](https://kjanat.github.io/actionlint/#eNo0zF2KQjEMxfH3u4qzgQ53BuYlu8mFVCv9oklQEfcu1foUzp/wa5XQXc/bpR1KG2CiNi+gNtjkdP8sIHLKIbIaocW4YuFb6Dw4Z8mE35//dx9eNUzaD6/mIfNklypdv2SYnwTNIh1/+74yYKlIcwslVTdRgl0b1ti6jJJUU6tKeDxfAwD1zTt+)
 
+<a id="check-trailing-zero-floats"></a>
+
+## Version numbers that YAML reads as numbers
+
+Example input:
+
+```yaml
+on: push
+env:
+  # ERROR: YAML reads 1.20 as the number 1.2
+  GO_VERSION: 1.20
+jobs:
+  test:
+    strategy:
+      matrix:
+        # ERROR: YAML reads 3.10 as the number 3.1
+        python: [3.9, 3.10]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v6
+        with:
+          # ERROR: YAML reads 1.30 as the number 1.3
+          node-version: 1.30
+      - uses: actions/setup-node@v6
+        with:
+          # OK: YAML reads a value with two dots as a string
+          node-version: 22.20.0
+      - uses: actions/setup-go@v6
+        with:
+          # OK: A quoted value stays a string
+          go-version: "1.20"
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:4:15: trailing-zero-float: YAML reads the unquoted 1.20 as the number 1.2. Quote it to keep "1.20" [numeric-values]
+  |
+4 |   GO_VERSION: 1.20
+  |               ^~~~
+test.yaml:10:23: trailing-zero-float: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+   |
+10 |         python: [3.9, 3.10]
+   |                       ^~~~
+test.yaml:19:25: trailing-zero-float: YAML reads the unquoted 1.30 as the number 1.3. Quote it to keep "1.30" [numeric-values]
+   |
+19 |           node-version: 1.30
+   |                         ^~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNqskU9LxDAQR+/9FMPi0cT+AcGcvIh4cUHBi4h0dWgjbhIyk+pS+t1lbGtvOXkKvzx4LxDvDIREfYFuMAXA7f716ebh8W5/b6DSdVl8+AMJYCSWE4A4tozdaV4Ax5aj/V4XQDhxL9rnRl+dQ6Or8uWXxeRICUiH5Dipz1acixIDrQYFiZAMtG9svaMLQk5Bzdbr4fKv82W536prVw0YyUrmbByXt+kZwTRlE86/Yy4gfNNXuin/UVfXui513tj5nK/zm20nf7crAsajJbkiA+P0MwAmF4ux)
+
+GitHub passes every action input and environment variable as a string. A matrix value becomes a string when an expression such as `${{ matrix.python }}` inserts it. An unquoted `3.10` reaches the action as `3.1`, and `actions/setup-python` installs Python 3.1. actionlint reports a `with:` value, an `env:` value or a matrix value when YAML reads it as a number and the value ends in a zero after the decimal point. For a reusable workflow call, actionlint checks the `with:` values of inputs that the called workflow declares as `type: string`. The suggested fix quotes the value.
+
 <a id="check-syntax-expression"></a>
 
 ## Syntax check for expression `${{ }}`
