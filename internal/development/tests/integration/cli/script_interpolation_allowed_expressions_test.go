@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -229,7 +230,7 @@ func TestAllowedEnvironmentExpressionsAcrossConfigurationSources(t *testing.T) {
 		var source strings.Builder
 		source.WriteString("on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n")
 		for _, name := range names {
-			source.WriteString("      - run: echo ${{ " + name + " }}\n")
+			fmt.Fprintf(&source, "      - run: echo ${{ %s }}\n", name)
 		}
 		return source.String()
 	}
