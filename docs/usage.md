@@ -166,8 +166,13 @@ names a step that uses the action, with the step's position and its `uses:` valu
 
 `--help --json` describes commands, flags and exit codes. `version --json` prints build metadata.
 
-`--verbose` and `--debug` log the inputs and settings behind the findings. Compare these lines when
-two runs disagree:
+`--verbose` and `--debug` log the inputs and settings behind the findings. Each `rules at` line
+groups the rules that ran by maturity, effective level and the setting that chose the level.
+`default` marks the built-in selection. It keeps recommended stable rules at their declared level
+and sets nursery rules and stable rules outside the recommended set to `off`. Without
+`--experimental`, the `flags` line shows the effective nursery selection, such as
+`experimental=unset (effective true from lint.experimental)`. Compare these lines when two runs
+disagree:
 
 ```text
 verbose: repository: /src/app at HEAD 4addf20f4554 (dirty, 2 changed paths)
@@ -185,6 +190,9 @@ verbose: network: online, GitHub token from GH_TOKEN, cache /home/me/.cache/acti
 verbose: network requests: 2 attempts, 0 failed; metadata cache: 37 hits, 2 misses; resolver cache hits: 0
 verbose: remote metadata: 39 available
 verbose: flags: strict=true experimental=true no-ignore=false; rules run: 41
+verbose: rules at on from --strict (stable): expression, id, script-injection
+verbose: rules at error from lint.rules.security.unpinned-reference (stable): unpinned-reference
+verbose: rules at warn from --experimental=true (nursery): errexit-status
 verbose: rule script-injection: 1 collected, 0 reported
 verbose: rule unpinned-reference: 2 collected, 0 reported
 ```
@@ -907,6 +915,17 @@ A release is loadable when its downloaded component passes the checks that loadi
 registry's import and export lists only rule out releases before the download. Install, update
 and sync fail on a component that this actionlint cannot load, and install and update then leave
 the config unchanged.
+
+`plugin install`, `plugin update` and `plugin remove` accept `--verbose`. It writes the
+configuration path, each added, kept, updated or removed declaration, and whether the file
+changed to stderr. A declaration with a `registry` shows it after the reference, such as
+`(registry https://mirror.example/)`:
+
+```text
+verbose: configuration: .github/actionlint.yaml
+verbose: updated github.com/kjanat/actionlint-plugin-ruff@v0.1.0 to github.com/kjanat/actionlint-plugin-ruff@v0.2.0
+verbose: .github/actionlint.yaml changed
+```
 
 `--plugin PATH` loads a WebAssembly plugin or a replacement resolver component. A `.json` path
 loads a [local tool provider manifest](plugins.md#local-tool-provider-manifests) that runs a

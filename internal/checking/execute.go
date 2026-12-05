@@ -2,6 +2,7 @@ package checking
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,6 +28,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
 
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/rulebinding"
 
 	"actionlint.kjanat.dev/v2/internal/base/displaypath"
 	"actionlint.kjanat.dev/v2/internal/base/files"
@@ -507,7 +509,13 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 	})
 	result.RunnerResults = session.runnerReports
 	result.configuredIgnoreFiles = request.configuredIgnoreFiles
+	if level >= LogLevelVerbose {
+		result.recordRuleSelections()
+	}
 	err = errors.Join(err, result.publishDiagnostics())
+	if level >= LogLevelVerbose {
+		result.recordRuleSelections()
+	}
 	result.Rules = selection.Templates()
 	for _, file := range result.files {
 		for _, descriptor := range file.rules {
@@ -702,6 +710,64 @@ func (r *analysisResult) publishDiagnostics() error {
 		r.files[i].errors = findings
 	}
 	return err
+}
+
+func (r *analysisResult) recordRuleSelections() {
+	selections := map[report.RuleSelection]bool{}
+	for _, selection := range r.RuleSelections {
+		selections[selection] = true
+	}
+	experimental := map[report.ExperimentalSetting]bool{}
+	for _, setting := range r.ExperimentalSettings {
+		experimental[setting] = true
+	}
+	for _, file := range r.files {
+		if file.publication == nil || file.publication.Policy.Scope == nil {
+			continue
+		}
+		ruleSet, entry := file.publication.Processor.RuleSet, file.publication.Policy.Scope
+		add := func(scope *rulebinding.Scope, name, maturity string) {
+			config := scope.Rule(name).Policy()
+			selected := ruleSet.Selection(config, name)
+			if maturity == "" {
+				maturity = rule.StableMaturity
+			}
+			selections[report.RuleSelection{Rule: name, Maturity: maturity, Level: string(selected.Level), Source: selected.Source}] = true
+			setting := report.ExperimentalSetting{}
+			if config != nil && config.Lint.Experimental != nil {
+				setting = report.ExperimentalSetting{Value: *config.Lint.Experimental, Configured: true}
+			}
+			experimental[setting] = true
+		}
+		maturities := map[string]string{}
+		scopes := file.publication.Policy.Bindings.Scopes()
+		if !slices.Contains(scopes, entry) {
+			scopes = append(scopes, entry)
+		}
+		for _, descriptor := range file.rules {
+			maturities[descriptor.Name] = descriptor.Maturity
+			for _, scope := range scopes {
+				add(scope, descriptor.Name, descriptor.Maturity)
+			}
+		}
+		for _, finding := range file.errors {
+			maturity, found := maturities[finding.Rule]
+			if !found {
+				declaration, _ := ruleSet.FindRule(finding.Rule)
+				maturity = declaration.Maturity
+				maturities[finding.Rule] = maturity
+			}
+			scope := entry
+			if prepared, bound := file.publication.Policy.Bindings.Lookup(finding.Binding); bound {
+				scope = prepared.Scope()
+			}
+			add(scope, finding.Rule, maturity)
+		}
+	}
+	r.RuleSelections = slices.SortedFunc(maps.Keys(selections), func(a, b report.RuleSelection) int {
+		return cmp.Or(strings.Compare(a.Rule, b.Rule), strings.Compare(a.Level, b.Level), strings.Compare(a.Source, b.Source))
+	})
+	r.ExperimentalSettings = slices.SortedFunc(maps.Keys(experimental), report.CompareExperimentalSettings)
 }
 
 // An incomplete check without a rule counts against every rule of its source or entry.
