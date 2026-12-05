@@ -66,10 +66,45 @@ func (i hostFileInfo) ModTime() time.Time { return time.UnixMilli(i.Modified) }
 func (i hostFileInfo) IsDir() bool        { return i.Kind == "directory" }
 func (i hostFileInfo) Sys() any           { return nil }
 
+type filesystemResponseKind string
+
+const (
+	metadataFilesystemResponse  filesystemResponseKind = "metadata"
+	directoryFilesystemResponse filesystemResponseKind = "directory"
+	pathFilesystemResponse      filesystemResponseKind = "path"
+)
+
 type filesystemResponse struct {
-	Info    *hostFileInfo  `json:"info"`
-	Entries []hostFileInfo `json:"entries"`
-	Path    string         `json:"path"`
+	Kind    filesystemResponseKind `json:"kind"`
+	Info    *hostFileInfo          `json:"info"`
+	Entries []hostFileInfo         `json:"entries"`
+	Path    string                 `json:"path"`
+}
+
+func (r filesystemResponse) validate(expected filesystemResponseKind) error {
+	if r.Kind != expected {
+		return fmt.Errorf("filesystem response kind is %q, want %q", r.Kind, expected)
+	}
+	switch expected {
+	case metadataFilesystemResponse:
+		if r.Info == nil {
+			return errors.New("filesystem response contains no file metadata")
+		}
+	case directoryFilesystemResponse:
+		if r.Entries == nil {
+			return errors.New("filesystem response contains no directory entries")
+		}
+		for _, entry := range r.Entries {
+			if entry.Filename == "." || strings.Contains(entry.Filename, "/") || !fs.ValidPath(entry.Filename) {
+				return fmt.Errorf("directory entry name %q is not a single child name", entry.Filename)
+			}
+		}
+	case pathFilesystemResponse:
+		if r.Path == "" {
+			return errors.New("filesystem response contains no path")
+		}
+	}
+	return nil
 }
 
 func decodeHost(value js.Value, target any) error {
@@ -79,7 +114,7 @@ func decodeHost(value js.Value, target any) error {
 	return json.Unmarshal([]byte(js.Global().Get("JSON").Call("stringify", value).String()), target)
 }
 
-func (h hostFilesystem) operation(operation, path string) (filesystemResponse, error) {
+func (h hostFilesystem) operation(operation string, expected filesystemResponseKind, path string) (filesystemResponse, error) {
 	uri := h.workspace.URI(path)
 	if uri == "" {
 		return filesystemResponse{}, &fs.PathError{Op: operation, Path: path, Err: fs.ErrNotExist}
@@ -93,6 +128,9 @@ func (h hostFilesystem) operation(operation, path string) (filesystemResponse, e
 	}
 	var response filesystemResponse
 	if err := decodeHost(value, &response); err != nil {
+		return response, &fs.PathError{Op: operation, Path: path, Err: err}
+	}
+	if err := response.validate(expected); err != nil {
 		return response, &fs.PathError{Op: operation, Path: path, Err: err}
 	}
 	return response, nil
@@ -119,7 +157,7 @@ func (h hostFilesystem) ReadFile(path string) ([]byte, error) {
 }
 
 func (h hostFilesystem) ReadDir(path string) ([]fs.DirEntry, error) {
-	r, err := h.operation("readDirectory", path)
+	r, err := h.operation("readDirectory", directoryFilesystemResponse, path)
 	if err != nil {
 		return nil, err
 	}
@@ -132,19 +170,16 @@ func (h hostFilesystem) ReadDir(path string) ([]fs.DirEntry, error) {
 }
 
 func (h hostFilesystem) info(operation, path string) (fs.FileInfo, error) {
-	r, err := h.operation(operation, path)
+	r, err := h.operation(operation, metadataFilesystemResponse, path)
 	if err != nil {
 		return nil, err
-	}
-	if r.Info == nil {
-		return nil, errors.New("filesystem response contains no file metadata")
 	}
 	return *r.Info, nil
 }
 func (h hostFilesystem) Stat(path string) (fs.FileInfo, error)  { return h.info("stat", path) }
 func (h hostFilesystem) Lstat(path string) (fs.FileInfo, error) { return h.info("lstat", path) }
 func (h hostFilesystem) EvalSymlinks(path string) (string, error) {
-	r, err := h.operation("realpath", path)
+	r, err := h.operation("realpath", pathFilesystemResponse, path)
 	if err != nil {
 		return "", err
 	}
