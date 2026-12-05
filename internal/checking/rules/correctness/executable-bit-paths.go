@@ -9,7 +9,7 @@ import (
 
 func (rule *ExecutableChecker) checkedRunnerPathFor(runnerPath string, paths execution.Paths) (string, bool) {
 	snapshot := rule.index()
-	if snapshot.Err() != nil {
+	if snapshot == nil || snapshot.Err() != nil {
 		return "", false
 	}
 	checkout, known := paths.CheckoutFor(runnerPath)

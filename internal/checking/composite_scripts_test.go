@@ -317,3 +317,33 @@ jobs:
 		t.Fatalf("previous job checkout leaked into caller: %+v", result.Diagnostics)
 	}
 }
+
+func TestCompositeExecutableBitPresetNoneEnvVarOnly(t *testing.T) {
+	t.Parallel()
+	root, _ := executableFixture(t)
+	writeFixture(t, root, ".github/actionlint.yaml", "lint: { rules: { preset: none, correctness: { env-var: on } } }\n")
+	writeFixture(t, root, ".github/actions/x/action.yml", `name: x
+description: x
+runs:
+  using: composite
+  steps:
+    - run: ./script.sh
+      shell: bash
+`)
+	workflow := writeFixture(t, root, ".github/workflows/w.yml", `on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/x
+`)
+	result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root}, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{workflow}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", result.Diagnostics)
+	}
+}
