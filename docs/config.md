@@ -564,6 +564,34 @@ sourced scripts suppress nothing.
 Malformed directives report `inline-suppression`. To suppress a rule in a whole file, use `lint.rules.disable` in an
 [override](#file-selection). Configuration, I/O and tool-launch failures cannot be suppressed.
 
+### Script line suppressions
+
+In a JavaScript or TypeScript `run` script, a `//` comment suppresses findings on one script line:
+
+```yaml
+- shell: deno run {0}
+  run: |
+    // actionlint:ignore-next-line script-interpolation -- import from the workflow commit
+    import { input } from 'https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/lib.ts';
+    const ref = '${{ github.ref_name }}'; // actionlint:ignore script-interpolation
+```
+
+An `ignore-next-line` comment on its own line covers the line directly below it. Use this form. A trailing comment
+covers its own line. The comments accept the same spellings, `RULE` and `RULE/CODE` selectors, and reasons as YAML
+directives.
+
+Every `/` can start a regular expression or divide, and every `<` can start JSX markup or compare. actionlint reads the
+rest of the script both ways at each of them and drops a reading that leaves a string, regular expression or JSX element
+open. A directive applies only when every remaining reading sees the same comment. When the readings disagree, the
+directive reports `inline-suppression` with the character that forked the readings and suppresses nothing. A trailing
+directive after a division on its line can report this finding. Move it to its own line as
+`// actionlint:ignore-next-line RULE`.
+
+actionlint reads these comments when the step `shell`, or the inherited `defaults.run.shell`, runs `node`, `deno`,
+`bun`, `tsx` or `ts-node`, directly or through `actions-shell`. `inline-suppression` reports a `//` directive at the
+start of a line in any other script, a directive in a `/* */` comment, a directive followed by a closing quote or other text on its YAML line,
+and an `ignore-next-line` comment before a blank line or at the end of the script.
+
 ---
 
 [Checks](checks.md) | [Installation](install.md) | [Usage](usage.md) | [Integration interfaces](api.md) | [References](reference.md)

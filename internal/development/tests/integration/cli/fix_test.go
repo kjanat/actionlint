@@ -66,6 +66,9 @@ func TestFixUnusedSuppressions(t *testing.T) {
 		{"all unused", "      - run: echo ok # ignore[expression-reference, script-interpolation] -- obsolete\n", "      - run: echo ok\n"},
 		{"partially used", "      - run: echo '::set-output name=x::y' # actionlint:ignore deprecated-commands, script-interpolation -- keep reason\n", "      - run: echo '::set-output name=x::y' # actionlint:ignore deprecated-commands -- keep reason\n"},
 		{"next line", "      # ignore-next-line expression-reference\n      - run: echo ok\n", "      - run: echo ok\n"},
+		{"script all unused", "      - shell: node {0}\n        run: |\n          f(); // ignore[expression-reference, script-interpolation] -- obsolete\n", "      - shell: node {0}\n        run: |\n          f();\n"},
+		{"script partially used", "      - shell: node {0}\n        run: |\n          f('${{ github.ref_name }}'); // actionlint:ignore script-interpolation, expression-reference -- keep reason\n", "      - shell: node {0}\n        run: |\n          f('${{ github.ref_name }}'); // actionlint:ignore script-interpolation -- keep reason\n"},
+		{"script next line", "      - shell: node {0}\n        run: |\n          // ignore-next-line expression-reference\n          f();\n", "      - shell: node {0}\n        run: |\n          f();\n"},
 	} {
 		for _, ending := range []string{"\n", "\r\n"} {
 			t.Run(tc.name+ending, func(t *testing.T) {
@@ -195,5 +198,50 @@ func TestFixMisspelledLooseActionMetadataKeyNeedsReview(t *testing.T) {
 	want := strings.NewReplacer("outputz:", "outputs:", "defaut:", "default:").Replace(source)
 	if err != nil || applied.Status != 0 || string(data) != want {
 		t.Fatalf("suggested renames: %+v, %q, %v", applied, data, err)
+	}
+}
+
+func TestFixScriptCommentSuppressions(t *testing.T) {
+	t.Parallel()
+	const prefix = "on: issues\npermissions: {}\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n        run: |\n"
+	before := prefix + "          f('http://x/#a', '${{ github.event.issue.title }}'); // ignore[expression-reference, script-injection] -- keep\n" +
+		"          // ignore-next-line expression-reference\n" +
+		"          g('é'); // actionlint:ignore script-injection, expression-reference\n"
+	after := prefix + "          f('http://x/#a', '${{ github.event.issue.title }}'); // ignore[script-injection] -- keep\n" +
+		"          g('é');\n"
+	path := filepath.Join(t.TempDir(), "ci.yml")
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := testRunCommand("", "fix", "--norc", path)
+	data, err := os.ReadFile(path)
+	if got.Status != 0 || err != nil || string(data) != after {
+		t.Fatalf("cleanup did not apply and recheck cleanly: %+v; bytes=%q, err=%v", got, data, err)
+	}
+}
+
+func TestFixScriptCommentKeepsBlockIndentation(t *testing.T) {
+	t.Parallel()
+	const prefix = "on: issues\npermissions: {}\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n        run: |\n"
+	for _, tc := range []struct{ name, before, after string }{
+		{"deeper next line", "          // ignore-next-line expression-reference\n            f();\n          g();\n", "          //\n            f();\n          g();\n"},
+		{"leading blank line", "\n          // ignore-next-line expression-reference\n            f();\n          g();\n", "\n          //\n            f();\n          g();\n"},
+		{"same indentation", "          // ignore-next-line expression-reference\n          f();\n", "          f();\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "ci.yml")
+			if err := os.WriteFile(path, []byte(prefix+tc.before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := testRunCommand("", "fix", "--norc", path)
+			data, err := os.ReadFile(path)
+			if got.Status != 0 || err != nil || string(data) != prefix+tc.after {
+				t.Fatalf("fix: %+v; bytes=%q, err=%v", got, data, err)
+			}
+			if recheck := testRunCommand("", "check", "--norc", path); recheck.Status != 0 {
+				t.Fatalf("recheck: %+v", recheck)
+			}
+		})
 	}
 }
