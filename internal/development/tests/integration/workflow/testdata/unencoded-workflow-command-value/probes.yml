@@ -1,0 +1,134 @@
+on: issues
+permissions: {}
+env:
+  WF_TITLE: ${{ github.event.issue.title }}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      JOB_TITLE: ${{ github.event.issue.title }}
+    steps:
+      - name: P01 expect report, direct expression
+        run: echo "::error::${{ github.event.issue.title }}"
+      - name: P02 expect report, env var
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::warning::${TITLE}"
+      - name: P03 expect report, job env
+        run: echo "::notice::$JOB_TITLE"
+      - name: P04 expect report, workflow env
+        run: echo "::notice::$WF_TITLE"
+      - name: P05 expect report, stderr
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::error::${TITLE}" >&2
+      - name: P06 expect report, default expansion keeps value
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::notice::${TITLE:-none}"
+      - name: P07 expect report, substring keeps line breaks
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::notice::${TITLE:0:200}"
+      - name: P08 expect report, uppercase keeps line breaks
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::notice::${TITLE^^}"
+      - name: P09 expect report, suffix removal from last colon keeps injected command
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::notice::${TITLE%:*}"
+      - name: P10 expect report, assignment after echo
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: |
+          echo "::notice::${TITLE}"
+          TITLE="${TITLE//$'\n'/%0A}"
+      - name: P11 expect report, unencoded reassignment
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: |
+          TITLE="Issue: ${TITLE}"
+          echo "::notice::${TITLE}"
+      - name: P12 expect report, piped through tee to stdout
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::warning::${TITLE}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: P13 expect report, echo -n prefix then value
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: |
+          echo -n "::notice::"
+          echo "${TITLE}"
+      - name: P14 expect report, other command reads name
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: |
+          printenv TITLE > /dev/null
+          echo "::notice::${TITLE}"
+      - name: P15 expect silent, toJSON escapes line breaks
+        env: { TITLE: "${{ toJSON(github.event.issue.title) }}" }
+        run: echo "::notice::${TITLE}"
+      - name: P16 expect silent, toJSON direct
+        run: echo "::notice::${{ toJSON(github.event.issue.title) }}"
+      - name: P17 expect silent, encoded
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: |
+          TITLE="${TITLE//'%'/'%25'}"
+          TITLE="${TITLE//$'\r'/'%0D'}"
+          TITLE="${TITLE//$'\n'/'%0A'}"
+          echo "::notice::${TITLE}"
+      - name: P18 expect silent, trusted contexts
+        env: { SHA: "${{ github.sha }}", NUM: "${{ github.event.issue.number }}", REF: "${{ github.ref_name }}" }
+        run: echo "::notice::${SHA} ${NUM} ${REF}"
+      - name: P19 expect silent, branch names cannot hold control characters
+        env: { BRANCH: "${{ github.head_ref }}" }
+        run: echo "::notice::Branch ${BRANCH}"
+      - name: P20 expect silent, written to GITHUB_OUTPUT
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "title=${TITLE}" >> "$GITHUB_OUTPUT"
+      - name: P21 expect silent, sent to dev null
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::notice::${TITLE}" > /dev/null
+      - name: P22 expect silent, single-quoted shell var
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo '::notice::${TITLE}'
+      - name: P23 pwsh out of scope
+        shell: pwsh
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: Write-Output "::notice::$env:TITLE"
+      - name: P24 python out of scope
+        shell: python
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: print(f"::notice::{__import__('os').environ['TITLE']}")
+      - name: P25 expect report, sh
+        shell: sh
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::notice::$TITLE"
+      - name: P26 expect report, properties
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::notice title=${TITLE}::x"
+      - name: P27 expect report, uppercase command name
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::NOTICE::${TITLE}"
+      - name: P28 expect report, leading spaces
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "  ::notice::${TITLE}"
+      - name: P29 heredoc out of scope
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: |
+          cat <<EOF
+          ::notice::${TITLE}
+          EOF
+      - name: P30 printf out of scope
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: printf '::notice::%s\n' "$TITLE"
+      - name: P31 expect report, step env overrides job env with untrusted
+        env: { JOB_TITLE: "${{ github.event.pull_request.title }}" }
+        run: echo "::notice::$JOB_TITLE"
+      - name: P32 expect silent, step env overrides with trusted
+        env: { JOB_TITLE: "fixed" }
+        run: echo "::notice::$JOB_TITLE"
+      - name: P33 expect report, in if and subshell
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: |
+          if [ -n "$TITLE" ]; then
+            ( echo "::notice::${TITLE}" )
+          fi
+      - name: P34 no expectation, stop-commands block
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: |
+          token=resume-workflow-commands
+          echo "::stop-commands::${token}"
+          echo "::notice::${TITLE}"
+          echo "::${token}::"

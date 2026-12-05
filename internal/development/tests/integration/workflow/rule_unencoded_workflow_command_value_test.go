@@ -2,7 +2,10 @@ package workflow_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
@@ -88,6 +91,42 @@ func TestUnencodedWorkflowCommandValueWorkflows(t *testing.T) {
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUnencodedWorkflowCommandValueReviewFixtures(t *testing.T) {
+	t.Parallel()
+	positions := []string{"12:27 ${TITLE}", "15:35 ${TITLE}", "19:30 ${TITLE}"}
+	for name, want := range map[string][]string{
+		"probes.yml": {
+			"13:29 ${{ github.event.issue.title }}", "16:31 ${TITLE}", "18:30 $JOB_TITLE", "20:30 $WF_TITLE", "23:29 ${TITLE}",
+			"26:30 ${TITLE:-none}", "29:30 ${TITLE:0:200}", "32:30 ${TITLE^^}", "35:30 ${TITLE%:*}", "39:27 ${TITLE}",
+			"45:27 ${TITLE}", "48:31 ${TITLE}", "53:17 ${TITLE}", "58:27 ${TITLE}", "97:30 $TITLE", "100:35 ${TITLE}",
+			"103:30 ${TITLE}", "106:32 ${TITLE}", "118:30 $JOB_TITLE", "126:31 ${TITLE}", "133:27 ${TITLE}",
+		},
+		"escaped-quote.yml":    {"10:37 ${TITLE}", "14:37 ${TITLE}", "17:32 ${TITLE}", "20:36 ${TITLE}"},
+		"partial-encoding.yml": {"10:30 ${TITLE//$'\\n'/%0A}"},
+		"positions.yml":        positions,
+		"positions-crlf.yml":   positions,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			content, err := os.ReadFile(filepath.Join("internal", "development", "tests", "integration", "workflow", "testdata", "unencoded-workflow-command-value", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(string(content), "\n")
+			var got []string
+			for _, d := range testutil.WorkflowDiagnostics(t, string(content), "lint: {rules: {preset: none, security: {unencoded-workflow-command-value: on}}}") {
+				if d.Rule != "unencoded-workflow-command-value" || d.Start.Line != d.End.Line {
+					t.Fatalf("unexpected diagnostic: %+v", d)
+				}
+				got = append(got, fmt.Sprintf("%d:%d %s", d.Start.Line, d.Start.Column, lines[d.Start.Line-1][d.Start.Column-1:d.End.Column-1]))
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("got %q, want %q", got, want)
 			}
 		})
 	}
