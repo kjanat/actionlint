@@ -20,6 +20,8 @@ cases=(
   'xpg_echo set in a block|||{ shopt -s xpg_echo; }\necho "::notice::${JSON}"'
   'xpg_echo set in a pipeline stage|||shopt -s xpg_echo | cat\necho "::notice::${JSON}"'
   'plain bash shell|bash||echo "::notice::${JSON}"'
+  'function defined per branch|||if [ -n "${CI:-}" ]; then toggle() { shopt -s xpg_echo; }; else toggle() { :; }; fi\ntoggle\necho "::notice::${JSON}"'
+  'function defined in a subshell|||( enable_xpg() { shopt -s xpg_echo; } )\nenable_xpg 2>/dev/null || true\necho "::notice::${JSON}"'
 )
 script=$(mktemp)
 for entry in "${cases[@]}"; do
