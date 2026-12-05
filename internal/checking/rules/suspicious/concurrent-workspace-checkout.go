@@ -216,32 +216,40 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 	directory := execution.Paths{Platform: w.platform}.EffectiveDirectory(workflows.Scalar(run.WorkingDirectory), w.jobDir, w.workflowDir)
 	base, inWorkspace := execution.RunnerRelativePath(directory.Path, w.platform)
 	inWorkspace = inWorkspace && directory.Kind == execution.DirectoryKnown && !inParent(path.Clean(base))
-	scan := scriptScan{
-		platform: w.platform, variant: variant, base: base, inWorkspace: inWorkspace,
-		functions: map[string]*syntax.FuncDecl{}, called: map[string]bool{},
-	}
+	scan := scriptScan{platform: w.platform, variant: variant, functions: map[string]*syntax.FuncDecl{}, called: map[string]bool{}}
 	syntax.Walk(file, func(node syntax.Node) bool {
 		if function, ok := node.(*syntax.FuncDecl); ok && function.Name != nil {
 			scan.functions[function.Name.Value] = function
 		}
 		return true
 	})
-	scan.statements(file.Stmts, &shellState{})
+	scan.statements(file.Stmts, &shellState{directory: workingDirectory{path: path.Clean(base), known: inWorkspace}})
 	return scan.writes
 }
 
+type workingDirectory struct {
+	path  string
+	known bool
+}
+
 type shellState struct {
-	moved, reassigned bool
+	directory, previous workingDirectory
+	stack               []workingDirectory
+	reassigned          bool
+}
+
+func (state *shellState) subshell() *shellState {
+	copied := *state
+	copied.stack = slices.Clone(state.stack)
+	return &copied
 }
 
 type scriptScan struct {
-	platform    runners.Platform
-	variant     syntax.LangVariant
-	base        string
-	inWorkspace bool
-	functions   map[string]*syntax.FuncDecl
-	called      map[string]bool
-	writes      bool
+	platform  runners.Platform
+	variant   syntax.LangVariant
+	functions map[string]*syntax.FuncDecl
+	called    map[string]bool
+	writes    bool
 }
 
 func (s *scriptScan) statements(statements []*syntax.Stmt, state *shellState) {
@@ -253,7 +261,7 @@ func (s *scriptScan) statements(statements []*syntax.Stmt, state *shellState) {
 // Bash runs asynchronous commands and pipeline builtins in a subshell: https://www.gnu.org/software/bash/manual/bash.html#Command-Execution-Environment
 func (s *scriptScan) statement(statement *syntax.Stmt, state *shellState) {
 	if statement.Background || statement.Coprocess {
-		state = &shellState{moved: state.moved, reassigned: state.reassigned}
+		state = state.subshell()
 	}
 	for _, redirect := range statement.Redirs {
 		s.redirect(redirect, state)
@@ -267,11 +275,11 @@ func (s *scriptScan) command(command syntax.Command, state *shellState) {
 	switch command := command.(type) {
 	case *syntax.FuncDecl:
 	case *syntax.Subshell:
-		s.statements(command.Stmts, &shellState{moved: state.moved, reassigned: state.reassigned})
+		s.statements(command.Stmts, state.subshell())
 	case *syntax.BinaryCmd:
 		left := state
 		if command.Op == syntax.Pipe || command.Op == syntax.PipeAll {
-			left = &shellState{moved: state.moved, reassigned: state.reassigned}
+			left = state.subshell()
 		}
 		s.statement(command.X, left)
 		s.statement(command.Y, state)
@@ -304,22 +312,72 @@ func (s *scriptScan) call(call *syntax.CallExpr, state *shellState) {
 		}
 	}
 	switch function := s.functions[name]; {
-	case !literal && !namesExecutablePath(call.Args[0].Parts), name == "cd", name == "pushd", name == "popd":
-		state.moved = true
+	case !literal && !namesExecutablePath(call.Args[0].Parts):
+		state.directory = workingDirectory{}
+	case name == "cd":
+		changeDirectory(call.Args[1:], state)
+	case name == "pushd":
+		pushDirectory(call.Args[1:], state)
+	case name == "popd":
+		popDirectory(call.Args[1:], state)
 	case function != nil && !s.called[name]:
 		s.called[name] = true
 		s.statement(function.Body, state)
 	}
 }
 
+func destination(arguments []*syntax.Word, state *shellState) workingDirectory {
+	if len(arguments) != 1 || state.reassigned {
+		return workingDirectory{}
+	}
+	target, rooted := workspaceRooted(arguments[0].Parts)
+	return workingDirectory{path: target, known: rooted}
+}
+
+func changeDirectory(arguments []*syntax.Word, state *shellState) {
+	current := state.directory
+	if len(arguments) == 1 {
+		if word, literal := scripts.LiteralShellWord(arguments[0].Parts); literal && word == "-" {
+			state.directory, state.previous = state.previous, current
+			return
+		}
+	}
+	state.directory, state.previous = destination(arguments, state), current
+}
+
+func pushDirectory(arguments []*syntax.Word, state *shellState) {
+	current := state.directory
+	state.previous = current
+	word, literal := "", false
+	if len(arguments) == 1 {
+		word, literal = scripts.LiteralShellWord(arguments[0].Parts)
+	}
+	if len(arguments) != 1 || literal && (strings.HasPrefix(word, "-") || strings.HasPrefix(word, "+")) {
+		state.directory, state.stack = workingDirectory{}, nil
+		return
+	}
+	state.stack = append(state.stack, current)
+	state.directory = destination(arguments, state)
+}
+
+func popDirectory(arguments []*syntax.Word, state *shellState) {
+	state.previous = state.directory
+	if len(arguments) != 0 || len(state.stack) == 0 {
+		state.directory, state.stack = workingDirectory{}, nil
+		return
+	}
+	last := len(state.stack) - 1
+	state.directory, state.stack = state.stack[last], state.stack[:last]
+}
+
 func (s *scriptScan) expansions(node syntax.Node, state *shellState) {
 	syntax.Walk(node, func(child syntax.Node) bool {
 		switch child := child.(type) {
 		case *syntax.CmdSubst:
-			s.statements(child.Stmts, &shellState{moved: state.moved, reassigned: state.reassigned})
+			s.statements(child.Stmts, state.subshell())
 			return false
 		case *syntax.ProcSubst:
-			s.statements(child.Stmts, &shellState{moved: state.moved, reassigned: state.reassigned})
+			s.statements(child.Stmts, state.subshell())
 			return false
 		case *syntax.Stmt:
 			if child != node {
@@ -349,8 +407,8 @@ func (s *scriptScan) redirect(redirect *syntax.Redirect, state *shellState) {
 	}
 	if target, literal := scripts.LiteralShellWord(redirect.Word.Parts); literal {
 		relative, representable := execution.RunnerRelativePath(target, s.platform)
-		s.writes = s.writes || !state.moved && s.inWorkspace && representable && relative != "" && !inParent(path.Join(s.base, relative))
-	} else if workspaceRootedWord(redirect.Word.Parts) {
+		s.writes = s.writes || state.directory.known && representable && relative != "" && !inParent(path.Join(state.directory.path, relative))
+	} else if target, rooted := workspaceRooted(redirect.Word.Parts); rooted && target != "." {
 		s.writes = s.writes || !state.reassigned
 	}
 }
@@ -366,7 +424,8 @@ func writesFile(redirect *syntax.Redirect, variant syntax.LangVariant) bool {
 		}
 		target, literal := scripts.LiteralShellWord(redirect.Word.Parts)
 		if !literal {
-			return workspaceRootedWord(redirect.Word.Parts)
+			target, rooted := workspaceRooted(redirect.Word.Parts)
+			return rooted && target != "."
 		}
 		return strings.TrimLeft(strings.TrimSuffix(target, "-"), "0123456789") != ""
 	default:
@@ -375,7 +434,7 @@ func writesFile(redirect *syntax.Redirect, variant syntax.LangVariant) bool {
 }
 
 // GitHub ignores workflow env values for GITHUB_* variables: https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables
-func workspaceRootedWord(word []syntax.WordPart) bool {
+func workspaceRooted(word []syntax.WordPart) (string, bool) {
 	var parts []syntax.WordPart
 	for _, part := range word {
 		if quoted, ok := part.(*syntax.DblQuoted); ok && !quoted.Dollar {
@@ -385,16 +444,16 @@ func workspaceRootedWord(word []syntax.WordPart) bool {
 		}
 	}
 	if len(parts) == 0 {
-		return false
+		return "", false
 	}
 	param, ok := parts[0].(*syntax.ParamExp)
 	if !ok || param.Param == nil || param.Param.Value != "GITHUB_WORKSPACE" || param.Flags != nil || param.Excl || param.Length || param.Width ||
 		param.NestedParam != nil || param.Index != nil || len(param.Modifiers) != 0 || param.Slice != nil || param.Repl != nil || param.Names != 0 || param.Exp != nil {
-		return false
+		return "", false
 	}
 	rest, literal := scripts.LiteralShellWord(parts[1:])
 	target := path.Clean("." + rest)
-	return literal && strings.HasPrefix(rest, "/") && target != "." && !inParent(target)
+	return target, literal && (rest == "" || strings.HasPrefix(rest, "/")) && !inParent(target)
 }
 
 // Bash runs a command name with a slash as a file and skips function and builtin lookup: https://www.gnu.org/software/bash/manual/bash.html#Command-Search-and-Execution
