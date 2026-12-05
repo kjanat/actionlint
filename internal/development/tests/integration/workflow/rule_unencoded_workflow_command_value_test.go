@@ -65,6 +65,11 @@ func TestUnencodedWorkflowCommandValueWorkflows(t *testing.T) {
 			want:     []string{"9:34-9:40 error"},
 		},
 		{
+			name:     "serialized value with xpg_echo",
+			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          JSON: ${{ toJSON(github.event.issue.title) }}\n        run: |\n          shopt -s xpg_echo\n          echo \"::notice::${JSON}\"\n",
+			want:     []string{"11:27-11:34 error"},
+		},
+		{
 			name:     "step overrides job value",
 			workflow: "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      TITLE: " + issueTitle + "\n    steps:\n      - env:\n          TITLE: ${{ github.sha }}\n        run: echo \"::warning::$TITLE\"\n",
 		},

@@ -385,6 +385,7 @@ type shellState struct {
 	variables     map[string]lineBreakTaint
 	unpredictable map[string]bool
 	line          outputLine
+	xpgEcho       bool
 }
 
 func newShellState() shellState {
@@ -392,17 +393,17 @@ func newShellState() shellState {
 }
 
 func (s shellState) clone() shellState {
-	return shellState{variables: maps.Clone(s.variables), unpredictable: maps.Clone(s.unpredictable), line: s.line}
+	return shellState{variables: maps.Clone(s.variables), unpredictable: maps.Clone(s.unpredictable), line: s.line, xpgEcho: s.xpgEcho}
 }
 
 // The echo of dash, Ubuntu's sh, accepts only -n and always interprets escapes, and the echo of bash and BusyBox interprets them only with -e.
 type echoBehavior struct {
-	options                          string
-	interpretsByDefault, hexadecimal bool
+	options                                         string
+	interpretsByDefault, hexadecimal, honorsXPGEcho bool
 }
 
 var (
-	bashEcho = echoBehavior{options: "neE", hexadecimal: true}
+	bashEcho = echoBehavior{options: "neE", hexadecimal: true, honorsXPGEcho: true}
 	dashEcho = echoBehavior{options: "n", interpretsByDefault: true}
 )
 
@@ -464,6 +465,7 @@ func (a *workflowCommandAnalysis) lookup(state shellState, name string) lineBrea
 func (a *workflowCommandAnalysis) join(left, right shellState) shellState {
 	joined := newShellState()
 	joined.line = left.line.join(right.line)
+	joined.xpgEcho = left.xpgEcho || right.xpgEcho
 	for _, variables := range []map[string]lineBreakTaint{left.variables, right.variables} {
 		for name := range variables {
 			joined.variables[name] = a.lookup(left, name).join(a.lookup(right, name))
@@ -672,6 +674,18 @@ func (a *workflowCommandAnalysis) call(call *shellsyntax.CallExpr, state shellSt
 				delete(state.unpredictable, name)
 			}
 		}
+	case "shopt":
+		mode := ""
+		for _, argument := range arguments {
+			switch name, _ := scripts.LiteralShellWord(argument.Parts); name {
+			case "-s", "-u":
+				mode = name
+			case "xpg_echo":
+				if mode != "" {
+					state.xpgEcho = mode == "-s"
+				}
+			}
+		}
 	case "printf":
 		for i := 0; i+1 < len(arguments); i++ {
 			if arguments[i].Lit() == "-v" {
@@ -706,7 +720,7 @@ func (a *workflowCommandAnalysis) echo(arguments []*shellsyntax.Word, state shel
 }
 
 func (a *workflowCommandAnalysis) echoWith(behavior echoBehavior, arguments []*shellsyntax.Word, state shellState) outputLine {
-	interprets, newline := behavior.interpretsByDefault, true
+	interprets, newline := behavior.interpretsByDefault || behavior.honorsXPGEcho && state.xpgEcho, true
 	for len(arguments) > 0 {
 		option, _ := scripts.LiteralShellWord(arguments[0].Parts)
 		if len(option) < 2 || option[0] != '-' || strings.Trim(option[1:], behavior.options) != "" {
