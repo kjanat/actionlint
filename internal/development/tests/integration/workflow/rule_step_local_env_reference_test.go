@@ -12,8 +12,8 @@ import (
 func TestStepLocalEnvReference(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, workflowEnv, jobEnv, steps, config string
-		want                                     []string
+		name, runsOn, workflowEnv, jobEnv, steps, config string
+		want                                             []string
 	}{
 		{
 			name: "issue reproducer",
@@ -40,7 +40,7 @@ func TestStepLocalEnvReference(t *testing.T) {
         env: { OUT: 'dist/${{ env.FILE }}' }
         run: echo "$OUT"
 `,
-			want: []string{"11:19 FILE 8", "12:13 FILE 8", "13:31 FILE 8"},
+			want: []string{"11:19 FILE 8", "13:31 FILE 8"},
 		},
 		{
 			name: "first declaration names the line",
@@ -90,8 +90,60 @@ func TestStepLocalEnvReference(t *testing.T) {
 		},
 		{
 			name:   "job env declares it",
+			jobEnv: "{ FILE: a }",
+			steps:  "      - env: { FILE: b }\n        run: 'true'\n      - run: echo \"${{ env.FILE }}\"\n",
+		},
+		{
+			name:   "job env declares another spelling on Linux",
 			jobEnv: "{ file: a }",
 			steps:  "      - env: { FILE: b }\n        run: 'true'\n      - run: echo \"${{ env.FILE }}\"\n",
+			want:   []string{"10:24 FILE 8"},
+		},
+		{
+			name:   "job env declares another spelling on macOS",
+			runsOn: "macos-latest",
+			jobEnv: "{ file: a }",
+			steps:  "      - env: { FILE: b }\n        run: 'true'\n      - run: echo \"${{ env.FILE }}\"\n",
+			want:   []string{"10:24 FILE 8"},
+		},
+		{
+			name:   "job env declares another spelling on Windows",
+			runsOn: "windows-latest",
+			jobEnv: "{ file: a }",
+			steps:  "      - env: { FILE: b }\n        run: 'true'\n      - run: echo \"${{ env.FILE }}\"\n",
+		},
+		{
+			name:   "job env declares another spelling on an unknown runner",
+			runsOn: "[self-hosted, build-pool]",
+			jobEnv: "{ file: a }",
+			steps:  "      - env: { FILE: b }\n        run: 'true'\n      - run: echo \"${{ env.FILE }}\"\n",
+			want:   []string{"10:24 FILE 8"},
+		},
+		{
+			name:  "earlier step declares another spelling on Linux",
+			steps: "      - env: { FILE: a }\n        run: 'true'\n      - run: echo \"${{ env.file }}\"\n",
+		},
+		{
+			name:   "earlier step declares another spelling on Windows",
+			runsOn: "windows-latest",
+			steps:  "      - env: { FILE: a }\n        run: 'true'\n      - run: echo \"${{ env.file }}\"\n",
+			want:   []string{"9:24 FILE 7"},
+		},
+		{
+			name:   "earlier step declares another spelling on an unknown runner",
+			runsOn: "[self-hosted, build-pool]",
+			steps:  "      - env: { FILE: a }\n        run: 'true'\n      - run: echo \"${{ env.file }}\"\n",
+			want:   []string{"9:24 FILE 7"},
+		},
+		{
+			name:  "current step env declares another spelling on Linux",
+			steps: "      - env: { FILE: a }\n        run: 'true'\n      - env: { file: b }\n        run: echo \"${{ env.FILE }}\"\n",
+			want:  []string{"10:24 FILE 7"},
+		},
+		{
+			name:   "current step env declares another spelling on Windows",
+			runsOn: "windows-latest",
+			steps:  "      - env: { FILE: a }\n        run: 'true'\n      - env: { file: b }\n        run: echo \"${{ env.FILE }}\"\n",
 		},
 		{
 			name:  "current step env declares it",
@@ -187,7 +239,11 @@ func TestStepLocalEnvReference(t *testing.T) {
 			if tc.workflowEnv != "" {
 				source += "env: " + tc.workflowEnv + "\n"
 			}
-			source += "jobs:\n  build:\n    runs-on: ubuntu-latest\n"
+			runsOn := tc.runsOn
+			if runsOn == "" {
+				runsOn = "ubuntu-latest"
+			}
+			source += "jobs:\n  build:\n    runs-on: " + runsOn + "\n"
 			if tc.jobEnv != "" {
 				source += "    env: " + tc.jobEnv + "\n"
 			}

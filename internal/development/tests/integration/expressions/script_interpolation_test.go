@@ -25,6 +25,8 @@ func TestScriptInterpolationWorkflowProofs(t *testing.T) {
 		{name: "unsafe include", matrix: "target: [safe]\n        include: [{target: \"bad'quote\"}]", expression: "matrix.target", want: "script-interpolation"},
 		{name: "unknown include", matrix: "target: [safe]\n        include: ${{ fromJSON(inputs.text) }}", expression: "matrix.target", want: "script-interpolation"},
 		{name: "known step env", env: "VALUE: safe", expression: "env.VALUE"},
+		{name: "known step env through an index", env: "VALUE: safe", expression: "ENV['VALUE']"},
+		{name: "step env with another spelling", env: "value: safe", expression: "env.VALUE", want: "script-interpolation"},
 		{name: "unsafe step env", env: `VALUE: "bad'quote"`, expression: "env.VALUE", want: "script-interpolation"},
 		{name: "unknown step env", env: "VALUE: ${{ inputs.text }}", expression: "env.VALUE", want: "script-interpolation"},
 		{name: "known url", expression: "github.repositoryUrl"},

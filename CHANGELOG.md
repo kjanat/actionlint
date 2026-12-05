@@ -8,6 +8,8 @@
 
 - Make `--offline` block all network requests, including plugin and configuration downloads. Use cached remote configuration, plugin artifacts and tag resolutions. Missing dependencies produce warnings. Skip native tools and resolver processes offline. Add `actionlint cache warm` to download dependencies for selected workflows before disconnecting.
 
+- Compare `env` variable names the way the runner does. Linux and macOS runners treat `env.FILE` and `env.file` as different variables, and Windows runners treat them as one. `script-interpolation` matches `allow-expressions` entries under `env.` and step `env` values by exact spelling. `step-local-env-reference` follows the job's runner: on Linux and macOS, a job `env` entry named `file` leaves `env.FILE` reported, and on Windows the rule matches names in any case.
+
 - Accept `plugins` as an alias for `plugin` and `plugin add` as an alias for `plugin install`. Help and shell completion list only the canonical names.
 
 - Remove the retired GitHub-hosted `macos-14`, `macos-14-large`, and `macos-14-xlarge` labels. Custom self-hosted labels can still be configured explicitly. (kjanat/actionlint#216)

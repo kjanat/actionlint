@@ -45,19 +45,27 @@ func (rule *Visitor) safeScriptEnv(name string, argument bool) bool {
 	if rule.scriptEnv == nil {
 		return false
 	}
-	semantic := workflows.Environment(rule.scriptEnv).Lookup(name)
+	semantic := workflows.Environment(rule.scriptEnv).LookupExact(name)
 	text, known := semantic.ScalarString()
 	return known && scriptLiteralProof(text).safe(argument)
+}
+
+func environmentVariableReference(node syntax.Node) (string, bool) {
+	path, static := syntax.SpelledReferencePath(node)
+	if !static || len(path) != 2 || !strings.EqualFold(path[0], "env") {
+		return "", false
+	}
+	return path[1], true
 }
 
 func (rule *Visitor) safeScriptArgumentList(node syntax.Node) bool {
 	var values []string
 	var complete bool
-	if name, env := strings.CutPrefix(syntax.StaticReference(node), "env."); env {
+	if name, env := environmentVariableReference(node); env {
 		if rule.scriptEnv == nil {
 			return false
 		}
-		values, complete = workflows.Environment(rule.scriptEnv).Lookup(name).StringAlternatives()
+		values, complete = workflows.Environment(rule.scriptEnv).LookupExact(name).StringAlternatives()
 	} else {
 		values, complete = evaluate.StringAlternatives(node)
 	}
