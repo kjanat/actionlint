@@ -216,37 +216,68 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 	directory := execution.Paths{Platform: w.platform}.EffectiveDirectory(workflows.Scalar(run.WorkingDirectory), w.jobDir, w.workflowDir)
 	base, inWorkspace := execution.RunnerRelativePath(directory.Path, w.platform)
 	inWorkspace = inWorkspace && directory.Kind == execution.DirectoryKnown && !inParent(path.Clean(base))
-	writesRelative, writesWorkspace, moves, reassigns := false, false, false, false
+	functions := map[string]*syntax.FuncDecl{}
 	syntax.Walk(file, func(node syntax.Node) bool {
+		if function, ok := node.(*syntax.FuncDecl); ok && function.Name != nil {
+			functions[function.Name.Value] = function
+		}
+		return true
+	})
+	called := map[string]bool{}
+	writesRelative, writesWorkspace, moves, reassigns := false, false, false, false
+	var inspect func(syntax.Node) bool
+	inspect = func(node syntax.Node) bool {
 		switch node := node.(type) {
+		case *syntax.FuncDecl:
+			return false
 		case *syntax.Assign:
 			reassigns = reassigns || node.Name != nil && node.Name.Value == "GITHUB_WORKSPACE"
 		case *syntax.CallExpr:
 			if len(node.Args) == 0 {
 				break
 			}
-			switch command, literal := scripts.LiteralShellWord(node.Args[0].Parts); {
+			command, literal := scripts.LiteralShellWord(node.Args[0].Parts)
+			switch function := functions[command]; {
 			case !literal, command == "cd", command == "pushd", command == "popd":
 				moves = true
+			case function != nil && !called[command]:
+				called[command] = true
+				syntax.Walk(function.Body, inspect)
 			}
 		case *syntax.Redirect:
-			switch node.Op {
-			case syntax.RdrOut, syntax.AppOut, syntax.RdrAll, syntax.AppAll, syntax.RdrClob:
-			default:
+			if node.Word == nil || !writesFile(node, variant) {
 				return true
 			}
-			if node.Word == nil {
-				break
-			}
 			if target, literal := scripts.LiteralShellWord(node.Word.Parts); literal {
-				writesRelative = writesRelative || inWorkspace && target != "" && !strings.HasPrefix(target, "/") && !inParent(path.Join(base, target))
+				relative, representable := execution.RunnerRelativePath(target, w.platform)
+				writesRelative = writesRelative || inWorkspace && representable && relative != "" && !inParent(path.Join(base, relative))
 			} else if workspaceRootedWord(node.Word.Parts) {
 				writesWorkspace = true
 			}
 		}
 		return true
-	})
+	}
+	syntax.Walk(file, inspect)
 	return writesWorkspace && !reassigns || writesRelative && !moves
+}
+
+// Bash reads >&word as &>word unless word is a number or '-': https://www.gnu.org/software/bash/manual/bash.html#Redirecting-Standard-Output-and-Standard-Error
+func writesFile(redirect *syntax.Redirect, variant syntax.LangVariant) bool {
+	switch redirect.Op {
+	case syntax.RdrOut, syntax.AppOut, syntax.RdrAll, syntax.AppAll, syntax.RdrClob:
+		return true
+	case syntax.DplOut:
+		if variant != syntax.LangBash || redirect.N != nil {
+			return false
+		}
+		target, literal := scripts.LiteralShellWord(redirect.Word.Parts)
+		if !literal {
+			return workspaceRootedWord(redirect.Word.Parts)
+		}
+		return strings.TrimLeft(strings.TrimSuffix(target, "-"), "0123456789") != ""
+	default:
+		return false
+	}
 }
 
 // GitHub ignores workflow env values for GITHUB_* variables: https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables
