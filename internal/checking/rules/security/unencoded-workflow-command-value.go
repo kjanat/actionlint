@@ -54,12 +54,12 @@ func UnencodedWorkflowCommandValues(step workflows.BoundStep, runnerKnowledge *r
 	if !ok || run.Run == nil || !strings.Contains(run.Run.Value, "::") {
 		return nil
 	}
-	variant, ok := workflowCommandShellVariant(step, run, runnerKnowledge)
+	variant, xpgEcho, ok := workflowCommandShellVariant(step, run, runnerKnowledge)
 	if !ok {
 		return nil
 	}
 	declaration := scripts.FromRun(run)
-	values := unencodedWorkflowCommandValues(declaration.Text, variant, func(name string) lineBreakTaint {
+	values := unencodedWorkflowCommandValues(declaration.Text, variant, xpgEcho, func(name string) lineBreakTaint {
 		return untrustedEnvironmentValue(step, name)
 	})
 	findings := make([]reporting.StepFinding, 0, len(values))
@@ -85,7 +85,7 @@ func UnencodedWorkflowCommandValues(step workflows.BoundStep, runnerKnowledge *r
 	return findings
 }
 
-func workflowCommandShellVariant(step workflows.BoundStep, run *definition.ExecRun, runnerKnowledge *runners.Knowledge) (shellsyntax.LangVariant, bool) {
+func workflowCommandShellVariant(step workflows.BoundStep, run *definition.ExecRun, runnerKnowledge *runners.Knowledge) (variant shellsyntax.LangVariant, xpgEcho, known bool) {
 	var jobShell, workflowShell, runnerShell value.Value
 	if job := step.Job(); job.Present() {
 		jobShell = execution.DefaultShell(workflows.DefaultsRun(job.Defaults))
@@ -97,11 +97,33 @@ func workflowCommandShellVariant(step workflows.BoundStep, run *definition.ExecR
 	shell := execution.ResolveShell(workflows.Scalar(run.Shell), jobShell, workflowShell, runnerShell)
 	switch scripts.ShellExecutableName(shell.Name) {
 	case "bash":
-		return shellsyntax.LangBash, true
+		return shellsyntax.LangBash, startsWithXPGEcho(shell.Name), true
 	case "sh":
-		return shellsyntax.LangPOSIX, true
+		return shellsyntax.LangPOSIX, false, true
 	}
-	return shellsyntax.LangBash, false
+	return shellsyntax.LangBash, false, false
+}
+
+// Bash sets a shopt option with -O name, unsets it with +O name and passes the words after the script name to the script.
+func startsWithXPGEcho(shell string) bool {
+	enabled := false
+	words := strings.Fields(shell)
+	for i := 1; i < len(words); i++ {
+		switch word := words[i]; word {
+		case "-O", "+O":
+			if i+1 < len(words) && words[i+1] == "xpg_echo" {
+				enabled = word == "-O"
+			}
+			i++
+		case "-o", "+o", "--rcfile", "--init-file":
+			i++
+		default:
+			if !strings.HasPrefix(word, "-") && !strings.HasPrefix(word, "+") {
+				return enabled
+			}
+		}
+	}
+	return enabled
 }
 
 func untrustedEnvironmentValue(step workflows.BoundStep, name string) lineBreakTaint {
@@ -417,7 +439,7 @@ type workflowCommandAnalysis struct {
 	reported          map[[2]int]bool
 }
 
-func unencodedWorkflowCommandValues(text string, variant shellsyntax.LangVariant, untrustedVariable func(string) lineBreakTaint) []workflowCommandValue {
+func unencodedWorkflowCommandValues(text string, variant shellsyntax.LangVariant, xpgEcho bool, untrustedVariable func(string) lineBreakTaint) []workflowCommandValue {
 	expressions := lineBreakExpressions(text)
 	if strings.Contains(text, "${{") && expressions == nil {
 		return nil
@@ -446,7 +468,9 @@ func unencodedWorkflowCommandValues(text string, variant shellsyntax.LangVariant
 	if err != nil {
 		return nil
 	}
-	analysis.statements(file.Stmts, newShellState(), true)
+	state := newShellState()
+	state.xpgEcho = xpgEcho
+	analysis.statements(file.Stmts, state, true)
 	return analysis.values
 }
 

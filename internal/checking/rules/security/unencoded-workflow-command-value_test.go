@@ -224,7 +224,7 @@ func TestUnencodedWorkflowCommandValues(t *testing.T) {
 				variant = shellsyntax.LangPOSIX
 			}
 			var got []string
-			for _, value := range unencodedWorkflowCommandValues(tc.script, variant, untrusted) {
+			for _, value := range unencodedWorkflowCommandValues(tc.script, variant, false, untrusted) {
 				got = append(got, value.command+" "+tc.script[value.first:value.last])
 				if value.source == "" {
 					t.Fatalf("value without source: %+v", value)
@@ -332,6 +332,26 @@ func TestWorkflowCommandPatternCharacters(t *testing.T) {
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
 			t.Errorf("pattern %s: got %q, want %q", tc.pattern, got, want)
+		}
+	}
+}
+
+func TestWorkflowCommandShellLineXPGEcho(t *testing.T) {
+	t.Parallel()
+	for shell, want := range map[string]bool{
+		"bash":                                         false,
+		"bash -O xpg_echo {0}":                         true,
+		"bash --noprofile -O xpg_echo -e {0}":          true,
+		"bash -O xpg_echo +O xpg_echo {0}":             false,
+		"bash +O xpg_echo -O xpg_echo {0}":             true,
+		"bash -O extglob {0}":                          false,
+		"bash {0} -O xpg_echo":                         false,
+		"bash --rcfile -O -O xpg_echo {0}":             true,
+		"bash -O":                                      false,
+		"/usr/bin/bash -e -O xpg_echo -o pipefail {0}": true,
+	} {
+		if got := startsWithXPGEcho(shell); got != want {
+			t.Errorf("startsWithXPGEcho(%q) = %v, want %v", shell, got, want)
 		}
 	}
 }
