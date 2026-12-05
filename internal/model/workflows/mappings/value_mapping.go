@@ -130,6 +130,17 @@ func (m Mapping) Lookup(name string) value.Value {
 	return entry.value
 }
 
+func (m Mapping) LookupExact(name string) value.Value {
+	exact := slices.ContainsFunc(m.byName[strings.ToLower(name)], func(index int) bool {
+		text, known := m.entries[index].name.ScalarString()
+		return known && text == name
+	})
+	if m.Complete() && !exact {
+		return value.Value{}
+	}
+	return m.Lookup(name)
+}
+
 // Entries yields canonical names and values in stable order.
 func (m Mapping) Entries() iter.Seq2[string, value.Value] {
 	entries := m.KeyedEntries()

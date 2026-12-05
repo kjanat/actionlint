@@ -34,6 +34,9 @@ func TestClosedScriptArgumentLists(t *testing.T) {
 		{name: "unsupported shell", script: "tool ${{ env.ARGS }}", env: "--flag value", shell: "pwsh", unsafe: true},
 		{name: "evaluated expression delimiters", script: "tool ${{ env.ARGS }}", env: "${{ '${{ inputs.tool }}' }}", unsafe: true},
 		{name: "unknown mapping", script: "tool ${{ env.ARGS }}", env: "--flag value", unsafe: true},
+		{name: "literal index", script: "tool ${{ ENV['ARGS'] }}", env: "--flag value"},
+		{name: "another spelling", script: "tool ${{ env.args }}", env: "--flag value", unsafe: true},
+		{name: "another spelling in an index", script: "tool ${{ env['Args'] }}", env: "--flag value", unsafe: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
