@@ -112,6 +112,22 @@ func TestConcurrentWorkspaceCheckoutProbes(t *testing.T) {
 		"123-cd-dot.yaml":                              {8},
 		"124-leave-and-name-fp.yaml":                   nil,
 		"125-tmp-wd-dotdot-fp.yaml":                    nil,
+		"130-linux-drive-like.yaml":                    {8},
+		"131-linux-backslash-name.yaml":                {8},
+		"133-windows-backslash-sub.yaml":               {8},
+		"134-windows-backslash-up-fp.yaml":             nil,
+		"135-windows-other-drive-fp.yaml":              nil,
+		"137-unknown-backslash-fp.yaml":                nil,
+		"138-macos-colon.yaml":                         {8},
+		"139-windows-cd-backslash.yaml":                nil,
+		"140-windows-checkout-dot-backslash.yaml":      {9},
+		"141-linux-checkout-dot-backslash-fp.yaml":     nil,
+		"142-linux-backslash-single-quoted.yaml":       {8},
+		"144-windows-backslash-single-quoted.yaml":     {8},
+		"146-linux-dquote-escaped-backslash.yaml":      {8},
+		"147-linux-dquote-plain.yaml":                  {8},
+		"148-windows-dquote-escaped-backslash.yaml":    {8},
+		"149-windows-unquoted-escaped-backslash.yaml":  {8},
 	}
 	dir := filepath.Join("internal", "development", "tests", "integration", "workflow", "testdata", "concurrent_workspace_checkout")
 	entries, err := os.ReadDir(dir)

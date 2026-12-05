@@ -336,7 +336,7 @@ func destination(arguments []*syntax.Word, state *shellState, platform runners.P
 	if len(arguments) != 1 {
 		return workingDirectory{}
 	}
-	word, literal := scripts.LiteralShellWord(arguments[0].Parts)
+	word, literal := shellWordText(arguments[0].Parts)
 	if literal {
 		relative, representable := runnerRelative(word, platform)
 		if !state.directory.known || !representable || relative != "." && relative != ".." && !strings.HasPrefix(relative, "./") && !strings.HasPrefix(relative, "../") {
@@ -355,7 +355,7 @@ func destination(arguments []*syntax.Word, state *shellState, platform runners.P
 func (s *scriptScan) changeDirectory(arguments []*syntax.Word, state *shellState) {
 	current := state.directory
 	if len(arguments) == 1 {
-		if word, literal := scripts.LiteralShellWord(arguments[0].Parts); literal && word == "-" {
+		if word, literal := shellWordText(arguments[0].Parts); literal && word == "-" {
 			state.directory, state.previous = state.previous, current
 			return
 		}
@@ -368,7 +368,7 @@ func (s *scriptScan) pushDirectory(arguments []*syntax.Word, state *shellState) 
 	state.previous = current
 	word, literal := "", false
 	if len(arguments) == 1 {
-		word, literal = scripts.LiteralShellWord(arguments[0].Parts)
+		word, literal = shellWordText(arguments[0].Parts)
 	}
 	if len(arguments) != 1 || literal && (strings.HasPrefix(word, "-") || strings.HasPrefix(word, "+")) {
 		state.directory, state.stack = workingDirectory{}, nil
@@ -423,7 +423,7 @@ func (s *scriptScan) redirect(redirect *syntax.Redirect, state *shellState) {
 	if !writesFile(redirect, s.variant) {
 		return
 	}
-	if target, literal := scripts.LiteralShellWord(redirect.Word.Parts); literal {
+	if target, literal := shellWordText(redirect.Word.Parts); literal {
 		relative, representable := runnerRelative(target, s.platform)
 		s.writes = s.writes || state.directory.known && representable && relative != "" && !inParent(path.Join(state.directory.path, relative))
 	} else if target, rooted := workspaceRooted(redirect.Word.Parts); rooted && target != "." {
@@ -440,7 +440,7 @@ func writesFile(redirect *syntax.Redirect, variant syntax.LangVariant) bool {
 		if variant != syntax.LangBash || redirect.N != nil {
 			return false
 		}
-		target, literal := scripts.LiteralShellWord(redirect.Word.Parts)
+		target, literal := shellWordText(redirect.Word.Parts)
 		if !literal {
 			target, rooted := workspaceRooted(redirect.Word.Parts)
 			return rooted && target != "."
@@ -453,25 +453,89 @@ func writesFile(redirect *syntax.Redirect, variant syntax.LangVariant) bool {
 
 // GitHub ignores workflow env values for GITHUB_* variables: https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables
 func workspaceRooted(word []syntax.WordPart) (string, bool) {
-	var parts []syntax.WordPart
-	for _, part := range word {
-		if quoted, ok := part.(*syntax.DblQuoted); ok && !quoted.Dollar {
-			parts = append(parts, quoted.Parts...)
-		} else {
-			parts = append(parts, part)
-		}
-	}
-	if len(parts) == 0 {
+	if len(word) == 0 {
 		return "", false
 	}
-	param, ok := parts[0].(*syntax.ParamExp)
+	first, rest := word[0], word[1:]
+	if quoted, ok := first.(*syntax.DblQuoted); ok && !quoted.Dollar && len(quoted.Parts) != 0 {
+		first = quoted.Parts[0]
+		rest = append([]syntax.WordPart{&syntax.DblQuoted{Parts: quoted.Parts[1:]}}, rest...)
+	}
+	param, ok := first.(*syntax.ParamExp)
 	if !ok || param.Param == nil || param.Param.Value != "GITHUB_WORKSPACE" || param.Flags != nil || param.Excl || param.Length || param.Width ||
 		param.NestedParam != nil || param.Index != nil || len(param.Modifiers) != 0 || param.Slice != nil || param.Repl != nil || param.Names != 0 || param.Exp != nil {
 		return "", false
 	}
-	rest, literal := scripts.LiteralShellWord(parts[1:])
-	target := path.Clean("." + rest)
-	return target, literal && (rest == "" || strings.HasPrefix(rest, "/")) && !inParent(target)
+	suffix, literal := shellWordText(rest)
+	target := path.Clean("." + suffix)
+	return target, literal && (suffix == "" || strings.HasPrefix(suffix, "/")) && !inParent(target)
+}
+
+// Bash quote removal: https://www.gnu.org/software/bash/manual/bash.html#Quoting
+func shellWordText(parts []syntax.WordPart) (string, bool) {
+	var text strings.Builder
+	for _, part := range parts {
+		switch part := part.(type) {
+		case *syntax.Lit:
+			escaped := false
+			for _, character := range part.Value {
+				switch {
+				case escaped:
+					escaped = false
+					if character != '\n' {
+						text.WriteRune(character)
+					}
+				case character == '\\':
+					escaped = true
+				case strings.ContainsRune("*?[{}~", character):
+					return "", false
+				default:
+					text.WriteRune(character)
+				}
+			}
+			if escaped {
+				return "", false
+			}
+		case *syntax.SglQuoted:
+			if part.Dollar {
+				return "", false
+			}
+			text.WriteString(part.Value)
+		case *syntax.DblQuoted:
+			if part.Dollar {
+				return "", false
+			}
+			for _, inner := range part.Parts {
+				literal, ok := inner.(*syntax.Lit)
+				if !ok {
+					return "", false
+				}
+				escaped := false
+				for _, character := range literal.Value {
+					switch {
+					case escaped:
+						escaped = false
+						if !strings.ContainsRune("\\\"$`\n", character) {
+							text.WriteRune('\\')
+						}
+						if character != '\n' {
+							text.WriteRune(character)
+						}
+					case character == '\\':
+						escaped = true
+					default:
+						text.WriteRune(character)
+					}
+				}
+				if escaped {
+					text.WriteRune('\\')
+				}
+			}
+		default:
+			return "", false
+		}
+	}
+	return text.String(), true
 }
 
 // Bash runs a command name with a slash as a file and skips function and builtin lookup: https://www.gnu.org/software/bash/manual/bash.html#Command-Search-and-Execution
