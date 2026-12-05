@@ -219,3 +219,29 @@ func TestFixScriptCommentSuppressions(t *testing.T) {
 		t.Fatalf("cleanup did not apply and recheck cleanly: %+v; bytes=%q, err=%v", got, data, err)
 	}
 }
+
+func TestFixScriptCommentKeepsBlockIndentation(t *testing.T) {
+	t.Parallel()
+	const prefix = "on: issues\npermissions: {}\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n        run: |\n"
+	for _, tc := range []struct{ name, before, after string }{
+		{"deeper next line", "          // ignore-next-line expression-reference\n            f();\n          g();\n", "          //\n            f();\n          g();\n"},
+		{"leading blank line", "\n          // ignore-next-line expression-reference\n            f();\n          g();\n", "\n          //\n            f();\n          g();\n"},
+		{"same indentation", "          // ignore-next-line expression-reference\n          f();\n", "          f();\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "ci.yml")
+			if err := os.WriteFile(path, []byte(prefix+tc.before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := testRunCommand("", "fix", "--norc", path)
+			data, err := os.ReadFile(path)
+			if got.Status != 0 || err != nil || string(data) != prefix+tc.after {
+				t.Fatalf("fix: %+v; bytes=%q, err=%v", got, data, err)
+			}
+			if recheck := testRunCommand("", "check", "--norc", path); recheck.Status != 0 {
+				t.Fatalf("recheck: %+v", recheck)
+			}
+		})
+	}
+}

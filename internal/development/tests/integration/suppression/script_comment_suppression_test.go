@@ -124,6 +124,14 @@ func TestJavaScriptCommentSuppressionScripts(t *testing.T) {
 		{"angle-bracket cast before directive", "ts-node {0}", "const v = <string>input;\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection", map[string][]int{}},
 		{"line-continued string after regex", "node {0}", "if (a) {} /'/.test(x); const p = 'p\\\n          q'; console.log('${{ github.event.issue.title }}'); const t = 'a/ // actionlint:ignore script-injection -- x';", map[string][]int{"script-injection": {10}, "inline-suppression": {10}}},
 		{"less-than comparison before directive", "node {0}", "if (a < b) f();\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection", map[string][]int{}},
+		{"division chain before next-line directive", "node {0}", "const days = ms / 1000 / 60 / 60 / 24;\n          // actionlint:ignore-next-line script-injection\n          console.log('${{ github.event.issue.title }}');", map[string][]int{}},
+		{"HTML-like comment before next-line directive", "node {0}", "x = 1 <!-- don't\n          // actionlint:ignore-next-line script-injection\n          console.log('${{ github.event.issue.title }}');", map[string][]int{}},
+		{"comparisons before trailing directive", "node {0}", "if (a < b && c < d) f();\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection", map[string][]int{}},
+		{"comparisons on the directive line", "node {0}", "x = a < b; y = c > d; console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection", map[string][]int{}},
+		{"regex holding markup", "node {0}", "if (/<div>'/.test(s)) f();\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection", map[string][]int{}},
+		{"many divisions on one line", "node {0}", "const v = a / b / c / d / e / f / g / h / i / j / k / l / m / n / o / p;\n          // actionlint:ignore-next-line script-injection\n          console.log('${{ github.event.issue.title }}');", map[string][]int{}},
+		{"string URL paths and division", "node {0}", "const u = base + '/' + owner + '/' + repo; const n = x / 2;\n          // actionlint:ignore-next-line script-injection\n          console.log('${{ github.event.issue.title }}');", map[string][]int{}},
+		{"closing tag in string after comparisons", "node {0}", "const el = cond < a > b ? 1 : 0; const z = '</a>';\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection", map[string][]int{}},
 		{"unspaced division after non-null assertion", "deno run {0}", "console.log('${{ github.event.issue.title }}'); const n = m!/2; const s = 'a/ // actionlint:ignore script-injection -- x';", map[string][]int{"script-injection": {9}, "inline-suppression": {9}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
