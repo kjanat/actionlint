@@ -515,6 +515,15 @@ func TestConcurrentWorkspaceCheckoutRunnerPathSyntax(t *testing.T) {
 		{"colon directory on Linux", "echo hi > out.txt", "a:b", runners.MacOrLinux, []int{8}},
 		{"drive directory on Windows", "echo hi > out.txt", `D:\work`, runners.Windows, nil},
 		{"rooted directory on Windows", "echo hi > out.txt", `\work`, runners.Windows, nil},
+		{"escaped backslash in double quotes on Linux", `echo hi > "out\\file.txt"`, "", runners.MacOrLinux, []int{8}},
+		{"kept backslash in double quotes on Linux", `echo hi > "out\file.txt"`, "", runners.MacOrLinux, []int{8}},
+		{"escaped backslash unquoted on Windows", `echo hi > sub\\out.txt`, "", runners.Windows, []int{8}},
+		{"escaped backslash parent on Windows", `echo hi > "..\\out.txt"`, "", runners.Windows, nil},
+		{"escaped glob character on Linux", `echo hi > \*.log`, "", runners.MacOrLinux, []int{8}},
+		{"glob character on Linux", `echo hi > *.log`, "", runners.MacOrLinux, nil},
+		{"line continuation in a target", "echo hi > out\\\n.txt", "", runners.MacOrLinux, []int{8}},
+		{"escaped backslash below GITHUB_WORKSPACE", `echo hi > "$GITHUB_WORKSPACE/out\\file.txt"`, "/tmp", runners.MacOrLinux, []int{8}},
+		{"escaped backslash cd on Windows", `cd ".\\sub"; echo hi > out.txt`, "", runners.Windows, []int{8}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
