@@ -230,15 +230,29 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 		switch node := node.(type) {
 		case *syntax.FuncDecl:
 			return false
-		case *syntax.Assign:
+		case *syntax.DeclClause:
+			for _, assign := range node.Args {
+				reassigns = reassigns || assign.Name != nil && assign.Name.Value == "GITHUB_WORKSPACE"
+			}
+		case *syntax.WordIter:
 			reassigns = reassigns || node.Name != nil && node.Name.Value == "GITHUB_WORKSPACE"
 		case *syntax.CallExpr:
 			if len(node.Args) == 0 {
+				for _, assign := range node.Assigns {
+					reassigns = reassigns || assign.Name != nil && assign.Name.Value == "GITHUB_WORKSPACE"
+				}
 				break
 			}
 			command, literal := scripts.LiteralShellWord(node.Args[0].Parts)
+			switch command {
+			case "read", "unset", "printf", "mapfile", "readarray", "getopts":
+				for _, argument := range node.Args[1:] {
+					name, literal := scripts.LiteralShellWord(argument.Parts)
+					reassigns = reassigns || literal && name == "GITHUB_WORKSPACE"
+				}
+			}
 			switch function := functions[command]; {
-			case !literal, command == "cd", command == "pushd", command == "popd":
+			case !literal && !namesExecutablePath(node.Args[0].Parts), command == "cd", command == "pushd", command == "popd":
 				moves = true
 			case function != nil && !called[command]:
 				called[command] = true
@@ -264,7 +278,7 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 // Bash reads >&word as &>word unless word is a number or '-': https://www.gnu.org/software/bash/manual/bash.html#Redirecting-Standard-Output-and-Standard-Error
 func writesFile(redirect *syntax.Redirect, variant syntax.LangVariant) bool {
 	switch redirect.Op {
-	case syntax.RdrOut, syntax.AppOut, syntax.RdrAll, syntax.AppAll, syntax.RdrClob:
+	case syntax.RdrOut, syntax.AppOut, syntax.RdrAll, syntax.AppAll, syntax.RdrClob, syntax.RdrInOut:
 		return true
 	case syntax.DplOut:
 		if variant != syntax.LangBash || redirect.N != nil {
@@ -301,6 +315,27 @@ func workspaceRootedWord(word []syntax.WordPart) bool {
 	rest, literal := scripts.LiteralShellWord(parts[1:])
 	target := path.Clean("." + rest)
 	return literal && strings.HasPrefix(rest, "/") && target != "." && !inParent(target)
+}
+
+// Bash runs a command name with a slash as a file and skips function and builtin lookup: https://www.gnu.org/software/bash/manual/bash.html#Command-Search-and-Execution
+func namesExecutablePath(parts []syntax.WordPart) bool {
+	for _, part := range parts {
+		switch part := part.(type) {
+		case *syntax.Lit:
+			if strings.Contains(part.Value, "/") {
+				return true
+			}
+		case *syntax.SglQuoted:
+			if strings.Contains(part.Value, "/") {
+				return true
+			}
+		case *syntax.DblQuoted:
+			if namesExecutablePath(part.Parts) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func inParent(relative string) bool {

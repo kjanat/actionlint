@@ -64,6 +64,20 @@ func TestConcurrentWorkspaceCheckoutProbes(t *testing.T) {
 		"54-tee-append.yaml":                           {8},
 		"55-lowercase-fp.yaml":                         nil,
 		"56-dotdot-back-in.yaml":                       {8},
+		"60-quoted-var-suffix.yaml":                    {8},
+		"61-quoted-braced-suffix.yaml":                 {8},
+		"62-unknown-runner.yaml":                       {8},
+		"63-windows-bash.yaml":                         {8},
+		"64-windows-drive-fp.yaml":                     nil,
+		"65-dup-out-file.yaml":                         {8},
+		"66-dup-stderr-fp.yaml":                        nil,
+		"67-uncalled-fn-cd.yaml":                       {8},
+		"68-called-fn-cd-fp.yaml":                      nil,
+		"69-called-fn-redirect.yaml":                   {8},
+		"70-prefix-assign.yaml":                        {8},
+		"71-readwrite-open.yaml":                       {8},
+		"72-computed-cmd.yaml":                         {8},
+		"73-windows-backslash-fp.yaml":                 nil,
 	}
 	dir := filepath.Join("internal", "development", "tests", "integration", "workflow", "testdata", "concurrent_workspace_checkout")
 	entries, err := os.ReadDir(dir)
