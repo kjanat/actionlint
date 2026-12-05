@@ -52,3 +52,10 @@
 {"name":"pipe into a function with a case","shell":"","bashopts":"","script":"log() { case \"${LOG_MODE:-plain}\" in plain) cat ;; *) tee -a /dev/null ;; esac; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
 {"name":"pipe into a read and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r first; cat; }","stdout":"::error::forged\n","stderr":""}
 {"name":"pipe into a read to a NUL delimiter and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r -d \"\" all || true; cat; }","stdout":"","stderr":""}
+{"name":"pipe into a function with an or list first","shell":"","bashopts":"","script":"log() { mkdir -p /tmp || true; tee -a /dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a read in an or list and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r first || true; cat; }","stdout":"::error::forged\n","stderr":""}
+{"name":"pipe into an and list before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { [ -n \"${CI:-}\" ] && echo \"ci\" >&2; cat; }","stdout":"::notice::x\n::error::forged\n","stderr":"ci\n"}
+{"name":"pipe into a for loop before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { for i in 1; do :; done; cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a while loop before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { while false; do :; done; cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a read from another descriptor and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r -u 3 x 3</dev/null || true; cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a while loop that drains the input before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { while read -r line; do :; done; cat; }","stdout":"","stderr":""}

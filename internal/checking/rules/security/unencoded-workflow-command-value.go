@@ -923,7 +923,6 @@ func leavesInputUnread(statement *shellsyntax.Stmt, inherited map[string]bool, f
 		}
 	}
 	descriptors := redirectedDescriptors(inherited, functions, statement.Redirs)
-	var unread bool
 	switch command := statement.Cmd.(type) {
 	case *shellsyntax.DeclClause, *shellsyntax.ArithmCmd, *shellsyntax.TestClause:
 		return true
@@ -936,47 +935,70 @@ func leavesInputUnread(statement *shellsyntax.Stmt, inherited map[string]bool, f
 			return false
 		}
 		return commandsWithoutInput[name] || name == "read" && readLeavesInput(command.Args[1:])
-	case *shellsyntax.Block:
-		_, unread = statementsInputFlow(command.Stmts, descriptors, functions)
-	case *shellsyntax.Subshell:
-		_, unread = statementsInputFlow(command.Stmts, descriptors, functions)
-	case *shellsyntax.IfClause:
-		_, unread = ifInputFlow(command, descriptors, functions)
-	case *shellsyntax.CaseClause:
-		_, unread = caseInputFlow(command, descriptors, functions)
+	case *shellsyntax.BinaryCmd:
+		if command.Op == shellsyntax.Pipe || command.Op == shellsyntax.PipeAll {
+			return leavesInputUnread(command.X, descriptors, functions)
+		}
 	}
+	_, unread := compoundInputFlow(statement.Cmd, descriptors, functions)
 	return unread
+}
+
+func compoundInputFlow(command shellsyntax.Command, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
+	switch command := command.(type) {
+	case *shellsyntax.Block:
+		return statementsInputFlow(command.Stmts, descriptors, functions)
+	case *shellsyntax.Subshell:
+		return statementsInputFlow(command.Stmts, descriptors, functions)
+	case *shellsyntax.IfClause:
+		return ifInputFlow(command, descriptors, functions)
+	case *shellsyntax.CaseClause:
+		return caseInputFlow(command, descriptors, functions)
+	case *shellsyntax.BinaryCmd:
+		if command.Op == shellsyntax.AndStmt || command.Op == shellsyntax.OrStmt {
+			return statementsInputFlow([]*shellsyntax.Stmt{command.X, command.Y}, descriptors, functions)
+		}
+	case *shellsyntax.WhileClause:
+		return loopInputFlow(slices.Concat(command.Cond, command.Do), descriptors, functions)
+	case *shellsyntax.ForClause:
+		if substitutesCommands(command.Loop) {
+			return false, false
+		}
+		return loopInputFlow(command.Do, descriptors, functions)
+	}
+	return false, false
+}
+
+func loopInputFlow(statements []*shellsyntax.Stmt, descriptors map[string]bool, functions map[string][]*shellsyntax.Stmt) (copies, unread bool) {
+	copies, unread = statementsInputFlow(statements, descriptors, functions)
+	reads := false
+	for _, statement := range statements {
+		shellsyntax.Walk(statement, func(node shellsyntax.Node) bool {
+			call, ok := node.(*shellsyntax.CallExpr)
+			reads = reads || ok && len(call.Args) > 0 && call.Args[0].Lit() == "read"
+			return !reads
+		})
+	}
+	return copies, unread && !reads
 }
 
 // Bash expands process substitutions in the arguments of a command before it applies the command's redirections.
 func copiesInputToOutput(statement *shellsyntax.Stmt, inherited map[string]bool, functions map[string][]*shellsyntax.Stmt) bool {
 	descriptors := redirectedDescriptors(inherited, functions, statement.Redirs)
-	switch command := statement.Cmd.(type) {
-	case *shellsyntax.BinaryCmd:
-		if command.Op != shellsyntax.Pipe && command.Op != shellsyntax.PipeAll {
-			return false
-		}
+	if pipeline, ok := statement.Cmd.(*shellsyntax.BinaryCmd); ok && (pipeline.Op == shellsyntax.Pipe || pipeline.Op == shellsyntax.PipeAll) {
 		piped := maps.Clone(descriptors)
 		piped["1"] = true
-		if command.Op == shellsyntax.PipeAll {
+		if pipeline.Op == shellsyntax.PipeAll {
 			piped["2"] = true
 		}
-		return copiesInputToOutput(command.X, piped, functions) && copiesInputToOutput(command.Y, descriptors, functions)
-	case *shellsyntax.Block:
-		copies, _ := statementsInputFlow(command.Stmts, descriptors, functions)
-		return copies
-	case *shellsyntax.Subshell:
-		copies, _ := statementsInputFlow(command.Stmts, descriptors, functions)
-		return copies
-	case *shellsyntax.IfClause:
-		copies, _ := ifInputFlow(command, descriptors, functions)
-		return copies
-	case *shellsyntax.CaseClause:
-		copies, _ := caseInputFlow(command, descriptors, functions)
-		return copies
+		return copiesInputToOutput(pipeline.X, piped, functions) && copiesInputToOutput(pipeline.Y, descriptors, functions)
 	}
 	call, ok := statement.Cmd.(*shellsyntax.CallExpr)
-	if !ok || len(call.Args) == 0 {
+	if !ok {
+		copies, _ := compoundInputFlow(statement.Cmd, descriptors, functions)
+		return copies
+	}
+	if len(call.Args) == 0 {
 		return false
 	}
 	if bodies, defined := functions[call.Args[0].Lit()]; defined {

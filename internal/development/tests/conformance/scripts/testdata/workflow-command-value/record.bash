@@ -55,6 +55,13 @@ cases=(
   'pipe into a function with a case|||log() { case "${LOG_MODE:-plain}" in plain) cat ;; *) tee -a /dev/null ;; esac; }\necho "::notice::$TITLE" | log'
   'pipe into a read and cat|||echo "::notice::$TITLE" | { read -r first; cat; }'
   'pipe into a read to a NUL delimiter and cat|||echo "::notice::$TITLE" | { read -r -d "" all || true; cat; }'
+  'pipe into a function with an or list first|||log() { mkdir -p /tmp || true; tee -a /dev/null; }\necho "::notice::$TITLE" | log'
+  'pipe into a read in an or list and cat|||echo "::notice::$TITLE" | { read -r first || true; cat; }'
+  'pipe into an and list before cat|||echo "::notice::$TITLE" | { [ -n "${CI:-}" ] && echo "ci" >&2; cat; }'
+  'pipe into a for loop before cat|||echo "::notice::$TITLE" | { for i in 1; do :; done; cat; }'
+  'pipe into a while loop before cat|||echo "::notice::$TITLE" | { while false; do :; done; cat; }'
+  'pipe into a read from another descriptor and cat|||echo "::notice::$TITLE" | { read -r -u 3 x 3</dev/null || true; cat; }'
+  'pipe into a while loop that drains the input before cat|||echo "::notice::$TITLE" | { while read -r line; do :; done; cat; }'
 )
 script=$(mktemp)
 output=$(mktemp)
