@@ -38,6 +38,7 @@ cases=(
   'env echo|||env echo "::notice::$TITLE"'
   'exec into a tee process substitution|||exec > >(tee -a /dev/null)\necho "::notice::$TITLE"'
   'builtin with a path|||builtin /bin/echo "::notice::$TITLE" 2>/dev/null || true'
+  'echo into a tee and cat pipeline process substitution|||echo "::notice::$TITLE" > >(tee -a /dev/null | cat)'
 )
 script=$(mktemp)
 output=$(mktemp)
