@@ -1,8 +1,11 @@
 package document
 
 import (
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/kjanat/go-yaml/v4"
 )
 
 func TestEditorSetListKeepsYAMLItemBytes(t *testing.T) {
@@ -95,6 +98,18 @@ func TestEditorSetListKeepsYAMLItemBytes(t *testing.T) {
 		{"h04 comment before a dropped comma", "plugins: [\n  " + s + " # pinned\n  , " + r + "\n]\n", []any{s}, "plugins: [\n  " + s + " # pinned\n]\n"},
 		{"h06 tab after the comma", "plugins: [" + s + ",\t" + r + "]\n", []any{s}, "plugins: [" + s + "]\n"},
 		{"h07 extra spaces around entries and brackets", "plugins: [ " + s + " ,  " + r + " ]\n", []any{s}, "plugins: [ " + s + " ]\n"},
+		{
+			"new entry after a final quoted entry continued on a line that starts with a hash",
+			"plugins:\n  - \"https://example.com/p.wasm\\\n      #sha256=" + strings.Repeat("a", 64) + "\"\n",
+			[]any{"https://example.com/p.wasm#sha256=" + strings.Repeat("a", 64), r},
+			"plugins:\n  - \"https://example.com/p.wasm\\\n      #sha256=" + strings.Repeat("a", 64) + "\"\n  - " + r + "\n",
+		},
+		{
+			"new entry after a final quoted continuation before the next key",
+			"plugins:\n  - \"https://example.com/p.wasm\\\n      #sha256=" + strings.Repeat("a", 64) + "\"\n# lint\nlint:\n  experimental: true\n",
+			[]any{"https://example.com/p.wasm#sha256=" + strings.Repeat("a", 64), r},
+			"plugins:\n  - \"https://example.com/p.wasm\\\n      #sha256=" + strings.Repeat("a", 64) + "\"\n  - " + r + "\n# lint\nlint:\n  experimental: true\n",
+		},
 		{"alias in a flow list", "plugins: [&a " + s + ", *a, " + r + "]\n", []any{s, s}, "plugins: [&a " + s + ", " + s + "]\n"},
 		{"reordered single-line flow list", "plugins: [" + s + ", " + r + "]\n", []any{r, s}, "plugins: [" + r + ", " + s + "]\n"},
 		{"new entry in a single-line flow list", "plugins: [" + s + "]\n", []any{s, r}, "plugins: [" + s + ", " + r + "]\n"},
@@ -125,6 +140,12 @@ func TestEditorSetListKeepsYAMLItemBytes(t *testing.T) {
 		if string(got) != test.want {
 			t.Errorf("%s:\ngot  %q\nwant %q", test.name, got, test.want)
 		}
+		var decoded struct {
+			Plugins []any `yaml:"plugins"`
+		}
+		if err := yaml.Unmarshal(got, &decoded); err != nil || !reflect.DeepEqual(decoded.Plugins, test.entries) {
+			t.Errorf("%s: decoded plugins %#v, %v, want %#v", test.name, decoded.Plugins, err, test.entries)
+		}
 	}
 }
 
@@ -138,6 +159,7 @@ func TestEditorSetListReencodesYAMLItemsItCannotKeep(t *testing.T) {
 		entries      []any
 		want         string
 	}{
+		{"new entry after a keep block scalar without a final line break", "plugins:\n  - |+\n    first", []any{"first", "second"}, "plugins:\n  - |-\n    first\n  - second\n"},
 		{"alias to a removed entry", "plugins:\n  - name: a\n    registry: &r https://example.test/\n  - name: b\n    registry: *r\n", []any{custom("b")}, "plugins:\n  - name: b\n    registry: https://example.test/\n"},
 		{"alias to an entry moved after it", "plugins:\n  - name: a\n    registry: &r https://example.test/\n  - name: b\n    registry: *r\n", []any{custom("b"), custom("a")}, "plugins:\n  - name: b\n    registry: https://example.test/\n  - name: a\n    registry: &r https://example.test/\n"},
 	} {
@@ -151,6 +173,12 @@ func TestEditorSetListReencodesYAMLItemsItCannotKeep(t *testing.T) {
 		}
 		if string(got) != test.want {
 			t.Errorf("%s:\ngot  %q\nwant %q", test.name, got, test.want)
+		}
+		var decoded struct {
+			Plugins []any `yaml:"plugins"`
+		}
+		if err := yaml.Unmarshal(got, &decoded); err != nil || !reflect.DeepEqual(decoded.Plugins, test.entries) {
+			t.Errorf("%s: decoded plugins %#v, %v, want %#v", test.name, decoded.Plugins, err, test.entries)
 		}
 	}
 }

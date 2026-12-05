@@ -65,11 +65,17 @@ func setYAMLMember(original []byte, root *yaml.Node, member string, sequence *ya
 		if i+2 < len(root.Content) {
 			end = lineOffset(lines, root.Content[i+2].Line)
 		}
+		itemIndent := -1
+		if value.Kind == yaml.SequenceNode && value.Style&yaml.FlowStyle == 0 && len(value.Content) != 0 && value.Content[len(value.Content)-1].Line <= len(lines) {
+			last := lines[value.Content[len(value.Content)-1].Line-1]
+			itemIndent = len(last) - len(bytes.TrimLeft(last, " "))
+		}
 		// Keep comments/blank lines introducing the next setting or footer.
 		for end > start {
 			lineStart := bytes.LastIndexByte(original[:max(start, end-1)], '\n') + 1
-			line := bytes.TrimSpace(original[lineStart:end])
-			if len(line) != 0 && line[0] != '#' && !isYAMLDocumentEnd(original[lineStart:end]) {
+			raw := original[lineStart:end]
+			line := bytes.TrimSpace(raw)
+			if len(line) != 0 && (line[0] != '#' || itemIndent >= 0 && len(raw)-len(bytes.TrimLeft(raw, " ")) > itemIndent) && !isYAMLDocumentEnd(raw) {
 				break
 			}
 			end = lineStart
@@ -93,14 +99,20 @@ func setYAMLMember(original []byte, root *yaml.Node, member string, sequence *ya
 		data, err := yaml.Dump(node, yaml.WithV3Defaults(), yaml.WithLineWidth(-1), yaml.WithIndent(indent), yaml.WithCompactSeqIndent(compact))
 		return bytes.ReplaceAll(data, []byte("\n"), lineEnding(original)), err
 	}
-	if key != nil && value.Kind == yaml.SequenceNode && value.Style&yaml.FlowStyle != 0 && len(value.Content) != 0 && len(sequence.Content) != 0 {
-		if data, ok, err := spliceYAMLFlowItems(original, lines, value, sequence.Content, end); ok || err != nil {
-			return data, err
+	if key != nil && value.Kind == yaml.SequenceNode && len(value.Content) != 0 && len(sequence.Content) != 0 {
+		var data []byte
+		var ok bool
+		var err error
+		if value.Style&yaml.FlowStyle != 0 {
+			data, ok, err = spliceYAMLFlowItems(original, lines, value, sequence.Content, end)
+		} else {
+			data, ok, err = spliceYAMLItems(original, lines, key, value.Content, sequence.Content, end, dump)
 		}
-	}
-	if key != nil && value.Kind == yaml.SequenceNode && value.Style&yaml.FlowStyle == 0 && len(value.Content) != 0 && len(sequence.Content) != 0 {
-		if data, ok, err := spliceYAMLItems(original, lines, key, value.Content, sequence.Content, end, dump); ok || err != nil {
-			return data, err
+		if err != nil {
+			return nil, err
+		}
+		if ok && yamlMemberDecodesTo(data, member, sequence) {
+			return data, nil
 		}
 	}
 	data, err := dump(replacement)
@@ -127,6 +139,25 @@ func setYAMLMember(original []byte, root *yaml.Node, member string, sequence *ya
 		}
 	}
 	return splice(original, start, end, data), nil
+}
+
+func yamlMemberDecodesTo(data []byte, member string, want *yaml.Node) bool {
+	var expected any
+	if want.Decode(&expected) != nil {
+		return false
+	}
+	var document yaml.Node
+	if yaml.Unmarshal(data, &document) != nil || len(document.Content) == 0 {
+		return false
+	}
+	root := document.Content[0]
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == member {
+			var got any
+			return root.Content[i+1].Decode(&got) == nil && reflect.DeepEqual(got, expected)
+		}
+	}
+	return false
 }
 
 func yamlBlockIndent(lines [][]byte, root *yaml.Node, member string) (int, bool) {
