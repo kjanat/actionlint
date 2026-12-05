@@ -26,6 +26,13 @@ cases=(
   'command skips a shadowing function|||shopt() { builtin shopt -s xpg_echo; }\ncommand shopt -u xpg_echo\necho "::notice::${JSON}"'
   'positional parameter in a function|||notice() { echo "::notice::$1"; }\nnotice "$TITLE"'
   'function shadows shopt|||shopt() { builtin shopt -s xpg_echo; }\nshopt -u xpg_echo\necho "::notice::${JSON}"'
+  'shift drops the first argument|||notice() { shift; echo "::notice::$1"; }\nnotice safe "$TITLE"'
+  'shift drops the untrusted argument|||notice() { shift; echo "::notice::$1"; }\nnotice "$TITLE" safe'
+  'set -- binds positional parameters|||set -- "$TITLE"\necho "::notice::$1"'
+  'exec echo|||exec echo "::notice::$TITLE"'
+  'tenth function argument by number|||notice() { echo "::notice::${10}"; }\nnotice 1 2 3 4 5 6 7 8 9 "$TITLE"'
+  'set -- in a function keeps the caller parameters|||reset() { set -- safe; }\nset -- "$TITLE"\nreset\necho "::notice::$1"'
+  'exec echo ignores xpg_echo|||shopt -s xpg_echo\nexec echo "::notice::${JSON}"'
 )
 script=$(mktemp)
 for entry in "${cases[@]}"; do
