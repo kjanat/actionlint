@@ -406,6 +406,35 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
           - run: (cd /tmp; echo hi > out.txt)
           - run: export GITHUB_WORKSPACE=/tmp; echo hi > "$GITHUB_WORKSPACE/out.txt"
           - run: for GITHUB_WORKSPACE in /tmp; do :; done; echo hi > "$GITHUB_WORKSPACE/out.txt"`, nil},
+		{"cd back into the workspace", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd "$GITHUB_WORKSPACE"; echo hi > out.txt
+            working-directory: /tmp`, []int{8}},
+		{"cd into a workspace subdirectory", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd "$GITHUB_WORKSPACE/sub"; echo hi > out.txt`, []int{8}},
+		{"pushd and popd", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: pushd /tmp; popd; echo hi > out.txt`, []int{8}},
+		{"cd and cd -", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd /tmp; cd -; echo hi > out.txt`, []int{8}},
+		{"directory changes that leave the workspace or lose track", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd "$GITHUB_WORKSPACE/.."; echo hi > out.txt
+          - run: cd "$GITHUB_WORKSPACE/sub"; echo hi > ../../out.txt
+          - run: cd "$GITHUB_WORKSPACE"; cd ..; echo hi > out.txt
+          - run: cd -; echo hi > out.txt
+          - run: popd; echo hi > out.txt
+          - run: pushd /tmp; echo hi > out.txt
+          - run: pushd /tmp; pushd +1; popd; echo hi > out.txt
+          - run: GITHUB_WORKSPACE=/tmp; cd "$GITHUB_WORKSPACE"; echo hi > out.txt
+          - run: cd; echo hi > out.txt`, nil},
 		{"constant false run step", `
       - parallel:
           - uses: actions/checkout@v6
