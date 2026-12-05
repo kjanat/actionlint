@@ -315,9 +315,9 @@ func (s *scriptScan) call(call *syntax.CallExpr, state *shellState) {
 	case !literal && !namesExecutablePath(call.Args[0].Parts):
 		state.directory = workingDirectory{}
 	case name == "cd":
-		changeDirectory(call.Args[1:], state)
+		s.changeDirectory(call.Args[1:], state)
 	case name == "pushd":
-		pushDirectory(call.Args[1:], state)
+		s.pushDirectory(call.Args[1:], state)
 	case name == "popd":
 		popDirectory(call.Args[1:], state)
 	case function != nil && !s.called[name]:
@@ -326,15 +326,28 @@ func (s *scriptScan) call(call *syntax.CallExpr, state *shellState) {
 	}
 }
 
-func destination(arguments []*syntax.Word, state *shellState) workingDirectory {
-	if len(arguments) != 1 || state.reassigned {
+// POSIX cd skips CDPATH for operands starting with "/", "." or "..": https://pubs.opengroup.org/onlinepubs/9799919799/utilities/cd.html
+func destination(arguments []*syntax.Word, state *shellState, platform runners.Platform) workingDirectory {
+	if len(arguments) != 1 {
+		return workingDirectory{}
+	}
+	word, literal := scripts.LiteralShellWord(arguments[0].Parts)
+	if literal {
+		relative, representable := execution.RunnerRelativePath(word, platform)
+		if !state.directory.known || !representable || relative != "." && relative != ".." && !strings.HasPrefix(relative, "./") && !strings.HasPrefix(relative, "../") {
+			return workingDirectory{}
+		}
+		target := path.Join(state.directory.path, relative)
+		return workingDirectory{path: target, known: !inParent(target)}
+	}
+	if state.reassigned {
 		return workingDirectory{}
 	}
 	target, rooted := workspaceRooted(arguments[0].Parts)
 	return workingDirectory{path: target, known: rooted}
 }
 
-func changeDirectory(arguments []*syntax.Word, state *shellState) {
+func (s *scriptScan) changeDirectory(arguments []*syntax.Word, state *shellState) {
 	current := state.directory
 	if len(arguments) == 1 {
 		if word, literal := scripts.LiteralShellWord(arguments[0].Parts); literal && word == "-" {
@@ -342,10 +355,10 @@ func changeDirectory(arguments []*syntax.Word, state *shellState) {
 			return
 		}
 	}
-	state.directory, state.previous = destination(arguments, state), current
+	state.directory, state.previous = destination(arguments, state, s.platform), current
 }
 
-func pushDirectory(arguments []*syntax.Word, state *shellState) {
+func (s *scriptScan) pushDirectory(arguments []*syntax.Word, state *shellState) {
 	current := state.directory
 	state.previous = current
 	word, literal := "", false
@@ -357,7 +370,7 @@ func pushDirectory(arguments []*syntax.Word, state *shellState) {
 		return
 	}
 	state.stack = append(state.stack, current)
-	state.directory = destination(arguments, state)
+	state.directory = destination(arguments, state, s.platform)
 }
 
 func popDirectory(arguments []*syntax.Word, state *shellState) {

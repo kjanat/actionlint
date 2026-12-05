@@ -435,6 +435,26 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
           - run: pushd /tmp; pushd +1; popd; echo hi > out.txt
           - run: GITHUB_WORKSPACE=/tmp; cd "$GITHUB_WORKSPACE"; echo hi > out.txt
           - run: cd; echo hi > out.txt`, nil},
+		{"cd .. from a workspace subdirectory", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd ..; echo hi > out.txt
+            working-directory: sub`, []int{8}},
+		{"cd into a dot-relative subdirectory", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd ./sub; echo hi > out.txt`, []int{8}},
+		{"cd ../.. back to the workspace root", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd "$GITHUB_WORKSPACE/a/b"; cd ../..; echo hi > out.txt`, []int{8}},
+		{"relative cd that CDPATH or the parent decides", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: cd sub; echo hi > out.txt
+          - run: cd ../..; echo hi > out.txt
+            working-directory: sub
+          - run: cd /tmp; cd ./sub; echo hi > out.txt`, nil},
 		{"constant false run step", `
       - parallel:
           - uses: actions/checkout@v6
