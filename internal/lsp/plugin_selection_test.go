@@ -127,6 +127,34 @@ func TestPluginSelectionScopes(t *testing.T) {
 	if _, err := (pluginselection.PluginSelection{RuleSet: checking.ConfigurationRules()}).Resolve(t.Context(), third, input); err == nil {
 		t.Fatal("automatic selection followed .github into another repository")
 	}
+	fourth := repositoryfixture.Directory(t)
+	otherConfig := filepath.Join(other, "shared.yaml")
+	if err := os.WriteFile(otherConfig, []byte("plugins: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(fourth, ".github"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(otherConfig, filepath.Join(fourth, ".github", "actionlint.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (pluginselection.PluginSelection{RuleSet: checking.ConfigurationRules()}).Resolve(t.Context(), fourth, input); err == nil {
+		t.Fatal("automatic selection followed config symlink into another repository")
+	}
+	outsideConfig := filepath.Join(t.TempDir(), "outside.yaml")
+	if err := os.WriteFile(outsideConfig, []byte("plugins: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fifth := repositoryfixture.Directory(t)
+	if err := os.MkdirAll(filepath.Join(fifth, ".github"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideConfig, filepath.Join(fifth, ".github", "actionlint.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (pluginselection.PluginSelection{RuleSet: checking.ConfigurationRules()}).Resolve(t.Context(), fifth, input); err != nil {
+		t.Fatalf("plugin-free external config symlink rejected: %v", err)
+	}
 }
 
 func TestManagedPluginEditorSnapshot(t *testing.T) {

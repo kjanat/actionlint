@@ -70,15 +70,24 @@ func selectionConfigPath(directory, selected string) (string, error) {
 	if repository == "" {
 		return "", errors.New("no repository found; select configuration with --config")
 	}
-	githubDir := filepath.Join(discovery.PhysicalRepositoryRoot(repository), ".github")
+	selfRepo := discovery.PhysicalRepositoryRoot(repository)
+	githubDir := filepath.Join(selfRepo, ".github")
 	if resolved, err := filepath.EvalSymlinks(githubDir); err == nil && resolved != githubDir {
 		targetRepo := discovery.PhysicalRepositoryRoot(resolved)
-		selfRepo := discovery.PhysicalRepositoryRoot(repository)
 		if targetRepo != "" && targetRepo != selfRepo {
 			return "", fmt.Errorf("plugin config symlink refused: %s", filepath.Join(repository, ".github"))
 		}
 	}
-	return plugins.FindOrDefaultPath(filepath.Join(repository, ".github"))
+	path, err := plugins.FindOrDefaultPath(filepath.Join(repository, ".github"))
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		if targetRepo := discovery.PhysicalRepositoryRoot(filepath.Dir(resolved)); targetRepo != "" && targetRepo != selfRepo {
+			return "", fmt.Errorf("plugin config symlink refused: %s", path)
+		}
+	}
+	return path, nil
 }
 
 func projectConfigPath(directory, selected string) (string, error) {
