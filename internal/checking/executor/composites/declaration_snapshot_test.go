@@ -9,6 +9,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/calls/invocation"
 	"actionlint.kjanat.dev/v2/internal/model/parsing"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/execution"
 )
 
@@ -100,7 +101,7 @@ func TestCompositeOccurrencesShareDeclarationsAndKeepDeploymentState(t *testing.
 					t.Fatal(err)
 				}
 				analysis.context = context
-				if _, err := analysis.visitMetadataScripts(target, snapshot, target.Path(), context, nil); err != nil {
+				if _, err := analysis.visitMetadataScripts(target, snapshot, target.Path(), context, workflows.BoundStep{}, nil); err != nil {
 					t.Fatal(err)
 				}
 				if err := analysis.invocations.Close(context); err != nil {
