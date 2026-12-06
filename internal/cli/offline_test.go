@@ -214,3 +214,16 @@ func TestCacheWarmDoesNotReportSuccessForMissingWorkflow(t *testing.T) {
 		t.Fatalf("warm status=%d stdout=%s stderr=%s", status, out, log)
 	}
 }
+
+func TestOfflineURLUsesWarningPreservesDoubleSlash(t *testing.T) {
+	t.Parallel()
+	registry := fixtureregistry.NewPluginRegistry(t)
+	registry.SetOffline(true)
+	acquisition := dependencycache.Acquisition{UserCacheDir: registry.UserCacheDir(), Connections: registry.Connections()}
+	const workflow = "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: https://github.com/actions/checkout@v4\n"
+	_, _, log := runOfflineCommand(t, acquisition, workflow, "check", "--no-config", "--offline", "--no-tools", "-q", "-")
+	const want = "Skipping unavailable metadata for https://github.com/actions/checkout@v4 because it is not cached."
+	if !strings.Contains(log, want) {
+		t.Fatalf("stderr = %q, want %q", log, want)
+	}
+}
