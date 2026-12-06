@@ -218,6 +218,8 @@ func TestCommandNativeJSON(t *testing.T) {
 				expected[i].Reference = actual.Reference
 				if actual.Rule == "expression-reference" {
 					expected[i].Code = "unknown-variable"
+				} else if actual.Rule == "syntax-check" {
+					expected[i].Code = "empty-value"
 				}
 				descriptor, ok := checking.FindRule(actual.Rule)
 				if !ok {

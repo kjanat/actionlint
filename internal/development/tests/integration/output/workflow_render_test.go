@@ -232,9 +232,9 @@ func TestWorkflowDiagnosticSARIF(t *testing.T) {
 		rule, code, message     string
 		line, column, endColumn int
 	}{
-		{"syntax-check", "", `unexpected key "branch"`, 3, 5, 12},
+		{"syntax-check", "unknown-key", `unexpected key "branch"`, 3, 5, 12},
 		{"expression-reference", "unknown-property", `property "msg" is not defined in matrix`, 9, 23, 33},
-		{"syntax-check", "", `unexpected key "with"`, 10, 9, 14},
+		{"syntax-check", "unknown-key", `unexpected key "with"`, 10, 9, 14},
 	}
 	if len(run.Results) != len(want) {
 		t.Fatalf("got %d findings, want %d: %+v", len(run.Results), len(want), run.Results)

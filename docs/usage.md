@@ -471,6 +471,7 @@ rule. Ignored findings do not affect the exit status.
 ```sh
 actionlint check --ignore missing-permissions --ignore SC2086 workflow.yml
 actionlint check --ignore shellcheck/SC2086 workflow.yml
+actionlint check --ignore syntax-check/unknown-key workflow.yml
 ```
 
 A selector that names `action` stops the run with exit status 2. Use the rule IDs in
