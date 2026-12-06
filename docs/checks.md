@@ -25,11 +25,11 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:6:5: unexpected key "default" for "job" section. did you mean "defaults"? [syntax-check]
+test.yaml:6:5: unknown-key: unexpected key "default" for "job" section. did you mean "defaults"? [syntax-check]
   |
 6 |     default:
   |     ^~~~~~~~
-test.yaml:12:9: unexpected key "Shell" for step to run shell command. did you mean "shell"? [syntax-check]
+test.yaml:12:9: unknown-key: unexpected key "Shell" for step to run shell command. did you mean "shell"? [syntax-check]
    |
 12 |         Shell: bash
    |         ^~~~~~
@@ -61,11 +61,11 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:3:3: "runs-on" section is missing in job "test" [syntax-check]
+test.yaml:3:3: missing-key: "runs-on" section is missing in job "test" [syntax-check]
   |
 3 |   test:
   |   ^~~~~
-test.yaml:8:9: key "VERSION_NAME" is duplicated in "matrix" section. previously defined at line:7,col:9. note that this key is case insensitive [syntax-check]
+test.yaml:8:9: duplicate-key: key "VERSION_NAME" is duplicated in "matrix" section. previously defined at line:7,col:9. note that this key is case insensitive [syntax-check]
   |
 8 |         VERSION_NAME: [V1, V2]
   |         ^~~~~~~~~~~~~
@@ -88,7 +88,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:2:6: "jobs" section should not be empty. please remove this section if it's unnecessary [syntax-check]
+test.yaml:2:6: empty-value: "jobs" section should not be empty. please remove this section if it's unnecessary [syntax-check]
   |
 2 | jobs:
   |      ^
@@ -121,7 +121,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:6:18: expecting a single ${{...}} expression or boolean literal "true" or "false", but found plain text node [syntax-check]
+test.yaml:6:18: expression-form: expecting a single ${{...}} expression or boolean literal "true" or "false", but found plain text node [syntax-check]
   |
 6 |       fail-fast: off
   |                  ^~~
@@ -129,7 +129,7 @@ test.yaml:7:21: truncated: "max-parallel" value 1.5 is truncated to 1 [numeric-v
   |
 7 |       max-parallel: 1.5
   |                     ^~~
-test.yaml:12:26: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]
+test.yaml:12:26: expression-form: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]
    |
 12 |         timeout-minutes: two minutes
    |                          ^~~
@@ -660,15 +660,15 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:7:13: invalid value "0b10" for "!!int" tag [syntax-check]
+test.yaml:7:13: tag-value: invalid value "0b10" for "!!int" tag [syntax-check]
   |
 7 |           - !!int 0b10
   |             ^~~~~
-test.yaml:10:13: tag of a quoted or block scalar must be "!!str" but got "!!bool" [syntax-check]
+test.yaml:10:13: unknown-tag: tag of a quoted or block scalar must be "!!str" but got "!!bool" [syntax-check]
    |
 10 |           - !!bool "true"
    |             ^~~~~~
-test.yaml:13:13: tag of a YAML scalar must be one of "!!str", "!!bool", "!!int", "!!float", "!!null" but got "!!timestamp" [syntax-check]
+test.yaml:13:13: unknown-tag: tag of a YAML scalar must be one of "!!str", "!!bool", "!!int", "!!float", "!!null" but got "!!timestamp" [syntax-check]
    |
 13 |           - !!timestamp 2026-08-21
    |             ^~~~~~~~~~~
@@ -1070,7 +1070,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:4:5: unexpected key "branch" for "push" section. expected one of "branches", "branches-ignore", "paths", "paths-ignore", "tags", "tags-ignore", "types", "workflows" [syntax-check]
+test.yaml:4:5: unknown-key: unexpected key "branch" for "push" section. expected one of "branches", "branches-ignore", "paths", "paths-ignore", "tags", "tags-ignore", "types", "workflows" [syntax-check]
   |
 4 |     branch: foo
   |     ^~~~~~~
@@ -1148,7 +1148,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:5:15: input type of workflow_dispatch event must be one of "string", "number", "boolean", "choice", "environment" but got "text" [syntax-check]
+test.yaml:5:15: invalid-value: input type of workflow_dispatch event must be one of "string", "number", "boolean", "choice", "environment" but got "text" [syntax-check]
   |
 5 |         type: text
   |               ^~~~
@@ -1584,7 +1584,7 @@ test.yaml:10:13: step ID "STEP_ID" duplicates. previously defined at line:7,col:
    |
 10 |         id: STEP_ID
    |             ^~~~~~~
-test.yaml:12:3: key "TEST" is duplicated in "jobs" section. previously defined at line:3,col:3. note that this key is case insensitive [syntax-check]
+test.yaml:12:3: duplicate-key: key "TEST" is duplicated in "jobs" section. previously defined at line:3,col:3. note that this key is case insensitive [syntax-check]
    |
 12 |   TEST:
    |   ^~~~~
@@ -1800,11 +1800,11 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:2:13: "restore" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
+test.yaml:2:13: type-mismatch: "restore" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
   |
 2 | cache-mode: restore
   |             ^~~~~~~
-test.yaml:6:17: "read-write" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
+test.yaml:6:17: type-mismatch: "read-write" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
   |
 6 |     cache-mode: read-write
   |                 ^~~~~~~~~~
@@ -1961,7 +1961,7 @@ test.yaml:15:18: input of workflow_call event "port" is typed as number but its 
    |
 15 |         default: ":1234"
    |                  ^~~~~~~
-test.yaml:20:15: invalid value "object" for input type of workflow_call event. it must be one of "boolean", "number", or "string" [syntax-check]
+test.yaml:20:15: invalid-value: invalid value "object" for input type of workflow_call event. it must be one of "boolean", "number", or "string" [syntax-check]
    |
 20 |         type: object
    |               ^~~~~~
@@ -2013,7 +2013,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:5:5: when a reusable workflow is called with "uses", "runs-on" is not available. only following keys are allowed: "name", "uses", "with", "secrets", "needs", "if", "permissions", "cache-mode", "strategy", and "concurrency" in job "job1" [syntax-check]
+test.yaml:5:5: unknown-key: when a reusable workflow is called with "uses", "runs-on" is not available. only following keys are allowed: "name", "uses", "with", "secrets", "needs", "if", "permissions", "cache-mode", "strategy", and "concurrency" in job "job1" [syntax-check]
   |
 5 |     runs-on: ubuntu-latest
   |     ^~~~~~~~
@@ -2021,7 +2021,7 @@ test.yaml:8:11: reusable workflow call "./.github/workflows/ci.yml@main" at "use
   |
 8 |     uses: ./.github/workflows/ci.yml@main
   |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:10:5: "with" is only available for a reusable workflow call with "uses" but "uses" is not found in job "job3" [syntax-check]
+test.yaml:10:5: unknown-key: "with" is only available for a reusable workflow call with "uses" but "uses" is not found in job "job3" [syntax-check]
    |
 10 |     with:
    |     ^~~~~
@@ -2732,7 +2732,7 @@ test.yaml:10:21: "password" section in "redis" service should be specified via s
    |
 10 |           password: P@ssw0rd
    |                     ^~~~~~~~
-test.yaml:12:11: unexpected key "email" for "credentials" section. expected one of "password", "username" [syntax-check]
+test.yaml:12:11: unknown-key: unexpected key "email" for "credentials" section. expected one of "password", "username" [syntax-check]
    |
 12 |           email: me@example.com
    |           ^~~~~~
@@ -2771,19 +2771,19 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:18:14: anchor "credentials" is defined but not used [syntax-check]
+test.yaml:18:14: alias: anchor "credentials" is defined but not used [syntax-check]
    |
 18 |         env: &credentials
    |              ^~~~~~~~~~~~
-test.yaml:18:14: expecting a single ${{...}} expression or mapping value for "env" section, but found plain text node [syntax-check]
+test.yaml:18:14: expression-form: expecting a single ${{...}} expression or mapping value for "env" section, but found plain text node [syntax-check]
    |
 18 |         env: &credentials
    |              ^~~~~~~~~~~~
-test.yaml:22:14: "env" section is alias node but mapping node is expected [syntax-check]
+test.yaml:22:14: type-mismatch: "env" section is alias node but mapping node is expected [syntax-check]
    |
 22 |         env: *recursive
    |              ^~~~~~~~~~
-test.yaml:22:14: recursive alias "recursive" is found. anchor was declared at line:19, column:9 [syntax-check]
+test.yaml:22:14: alias: recursive alias "recursive" is found. anchor was declared at line:19, column:9 [syntax-check]
    |
 22 |         env: *recursive
    |              ^~~~~~~~~~
@@ -2809,7 +2809,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:9:14: could not parse as YAML: unknown anchor 'credentials' referenced [syntax-check]
+test.yaml:9:14: yaml: could not parse as YAML: unknown anchor 'credentials' referenced [syntax-check]
   |
 9 |         env: *credentials
   |              ^~~~~~~~~~~~
