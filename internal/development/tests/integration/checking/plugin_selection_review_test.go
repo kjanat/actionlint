@@ -74,3 +74,28 @@ func TestPluginSelectionAllowsPluginFreeLinkedConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestPluginSelectionAllowsPluginFreeLinkedGithubDir(t *testing.T) {
+	t.Parallel()
+	root := repositoryfixture.Directory(t)
+	shared := filepath.Join(t.TempDir(), "shared")
+	if err := os.MkdirAll(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(shared, "actionlint.yaml")
+	fixturefiles.WriteText(t, target, "plugins: []\n")
+	if err := os.Symlink(shared, filepath.Join(root, ".github")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	selected, err := (pluginselection.PluginSelection{RuleSet: checking.ConfigurationRules()}).Resolve(t.Context(), root, checkrequest.Request{Kind: checkrequest.Repository})
+	if err != nil || len(selected.Paths) != 0 {
+		t.Fatalf("plugin-free linked .github: %+v, %v", selected, err)
+	}
+	if _, err := installation.OpenProject(t.Context(), checking.ConfigurationRules(), dependencycache.Acquisition{}, root, ""); err == nil || !strings.Contains(err.Error(), "symlink refused") {
+		t.Fatalf("mutation accepted linked .github: %v", err)
+	}
+	fixturefiles.WriteText(t, target, "plugins: [publisher/plugin]\n")
+	if _, err := (pluginselection.PluginSelection{RuleSet: checking.ConfigurationRules()}).Resolve(t.Context(), root, checkrequest.Request{Kind: checkrequest.Repository}); err == nil || !strings.Contains(err.Error(), "symlink refused") {
+		t.Fatalf("plugin activation accepted linked .github: %v", err)
+	}
+}
