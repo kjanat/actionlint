@@ -130,3 +130,29 @@ func TestCoveragePreservesURLUsesSlashes(t *testing.T) {
 		t.Fatalf("coverage = %+v, want reference %q", coverage, spec)
 	}
 }
+
+func TestCoverageChoosesDeterministicURLRepresentative(t *testing.T) {
+	t.Parallel()
+	const first = "https://github.com/actions/checkout@v4"
+	const second = "https://github.com/actions//checkout@v4"
+	runOrder := func(specs ...string) string {
+		service := remote.New(provider(func(context.Context, actions.Reference) (actions.Manifest, error) {
+			return actions.UnavailableManifest(availability.Offline()), nil
+		}))
+		for _, spec := range specs {
+			if _, err := service.Inspect(t.Context(), spec); err != nil {
+				t.Fatalf("Inspect(%q): %v", spec, err)
+			}
+		}
+		coverage := service.Coverage()
+		if len(coverage) != 1 {
+			t.Fatalf("coverage = %+v, want 1 entry", coverage)
+		}
+		return coverage[0].Reference
+	}
+	gotAB := runOrder(first, second)
+	gotBA := runOrder(second, first)
+	if gotAB != gotBA {
+		t.Fatalf("non-deterministic reference selection: %q vs %q", gotAB, gotBA)
+	}
+}

@@ -76,7 +76,7 @@ func (s *Service) Inspect(ctx context.Context, spec string) (ActionInspection, e
 	}
 	if _, hostedURL := callreferences.ParseRepositoryURL(spec); hostedURL {
 		s.mu.Lock()
-		if _, exists := s.specs[reference]; !exists {
+		if existing, exists := s.specs[reference]; !exists || spec < existing {
 			s.specs[reference] = spec
 		}
 		s.mu.Unlock()
