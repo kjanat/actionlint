@@ -91,6 +91,9 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 	invalid := func(message string) *results.Diagnostic {
 		return &results.Diagnostic{Start: comment.pos, Rule: "inline-suppression", Message: message}
 	}
+	if comment.problem != "" {
+		return Directive{}, invalid(comment.problem)
+	}
 	declaration, reason, hasReason := strings.Cut(comment.text, " -- ")
 	if !hasReason && strings.HasSuffix(declaration, " --") {
 		declaration = strings.TrimSuffix(declaration, " --")

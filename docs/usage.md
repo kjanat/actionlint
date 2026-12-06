@@ -443,7 +443,8 @@ actionlint completion powershell | Out-String | Invoke-Expression
 Every rule supports [inline suppression comments](config.md#inline-diagnostic-suppressions) with a
 rule name or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
 `actionlint:ignore-next-line` on the line before. A directive on a YAML block scalar header covers
-its body.
+its body. In JavaScript and TypeScript run scripts, a `//` comment covers
+[one script line](config.md#script-line-suppressions).
 
 ```yaml
 cache-mode: write # actionlint:ignore cache-write-untrusted -- this job runs reviewed default-branch code only

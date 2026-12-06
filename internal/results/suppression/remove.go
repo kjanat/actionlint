@@ -48,21 +48,22 @@ func Remove(content []byte, position sourcetext.Position, rules, allowed []strin
 	if len(remaining) == 0 {
 		prefix := strings.TrimRight(line[:column], " \t")
 		edit.Start.Column = utf8.RuneCountInString(prefix) + 1
-		if prefix == "" && ending != "" {
+		if prefix == "" && ending != "" && strings.HasPrefix(comment, "//") && blockIndentationDependsOnLine(content, document, position.Line) {
+			edit.Start, edit.Replacement = position, "//"
+		} else if prefix == "" && ending != "" {
 			// Do not activate an earlier next-line directive by moving it
 			// immediately above a declaration it did not previously cover.
 			previous := ""
 			if position.Line > 1 {
 				previous, _ = document.Line(position.Line - 2)
 			}
-			previous = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(previous), "#"))
-			if !isInlineSuppressionComment(previous) {
+			if !isInlineSuppressionComment(commentBody(previous)) {
 				edit.End = sourcetext.Position{Line: position.Line + 1, Column: 1}
 			}
 		}
 	} else {
 		declarationText, _, _ := strings.Cut(comment, " -- ")
-		start := strings.Index(comment, strings.TrimSpace(strings.TrimPrefix(comment, "#")))
+		start := strings.Index(comment, commentBody(comment))
 		selectorEnd := len(declarationText)
 		selectorStart := start
 		if strings.HasPrefix(comment[start:], "ignore[") {
