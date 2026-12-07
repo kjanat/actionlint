@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configdecode"
+	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
 )
 
 type ScriptInterpolationOptions struct {
@@ -61,15 +62,19 @@ func (o *ScriptInterpolationOptions) AllowsSpelledExpressionReferencePath(spelle
 }
 
 func referencePathsMatch(allowed, spelled []string) bool {
-	if len(allowed) != len(spelled) || !strings.EqualFold(allowed[0], spelled[0]) {
+	if len(allowed) != len(spelled) || !sameRunnerKey(allowed[0], spelled[0]) {
 		return false
 	}
 	// Runners outside Windows build env with Ordinal keys: https://github.com/actions/runner/blob/a3df03d35a925d4e832af530442be1eea7412df4/src/Runner.Worker/StepsRunner.cs#L101-L105
-	caseSensitive := strings.EqualFold(allowed[0], "env")
+	caseSensitive := sameRunnerKey(allowed[0], "env")
 	for i := 1; i < len(allowed); i++ {
-		if caseSensitive && allowed[i] != spelled[i] || !caseSensitive && !strings.EqualFold(allowed[i], spelled[i]) {
+		if caseSensitive && allowed[i] != spelled[i] || !caseSensitive && !sameRunnerKey(allowed[i], spelled[i]) {
 			return false
 		}
 	}
 	return true
+}
+
+func sameRunnerKey(left, right string) bool {
+	return runnerjson.OrdinalIgnoreCaseKey(left) == runnerjson.OrdinalIgnoreCaseKey(right)
 }

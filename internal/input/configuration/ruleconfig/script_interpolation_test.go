@@ -7,7 +7,7 @@ import (
 
 func TestScriptInterpolationAllowedExpressionMatching(t *testing.T) {
 	t.Parallel()
-	options, err := NewScriptInterpolationOptions("github.sha", "GitHub.Repository", "steps.build.outputs.version", "env.SAFE_VALUE", "ENV.Mixed_Case")
+	options, err := NewScriptInterpolationOptions("github.sha", "GitHub.Repository", "steps.build.outputs.version", "env.SAFE_VALUE", "ENV.Mixed_Case", "github.event.client_payload.safe", "github.event.client_payload.kind")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +39,10 @@ func TestScriptInterpolationAllowedExpressionMatching(t *testing.T) {
 		{[]string{"steps", "build", "outputs.version"}, false},
 		{[]string{"env", "sha"}, false},
 		{[]string{"env"}, false},
+		{[]string{"github", "event", "client_payload", "SAFE"}, true},
+		{[]string{"github", "event", "client_payload", "ſafe"}, false},
+		{[]string{"github", "event", "client_payload", "Kind"}, false},
+		{[]string{"env", "ſAFE_VALUE"}, false},
 		{nil, false},
 	} {
 		if got := options.AllowsSpelledExpressionReferencePath(tc.path); got != tc.want {
