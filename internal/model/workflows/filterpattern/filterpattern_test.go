@@ -75,6 +75,23 @@ func TestFilterPatternAcceptedByEveryKind(t *testing.T) {
 		"**/**/x",
 		// `git check-ref-format refs/heads/@` and `git check-ref-format refs/tags/@` exit 0.
 		"@",
+		"?",
+		"+",
+		"!?",
+		"!+",
+		"?a",
+		"+a",
+		"!?a",
+		"!+a",
+		"?/a",
+		"?*",
+		"**/",
+		"!**/",
+		"**/**/",
+		"a/**/",
+		"x**/y",
+		"**//a",
+		"**/./a",
 	} {
 		for label, kind := range allFilterPatternKinds {
 			if problems := problemsOf(input, kind); len(problems) != 0 {
@@ -132,10 +149,13 @@ func TestFilterPatternSyntaxProblems(t *testing.T) {
 	}{
 		{"empty", "", []string{"glob pattern cannot be empty"}},
 		{"nothing after negate", "!", []string{"at least one character must follow !"}},
-		{"? as first character", "?", []string{"the preceding character must not be special character"}},
 		{"? following special character", "*?", []string{"the preceding character must not be special character"}},
 		{"? following ?", "a??", []string{"the preceding character must not be special character"}},
-		{"+ as first character", "+", []string{"the preceding character must not be special character"}},
+		{"? following leading ?", "??", []string{"the preceding character must not be special character"}},
+		{"+ following leading ?", "?+", []string{"the preceding character must not be special character"}},
+		{"? following leading +", "+?", []string{"the preceding character must not be special character"}},
+		{"+ following leading +", "++", []string{"the preceding character must not be special character"}},
+		{"? following negated leading +", "!+?", []string{"the preceding character must not be special character"}},
 		{"+ following special character", "*+", []string{"the preceding character must not be special character"}},
 		{"+ following +", "a++", []string{"the preceding character must not be special character"}},
 		{"+ following **", "**+", []string{"the preceding character must not be special character"}},
@@ -162,7 +182,6 @@ func TestFilterPatternSyntaxProblems(t *testing.T) {
 			"+?[][a-]*+\n[b",
 			[]string{
 				"the preceding character must not be special character",
-				"the preceding character must not be special character",
 				"character match must not be empty",
 				"end of range is missing",
 				"the preceding character must not be special character",
@@ -170,8 +189,6 @@ func TestFilterPatternSyntaxProblems(t *testing.T) {
 				"missing ]",
 			},
 		},
-		{"preceding character is negate for ?", "!?", []string{"the preceding character must not be special character"}},
-		{"preceding character is negate for +", "!+", []string{"the preceding character must not be special character"}},
 	}
 	for label, kind := range allFilterPatternKinds {
 		for _, tc := range testCases {
@@ -205,8 +222,7 @@ func TestFilterPatternGitReferenceNameProblems(t *testing.T) {
 		{"end with /", "foo/", []string{"ref name must not end with / and ."}},
 		{"end with .", "foo.", []string{"ref name must not end with / and ."}},
 		{"end with repeated .", "foo.+", []string{"ref name must not end with / and ."}},
-		{"end with ** and /", "foo/**/", []string{"ref name must not end with / and ."}},
-		{"only ** and /", "**/", []string{"ref name must not end with / and ."}},
+		{"start with / after leading +", "+/foo", []string{"ref name must not start with /"}},
 		{"consecutive slashes", "foo//bar", []string{"ref name cannot contain consecutive slashes"}},
 		{"two dots", "foo..bar", []string{"ref name cannot contain two consecutive dots"}},
 		{"dot repeated after dot", "foo..+bar", []string{"ref name cannot contain two consecutive dots"}},
@@ -269,22 +285,17 @@ func TestFilterPatternRepositoryFilePathProblems(t *testing.T) {
 		{"middle ..", "foo/../bar", []string{dotReason}},
 		{"ends with .", "foo/.", []string{dotReason}},
 		{"ends with ..", "foo/..", []string{dotReason}},
-		{". after **", "**/./foo", []string{dotReason}},
 		// On github.com, push `paths` entries `/foo/**` and `/root.txt` matched neither `foo/a.go` nor `root.txt`, and a push of `foo/b.go` still ran a workflow with `paths-ignore` entry `/foo/**`.
 		{"starts with /", "/foo", []string{leadingReason}},
 		{"starts with / and has subdirectory", "/foo/bar", []string{leadingReason}},
 		{"starts with / and !", "!/foo/**/*test.go", []string{leadingReason}},
 		{"starts with / and **", "/**/foo", []string{leadingReason}},
+		{"starts with / after leading +", "+/foo", []string{leadingReason}},
 		{"starts with / and ends with /", "/foo/", []string{leadingReason, trailingReason}},
 		{"single slash", "/", []string{leadingReason, trailingReason}},
 		{"ends with /", "docs/", []string{trailingReason}},
 		{"negated ends with /", "!docs/", []string{trailingReason}},
-		{"ends with **/", "docs/**/", []string{trailingReason}},
-		{"only **/", "**/", []string{trailingReason}},
-		{"negated only **/", "!**/", []string{trailingReason}},
-		{"only repeated **/", "**/**/", []string{trailingReason}},
 		{"consecutive slashes", "foo//bar", []string{consecutiveReason}},
-		{"slash after **/", "**//foo", []string{consecutiveReason}},
 		{"syntax and path problems together", "/foo[", []string{leadingReason, "missing ]"}},
 	} {
 		expectProblems(t, tc.what, tc.input, problemsOf(tc.input, RepositoryFilePathFilterPattern), tc.expected)
@@ -300,8 +311,8 @@ func TestFilterPatternProblemColumn(t *testing.T) {
 	}{
 		{"", GitReferenceNameFilterPattern, 0},
 		{"!", GitReferenceNameFilterPattern, 1},
-		{"?", GitReferenceNameFilterPattern, 1},
-		{"+", GitReferenceNameFilterPattern, 1},
+		{"??", GitReferenceNameFilterPattern, 2},
+		{"!++", GitReferenceNameFilterPattern, 3},
 		{"*?", GitReferenceNameFilterPattern, 2},
 		{"a++", GitReferenceNameFilterPattern, 3},
 		{"a\n", GitReferenceNameFilterPattern, 0},
@@ -327,8 +338,7 @@ func TestFilterPatternProblemColumn(t *testing.T) {
 		{"a/./b", RepositoryFilePathFilterPattern, 3},
 		{"a//b", RepositoryFilePathFilterPattern, 3},
 		{"a/", RepositoryFilePathFilterPattern, 2},
-		{"a/**/", RepositoryFilePathFilterPattern, 5},
-		{"**/", RepositoryFilePathFilterPattern, 3},
+		{"+/a", RepositoryFilePathFilterPattern, 2},
 		{" a", RepositoryFilePathFilterPattern, 0},
 	} {
 		problems := problemsOf(tc.input, tc.kind)
@@ -410,6 +420,73 @@ func TestFilterPatternMatching(t *testing.T) {
 		}
 		if got := matcher.MatchString(tc.value); got != tc.matches {
 			t.Errorf("pattern %q matching %q = %v, want %v", tc.pattern, tc.value, got, tc.matches)
+		}
+	}
+}
+
+// On github.com, a push that changed only the file `value`, a push that created only the branch `value`, or a completed run of the workflow named `value` started the workflow filtered by `pattern` exactly when `matches` is true, and for a negated `pattern` listed after `**` skipped it exactly then.
+func TestFilterPatternMatchingObservedOnGitHub(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		kind           FilterPatternKind
+		pattern, value string
+		matches        bool
+	}{
+		{RepositoryFilePathFilterPattern, "?w.txt", "w.txt", true},
+		{RepositoryFilePathFilterPattern, "?w.txt", "vw.txt", true},
+		{RepositoryFilePathFilterPattern, "?w.txt", "?w.txt", true},
+		{RepositoryFilePathFilterPattern, "?w.txt", "xyw.txt", true},
+		{RepositoryFilePathFilterPattern, "?w.txt", "d/w.txt", true},
+		{RepositoryFilePathFilterPattern, "?w.txt", "wx.txt", false},
+		{RepositoryFilePathFilterPattern, "?w.txt", "w.txtx", false},
+		{RepositoryFilePathFilterPattern, "!?w.txt", "w.txt", true},
+		{RepositoryFilePathFilterPattern, "!?w.txt", "xw.txt", true},
+		{RepositoryFilePathFilterPattern, "!?w.txt", "z.txt", false},
+		{RepositoryFilePathFilterPattern, "+w.txt", "w.txt", true},
+		{RepositoryFilePathFilterPattern, "+w.txt", "xw.txt", false},
+		{RepositoryFilePathFilterPattern, "!+w.txt", "w.txt", true},
+		{RepositoryFilePathFilterPattern, "!+w.txt", "xw.txt", false},
+		{RepositoryFilePathFilterPattern, "**/", "w.txt", true},
+		{RepositoryFilePathFilterPattern, "**/", "d/w.txt", true},
+		{RepositoryFilePathFilterPattern, "docs/**/", "docs/a.md", true},
+		{RepositoryFilePathFilterPattern, "docs/**/", "docs/sub/b.md", true},
+		{RepositoryFilePathFilterPattern, "docs/**/", "d/w.txt", false},
+		{RepositoryFilePathFilterPattern, "**/**/Build.txt", "Build.txt", true},
+		{RepositoryFilePathFilterPattern, "**/**/Build.txt", "d/Build.txt", true},
+		{RepositoryFilePathFilterPattern, "**/R.md", "R.md", true},
+		{RepositoryFilePathFilterPattern, "**/R.md", "xR.md", true},
+		{RepositoryFilePathFilterPattern, "**/R.md", "d/R.md", true},
+		{RepositoryFilePathFilterPattern, "**/R.md", "d/xR.md", true},
+		{RepositoryFilePathFilterPattern, "a/**/b.txt", "a/b.txt", true},
+		{RepositoryFilePathFilterPattern, "a/**/b.txt", "a/xb.txt", true},
+		{RepositoryFilePathFilterPattern, "a/**/b.txt", "a/c/b.txt", true},
+		{RepositoryFilePathFilterPattern, "a/**/b.txt", "ab.txt", false},
+		{RepositoryFilePathFilterPattern, "x**/y.txt", "xy.txt", true},
+		{RepositoryFilePathFilterPattern, "x**/y.txt", "xzy.txt", true},
+		{RepositoryFilePathFilterPattern, "x**/y.txt", "x/y.txt", true},
+		{RepositoryFilePathFilterPattern, "x**/y.txt", "xz/y.txt", true},
+		{RepositoryFilePathFilterPattern, "x**/y.txt", "xz/q/y.txt", true},
+		{GitReferenceNameFilterPattern, "?q-target", "q-target", true},
+		{GitReferenceNameFilterPattern, "?q-target", "xx-q-target", true},
+		{GitReferenceNameFilterPattern, "?q-target", "a/q-target", true},
+		{GitReferenceNameFilterPattern, "+q-target", "q-target", true},
+		{GitReferenceNameFilterPattern, "+q-target", "yy-q-target", false},
+		{GitReferenceNameFilterPattern, "**/", "master", true},
+		{GitReferenceNameFilterPattern, "**/", "@", true},
+		{GitReferenceNameFilterPattern, "**/", "feature/x", true},
+		{GitReferenceNameFilterPattern, "feature/**/", "feature/x", true},
+		{WorkflowNameFilterPattern, "?Build", "Build", true},
+		{WorkflowNameFilterPattern, "?Build", "Pre Build", true},
+		{WorkflowNameFilterPattern, "+Build", "Build", true},
+		{WorkflowNameFilterPattern, "+Build", "Pre Build", false},
+	} {
+		matcher, problems := ParseFilterPattern(tc.pattern, tc.kind)
+		if len(problems) != 0 {
+			t.Errorf("pattern %q of kind %d caused problems: %v", tc.pattern, tc.kind, problems)
+			continue
+		}
+		if got := matcher.MatchString(tc.value); got != tc.matches {
+			t.Errorf("pattern %q of kind %d matching %q = %v, want %v", tc.pattern, tc.kind, tc.value, got, tc.matches)
 		}
 	}
 }

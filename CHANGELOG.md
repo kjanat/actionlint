@@ -16,7 +16,9 @@
 
 - Remove the retired GitHub-hosted `macos-14`, `macos-14-large`, and `macos-14-xlarge` labels. Custom self-hosted labels can still be configured explicitly. (kjanat/actionlint#216)
 
-- Report `paths` and `paths-ignore` entries that start or end with `/`, contain `//`, or contain a `.` or `..` directory, including negated entries. GitHub accepts these entries and matches nothing with them. Write `docs/**` for `/docs/**` and `docs/`.
+- Report `paths` and `paths-ignore` entries that start with `/`, end with a `/` other than `**/`, contain `//`, or contain a `.` or `..` directory, including negated entries. GitHub accepts these entries and matches nothing with them. Write `docs/**` for `/docs/**` and `docs/`.
+
+- Accept branch, tag, path and `workflow_run` workflow-name filters that start with `?` or `+`, as GitHub does. A leading `?` matches every value that ends with the rest of the filter, so `?w.txt` matches `w.txt`, `xw.txt` and `d/w.txt`. A leading `+` changes nothing. Match `**/` like `**` everywhere: `docs/**/` matches `docs/a.md`, `**/R.md` matches `xR.md`, and `a/**/b.txt` matches `a/xb.txt`.
 
 - Report branch and tag filters that only invalid Git ref names could match: `..`, `@{`, `//`, `\`, ASCII control characters, a `/`-separated part that starts with `.` or ends with `.lock`, and negated filters that start with `/`.
 

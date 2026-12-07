@@ -99,8 +99,6 @@ type singleSegmentWildcard struct{}
 
 type anyCharacterWildcard struct{}
 
-type leadingDirectoriesWildcard struct{}
-
 func (literal literalCharacter) appendMatchingExpression(out *strings.Builder) {
 	out.WriteString(regexp.QuoteMeta(string(literal.character)))
 }
@@ -126,10 +124,6 @@ func (singleSegmentWildcard) appendMatchingExpression(out *strings.Builder) {
 
 func (anyCharacterWildcard) appendMatchingExpression(out *strings.Builder) {
 	out.WriteString(".*")
-}
-
-func (leadingDirectoriesWildcard) appendMatchingExpression(out *strings.Builder) {
-	out.WriteString("(?:.*/)?")
 }
 
 func (pattern parsedFilterPattern) compileMatchingExpression() *regexp.Regexp {
@@ -162,22 +156,16 @@ func (element filterPatternElement) separatesSegments() bool {
 	return ok && character == '/'
 }
 
-func (element filterPatternElement) endsAtSegmentBoundary() bool {
-	if _, ok := element.atom.(leadingDirectoriesWildcard); ok {
-		return true
-	}
-	return element.separatesSegments()
-}
-
 type locatedFilterPatternProblem struct {
 	FilterPatternProblem
 	offset int
 }
 
 type filterPatternParser struct {
-	characters []rune
-	position   int
-	problems   []locatedFilterPatternProblem
+	characters               []rune
+	position                 int
+	patternBodyStartPosition int
+	problems                 []locatedFilterPatternProblem
 }
 
 func (parser *filterPatternParser) report(column int, message string) {
@@ -226,6 +214,7 @@ func (parser *filterPatternParser) parse() parsedFilterPattern {
 	if parser.characters[0] == '!' {
 		pattern.negated = true
 		parser.position = 1
+		parser.patternBodyStartPosition = 1
 		if len(parser.characters) == 1 {
 			parser.reportUnexpected(1, '!', "! at first character (negate pattern)", "at least one character must follow !")
 			return pattern
@@ -244,7 +233,7 @@ func (parser *filterPatternParser) parse() parsedFilterPattern {
 		case '?', '+':
 			parser.applyRepetition(&pattern, character, column)
 		case '*':
-			pattern.elements = append(pattern.elements, filterPatternElement{atom: parser.parseWildcard(pattern.elements), column: column})
+			pattern.elements = append(pattern.elements, filterPatternElement{atom: parser.parseWildcard(), column: column})
 		case '[':
 			pattern.elements = append(pattern.elements, filterPatternElement{atom: parser.parseCharacterClass(), column: column})
 		case '\r', '\n':
@@ -266,6 +255,12 @@ func (parser *filterPatternParser) applyRepetition(pattern *parsedFilterPattern,
 		what = "special character + (one or more)"
 		repetition = oneOrMore
 	}
+	if len(pattern.elements) == 0 && column-1 == parser.patternBodyStartPosition {
+		if repetition == zeroOrOnce {
+			pattern.elements = append(pattern.elements, filterPatternElement{atom: anyCharacterWildcard{}, column: column})
+		}
+		return
+	}
 	if len(pattern.elements) != 0 {
 		previous := &pattern.elements[len(pattern.elements)-1]
 		switch previous.atom.(type) {
@@ -279,15 +274,13 @@ func (parser *filterPatternParser) applyRepetition(pattern *parsedFilterPattern,
 	parser.reportUnexpected(column, character, what, "the preceding character must not be special character")
 }
 
-func (parser *filterPatternParser) parseWildcard(preceding []filterPatternElement) filterPatternAtom {
+func (parser *filterPatternParser) parseWildcard() filterPatternAtom {
 	if following, ok := parser.peek(); !ok || following != '*' {
 		return singleSegmentWildcard{}
 	}
 	parser.next()
-	atSegmentStart := len(preceding) == 0 || preceding[len(preceding)-1].endsAtSegmentBoundary()
-	if following, ok := parser.peek(); atSegmentStart && ok && following == '/' {
+	if following, ok := parser.peek(); ok && following == '/' {
 		parser.next()
-		return leadingDirectoriesWildcard{}
 	}
 	return anyCharacterWildcard{}
 }
