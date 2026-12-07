@@ -498,7 +498,8 @@ func TestScriptInterpolationAllowedExpressionsUseRunnerKeyFolding(t *testing.T) 
 	}
 	content := "on: repository_dispatch\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n        run: |\n" +
 		"          console.log('${{ github.event.client_payload.SAFE }}')\n" +
-		"          console.log('${{ github.event.client_payload['ſafe'] }}')\n"
+		"          console.log('${{ github.event.client_payload['ſafe'] }}')\n" +
+		"          console.log('${{ github.event.client_payload['ＳＡＦＥ'] }}')\n"
 	result, err := checking.Analyze(t.Context(), checking.Options{}, []workspace.InputFile{{Path: "workflow.yml", Content: []byte(content), Config: cfg}})
 	if err != nil {
 		t.Fatal(err)
@@ -507,7 +508,7 @@ func TestScriptInterpolationAllowedExpressionsUseRunnerKeyFolding(t *testing.T) 
 	for _, diagnostic := range result.Diagnostics {
 		got = append(got, fmt.Sprintf("%s %d", diagnostic.Rule, diagnostic.Start.Line))
 	}
-	if want := []string{"script-interpolation 10"}; !slices.Equal(got, want) {
+	if want := []string{"script-interpolation 10", "script-interpolation 11"}; !slices.Equal(got, want) {
 		t.Fatalf("diagnostics %q, want %q: %+v", got, want, result.Diagnostics)
 	}
 }

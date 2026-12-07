@@ -41,6 +41,7 @@ func TestScriptInterpolationAllowedExpressionMatching(t *testing.T) {
 		{[]string{"env"}, false},
 		{[]string{"github", "event", "client_payload", "SAFE"}, true},
 		{[]string{"github", "event", "client_payload", "ſafe"}, false},
+		{[]string{"github", "event", "client_payload", "ＳＡＦＥ"}, false},
 		{[]string{"github", "event", "client_payload", "Kind"}, false},
 		{[]string{"env", "ſAFE_VALUE"}, false},
 		{nil, false},
