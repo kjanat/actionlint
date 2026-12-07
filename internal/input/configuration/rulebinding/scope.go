@@ -70,6 +70,19 @@ func (r *SealedRegistry) Lookup(id binding.ID) (*Rule, bool) {
 	return r.records[index-1], true
 }
 
+func (r *SealedRegistry) Scopes() []*Scope {
+	if r == nil {
+		return nil
+	}
+	var scopes []*Scope
+	for _, record := range r.records {
+		if !slices.Contains(scopes, record.scope) {
+			scopes = append(scopes, record.scope)
+		}
+	}
+	return scopes
+}
+
 // Config returns settings that consumers must not mutate.
 func (r *Rule) Config() *configuration.Config { return r.execution }
 

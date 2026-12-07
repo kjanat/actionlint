@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -133,15 +134,56 @@ func TestJSONFormatterFailureDetails(t *testing.T) {
 	}
 }
 
+func TestJSONFormatterAcceptsOutputPipeClosingAfterFormatterExits(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ACTIONLINT_TEST_JSON_FORMATTER", "exit-while-descendant-holds-output-pipe")
+	output, err := formatJSONWithJQ(t.Context(), executable, []byte("{}"), false)
+	if err != nil || string(output) != "{}\n" {
+		t.Fatalf("formatter output: %q, %v", output, err)
+	}
+}
+
 func jsonFormatterHelper(mode string) int {
-	if mode == "error" {
+	switch mode {
+	case "error":
 		fmt.Fprintln(os.Stderr, "formatter fixture failed")
 		return 1
+	case "exit-while-descendant-holds-output-pipe":
+		return exitWhileDescendantHoldsOutputPipe()
+	case "hold-output-pipe-after-formatter-exits":
+		fmt.Fprintln(os.Stderr, "ready")
+		time.Sleep(400 * time.Millisecond)
+		return 0
 	}
 	if len(os.Args) != 3 || os.Args[1] != "--color-output" || os.Args[2] != "." {
 		return 2
 	}
 	time.Sleep(2100 * time.Millisecond)
 	fmt.Print("\x1b[32m{}\x1b[0m\n")
+	return 0
+}
+
+func exitWhileDescendantHoldsOutputPipe() int {
+	executable, err := os.Executable()
+	if err != nil {
+		return 3
+	}
+	descendant := exec.CommandContext(context.Background(), executable)
+	descendant.Env = append(os.Environ(), "ACTIONLINT_TEST_JSON_FORMATTER=hold-output-pipe-after-formatter-exits")
+	descendant.Stdout = os.Stdout
+	ready, err := descendant.StderrPipe()
+	if err != nil {
+		return 3
+	}
+	if err := descendant.Start(); err != nil {
+		return 3
+	}
+	if _, err := bufio.NewReader(ready).ReadString('\n'); err != nil {
+		return 3
+	}
+	fmt.Println("{}")
 	return 0
 }
