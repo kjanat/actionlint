@@ -826,7 +826,8 @@ func ansiCQuoted(raw string) (string, bool) {
 		}
 		index = end - 1
 	}
-	return text.String(), !strings.ContainsRune(text.String(), 0)
+	decoded, _, _ := strings.Cut(text.String(), "\x00")
+	return decoded, true
 }
 
 func runnerRelative(value string, platform runners.Platform) (string, bool) {

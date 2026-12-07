@@ -639,7 +639,9 @@ func TestConcurrentWorkspaceCheckoutRunnerPathSyntax(t *testing.T) {
 		{"ANSI-C backslash on Windows", `echo hi > $'sub\\out.txt'`, "", runners.Windows, []int{8}},
 		{"ANSI-C escaped parent", `echo hi > $'..\x2fout.txt'`, "", runners.MacOrLinux, nil},
 		{"ANSI-C escaped root", `echo hi > $'\x2ftmp\x2fout.txt'`, "", runners.MacOrLinux, nil},
-		{"ANSI-C NUL", `echo hi > $'out\0.txt'`, "", runners.MacOrLinux, nil},
+		{"ANSI-C NUL cuts the word", `echo hi > $'out\0.txt'`, "", runners.MacOrLinux, []int{8}},
+		{"ANSI-C NUL after a literal prefix", `echo hi > out$'\0.txt'`, "", runners.MacOrLinux, []int{8}},
+		{"ANSI-C NUL at the start", `echo hi > $'\0out.txt'`, "", runners.MacOrLinux, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

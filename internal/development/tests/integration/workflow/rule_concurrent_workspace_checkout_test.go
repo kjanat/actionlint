@@ -138,6 +138,13 @@ func TestConcurrentWorkspaceCheckoutProbes(t *testing.T) {
 		"157-ansi-c-quote.yaml":                        {8},
 		"158-line-continuation.yaml":                   {8},
 		"159-ws-suffix-escaped.yaml":                   {8},
+		"160-ansi-dotdot-fp.yaml":                      nil,
+		"161-ansi-octal-root-fp.yaml":                  nil,
+		"162-ansi-control-char.yaml":                   {8},
+		"163-ansi-dot-slash.yaml":                      {8},
+		"164-ansi-sub-up-up-fp.yaml":                   nil,
+		"165-ansi-nul-truncates.yaml":                  {8},
+		"167-ansi-invalid-utf8.yaml":                   {8},
 	}
 	dir := filepath.Join("internal", "development", "tests", "integration", "workflow", "testdata", "concurrent_workspace_checkout")
 	entries, err := os.ReadDir(dir)
