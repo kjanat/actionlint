@@ -76,10 +76,10 @@ func (s PluginSelection) Resolve(ctx context.Context, directory string, input ch
 	s.lazyDefaults = !network.Settings(ctx).WarmCache
 	selected, err := s.Select(ctx, directory, input)
 	if err != nil {
-		return Sources{}, err
+		return selected, err
 	}
 	if err := selected.Hydrate(ctx); err != nil {
-		return Sources{}, err
+		return selected, err
 	}
 	return selected, nil
 }
@@ -111,7 +111,7 @@ func (s PluginSelection) selectSources(ctx context.Context, directory string, in
 	}
 	selected, err := s.selectDeclared(ctx, directory, input, mode)
 	if err != nil {
-		return Sources{}, err
+		return selected, err
 	}
 	if len(s.DefaultTools) != 0 && len(s.Paths) == 0 && len(selected.Configurations) == 0 {
 		project := &installation.Project{Manifest: &plugins.File{}, StatusOptions: pluginregistry.StatusOptions{Acquisition: s.Acquisition}}
@@ -195,13 +195,15 @@ func (s PluginSelection) selectDeclared(ctx context.Context, directory string, i
 			return Sources{}, err
 		}
 		prepared, err := s.prepareProject(project)
-		if err != nil {
-			return Sources{}, err
+		if prepared != nil {
+			configs = append(configs, prepared)
 		}
-		configs = append(configs, prepared)
+		if err != nil {
+			return Sources{Configurations: configs}, err
+		}
 		pins, projectSkipped, err := s.selectedPlugins(ctx, project)
 		if err != nil {
-			return Sources{}, err
+			return Sources{Configurations: configs}, err
 		}
 		skipped = append(skipped, projectSkipped...)
 		if len(pins.Plugins) != 0 || len(project.DirectSources()) != 0 {
@@ -255,7 +257,7 @@ func (s PluginSelection) prepareProject(project *installation.Project) (*configu
 		tools := slices.DeleteFunc(slices.Clone(s.DefaultTools), func(id string) bool { return slices.Contains(s.DisabledTools, id) })
 		refs, err := installation.DefaultReferences(resolved.Config, installation.DefaultPluginOptions{Tools: tools, RuleSet: s.RuleSet})
 		if err != nil {
-			return nil, err
+			return resolved.Config, err
 		}
 		project.Manifest.References = refs
 		project.Manifest.Declared = true
@@ -263,7 +265,7 @@ func (s PluginSelection) prepareProject(project *installation.Project) (*configu
 		if s.TrustDefaultRegistry {
 			project.StatusOptions.Network, err = artifacts.ExplicitSource(pluginreference.DefaultRegistry)
 			if err != nil {
-				return nil, err
+				return resolved.Config, err
 			}
 		}
 	}
@@ -278,7 +280,7 @@ func (s PluginSelection) prepareProject(project *installation.Project) (*configu
 				continue
 			}
 			if err := plugins.ValidateLocalPath(path); err != nil {
-				return nil, err
+				return resolved.Config, err
 			}
 		}
 	}
@@ -288,15 +290,18 @@ func (s PluginSelection) prepareProject(project *installation.Project) (*configu
 func (s PluginSelection) sourcesFromProject(ctx context.Context, project *installation.Project, root string) (Sources, error) {
 	prepared, err := s.prepareProject(project)
 	if err != nil {
-		return Sources{}, err
+		if prepared == nil {
+			return Sources{}, err
+		}
+		return Sources{Configurations: []*configuration.Config{prepared}}, err
 	}
 	releases, skipped, err := s.selectedPlugins(ctx, project)
 	if err != nil {
-		return Sources{}, err
+		return Sources{Configurations: []*configuration.Config{prepared}}, err
 	}
 	selected, err := sourcesFromPins(releases, root)
 	if err != nil {
-		return Sources{}, err
+		return Sources{Configurations: []*configuration.Config{prepared}}, err
 	}
 	selected.SkippedTools = skipped
 	selected.Configurations = []*configuration.Config{prepared}

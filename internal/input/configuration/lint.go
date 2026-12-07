@@ -65,6 +65,7 @@ type ruleState struct {
 	ruleSet         RuleSet `clone:"shared"`
 	resolved        map[string]ruleconfig.Level
 	resolvedFixed   map[string]bool
+	resolvedSources map[string]string
 	boundCategories map[string]string
 	boundSettings   map[string]boundSetting
 	bindingSources  []bindingSource
@@ -154,6 +155,9 @@ func (ruleSet RuleSet) validateSettings(c *LintRulesConfig) error {
 		for name, setting := range group.Rules() {
 			if name == "required-actions" {
 				return errors.New("yaml: required-actions was removed; select individual action rules instead")
+			}
+			if err := rule.SplitRuleError(name); err != nil {
+				return fmt.Errorf("yaml: lint.rules.%s: %s", category, err.Error())
 			}
 			d, ok := ruleSet.FindRule(name)
 			if !ok {

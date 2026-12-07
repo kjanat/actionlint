@@ -1,0 +1,47 @@
+on: push
+permissions: {}
+env:
+  E1: 1.0
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        py: [3.9, 3.10, "3.10", !!float 3.10, 1e10, 0x10, .5, 1_0.0, .0, +1.0, -0.0]
+        include:
+          - py: 3.11
+            extra: { v: 2.0 }
+        exclude:
+          - py: 3.10
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          a01: 1.0
+          a02: 3.10
+          a03: 1e10
+          a04: 0x10
+          a05: .5
+          a06: 1_0.0
+          a07: !!float 3.10
+          a08: "3.10"
+          a09: '3.10'
+          a10: &anc 3.10
+          a11: *anc
+          a12: 3.10 # trailing comment
+          a13: |
+            3.10
+          a14: >-
+            3.10
+          a15: 1.20.1
+          a16: 10.
+          a17: 1.0e+10
+          a18: 100.0
+          a19:
+            3.10
+      - uses: actions/setup-node@v6
+        with: { node-version: 1.30, other: [1.0] }
+  call:
+    uses: ./workflows/reusable.yaml
+    with:
+      python-version: 3.10

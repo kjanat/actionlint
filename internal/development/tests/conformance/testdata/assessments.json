@@ -16,23 +16,6 @@
   },
   {
     "cases": {
-      "schemastore/src/negative_test/github-action/composite-output-missing-value.json": "1be97c04cfa999526430f901368fa33045521cfb0b216bf857d5d8d26767795b"
-    },
-    "findings": [
-      {
-        "category": "contract-difference",
-        "scope": "fixture",
-        "rationale": "Contract difference: SchemaStore requires value on composite action outputs, but the pinned actions/runner schema permits its omission and CompositeActionHandler.ProcessOutputs only sets an output when TryGetValue(\"value\", ...) succeeds. Missing value does not fail this runner path. No additional GitHub service restriction has been established.",
-        "evidence": [
-          "fixture:schemastore/src/negative_test/github-action/composite-output-missing-value.json",
-          "https://github.com/actions/runner/blob/602c0085328df8cb595fc2641d69f640a11377a4/src/Runner.Worker/action_yaml.json",
-          "https://github.com/actions/runner/blob/602c0085328df8cb595fc2641d69f640a11377a4/src/Runner.Worker/Handlers/CompositeActionHandler.cs#L183"
-        ]
-      }
-    ]
-  },
-  {
-    "cases": {
       "languageservices/expressions/testdata/basic.json/empty_expression/0": "0ffc3434043beb466eb7a26ce48c8a0fd3b9554d74337e394d52b9c3cf200b82"
     },
     "findings": [
@@ -568,7 +551,6 @@
   {
     "cases": {
       "languageservices/workflow-parser/testdata/reader/yaml-schema-bool.yml": "b8e67227f96729d37df7634c49457dee40f0b41875b5c502a7229f4172037ee1",
-      "languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml": "72afbff780478195dd023a91c0848c51f22f1a5b3cf84386d9763221f71b3f9e",
       "languageservices/workflow-parser/testdata/reader/yaml-schema-int.yml": "a091b37db864349dd94d282581c6805b0d894213b53887cd23d3f6bc09a69192",
       "languageservices/workflow-parser/testdata/reader/yaml-schema-null.yml": "ef66c05659f590bf4bf95821dd7b70dfc4a0ba69f8f8b03b237722382e4b0304",
       "languageservices/workflow-parser/testdata/reader/yaml-schema-str-block-styles.yml": "675701279bfb55360810c352b46b9a570d09edfed782d6c3a33f4b46a6b93b85",
@@ -581,7 +563,6 @@
         "rationale": "Extra matrix check: the YAML scalar reader fixtures deliberately contain equivalent values; actionlint reports duplicate matrix entries after resolving their YAML types.",
         "evidence": [
           "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-bool.yml",
-          "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml",
           "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-int.yml",
           "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-null.yml",
           "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-str-block-styles.yml",
@@ -801,16 +782,17 @@
   },
   {
     "cases": {
-      "schemastore/src/test/github-action/javascript.json": "93613bfa3687478f1a1dd3c78b7083b381dd2555912b992542b15b8e4ce11f9e"
+      "schemastore/src/test/github-action/javascript.json": "f06ef7e221b19f2a40be3567b77118ae1151d4b289dbd3664f69baee1a081b5a"
     },
     "findings": [
       {
         "category": "extra-lint",
         "scope": "fixture",
-        "rationale": "This JavaScript action fixture omits description and declares node12. Actionlint requires a description and reports the declared runtime as deprecated. Current runners execute the action with Node 24.",
+        "rationale": "This JavaScript action fixture omits description, declares node12 and compares runner.os with the bare name linux in pre-if and post-if. Actionlint requires a description and reports the declared runtime as deprecated. Current runners execute the action with Node 24. The runner evaluates pre-if and post-if as step conditions, where linux is an unknown named value. Actionlint reports linux as an unavailable context.",
         "evidence": [
           "fixture:schemastore/src/test/github-action/javascript.json",
-          "https://github.com/actions/runner/blob/77e8fff894e18527cddd3684b015475c3ca01532/src/Runner.Worker/Handlers/HandlerFactory.cs#L53-L61"
+          "https://github.com/actions/runner/blob/77e8fff894e18527cddd3684b015475c3ca01532/src/Runner.Worker/Handlers/HandlerFactory.cs#L53-L61",
+          "https://github.com/actions/runner/blob/aea9aaa3a0b49933412c6f59d7f05be037207a28/src/Runner.Worker/StepsRunner.cs#L219-L221"
         ]
       }
     ]
@@ -2188,6 +2170,29 @@
           "fixture:schemastore/src/test/github-workflow/npm-publish.yaml",
           "source:internal/checking/rules/correctness/runtime-lifecycle.go",
           "https://raw.githubusercontent.com/nodejs/Release/6065a837c0c151577f449c666fec019069ffba77/schedule.json"
+        ]
+      }
+    ]
+  },
+  {
+    "cases": {
+      "languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml": "2a37cff0661b0b6a3968d14d03709b1e5fab0b2e4af7c75e7cb04151b7fa0da9"
+    },
+    "findings": [
+      {
+        "category": "extra-lint",
+        "scope": "fixture",
+        "rationale": "Extra matrix check: the YAML scalar reader fixtures deliberately contain equivalent values; actionlint reports duplicate matrix entries after resolving their YAML types.",
+        "evidence": [
+          "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml"
+        ]
+      },
+      {
+        "category": "extra-lint",
+        "scope": "fixture",
+        "rationale": "Extra numeric-values check: the YAML float reader fixture lists unquoted floats with trailing zeros such as -2.0 and 0.0. YAML reads each one as a number without its trailing zeros, and actionlint reports it with a suggested fix that quotes the value.",
+        "evidence": [
+          "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml"
         ]
       }
     ]

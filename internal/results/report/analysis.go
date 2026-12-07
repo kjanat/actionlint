@@ -30,11 +30,15 @@ type Analysis struct {
 	LintedFiles     []LintedFile              `merge:"append"`
 	// CollectedByRule counts, per rule that ran, the findings collected before
 	// inline suppressions, rule levels and ignore settings were applied.
-	CollectedByRule []RuleCollection `merge:"append"`
+	CollectedByRule                                []RuleCollection   `merge:"append"`
+	FindingsAddedDuringSuppressionEvaluationByRule []RuleFindingCount `merge:"append"`
 	// InlineSuppressions lists the rules that inline directives in analyzed
 	// sources name, whether or not a finding matched them.
-	InlineSuppressions []InlineSuppression `merge:"append"`
-	Providers          []ProviderStatus    `merge:"append"`
+	InlineSuppressions   []InlineSuppression        `merge:"append"`
+	configuredIgnores    []ConfiguredIgnoreEvidence `merge:"append"`
+	Providers            []ProviderStatus           `merge:"append"`
+	RuleSelections       []RuleSelection            `merge:"append"`
+	ExperimentalSettings []ExperimentalSetting      `merge:"append"`
 }
 
 // LintedFile identifies one entry document by its selected path and the
@@ -48,6 +52,11 @@ type RuleCollection struct {
 	Rule      string
 	Findings  int
 	Completed int
+}
+
+type RuleFindingCount struct {
+	Rule     string
+	Findings int
 }
 
 // InlineSuppression is one rule named by an inline suppression directive.
@@ -98,4 +107,30 @@ type CapturedSource struct {
 	Coordinates          sourcetext.Coordinates
 	CoordinatesAvailable bool
 	Content              []byte
+}
+
+type RuleSelection struct {
+	Rule     string
+	Maturity string
+	Level    string
+	Source   string
+}
+
+type ExperimentalSetting struct {
+	Value      bool
+	Configured bool
+}
+
+func CompareExperimentalSettings(a, b ExperimentalSetting) int {
+	rank := func(setting ExperimentalSetting) int {
+		switch {
+		case !setting.Configured:
+			return 0
+		case !setting.Value:
+			return 1
+		default:
+			return 2
+		}
+	}
+	return rank(a) - rank(b)
 }

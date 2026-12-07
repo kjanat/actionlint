@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-var commandHelpGroups = []string{"Input", "Configuration", "Registry", "Rule selection", "Network", "Remote dependencies", "Filtering", "Output", "External linters", "Information"}
+var commandHelpGroups = []string{"Fixes", "Input", "Configuration", "Registry", "Rule selection", "Network", "Remote dependencies", "Filtering", "Output", "External linters", "Information"}
 
 var helpFlagPattern = regexp.MustCompile(`(?m)(^|[ \t])--?(?:\[no-\])?[a-zA-Z][a-zA-Z0-9-]*`)
 
@@ -155,8 +155,21 @@ func (a *commandApp) help(c *cobra.Command, _ []string) {
 			_, _ = fmt.Fprintf(out, "\n%s\n%s", heading.Sprint(group+":"), styleHelpFlags(usage, option))
 		}
 	}
-	_, _ = fmt.Fprintf(out, "\n%s\n  0  No findings   1  Findings   2  Invalid arguments   3  Could not complete\n", heading.Sprint("Exit status:"))
+	codes := commandExitCodes(c)
+	statuses := make([]string, 0, len(codes))
+	for code := range len(codes) {
+		description := codes[code]
+		statuses = append(statuses, fmt.Sprintf("%d  %s", code, strings.ToUpper(description[:1])+description[1:]))
+	}
+	_, _ = fmt.Fprintf(out, "\n%s\n  %s\n", heading.Sprint("Exit status:"), strings.Join(statuses, "   "))
 	writeHelpDestinations(out, heading, links)
+}
+
+func commandExitCodes(c *cobra.Command) map[int]string {
+	if c.Name() == "fix" {
+		return map[int]string{0: "no findings remain", 1: "findings remain", 2: "invalid arguments", 3: "could not complete"}
+	}
+	return map[int]string{0: "no findings", 1: "findings", 2: "invalid arguments", 3: "could not complete"}
 }
 
 func (a *commandApp) rootHelp(out io.Writer, width int, colored, links bool) {
@@ -274,7 +287,7 @@ func describeCommand(c *cobra.Command) commandDescription {
 		Usage:       c.UseLine(),
 		Description: c.Long,
 		Flags:       []commandFlagDescription{},
-		ExitCodes:   map[int]string{0: "no findings", 1: "findings", 2: "invalid arguments", 3: "could not complete"},
+		ExitCodes:   commandExitCodes(c),
 	}
 	if d.Description == "" {
 		d.Description = c.Short

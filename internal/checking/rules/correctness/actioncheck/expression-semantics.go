@@ -16,12 +16,15 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 )
 
+const inputDefaultField = "inputs.*.default"
+
 func actionExpressionChecker(field string) *typecheck.Checker {
 	checker := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil)
 	checker.SetContextAvailability(actionmeta.AllowedContexts(field))
 	contexts.MergeInputTypes(checker, exprtypes.NewMapObjectType(exprtypes.StringType()))
 	step := outputs.StepType(exprtypes.NewMapObjectType(exprtypes.StringType()))
 	checker.SetContextType("steps", exprtypes.NewMapObjectType(step.Type()).Type())
+	checker.SetContextType("matrix", exprtypes.NewMapObjectType(exprtypes.AnyType()).Type())
 	return checker
 }
 
@@ -67,6 +70,10 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 				case "format-placeholder":
 					code = actionmeta.CodeFormatPlaceholder
 				}
+			case "expression-reference":
+				if finding.Code == "unknown-property" && field == inputDefaultField {
+					code = actionmeta.CodeUnknownProperty
+				}
 			}
 			// ReadExpressions already checks syntax, names, context availability,
 			// argument counts and duplicate JSON members.
@@ -74,6 +81,36 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 				continue
 			}
 			problem := actionmeta.ExpressionProblem{Code: code, Message: finding.Message}
+			if expression.Offset != 0 {
+				problem.Offset = expression.Offset + finding.Offset
+				problem.EndOffset = expression.Offset + finding.EndOffset
+			}
+			findings = append(findings, problem)
+		}
+	}
+	return findings
+}
+
+func containerRunsField(field string) bool {
+	return field == "runs.args.*" || field == "runs.env" || field == "runs.env.*"
+}
+
+func undeclaredInputFindings(expressions []actionmeta.ParsedExpression, field string, inputNames []string) []actionmeta.ExpressionProblem {
+	declared := make(map[string]exprtypes.Type, len(inputNames))
+	for _, name := range inputNames {
+		declared[name] = exprtypes.StringType()
+	}
+	var findings []actionmeta.ExpressionProblem
+	for _, expression := range expressions {
+		checker := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil)
+		checker.SetContextAvailability(actionmeta.AllowedContexts(field))
+		contexts.MergeInputTypes(checker, exprtypes.NewNamedObjectType(declared))
+		result := checker.CheckResult(evaluate.EvaluateSubexpressions(expression.Node))
+		for _, finding := range result.Findings {
+			if finding.Rule != "expression-reference" || finding.Code != "unknown-property" {
+				continue
+			}
+			problem := actionmeta.ExpressionProblem{Code: actionmeta.CodeUnknownProperty, Message: finding.Message}
 			if expression.Offset != 0 {
 				problem.Offset = expression.Offset + finding.Offset
 				problem.EndOffset = expression.Offset + finding.EndOffset

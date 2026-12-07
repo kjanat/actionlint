@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/messages"
@@ -12,21 +14,66 @@ import (
 )
 
 type Directive struct {
-	Position sourcetext.Position
-	Lines    sourcetext.LineRange
-	Rules    []string
-	Reason   string
+	Position  sourcetext.Position
+	Lines     sourcetext.LineRange
+	Selectors []Selector
+	Reason    string
+}
+
+func (directive Directive) SelectorTexts() []string {
+	texts := make([]string, len(directive.Selectors))
+	for i, selector := range directive.Selectors {
+		texts[i] = selector.String()
+	}
+	return texts
+}
+
+type Selector struct {
+	RuleName       string
+	DiagnosticCode string
+}
+
+func (selector Selector) String() string {
+	if selector.DiagnosticCode == "" {
+		return selector.RuleName
+	}
+	return selector.RuleName + "/" + selector.DiagnosticCode
+}
+
+func (selector Selector) MatchesDiagnostic(names rule.Names, ruleName, diagnosticCode string) bool {
+	return names.ResolveAlias(selector.RuleName) == names.ResolveAlias(ruleName) && (selector.DiagnosticCode == "" || selector.DiagnosticCode == diagnosticCode)
+}
+
+// ParseSelector accepts plugin rule names that contain "/".
+func ParseSelector(text string, isKnownRule func(string) bool) Selector {
+	if isKnownRule(text) {
+		return Selector{RuleName: text}
+	}
+	for end := strings.LastIndex(text, "/"); end > 0; end = strings.LastIndex(text[:end], "/") {
+		if isKnownRule(text[:end]) {
+			return Selector{RuleName: text[:end], DiagnosticCode: text[end+1:]}
+		}
+	}
+	ruleName, diagnosticCode, _ := strings.Cut(text, "/")
+	return Selector{RuleName: ruleName, DiagnosticCode: diagnosticCode}
+}
+
+func KnownRulePredicate(allowed []string, names rule.Names) func(string) bool {
+	return func(name string) bool {
+		return slices.ContainsFunc(allowed, func(candidate string) bool { return names.ResolveAlias(candidate) == names.ResolveAlias(name) })
+	}
 }
 
 func ParseInlineSuppressions(source []byte, rules []string, names rule.Names) ([]Directive, []results.Diagnostic) {
 	var directives []Directive
 	var findings []results.Diagnostic
+	isKnownRule := KnownRulePredicate(rules, names)
 	for _, comment := range collectInlineSuppressionComments(source) {
 		if words := strings.Fields(comment.text); len(words) > 0 && words[0] == "ignore" {
-			if len(words) == 1 || !slices.ContainsFunc(rules, func(candidate string) bool {
-				first, _, _ := strings.Cut(words[1], ",")
-				return names.ResolveAlias(candidate) == names.ResolveAlias(first)
-			}) {
+			if len(words) == 1 {
+				continue
+			}
+			if firstSelector, _, _ := strings.Cut(words[1], ","); !isKnownRule(ParseSelector(firstSelector, isKnownRule).RuleName) {
 				continue
 			}
 		}
@@ -55,11 +102,14 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 	command, selectors := declaration, ""
 	if strings.HasPrefix(declaration, "ignore[") {
 		command = "ignore"
-		var closed bool
-		selectors, closed = strings.CutSuffix(strings.TrimSpace(strings.TrimPrefix(declaration, "ignore[")), "]")
-		if !closed || strings.ContainsAny(selectors, "[]") {
-			return Directive{}, invalid("inline suppression must use \"ignore[RULE ...]\" with a closing bracket and no trailing text")
+		bracketContent, trailingText, closed := strings.Cut(strings.TrimPrefix(declaration, "ignore["), "]")
+		if !closed || strings.Contains(bracketContent, "[") {
+			return Directive{}, invalid("inline suppression must use \"ignore[RULE ...]\" with a closing bracket")
 		}
+		if trailingText = strings.TrimRightFunc(trailingText, unicode.IsSpace); trailingText != "" {
+			return Directive{}, trailingTextAfterClosingBracket(comment, bracketContent, trailingText, reason)
+		}
+		selectors = bracketContent
 	} else if boundary := strings.IndexAny(declaration, " \t"); boundary >= 0 {
 		command, selectors = declaration[:boundary], declaration[boundary+1:]
 	}
@@ -80,7 +130,8 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 	if comment.startLine > 0 {
 		target = min(target, comment.startLine)
 	}
-	var rules []string
+	isKnownRule := KnownRulePredicate(allowed, index)
+	var parsedSelectors []Selector
 	for group := range strings.SplitSeq(selectors, ",") {
 		// Commas still require a selector on either side; whitespace can
 		// separate additional selectors without creating empty ones.
@@ -89,46 +140,73 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 			names = []string{""}
 		}
 		for _, name := range names {
-			if !slices.ContainsFunc(allowed, func(candidate string) bool { return index.ResolveAlias(candidate) == index.ResolveAlias(name) }) {
-				message := "unknown inline suppression rule " + strconv.Quote(name) + "."
-				if suggestion := messages.CloseName(name, allowed); suggestion != "" {
+			selector := ParseSelector(name, isKnownRule)
+			if !isKnownRule(selector.RuleName) {
+				if err := rule.SplitRuleError(name); err != nil {
+					return Directive{}, invalid(err.Error() + ".")
+				}
+				message := "unknown inline suppression rule " + strconv.Quote(selector.RuleName) + "."
+				if suggestion := messages.CloseName(selector.RuleName, allowed); suggestion != "" {
 					message += " Did you mean " + strconv.Quote(suggestion) + "?"
 				}
 				return Directive{}, invalid(message + " Run actionlint rules to list available rules.")
 			}
-			if !slices.Contains(rules, name) {
-				rules = append(rules, name)
+			if selector.String() != name {
+				return Directive{}, invalid("inline suppression selector " + strconv.Quote(name) + " needs a diagnostic code after \"/\", as in " + strconv.Quote(selector.RuleName+"/CODE"))
+			}
+			if !slices.Contains(parsedSelectors, selector) {
+				parsedSelectors = append(parsedSelectors, selector)
 			}
 		}
 	}
-	return Directive{Position: comment.pos, Lines: sourcetext.LineRange{First: target, Last: max(target, comment.endLine)}, Rules: rules, Reason: strings.TrimSpace(reason)}, nil
+	return Directive{Position: comment.pos, Lines: sourcetext.LineRange{First: target, Last: max(target, comment.endLine)}, Selectors: parsedSelectors, Reason: strings.TrimSpace(reason)}, nil
+}
+
+func trailingTextAfterClosingBracket(comment inlineSuppressionComment, bracketContent, trailingText, reasonAfterDelimiter string) *results.Diagnostic {
+	visibleTrailingText := strings.TrimLeftFunc(trailingText, unicode.IsSpace)
+	textBeforeTrailingText := "ignore[" + bracketContent + "]" + trailingText[:len(trailingText)-len(visibleTrailingText)]
+	suggestedReason := strings.TrimSpace(strings.TrimLeft(visibleTrailingText, ":;,-"))
+	if suggestedReason == "" || strings.ContainsAny(suggestedReason, "[]") {
+		suggestedReason = "REASON"
+	}
+	if reasonAfterDelimiter = strings.TrimSpace(reasonAfterDelimiter); reasonAfterDelimiter != "" {
+		suggestedReason += " -- " + reasonAfterDelimiter
+	}
+	return &results.Diagnostic{
+		Start:   sourcetext.Position{Line: comment.pos.Line, Column: comment.textColumn + utf8.RuneCountInString(textBeforeTrailingText)},
+		Rule:    "inline-suppression",
+		Message: "unexpected text " + strconv.Quote(visibleTrailingText) + " after the closing bracket. Put a reason after \" -- \", as in " + strconv.Quote("ignore["+bracketContent+"] -- "+suggestedReason),
+	}
 }
 
 type Decision struct{ Suppress, Report bool }
 
-// Evaluation matches rule names and line ranges in Suppresses. Callers check that the finding comes from the directives' document and invocation.
+type ruleAndDiagnosticCode struct{ ruleName, diagnosticCode string }
+
+// Evaluation matches rule names, diagnostic codes and line ranges in Suppresses. Callers check that the finding comes from the directives' document and invocation.
 type Evaluation struct {
-	ranges map[string][]sourcetext.LineRange
+	ranges map[ruleAndDiagnosticCode][]sourcetext.LineRange
 	names  rule.Names
 }
 
 // Evaluate permits every exception when policy is nil.
 func Evaluate(directives []Directive, policy func(string) Decision, names rule.Names) (Evaluation, []results.Diagnostic) {
-	result := Evaluation{ranges: make(map[string][]sourcetext.LineRange), names: names}
+	result := Evaluation{ranges: make(map[ruleAndDiagnosticCode][]sourcetext.LineRange), names: names}
 	var reports []results.Diagnostic
 	for _, directive := range directives {
 		var prohibited []string
-		for _, name := range directive.Rules {
+		for _, selector := range directive.Selectors {
+			current := names.ResolveAlias(selector.RuleName)
 			decision := Decision{Suppress: true}
 			if policy != nil {
-				decision = policy(names.ResolveAlias(name))
+				decision = policy(current)
 			}
 			if decision.Report {
-				prohibited = append(prohibited, name)
+				prohibited = append(prohibited, selector.String())
 			}
 			if decision.Suppress {
-				current := names.ResolveAlias(name)
-				result.ranges[current] = append(result.ranges[current], directive.Lines)
+				selected := ruleAndDiagnosticCode{current, selector.DiagnosticCode}
+				result.ranges[selected] = append(result.ranges[selected], directive.Lines)
 			}
 		}
 		if len(prohibited) != 0 {
@@ -139,5 +217,11 @@ func Evaluate(directives []Directive, policy func(string) Decision, names rule.N
 }
 
 func (e Evaluation) Suppresses(ruleName string, origin sourcetext.LineRange) bool {
-	return slices.ContainsFunc(e.ranges[e.names.ResolveAlias(ruleName)], origin.Overlaps)
+	return e.SuppressesDiagnostic(ruleName, "", origin)
+}
+
+func (e Evaluation) SuppressesDiagnostic(ruleName, diagnosticCode string, origin sourcetext.LineRange) bool {
+	current := e.names.ResolveAlias(ruleName)
+	return slices.ContainsFunc(e.ranges[ruleAndDiagnosticCode{current, ""}], origin.Overlaps) ||
+		diagnosticCode != "" && slices.ContainsFunc(e.ranges[ruleAndDiagnosticCode{current, diagnosticCode}], origin.Overlaps)
 }

@@ -19,6 +19,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
+	"actionlint.kjanat.dev/v2/internal/model/rule"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
@@ -33,6 +34,7 @@ type RunContext struct {
 	Network        NetworkState
 	Flags          ResultFlags
 	RulesRun       int
+	RuleSelections []RuleSelectionGroup
 	Rules          []RuleOutcome
 }
 
@@ -105,16 +107,25 @@ type ReasonCount struct {
 
 // ResultFlags leaves Experimental nil when neither a flag nor the environment selected it.
 type ResultFlags struct {
-	Strict       bool
-	Experimental *bool
-	NoIgnore     bool
+	Strict                bool
+	Experimental          *bool
+	EffectiveExperimental []report.ExperimentalSetting
+	NoIgnore              bool
+}
+
+type RuleSelectionGroup struct {
+	Maturity string
+	Level    string
+	Source   string
+	Rules    []string
 }
 
 // RuleOutcome counts Collected findings before publication policy and Reported diagnostics after suppressions, levels and ignores.
 type RuleOutcome struct {
-	Rule      string
-	Collected int
-	Reported  int
+	Rule                             string
+	Collected                        int
+	AddedDuringSuppressionEvaluation int
+	Reported                         int
 }
 
 // RunContextInputs uses Getenv to read GH_TOKEN and GITHUB_TOKEN.
@@ -153,9 +164,40 @@ func NewRunContext(ctx context.Context, inputs RunContextInputs) RunContext {
 	run.Flags = ResultFlags{Strict: options.Presets.Strict, NoIgnore: options.NoIgnore}
 	if experimental := options.Presets.Experimental; experimental != nil {
 		run.Flags.Experimental = new(*experimental)
+	} else {
+		run.Flags.EffectiveExperimental = effectiveExperimental(result.ExperimentalSettings)
 	}
 	run.RulesRun, run.Rules = ruleOutcomes(result)
+	run.RuleSelections = ruleSelectionGroups(result.RuleSelections)
 	return run
+}
+
+func effectiveExperimental(settings []report.ExperimentalSetting) []report.ExperimentalSetting {
+	if len(settings) == 0 {
+		return []report.ExperimentalSetting{{}}
+	}
+	sorted := slices.SortedFunc(slices.Values(settings), report.CompareExperimentalSettings)
+	return slices.Compact(sorted)
+}
+
+func ruleSelectionGroups(selections []report.RuleSelection) []RuleSelectionGroup {
+	type key struct{ maturity, level, source string }
+	rules := map[key][]string{}
+	for _, selection := range selections {
+		k := key{selection.Maturity, selection.Level, selection.Source}
+		rules[k] = append(rules[k], selection.Rule)
+	}
+	groups := make([]RuleSelectionGroup, 0, len(rules))
+	for k, names := range rules {
+		slices.Sort(names)
+		groups = append(groups, RuleSelectionGroup{Maturity: k.maturity, Level: k.level, Source: k.source, Rules: slices.Compact(names)})
+	}
+	maturities, levels := rule.Maturities(), []string{"on", "error", "warn", "info", "off"}
+	slices.SortFunc(groups, func(a, b RuleSelectionGroup) int {
+		return cmp.Or(cmp.Compare(slices.Index(maturities, a.Maturity), slices.Index(maturities, b.Maturity)), strings.Compare(a.Maturity, b.Maturity),
+			cmp.Compare(slices.Index(levels, a.Level), slices.Index(levels, b.Level)), strings.Compare(a.Level, b.Level), strings.Compare(a.Source, b.Source))
+	})
+	return groups
 }
 
 func relativePath(workingDir, path string) string {
@@ -458,15 +500,25 @@ func networkState(ctx context.Context, getenv func(string) string, metadata []ac
 
 func ruleOutcomes(result *report.Analysis) (int, []RuleOutcome) {
 	collected := map[string]int{}
+	addedDuringSuppressionEvaluation := map[string]int{}
 	for _, item := range result.CollectedByRule {
 		collected[item.Rule] += item.Findings
+	}
+	for _, item := range result.FindingsAddedDuringSuppressionEvaluationByRule {
+		addedDuringSuppressionEvaluation[item.Rule] += item.Findings
 	}
 	reported := map[string]int{}
 	for _, diagnostic := range result.Diagnostics {
 		reported[diagnostic.Rule]++
+		if diagnostic.ConfiguredIgnoreNotice {
+			addedDuringSuppressionEvaluation[diagnostic.Rule]++
+		}
 	}
 	names := map[string]bool{}
 	for name := range collected {
+		names[name] = true
+	}
+	for name := range addedDuringSuppressionEvaluation {
 		names[name] = true
 	}
 	for name := range reported {
@@ -474,8 +526,8 @@ func ruleOutcomes(result *report.Analysis) (int, []RuleOutcome) {
 	}
 	var outcomes []RuleOutcome
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		if collected[name] != 0 || reported[name] != 0 {
-			outcomes = append(outcomes, RuleOutcome{Rule: name, Collected: collected[name], Reported: reported[name]})
+		if collected[name] != 0 || addedDuringSuppressionEvaluation[name] != 0 || reported[name] != 0 {
+			outcomes = append(outcomes, RuleOutcome{Rule: name, Collected: collected[name], AddedDuringSuppressionEvaluation: addedDuringSuppressionEvaluation[name], Reported: reported[name]})
 		}
 	}
 	return len(collected), outcomes

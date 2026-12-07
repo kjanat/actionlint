@@ -575,7 +575,12 @@
       "<stdin>:13:13: duplicate value +.5 is found in matrix \"vector-1\". the same value is at line:10,col:13 [matrix]",
       "<stdin>:14:13: duplicate value -0.5 is found in matrix \"vector-1\". the same value is at line:12,col:13 [matrix]",
       "<stdin>:15:13: duplicate value +0.5 is found in matrix \"vector-1\". the same value is at line:10,col:13 [matrix]",
+      "<stdin>:16:13: YAML reads the unquoted -2.0 as the number -2. Quote it to keep \"-2.0\" [numeric-values]",
+      "<stdin>:17:13: YAML reads the unquoted +2.0 as the number 2. Quote it to keep \"+2.0\" [numeric-values]",
+      "<stdin>:18:13: YAML reads the unquoted 0.0 as the number 0. Quote it to keep \"0.0\" [numeric-values]",
+      "<stdin>:19:13: YAML reads the unquoted -0.0 as a number and drops its trailing zeros. Quote it to keep \"-0.0\" [numeric-values]",
       "<stdin>:19:13: duplicate value -0.0 is found in matrix \"vector-1\". the same value is at line:18,col:13 [matrix]",
+      "<stdin>:20:13: YAML reads the unquoted +0.0 as the number 0. Quote it to keep \"+0.0\" [numeric-values]",
       "<stdin>:20:13: duplicate value +0.0 is found in matrix \"vector-1\". the same value is at line:18,col:13 [matrix]",
       "<stdin>:22:13: duplicate value +123456.789 is found in matrix \"vector-1\". the same value is at line:21,col:13 [matrix]",
       "<stdin>:26:13: duplicate value 1.2E2 is found in matrix \"vector-1\". the same value is at line:25,col:13 [matrix]",
@@ -692,7 +697,6 @@
     "runner/src/Test/TestData/nodeaction_init_default.yml": [
       ":1:1: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
     ],
-    "schemastore/src/negative_test/github-action/composite-output-missing-value.json": [],
     "schemastore/src/negative_test/github-action/javascript-output-with-value.json": [],
     "schemastore/src/negative_test/github-workflow/reusable-workflow-uses-has-wrong-filetype.yaml": [],
     "schemastore/src/negative_test/github-workflow/workflow_dispatch-inputs-bool-default-.yaml": [],
@@ -702,7 +706,9 @@
     ],
     "schemastore/src/test/github-action/javascript.json": [
       ":1:1: description is required in metadata of \"Test JavaScript action\" action at \"<action>/action.yml\" [syntax-check]",
-      ":1:1: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Test JavaScript action\" to a current runtime [action-runtime]"
+      ":1:1: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Test JavaScript action\" to a current runtime [action-runtime]",
+      "<action>/action.yml:20:29: uses context \"linux\" which is not available. available contexts are \"env\", \"github\", \"inputs\", \"job\", \"matrix\", \"needs\", \"runner\", \"secrets\", \"steps\", \"strategy\", \"vars\" at \"runs.pre-if\" in action metadata [context-availability]",
+      "<action>/action.yml:18:30: uses context \"linux\" which is not available. available contexts are \"env\", \"github\", \"inputs\", \"job\", \"matrix\", \"needs\", \"runner\", \"secrets\", \"steps\", \"strategy\", \"vars\" at \"runs.post-if\" in action metadata [context-availability]"
     ],
     "schemastore/src/test/github-workflow/1162.yaml": [
       "<stdin>:8:3: job \"check_run\" must define at least one step or call a reusable workflow with uses [empty-job]"

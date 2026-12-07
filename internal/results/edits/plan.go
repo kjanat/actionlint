@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/sha256hex"
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/byteoffset"
+	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
 
@@ -23,9 +24,27 @@ type Change struct {
 	After    string `json:"after"`
 	Revision string `json:"revision"`
 }
+type SkipReason string
+
+const (
+	SkipReviewRequired SkipReason = "review-required"
+	SkipRemoteSource   SkipReason = "remote-source"
+)
+
+type Skipped struct {
+	Rule          string                      `json:"rule"`
+	Code          string                      `json:"code,omitempty"`
+	Path          string                      `json:"path"`
+	Start         sourcetext.Position         `json:"start"`
+	Reason        SkipReason                  `json:"reason"`
+	Applicability applicability.Applicability `json:"applicability"`
+	Description   string                      `json:"description"`
+	Edits         []results.Edit              `json:"edits"`
+}
+
 type Plan struct {
-	Changes []Change `json:"changes"`
-	Skipped int      `json:"skipped"`
+	Changes []Change  `json:"changes"`
+	Skipped []Skipped `json:"skipped"`
 }
 type edit struct {
 	start, end int
@@ -35,10 +54,18 @@ type edit struct {
 // Build requires explicit inclusion for review-required fixes. Missing or
 // inconsistent revisions are errors.
 func Build(ctx context.Context, findings []results.Diagnostic, reader *files.Reader, includeSuggested bool) (Plan, error) {
-	p := Plan{}
+	p := Plan{Changes: []Change{}, Skipped: []Skipped{}}
 	edits := map[string][]edit{}
 	sources := map[string][]byte{}
 	for _, finding := range findings {
+		var skipped []Skipped
+		applied := false
+		skip := func(candidate results.Fix, reason SkipReason) {
+			skipped = append(skipped, Skipped{
+				Rule: finding.Rule, Code: finding.Code, Path: finding.Path, Start: finding.Start, Reason: reason,
+				Applicability: candidate.Applicability, Description: candidate.Description, Edits: candidate.Edits,
+			})
+		}
 		for _, candidate := range finding.Fixes {
 			if len(candidate.Edits) == 0 {
 				return Plan{}, errors.New("fix has no edits")
@@ -46,12 +73,12 @@ func Build(ctx context.Context, findings []results.Diagnostic, reader *files.Rea
 			if !candidate.Applicability.Valid() {
 				return Plan{}, errors.New("fix has invalid applicability")
 			}
-			if !candidate.Applicability.Automatic() && !includeSuggested {
-				p.Skipped++
+			if slices.ContainsFunc(candidate.Edits, func(e results.Edit) bool { return sourcetext.RemoteAddress(e.Path) }) {
+				skip(candidate, SkipRemoteSource)
 				continue
 			}
-			if slices.ContainsFunc(candidate.Edits, func(e results.Edit) bool { return sourcetext.RemoteAddress(e.Path) }) {
-				p.Skipped++
+			if !candidate.Applicability.Automatic() && !includeSuggested {
+				skip(candidate, SkipReviewRequired)
 				continue
 			}
 			for _, e := range candidate.Edits {
@@ -83,7 +110,11 @@ func Build(ctx context.Context, findings []results.Diagnostic, reader *files.Rea
 				}
 				edits[path] = append(edits[path], edit{start, end, e.Replacement})
 			}
+			applied = true
 			break
+		}
+		if !applied {
+			p.Skipped = append(p.Skipped, skipped...)
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(edits)) {

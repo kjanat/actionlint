@@ -2,6 +2,7 @@ package checking
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,6 +28,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
 
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/rulebinding"
 
 	"actionlint.kjanat.dev/v2/internal/base/displaypath"
 	"actionlint.kjanat.dev/v2/internal/base/files"
@@ -88,12 +90,16 @@ type analysisRequest struct {
 	LogLevel             LogLevel
 	Processes            *hostprocess.ProcessPool
 	AllowConfigProcesses bool
+
+	configuredIgnoreFiles map[string]policy.ConfiguredIgnoreInventory
 }
 
 type analysisResult struct {
 	report.Analysis
 	files     []analyzedFile
 	completed map[string]int
+
+	configuredIgnoreFiles map[string]policy.ConfiguredIgnoreInventory
 }
 
 type analyzedFile struct {
@@ -502,7 +508,14 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 		return strings.Compare(a.CacheKey, b.CacheKey)
 	})
 	result.RunnerResults = session.runnerReports
+	result.configuredIgnoreFiles = request.configuredIgnoreFiles
+	if level >= LogLevelVerbose {
+		result.recordRuleSelections()
+	}
 	err = errors.Join(err, result.publishDiagnostics())
+	if level >= LogLevelVerbose {
+		result.recordRuleSelections()
+	}
 	result.Rules = selection.Templates()
 	for _, file := range result.files {
 		for _, descriptor := range file.rules {
@@ -669,6 +682,9 @@ func (r *analysisResult) publishDiagnostics() error {
 			batch = *file.publication
 		}
 		batch.Project = projectRoot(file.source.Project)
+		batch.ConfiguredIgnoreFiles = r.configuredIgnoreFiles[batch.Project]
+		batch.ConfiguredIgnoreConfig = file.source.Config
+		batch.RulesRun = file.rules
 		batch.InputPath, batch.Source = file.source.InputPath, file.captured.Revision()
 		_, batch.Action = file.outline.(outline.Action)
 		batch.Findings = file.errors
@@ -678,10 +694,14 @@ func (r *analysisResult) publishDiagnostics() error {
 	r.Diagnostics = published.Diagnostics
 	r.IncompleteChecks = published.IncompleteChecks
 	r.InlineSuppressions = published.InlineSuppressions
+	r.RecordConfiguredIgnores(published.ConfiguredIgnores)
 	completed := r.completedRules()
 	r.CollectedByRule = make([]report.RuleCollection, 0, len(collected))
 	for _, name := range slices.Sorted(maps.Keys(collected)) {
 		r.CollectedByRule = append(r.CollectedByRule, report.RuleCollection{Rule: name, Findings: collected[name], Completed: max(completed[name], r.completed[name])})
+	}
+	for _, name := range slices.Sorted(maps.Keys(published.AddedDuringSuppressionEvaluationByRule)) {
+		r.FindingsAddedDuringSuppressionEvaluationByRule = append(r.FindingsAddedDuringSuppressionEvaluationByRule, report.RuleFindingCount{Rule: name, Findings: published.AddedDuringSuppressionEvaluationByRule[name]})
 	}
 	if r.Diagnostics == nil {
 		r.Diagnostics = []results.PublishedDiagnostic{}
@@ -690,6 +710,64 @@ func (r *analysisResult) publishDiagnostics() error {
 		r.files[i].errors = findings
 	}
 	return err
+}
+
+func (r *analysisResult) recordRuleSelections() {
+	selections := map[report.RuleSelection]bool{}
+	for _, selection := range r.RuleSelections {
+		selections[selection] = true
+	}
+	experimental := map[report.ExperimentalSetting]bool{}
+	for _, setting := range r.ExperimentalSettings {
+		experimental[setting] = true
+	}
+	for _, file := range r.files {
+		if file.publication == nil || file.publication.Policy.Scope == nil {
+			continue
+		}
+		ruleSet, entry := file.publication.Processor.RuleSet, file.publication.Policy.Scope
+		add := func(scope *rulebinding.Scope, name, maturity string) {
+			config := scope.Rule(name).Policy()
+			selected := ruleSet.Selection(config, name)
+			if maturity == "" {
+				maturity = rule.StableMaturity
+			}
+			selections[report.RuleSelection{Rule: name, Maturity: maturity, Level: string(selected.Level), Source: selected.Source}] = true
+			setting := report.ExperimentalSetting{}
+			if config != nil && config.Lint.Experimental != nil {
+				setting = report.ExperimentalSetting{Value: *config.Lint.Experimental, Configured: true}
+			}
+			experimental[setting] = true
+		}
+		maturities := map[string]string{}
+		scopes := file.publication.Policy.Bindings.Scopes()
+		if !slices.Contains(scopes, entry) {
+			scopes = append(scopes, entry)
+		}
+		for _, descriptor := range file.rules {
+			maturities[descriptor.Name] = descriptor.Maturity
+			for _, scope := range scopes {
+				add(scope, descriptor.Name, descriptor.Maturity)
+			}
+		}
+		for _, finding := range file.errors {
+			maturity, found := maturities[finding.Rule]
+			if !found {
+				declaration, _ := ruleSet.FindRule(finding.Rule)
+				maturity = declaration.Maturity
+				maturities[finding.Rule] = maturity
+			}
+			scope := entry
+			if prepared, bound := file.publication.Policy.Bindings.Lookup(finding.Binding); bound {
+				scope = prepared.Scope()
+			}
+			add(scope, finding.Rule, maturity)
+		}
+	}
+	r.RuleSelections = slices.SortedFunc(maps.Keys(selections), func(a, b report.RuleSelection) int {
+		return cmp.Or(strings.Compare(a.Rule, b.Rule), strings.Compare(a.Level, b.Level), strings.Compare(a.Source, b.Source))
+	})
+	r.ExperimentalSettings = slices.SortedFunc(maps.Keys(experimental), report.CompareExperimentalSettings)
 }
 
 // An incomplete check without a rule counts against every rule of its source or entry.

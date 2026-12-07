@@ -25,11 +25,11 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:6:5: unexpected key "default" for "job" section. expected one of "cache-mode", "cancel-timeout-minutes", "concurrency", "container", "continue-on-error", "defaults", "env", "environment", "if", "name", "needs", "outputs", "permissions", "runs-on", "secrets", "services", "snapshot", "steps", "strategy", "timeout-minutes", "uses", "with" [syntax-check]
+test.yaml:6:5: unexpected key "default" for "job" section. did you mean "defaults"? [syntax-check]
   |
 6 |     default:
   |     ^~~~~~~~
-test.yaml:12:9: unexpected key "Shell" for step to run shell command. expected one of "background", "continue-on-error", "env", "id", "if", "name", "run", "shell", "timeout-minutes", "working-directory" [syntax-check]
+test.yaml:12:9: unexpected key "Shell" for step to run shell command. did you mean "shell"? [syntax-check]
    |
 12 |         Shell: bash
    |         ^~~~~~
@@ -136,6 +136,64 @@ test.yaml:12:26: expecting a single ${{...}} expression or float number literal,
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNo0zF2KQjEMxfH3u4qzgQ53BuYlu8mFVCv9oklQEfcu1foUzp/wa5XQXc/bpR1KG2CiNi+gNtjkdP8sIHLKIbIaocW4YuFb6Dw4Z8mE35//dx9eNUzaD6/mIfNklypdv2SYnwTNIh1/+74yYKlIcwslVTdRgl0b1ti6jJJUU6tKeDxfAwD1zTt+)
+
+<a id="check-trailing-zero-floats"></a>
+
+## Version numbers that YAML reads as numbers
+
+Example input:
+
+```yaml
+on: push
+env:
+  # ERROR: YAML reads 1.20 as the number 1.2
+  GO_VERSION: 1.20
+jobs:
+  test:
+    strategy:
+      matrix:
+        # ERROR: YAML reads 3.10 as the number 3.1
+        python: [3.9, 3.10]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v6
+        with:
+          # ERROR: YAML reads 1.30 as the number 1.3
+          node-version: 1.30
+      - uses: actions/setup-node@v6
+        with:
+          # OK: YAML reads a value with two dots as a string
+          node-version: 22.20.0
+      - uses: actions/setup-go@v6
+        with:
+          # OK: A quoted value stays a string
+          go-version: "1.20"
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:4:15: trailing-zero-float: YAML reads the unquoted 1.20 as the number 1.2. Quote it to keep "1.20" [numeric-values]
+  |
+4 |   GO_VERSION: 1.20
+  |               ^~~~
+test.yaml:10:23: trailing-zero-float: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+   |
+10 |         python: [3.9, 3.10]
+   |                       ^~~~
+test.yaml:19:25: trailing-zero-float: YAML reads the unquoted 1.30 as the number 1.3. Quote it to keep "1.30" [numeric-values]
+   |
+19 |           node-version: 1.30
+   |                         ^~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNqskU9LxDAQR+/9FMPi0cT+AcGcvIh4cUHBi4h0dWgjbhIyk+pS+t1lbGtvOXkKvzx4LxDvDIREfYFuMAXA7f716ebh8W5/b6DSdVl8+AMJYCSWE4A4tozdaV4Ax5aj/V4XQDhxL9rnRl+dQ6Or8uWXxeRICUiH5Dipz1acixIDrQYFiZAMtG9svaMLQk5Bzdbr4fKv82W536prVw0YyUrmbByXt+kZwTRlE86/Yy4gfNNXuin/UVfXui513tj5nK/zm20nf7crAsajJbkiA+P0MwAmF4ux)
+
+GitHub passes every action input and environment variable as a string. A matrix value becomes a string when an expression such as `${{ matrix.python }}` inserts it. An unquoted `3.10` reaches the action as `3.1`, and `actions/setup-python` installs Python 3.1. actionlint reports a `with:` value, an `env:` value or a matrix value when YAML reads it as a number and the value ends in a zero after the decimal point. For a reusable workflow call, actionlint checks the `with:` values of inputs that the called workflow declares as `type: string`. The suggested fix quotes the value.
 
 <a id="check-syntax-expression"></a>
 
@@ -1204,6 +1262,7 @@ on:
       - "v[9-1]"
     paths:
       - ./foo/bar.txt
+      - /docs/**
 
 jobs:
   test:
@@ -1232,9 +1291,13 @@ test.yaml:9:9: '.' and '..' are not allowed in glob path. note: filter pattern s
   |
 9 |       - ./foo/bar.txt
   |         ^~~~~~~~~~~~~
+test.yaml:10:9: leading '/' is not allowed in glob path. paths are relative to the repository root. note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
+   |
+10 |       - /docs/**
+   |         ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpMjEEKAjEMRfc9RZil0g4u7VVEoR06dkST0iQiiHeXaTddhZf3+ITeABTlvF+AWAMuOXEnAAvTbSWyU2MJ99G8D8dpoMvZnq79UYLkoXTzSjTHUJ18xJgHxSYlsfSoKrIl9KBRUdQ+w+6aYkllmKqKHtKSCZxzpqT62pg3Qvbw/f0HAFv0NkQ=)
+[Playground](https://kjanat.github.io/actionlint/#eNpMjNHKwjAMhe/7FGGX+2nLf2lfRRTa2dmJJqVJRBDfXbaB9Cp85zs5hMEAVOWyXoDUIk4l804AFobzTGSHjSVee/Mc/4aOjgf7f9qDGqV0TednIp9ic/KSX+ovNLEfR2NulLa2ZJb9qymyJQygSVHU3uPqNsWSa7fdFAPkqRA450zN7bEwL4Qc4P35DgB3Ljm2)
 
 <a id="check-cron-syntax-and-timezone"></a>
 
@@ -1332,19 +1395,19 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:10:13: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:10:13: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 10 |           - linux-latest
    |             ^~~~~~~~~~~~
-test.yaml:16:13: label "gpu" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:16:13: label "gpu" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 16 |           - gpu
    |             ^~~
-test.yaml:22:14: label "macos-10.13" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:22:14: label "macos-10.13" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 22 |     runs-on: macos-10.13
    |              ^~~~~~~~~~~
-test.yaml:28:14: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:28:14: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 28 |     runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'linux-latest' }}
    |              ^~~
@@ -1376,6 +1439,71 @@ test.yaml:4:30: label "windows-latest" conflicts with label "ubuntu-latest" defi
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNosi8ENAjEMBP+pYgsgKSCtIB4cWLogsKNbW/dA9I4M91qtZsa0YwbX8rCFvQAu9FxgC2VNfo4l1KM+rwlP2IfebefxLz+ZLpP/DqjZdshtNbTWypTtNchhyo735zsAgkclJA==)
+
+<a id="check-macos-runner-usage"></a>
+
+## macOS runner usage
+
+`conventions.excessive-macos-runner-usage` is a nursery rule. The example enables it with
+`lint: {rules: {conventions: {excessive-macos-runner-usage: on}}}` in [`actionlint.yaml`](config.md).
+
+Example input:
+
+```yaml
+on: pull_request
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+        go: ["1.24", "1.25", "1.26"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: go test ./...
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+test.yaml:1:5: superseded-pull-request-runs: each new commit on a pull request starts another "pull_request" run while the superseded run can keep 6 macOS jobs running (job "test": 6), and no concurrency group cancels the superseded run. add workflow-level concurrency with group "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}" and cancel-in-progress: true [excessive-macos-runner-usage]
+  |
+1 | on: pull_request
+  |     ^~~~~~~~~~~~
+test.yaml:5:7: matrix-above-macos-job-limit: job "test" starts 6 macOS jobs in each "pull_request" run, above the max-macos-jobs-per-matrix limit of 5. matrix axes "go" (3 values) and "os" (2 values) produce them. remove macOS combinations with exclude or shorter axes, or raise the limit for intended coverage. strategy.max-parallel only limits how many of them run at once [excessive-macos-runner-usage]
+  |
+5 |       matrix:
+  |       ^~~~~~~
+```
+
+<!-- Skip playground link -->
+
+Each new commit on a pull request starts another run. The superseded run keeps its macOS jobs until they finish unless a
+concurrency group cancels it. The rule warns when a `pull_request` or `pull_request_target` workflow that runs on
+`synchronize` starts two or more macOS jobs per run without `cancel-in-progress` on the workflow or on those jobs. The
+rule evaluates `cancel-in-progress` and `concurrency:` expressions for the pull request event. An expression counts as
+cancellation when it evaluates to `true`, to a mapping with `cancel-in-progress: true`, or depends on runtime data. This
+workflow-level group cancels the superseded run of the same pull request:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+```
+
+The rule reports an error when one job matrix starts more macOS jobs than `max-macos-jobs-per-matrix`. The default of 5
+is the concurrent macOS job limit of the GitHub Free, Pro and Team plans in
+[GitHub's job concurrency limits](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners).
+`strategy.max-parallel` limits how many jobs run at once and still runs every combination. Remove macOS combinations with
+`exclude` or shorter axes. Raise the limit in the rule options when the coverage is intended.
+
+The rule counts jobs on GitHub-hosted macOS runners, whose labels and matrix combinations actionlint can resolve.
+Self-hosted runners and runner groups stay out of the count. The rule skips a job with a
+`runs-on:` expression that depends on runtime values or a matrix built with `fromJSON()`. The pull request warning also
+skips a job whose `if:` condition can be false. The matrix error skips a job whose `if:` condition excludes every
+workflow trigger, and it names the triggers that can start the job.
 
 <a id="check-action-format"></a>
 
@@ -1617,6 +1745,47 @@ Output:
 
 <!-- Skip playground link -->
 
+<a id="check-step-name-truncated-in-job-log"></a>
+
+## Step names cut short in the job log
+
+GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. The nursery rule `step-name-truncated-in-job-log` reports step names wider than 73 columns. Enable it with `lint.rules.conventions.step-name-truncated-in-job-log: on` or `--experimental`.
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # INFO: GitHub's job log page may cut this name short
+      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+        run: echo ok
+      - name: Select checks from build dependencies and PR head commit trailers
+        run: echo ok
+      - name: Select the checks to run from the build dependencies and the commit trailers of ${{ github.ref_name }}
+        run: echo ok
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+test.yaml:7:15: step name is 101 columns wide. GitHub's job log page may end names wider than 73 columns with an ellipsis [step-name-truncated-in-job-log]
+  |
+7 |       - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+  |               ^~~~~~
+```
+
+<!-- Skip playground link -->
+
+The rule measures the name after HTML collapses whitespace runs into one space. It counts each grapheme cluster as one column, and East Asian wide characters and emoji as two columns. It skips names that contain `${{ }}`. The width of those names is known only at run time.
+
+In a 1012 px wide browser window, GitHub's job log page gives a signed-in user about 506 px for a step name. Step names in prose measure between 6.1 and 6.9 px per column in GitHub's 14 px font stack, so about 73 columns fill the line. Wider windows show longer names.
+
 <a id="check-hardcoded-credentials"></a>
 
 ## Hardcoded credentials
@@ -1694,6 +1863,44 @@ test.yaml:7:7: environment variable name "FOO BAR" is invalid. '&', '=' and spac
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNpUjDGqAkEQRPM5RWUbzQUafvANTBe8gSstszJ2D1vTJuLdZRQRo4L3qspN0IIlXXyhJKAr+0hgC2MePpawHrkeh3sptdu7A+zn+W/3fxCc3b8IP4hdGz+DPI4FeiqOqWitPqWm23UlVzcK7o/nAHd8Kt8=)
+
+<a id="check-step-local-env-reference"></a>
+
+## Step-local environment variables
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build
+        env:
+          FILE: artifact.txt
+        run: printf 'artifact\n' > "${FILE}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:12:21: "FILE" is declared only at line 8, in the env of an earlier step. The runner scopes a step's env to that step. env.FILE is empty here unless an earlier step writes FILE to GITHUB_ENV [step-local-env-reference]
+   |
+12 |           name: ${{ env.FILE }}
+   |                     ^~~~~~~~
+test.yaml:13:21: "FILE" is declared only at line 8, in the env of an earlier step. The runner scopes a step's env to that step. env.FILE is empty here unless an earlier step writes FILE to GITHUB_ENV [step-local-env-reference]
+   |
+13 |           path: ${{ env.FILE }}
+   |                     ^~~~~~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNpkjsFKQzEQRff9ikspdJW6FLIQERQEP8FNXpvyIq+TkJmpQsi/y1gbCt0lc+6dOZk8ivK8+soT+xUwaVoO9gCqEjsL6KQk6pYgkeUPscTClxTgQOEUPV6s+j8DIp39+ABv7x+vHqFKOoa97ORHBqxqEjWRHLG9Jj5piyesN82KfT1OKUf2CHtJmfhBy5LDwV1Lz+fHsfU7yXwrcHHctGZmO9uK3m94CTLf8xLrKTHbMY/WfwcA5F9WRQ==)
 
 <a id="cache-mode"></a>
 
@@ -2284,6 +2491,9 @@ test.yaml:17:3: invalid job ID "2d-game". job ID must start with a letter or _ a
 
 [Playground](https://kjanat.github.io/actionlint/#eNqkzjGugzAQBNCeU0xHtUif37lOk2NAWGIj47W8NhRR7h458Q0oV/s0MxIMYlHbdZvMajpgFaHjbxiH/3oBqQSlyspcQi7kp8yavy/NHPWnAKrSgB9W0G8y437D6bLFwUmdhL45wC2NrZLQwsiy90KnJL/QhWKRqLVpXOg57Xw5KXLandb9avB6fwYA/mRanw==)
 
+Input and output IDs in action metadata follow the same pattern. actionlint reports an invalid input or output ID as a
+warning. The runner still loads an action with such an ID.
+
 <a id="ctx-spfunc-availability"></a>
 
 ## Availability of contexts and special functions
@@ -2535,9 +2745,23 @@ test.yaml:7:15: runtime-deprecated: runtime "node16" is deprecated; current GitH
   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
+An input default can read the `github`, `job`, `matrix`, `runner` and `strategy` contexts. actionlint reports any other context in an input default, and it reports an unknown property of these contexts.
+
+Composite action steps can read the `env`, `inputs` and `steps` contexts. When a composite action input default uses one of them, the diagnostic shows a step-level fallback such as `${{ inputs.endpoint || env.DEFAULT_ENDPOINT }}`. The runner applies an input default only when the caller omits the input. The step-level fallback also applies when the caller passes an empty input.
+
+`actionlint fix --include-suggested` applies the fallback when the default is one `env` property, the input omits `required: true`, and one step `env` or `with` value is the only reader of the input. The fix removes the default and appends the fallback to that value.
+
 <!-- Skip playground link -->
 
 In a composite step, actionlint infers the type of an expression at `continue-on-error`, `env` and `with`. It reports a string or another known type that differs from the boolean or mapping the field requires.
+
+actionlint parses `runs.pre-if` and `runs.post-if` of JavaScript and Docker actions as bare conditions. A condition can
+use the `env`, `github`, `inputs`, `job`, `matrix`, `needs`, `runner`, `secrets`, `steps`, `strategy` and `vars`
+contexts and the `always()`, `cancelled()`, `failure()`, `success()` and `hashFiles()` functions.
+
+A missing `runs.main`, `runs.pre`, `runs.post` or local Dockerfile path that the repository's Git ignore rules match is
+build output. actionlint reports it at the `info` level, below the failure threshold of `--strict`. Other missing paths
+are errors.
 
 <a id="deprecated-inputs-usage"></a>
 

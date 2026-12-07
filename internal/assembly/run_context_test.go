@@ -107,7 +107,12 @@ func TestNewRunContextAccountsRulesAndIgnores(t *testing.T) {
 			{Rule: "unpinned-reference", Findings: 1},
 			{Rule: "shellcheck", Findings: 1},
 		},
-		Diagnostics: []results.PublishedDiagnostic{{Rule: "shellcheck"}},
+		FindingsAddedDuringSuppressionEvaluationByRule: []report.RuleFindingCount{
+			{Rule: "inline-suppression", Findings: 1},
+			{Rule: "inline-suppression", Findings: 2},
+			{Rule: "unused-suppression", Findings: 1},
+		},
+		Diagnostics: []results.PublishedDiagnostic{{Rule: "shellcheck"}, {Rule: "inline-suppression"}, {Rule: "inline-suppression"}, {Rule: "inline-suppression"}, {Rule: "unused-suppression", ConfiguredIgnoreNotice: true}},
 		Configurations: []configreport.Report{{
 			Project: dir, File: config, FileDigests: map[string]string{config: loadedDigest},
 			Inspection: configreport.Inspection{
@@ -139,7 +144,12 @@ func TestNewRunContextAccountsRulesAndIgnores(t *testing.T) {
 	if run.RulesRun != 3 {
 		t.Errorf("RulesRun = %d, want 3", run.RulesRun)
 	}
-	wantRules := []RuleOutcome{{Rule: "shellcheck", Collected: 1, Reported: 1}, {Rule: "unpinned-reference", Collected: 3, Reported: 0}}
+	wantRules := []RuleOutcome{
+		{Rule: "inline-suppression", AddedDuringSuppressionEvaluation: 3, Reported: 3},
+		{Rule: "shellcheck", Collected: 1, Reported: 1},
+		{Rule: "unpinned-reference", Collected: 3, Reported: 0},
+		{Rule: "unused-suppression", AddedDuringSuppressionEvaluation: 2, Reported: 1},
+	}
 	if !slices.Equal(run.Rules, wantRules) {
 		t.Errorf("Rules = %+v, want %+v", run.Rules, wantRules)
 	}
@@ -168,6 +178,55 @@ func TestNewRunContextAccountsRulesAndIgnores(t *testing.T) {
 	}
 	if run.Network.GitHubToken != "GH_TOKEN" {
 		t.Errorf("GitHubToken = %q, want the variable name GH_TOKEN", run.Network.GitHubToken)
+	}
+}
+
+func TestNewRunContextGroupsRuleSelections(t *testing.T) {
+	t.Parallel()
+	result := &report.Analysis{RuleSelections: []report.RuleSelection{
+		{Rule: "errexit-status", Maturity: "nursery", Level: "off", Source: "default"},
+		{Rule: "shell-name", Maturity: "stable", Level: "on", Source: "default"},
+		{Rule: "expression", Maturity: "stable", Level: "on", Source: "default"},
+		{Rule: "expression", Maturity: "stable", Level: "on", Source: "default"},
+		{Rule: "runtime-lifecycle", Maturity: "stable", Level: "warn", Source: "default"},
+		{Rule: "script-interpolation", Maturity: "stable", Level: "warn", Source: "lint.rules.correctness.script-interpolation"},
+		{Rule: "invalid-output-file", Maturity: "stable", Level: "error", Source: "--strict"},
+	}}
+	run := NewRunContext(t.Context(), RunContextInputs{Result: result})
+	want := []RuleSelectionGroup{
+		{Maturity: "stable", Level: "on", Source: "default", Rules: []string{"expression", "shell-name"}},
+		{Maturity: "stable", Level: "error", Source: "--strict", Rules: []string{"invalid-output-file"}},
+		{Maturity: "stable", Level: "warn", Source: "default", Rules: []string{"runtime-lifecycle"}},
+		{Maturity: "stable", Level: "warn", Source: "lint.rules.correctness.script-interpolation", Rules: []string{"script-interpolation"}},
+		{Maturity: "nursery", Level: "off", Source: "default", Rules: []string{"errexit-status"}},
+	}
+	if !slices.EqualFunc(run.RuleSelections, want, func(a, b RuleSelectionGroup) bool {
+		return a.Maturity == b.Maturity && a.Level == b.Level && a.Source == b.Source && slices.Equal(a.Rules, b.Rules)
+	}) {
+		t.Errorf("RuleSelections = %+v, want %+v", run.RuleSelections, want)
+	}
+}
+
+func TestNewRunContextReportsEffectiveExperimental(t *testing.T) {
+	t.Parallel()
+	enabled, disabled := report.ExperimentalSetting{Value: true, Configured: true}, report.ExperimentalSetting{Configured: true}
+	for _, tc := range []struct {
+		name     string
+		settings []report.ExperimentalSetting
+		flag     *bool
+		want     []report.ExperimentalSetting
+	}{
+		{"no files", nil, nil, []report.ExperimentalSetting{{}}},
+		{"default", []report.ExperimentalSetting{{}}, nil, []report.ExperimentalSetting{{}}},
+		{"merged batches", []report.ExperimentalSetting{enabled, {}, disabled, enabled}, nil, []report.ExperimentalSetting{{}, disabled, enabled}},
+		{"flag", []report.ExperimentalSetting{enabled}, new(false), nil},
+	} {
+		options := checking.Options{}
+		options.Presets.Experimental = tc.flag
+		run := NewRunContext(t.Context(), RunContextInputs{Options: options, Result: &report.Analysis{ExperimentalSettings: tc.settings}})
+		if !slices.Equal(run.Flags.EffectiveExperimental, tc.want) {
+			t.Errorf("%s: EffectiveExperimental = %+v, want %+v", tc.name, run.Flags.EffectiveExperimental, tc.want)
+		}
 	}
 }
 

@@ -39,8 +39,10 @@ Options can come before or after filenames. **--** makes later arguments filenam
 
 # COMMANDS
 
-**fix** [**--apply**] [**--include-suggested**] [*FILES...*]
-: Preview edits as JSON. **--apply** writes validated edits and rechecks the changed files.
+**fix** [**--diff**] [**--include-suggested**] [*FILES...*]
+: Write safe fixes, recheck the files and list each skipped fix on stderr. **--diff** prints a
+unified diff and writes no files. **--include-suggested** adds fixes that need review. Exit
+status 1 means findings remain.
 
 **lsp**
 : Run the language server over stdin and stdout.
@@ -189,6 +191,11 @@ Repeatable.
 **--ignore** *RULE*
 : Ignore a *RULE*, diagnostic code or rule/code. Repeatable.
 
+**--new-from-rev** *REV*
+: On **check**, report only the findings that the commit *REV* lacks. actionlint checks the
+same files at *REV* with the current configuration and matches findings by rule, file, job,
+step, message subject, line text and column. It follows files that Git detects as renamed since *REV*.
+
 **--plugin** *PATH*
 : Load a WebAssembly component plugin from a file or an
 `oci://`*HOST*`/`*REPOSITORY*`@sha256:`*HEX* reference. Repeatable. Each analysis gets 64 MiB
@@ -224,7 +231,7 @@ of memory and 10 seconds.
 
 **--stdin-filename** *PATH*
 : Set the path for stdin diagnostics. A workflow path selects its repository. Default:
-`<stdin>`.
+`<stdin>`. Requires **-** among the inputs.
 
 **--log-level** *LEVEL*
 : Select `none` (default), `info` or `debug`.

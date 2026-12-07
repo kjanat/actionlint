@@ -4,26 +4,22 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
-	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
-
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/identifier"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
+	"actionlint.kjanat.dev/v2/internal/languages/messages"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
+	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/model/calls"
-
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
-
+	"actionlint.kjanat.dev/v2/internal/model/severity"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
-
-	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/results"
-
-	"actionlint.kjanat.dev/v2/internal/languages/messages"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 )
 
@@ -121,13 +117,24 @@ func (rule *validator) checkRunsFileExists(file, dir, prop, name string, pos *so
 	if f == "" {
 		return
 	}
-	if rule.files.Lookup(file) == actionmeta.FileMissing {
-		if meta := rule.metadata; meta != nil && meta.Root != nil {
-			position := actionMetadataFieldPosition(meta, pos, "runs", prop)
-			rule.metadataErrorfAt(meta, position.Line, position.Column, nil, actionmeta.CodeMissingFile, `file %q does not exist in %q. it is specified at %q key in "runs" section in %q action`, f, dir, prop, name)
-			return
-		}
-		rule.Errorf(pos, actionmeta.CodeMissingFile, `file %q does not exist in %q. it is specified at %q key in "runs" section in %q action`, f, dir, prop, name)
+	availability := rule.files.Lookup(file)
+	var message string
+	switch availability {
+	case actionmeta.FileMissing:
+		message = fmt.Sprintf(`file %q does not exist in %q. it is specified at %q key in "runs" section in %q action`, f, dir, prop, name)
+	case actionmeta.FileMissingMatchedByGitIgnoreRules:
+		message = fmt.Sprintf(`file %q is build output: it is absent from %q and the repository's Git ignore rules match it. it is specified at %q key in "runs" section in %q action. build it before a workflow uses the action from this checkout, and commit it to the refs that other repositories use`, f, dir, prop, name)
+	default:
+		return
+	}
+	if meta := rule.metadata; meta != nil && meta.Root != nil {
+		position := actionMetadataFieldPosition(meta, pos, "runs", prop)
+		rule.metadataErrorfAt(meta, position.Line, position.Column, nil, actionmeta.CodeMissingFile, "%s", message)
+	} else {
+		rule.Error(pos, actionmeta.CodeMissingFile, message)
+	}
+	if availability == actionmeta.FileMissingMatchedByGitIgnoreRules {
+		rule.errs[len(rule.errs)-1].Severity = severity.Info
 	}
 }
 
@@ -164,6 +171,37 @@ func (rule *validator) checkLocalCompositeActionRuns(meta *actionmeta.Metadata, 
 		rule.checkCompositeActionStep(meta, s, i)
 	}
 	rule.checkInvalidRunsProps(pos, r, "Composite", meta.Name, meta.Dir(), []string{"main", "pre", "pre-if", "post", "post-if", "image", "pre-entrypoint", "entrypoint", "post-entrypoint", "args", "env"})
+	rule.checkCompositeActionOutputValues(meta, pos)
+}
+
+// https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#outputsoutput_idvalue
+func (rule *validator) checkCompositeActionOutputValues(meta *actionmeta.Metadata, pos *sourcetext.Position) {
+	outputs := metadataMappingValue(actionmeta.Node(meta.Root), "outputs")
+	if outputs == nil || outputs.Kind != codec.MappingNode {
+		return
+	}
+	for i := 0; i+1 < len(outputs.Content); i += 2 {
+		name, output := actionmeta.Key(outputs.Content[i]), actionmeta.Node(outputs.Content[i+1])
+		if output == nil || output.Kind != codec.MappingNode || compositeOutputHasValue(output) {
+			continue
+		}
+		rule.Errorf(
+			rule.metadataFieldPosition(pos, "outputs", name),
+			actionmeta.CodeMissingField,
+			`"value" is required in output %q because %q is a composite action. the action is defined at %q`,
+			name, meta.Name, meta.Dir(),
+		)
+		rule.errs[len(rule.errs)-1].Severity = severity.Warning
+	}
+}
+
+func compositeOutputHasValue(output *codec.Node) bool {
+	for i := 0; i+1 < len(output.Content); i += 2 {
+		if strings.EqualFold(actionmeta.Key(output.Content[i]), "value") {
+			return true
+		}
+	}
+	return false
 }
 
 func (rule *validator) compositeStepErrorf(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int, code actionmeta.ProblemCode, format string, args ...any) {
@@ -178,6 +216,11 @@ func (rule *validator) compositeStepErrorfAt(meta *actionmeta.Metadata, idx, lin
 	err.Code = diagnosticCode
 	err.Source.Content = rule.content
 	err.EndAt(end)
+	err.IgnoreOrigin = stepIgnoreOrigin(meta, idx)
+	rule.errs = append(rule.errs, err)
+}
+
+func stepIgnoreOrigin(meta *actionmeta.Metadata, idx int) *workflows.IgnoreOrigin {
 	if idx >= 0 && idx < len(meta.Runs.Steps) {
 		step := meta.Runs.Steps[idx]
 		origin := &workflows.IgnoreOrigin{}
@@ -195,9 +238,9 @@ func (rule *validator) compositeStepErrorfAt(meta *actionmeta.Metadata, idx, lin
 				*value = *literal
 			}
 		}
-		err.IgnoreOrigin = origin
+		return origin
 	}
-	rule.errs = append(rule.errs, err)
+	return nil
 }
 
 func (rule *validator) metadataErrorfAt(meta *actionmeta.Metadata, line, col int, end *sourcetext.Position, code actionmeta.ProblemCode, format string, args ...any) {
@@ -212,29 +255,30 @@ func (rule *validator) metadataErrorfAt(meta *actionmeta.Metadata, line, col int
 }
 
 func (rule *validator) checkActionInputDefaults(meta *actionmeta.Metadata) {
-	const field = "inputs.*.default"
 	for _, kv := range meta.InputDefaults {
-		for _, v := range rule.expressionFindings(kv.Value.Value, false, field, meta.Inputs) {
+		for _, v := range rule.expressionFindings(kv.Value.Value, false, inputDefaultField, meta.Inputs) {
 			pos := actionmeta.ExpressionPosition(meta, &kv.Value, v.Offset)
 			message := v.Message
-			if v.Context != "" {
+			switch {
+			case v.Context != "":
 				message = fmt.Sprintf(
-					`uses context %q which is not available in input defaults. available contexts are %s`,
-					v.Context, messages.Quotes(actionmeta.AllowedContexts(field)),
+					`uses context %q which is not available in input defaults. available contexts are %s%s`,
+					v.Context, messages.Quotes(actionmeta.AllowedContexts(inputDefaultField)),
+					compositeStepFallbackHint(meta, kv, v.Context),
 				)
+			case v.Code == actionmeta.CodeUnknownProperty:
+				message = "references an unknown property: " + v.Message
 			}
 			rule.metadataErrorfAt(
 				meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, &kv.Value, v), v.Code,
 				`default value of input %q in metadata of %q action %s`, kv.Name, meta.Name, message,
 			)
-		}
-	}
-}
-
-func (rule *validator) checkCompositeActionStepKeys(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int, allowed []string) {
-	for _, k := range s.Keys {
-		if !slices.Contains(allowed, strings.ToLower(k)) {
-			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeUnexpectedField, "has unexpected key %q. expected one of %s", k, messages.SortedQuotes(allowed))
+			if v.Context == "" {
+				continue
+			}
+			if fix, ok := compositeStepFallbackFix(meta, kv); ok {
+				rule.errs[len(rule.errs)-1].Fixes = []results.Fix{fix}
+			}
 		}
 	}
 }
@@ -245,18 +289,7 @@ func (rule *validator) checkCompositeActionStep(meta *actionmeta.Metadata, s *ac
 		return
 	}
 
-	var hasRun, hasShell, hasUses bool
-	for _, k := range s.Keys {
-		switch strings.ToLower(k) {
-		case "run":
-			hasRun = true
-		case "shell":
-			hasShell = true
-		case "uses":
-			hasUses = true
-		}
-	}
-
+	hasRun, hasUses := s.HasKey("run"), s.HasKey("uses")
 	switch {
 	case hasRun && hasUses:
 		rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeConflictingStepKind, `cannot have both "run" and "uses" keys`)
@@ -264,12 +297,11 @@ func (rule *validator) checkCompositeActionStep(meta *actionmeta.Metadata, s *ac
 		if s.Run == nil {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeInvalidFieldType, `must have a string value at "run" key`)
 		}
-		if !hasShell {
+		if !s.HasKey("shell") {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeMissingShell, `requires "shell" key since it has "run" key`)
 		} else if s.Shell == nil {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeInvalidFieldType, `must have a string value at "shell" key`)
 		}
-		rule.checkCompositeActionStepKeys(meta, s, idx, actionmeta.StepKeys("run-step"))
 	case hasUses:
 		if s.Uses == nil {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeInvalidFieldType, `must have a string value at "uses" key`)
@@ -280,12 +312,8 @@ func (rule *validator) checkCompositeActionStep(meta *actionmeta.Metadata, s *ac
 		} else if u, _, _ := strings.Cut(*s.Uses, "@"); strings.HasSuffix(u, ".yml") || strings.HasSuffix(u, ".yaml") {
 			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeReusableWorkflow, `cannot call reusable workflow %q at "uses" key`, *s.Uses)
 		}
-		rule.checkCompositeActionStepKeys(meta, s, idx, actionmeta.StepKeys("uses-step"))
 	default:
 		rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeMissingStepKind, `requires either "run" or "uses" key`)
-		keys := slices.Concat(actionmeta.StepKeys("run-step"), actionmeta.StepKeys("uses-step"))
-		slices.Sort(keys)
-		rule.checkCompositeActionStepKeys(meta, s, idx, slices.Compact(keys))
 	}
 
 	rule.checkCompositeActionStepExprs(meta, s, idx)
@@ -362,6 +390,39 @@ func (rule *validator) checkLocalJavaScriptActionRuns(r *actionmeta.Runs, dir, n
 	rule.checkInvalidRunsProps(pos, r, "JavaScript", name, dir, []string{"steps", "image", "pre-entrypoint", "entrypoint", "post-entrypoint", "args", "env"})
 }
 
+func (rule *validator) checkLifecycleConditions(meta *actionmeta.Metadata) {
+	runs := metadataMappingValue(actionmeta.Node(meta.Root), "runs")
+	for _, condition := range [...]struct{ key, schemaPath string }{{"pre-if", actionmeta.PreIfField}, {"post-if", actionmeta.PostIfField}} {
+		schemaPath := condition.schemaPath
+		node := metadataMappingValue(runs, condition.key)
+		if node == nil || node.Kind != codec.ScalarNode || node.Tag != "!!str" || node.Value == "" {
+			continue
+		}
+		value := &actionmeta.ExprString{Value: node.Value, Position: sourcetext.Position{Line: node.Line, Column: node.Column}}
+		for _, v := range rule.expressionFindings(value.Value, true, schemaPath, meta.Inputs) {
+			pos := actionmeta.ExpressionPosition(meta, value, v.Offset)
+			message := v.Message
+			if v.Context != "" {
+				message = fmt.Sprintf("uses context %q which is not available. available contexts are %s", v.Context, messages.Quotes(actionmeta.AllowedContexts(schemaPath)))
+			}
+			rule.metadataErrorfAt(meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, value, v), v.Code, "%s at %q in action metadata", message, schemaPath)
+		}
+	}
+}
+
+func metadataMappingValue(node *codec.Node, key string) *codec.Node {
+	if node == nil || node.Kind != codec.MappingNode {
+		return nil
+	}
+	var value *codec.Node
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if strings.EqualFold(actionmeta.Key(node.Content[i]), key) {
+			value = actionmeta.Node(node.Content[i+1])
+		}
+	}
+	return value
+}
+
 func (rule *validator) checkLocalActionInputs(meta *actionmeta.Metadata, pos *sourcetext.Position) {
 	for _, i := range meta.Inputs {
 		if i.Deprecated && i.DeprecationMessage == "" {
@@ -377,6 +438,31 @@ func (rule *validator) checkLocalActionInputs(meta *actionmeta.Metadata, pos *so
 	}
 }
 
+// https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#inputsinput_id
+func (rule *validator) checkActionIdentifiers(meta *actionmeta.Metadata, pos *sourcetext.Position) {
+	for _, declared := range []struct {
+		section, kind string
+		code          actionmeta.ProblemCode
+		names         []string
+	}{
+		{"inputs", "input", actionmeta.CodeInvalidInputID, meta.Inputs.Names()},
+		{"outputs", "output", actionmeta.CodeInvalidOutputID, meta.Outputs.Names()},
+	} {
+		for _, name := range declared.names {
+			if name == "" || identifier.Valid(name) {
+				continue
+			}
+			rule.Errorf(
+				rule.metadataFieldPosition(pos, declared.section, name),
+				declared.code,
+				"invalid %s ID %q in metadata of %q action at %q. %s ID must start with a letter or _ and contain only alphanumeric characters, -, or _",
+				declared.kind, name, meta.Name, meta.Path(), declared.kind,
+			)
+			rule.errs[len(rule.errs)-1].Severity = severity.Warning
+		}
+	}
+}
+
 func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, pos *sourcetext.Position) {
 	pos = rule.metadataFieldPosition(pos, "runs", "using")
 	r := &meta.Runs
@@ -388,6 +474,7 @@ func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, pos *sour
 		}
 	case "docker":
 		rule.checkLocalDockerActionRuns(r, meta.Dir(), meta.Name, pos)
+		rule.checkLifecycleConditions(meta)
 	case "composite":
 		rule.checkLocalCompositeActionRuns(meta, pos)
 	default:
@@ -400,6 +487,7 @@ func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, pos *sour
 		// Validate JavaScript fields even when the runtime declaration has a finding.
 		if strings.HasPrefix(using, "node") {
 			rule.checkLocalJavaScriptActionRuns(r, meta.Dir(), meta.Name, pos)
+			rule.checkLifecycleConditions(meta)
 		}
 	}
 }
@@ -441,6 +529,7 @@ func (rule *validator) checkLocalActionMetadata(meta *actionmeta.Metadata, calle
 		}
 	}
 	rule.checkLocalActionInputs(meta, caller)
+	rule.checkActionIdentifiers(meta, caller)
 	rule.checkActionInputDefaults(meta)
 	rule.checkLocalActionRuns(meta, caller)
 }
@@ -507,8 +596,15 @@ func (rule *validator) checkAction(meta actionmeta.Definition, exec *definition.
 func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 	validation := actionmeta.Validate(meta)
 	problems := validation.Problems
+	if rule.advisories {
+		problems = append(problems, validation.Advisories...)
+	}
 	for _, field := range validation.ExpressionFields {
-		for _, item := range expressionSemanticFindings(field.Expressions, field.SchemaPath, rule.advisories) {
+		items := expressionSemanticFindings(field.Expressions, field.SchemaPath, rule.advisories)
+		if containerRunsField(field.SchemaPath) {
+			items = append(items, undeclaredInputFindings(field.Expressions, field.SchemaPath, actionmeta.NewDefinition(meta).AvailableInputNames())...)
+		}
+		for _, item := range items {
 			position := actionmeta.ExpressionPosition(meta, &field.Value, item.Offset)
 			end := actionmeta.ExpressionEndPosition(meta, &field.Value, item)
 			problem := actionmeta.MetadataProblem{Path: meta.Path(), Code: item.Code, Message: fmt.Sprintf("%s at %q in action metadata", item.Message, field.FieldPath), Start: *position}
@@ -529,8 +625,18 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 			Rule: ruleName, Code: diagnosticCode, Path: problem.Path,
 			Message: problem.Message, Start: problem.Start, End: problem.End,
 		})
+		if replacement := problem.Replacement; replacement != nil {
+			kind := applicability.Safe
+			if problem.Code == actionmeta.CodeMisspelledActionMetadataKey {
+				kind = applicability.Suggested
+			}
+			item.Fixes = []results.Fix{results.ReplacementFix("Rename key to "+replacement.Text, kind, *replacement)}
+		}
 		item.Source.Content = rule.content
 		item.IgnoreOrigin = &workflows.IgnoreOrigin{Metadata: true}
+		if problem.StepIndex != nil {
+			item.IgnoreOrigin = stepIgnoreOrigin(meta, *problem.StepIndex)
+		}
 		rule.errs = append(rule.errs, item)
 	}
 }
@@ -573,11 +679,11 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 		ruleName = "expression-syntax"
 	case actionmeta.CodeExpressionContext:
 		ruleName = "context-availability"
-	case actionmeta.CodeExpressionReference:
+	case actionmeta.CodeExpressionReference, actionmeta.CodeUnknownProperty:
 		ruleName = "expression-reference"
 	case actionmeta.CodeExpressionType:
 		ruleName = "expression-type"
-	case actionmeta.CodeInvalidStepID, actionmeta.CodeDuplicateStepID:
+	case actionmeta.CodeInvalidStepID, actionmeta.CodeDuplicateStepID, actionmeta.CodeInvalidInputID, actionmeta.CodeInvalidOutputID:
 		ruleName = "id"
 	case actionmeta.CodeMissingShell:
 		ruleName = "shell-name"
@@ -595,7 +701,7 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 		ruleName = "action-branding"
 	case actionmeta.CodeEmptyDeprecationMessage:
 		ruleName = "action-input-deprecation"
-	case actionmeta.CodeUnknownInput, actionmeta.CodeDeprecatedInput, actionmeta.CodeRequiredInput:
+	case actionmeta.CodeUnknownInput, actionmeta.CodeDeprecatedInput, actionmeta.CodeRequiredInput, actionmeta.CodeMisspelledActionMetadataKey:
 		ruleName = string(code)
 	case actionmeta.CodeMetadataRead:
 		ruleName = "action-metadata-read"

@@ -404,6 +404,47 @@ Fix the trigger name, activity type or filter.
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.events`
 
+## excessive-macos-runner-usage
+
+Warn when a pull request workflow starts two or more GitHub-hosted macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. Report an error when one job matrix starts more GitHub-hosted macOS jobs than max-macos-jobs-per-matrix.
+
+Add workflow concurrency with group ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }} and cancel-in-progress: true. Remove macOS matrix combinations, or raise max-macos-jobs-per-matrix for intended coverage.
+
+- Maturity: `nursery`
+- Enabled by default: `false`
+- Setting: `lint.rules.conventions.excessive-macos-runner-usage`
+
+Cancel superseded pull request runs
+
+```yaml
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo ok
+```
+
+```yaml
+on: pull_request
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo ok
+```
+
 ## executable-bit
 
 Report directly invoked repository scripts not marked executable in Git.
@@ -478,7 +519,7 @@ Fix the pattern syntax or the order of positive and negative patterns.
 
 ## id
 
-Report invalid job or step IDs and duplicate step IDs.
+Report invalid job, step, action input or action output IDs and duplicate step IDs.
 
 Use a unique valid identifier within its job or workflow scope.
 
@@ -679,9 +720,9 @@ Check access to the referenced repository and its action.yml or action.yaml.
 
 ## missing-file
 
-Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory.
+Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory. A missing file that the repository's Git ignore rules match is build output, and the rule reports it as information.
 
-Fix the path or add the file. For files generated before the run, disable this rule in a per-file override.
+Fix the path or add the file. Build output must exist before a workflow runs the action from a checkout, and the refs that other repositories use must contain it.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.missing-file`
@@ -690,7 +731,7 @@ Fix the path or add the file. For files generated before the run, disable this r
 
 Report local action references with no manifest or Dockerfile, a missing directory, or an ambiguous path under case-insensitive lookup.
 
-Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case.
+Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case. For an action directory that Git ignores as build output, map it to its checked-in source in local-actions.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.missing-local-action`
@@ -723,6 +764,15 @@ jobs:
       - run: echo ok
 ```
 
+## misspelled-action-metadata-key
+
+The runner accepts extra keys at the top level of action metadata and in each input declaration, and GitHub ignores them. The rule reports an extra key when it is one edit away from a documented key that the same mapping lacks, for example outputz in metadata without outputs. Extra keys that match no absent documented key pass.
+
+Rename the key to the suggested documented key. To keep an extension key, rename it or suppress the finding.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.misspelled-action-metadata-key`
+
 ## mixed-type-comparisons
 
 Flag condition comparisons that implicitly convert scalar types.
@@ -745,7 +795,7 @@ Use the same value types in matrix axes and include/exclude filters.
 
 Report numeric values GitHub truncates or that cannot take effect.
 
-Set max-parallel to a positive whole number.
+Set max-parallel to a positive whole number. Quote a version number in with:, env: or a matrix to keep its trailing zeros.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.numeric-values`
@@ -776,6 +826,32 @@ jobs:
         n: [1, 2]
     steps:
       - run: echo ok
+```
+
+Quote a version number.
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: 3.10
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
 ```
 
 ## parallel-steps
@@ -1025,6 +1101,73 @@ Correct the reported shell construct; inspect suggested edits before applying th
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.shellcheck`
 
+## step-local-env-reference
+
+Report env.<name> in a step when only the env of an earlier step in the same job declares <name>. The runner scopes a step's env to that step. Without a GITHUB_ENV write in an earlier step, the reference evaluates to an empty string.
+
+Declare the variable in the job or workflow env, or write it to GITHUB_ENV in the earlier step.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.step-local-env-reference`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - env: { FILE: artifact.txt }
+        run: printf 'artifact\n' > "${FILE}"
+      - name: Show ${{ env.FILE }}
+        run: cat "${FILE}"
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env: { FILE: artifact.txt }
+    steps:
+      - run: printf 'artifact\n' > "${FILE}"
+      - name: Show ${{ env.FILE }}
+        run: cat "${FILE}"
+```
+
+## step-name-truncated-in-job-log
+
+Report a step name wider than 73 columns. GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. In a 1012 px wide browser window, a name of about 73 columns fills that line. Wide characters such as CJK ideographs and emoji count as two columns. Names with ${{ }} expressions are skipped.
+
+Shorten the step name, and move details into the step's script or a comment.
+
+- Maturity: `nursery`
+- Enabled by default: `false`
+- Setting: `lint.rules.conventions.step-name-truncated-in-job-log`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+        run: echo ok
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Select checks from build dependencies and PR trailers
+        run: echo ok
+```
+
 ## string-conditions
 
 Flag string conditions whose truthiness may be misleading.
@@ -1140,9 +1283,9 @@ Use an explicit conditional, or give b a truthy value.
 
 ## unused-suppression
 
-Report inline suppression selectors that match no enabled finding.
+Report inline selectors and configured ignores that match no enabled finding. A partial check reports an ignore only if it checks every file the ignore can select.
 
-Run actionlint fix --apply or the editor quick fix. The fix keeps used selectors and the reason, and deletes a comment when none of its selectors are used.
+Correct or remove an unused configured ignore. For inline suppressions, run actionlint fix or use the editor quick fix.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.unused-suppression`

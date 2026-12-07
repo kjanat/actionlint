@@ -29,11 +29,12 @@ func Edit(content []byte, line int, rule string, allowed []string, names rule.Na
 		if !directive.Lines.Contains(line) {
 			continue
 		}
-		if slices.Contains(directive.Rules, rule) {
+		rules := directive.SelectorTexts()
+		if slices.Contains(rules, rule) {
 			return results.Edit{}, false
 		}
 		text, _ := document.Line(directive.Position.Line - 1)
-		rules := append(slices.Clone(directive.Rules), rule)
+		rules = append(rules, rule)
 		replacement := "# ignore[" + strings.Join(rules, ", ") + "]"
 		if directive.Position.Line < directive.Lines.First {
 			replacement = "# actionlint-ignore-next-line " + strings.Join(rules, ", ")

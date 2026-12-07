@@ -23,11 +23,12 @@ type Finding struct {
 	SuppressionOrigin *results.SuppressionOrigin
 	// UnusedSuppressionRule identifies a candidate whose selector usage must be
 	// reconciled across all invocations of the same captured source before publication.
-	UnusedSuppressionRule string
-	IgnoreOrigin          *workflows.IgnoreOrigin
-	Site                  *Site
-	MetadataIdentity      *MetadataIdentity
-	MetadataParseSource   sourcetext.Revision
+	UnusedSuppressionRule            string
+	AddedDuringSuppressionEvaluation bool
+	IgnoreOrigin                     *workflows.IgnoreOrigin
+	Site                             *Site
+	MetadataIdentity                 *MetadataIdentity
+	MetadataParseSource              sourcetext.Revision
 }
 
 func (e *Finding) String() string {

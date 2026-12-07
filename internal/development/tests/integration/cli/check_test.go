@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -128,7 +129,7 @@ func TestModernOutputDestinationsAndSummary(t *testing.T) {
 	}
 }
 
-func TestReportMayReplaceUnusedStdinFilename(t *testing.T) {
+func TestUnusedStdinFilenameStopsBeforeReportOutput(t *testing.T) {
 	t.Parallel()
 	dir := commandTestRepo(t)
 	report := filepath.Join(dir, "report.json")
@@ -138,9 +139,8 @@ func TestReportMayReplaceUnusedStdinFilename(t *testing.T) {
 			args = append([]string{"check"}, args...)
 		}
 		got := testRunCommand("", args...)
-		data, err := os.ReadFile(report)
-		if got.Status != 1 || got.Stderr != "" || err != nil || !json.Valid(data) {
-			t.Fatalf("unused stdin filename prevented report output: %+v (%v)", got, err)
+		if _, err := os.Stat(report); got.Status != 2 || !strings.Contains(got.Stderr, "add - to read stdin") || !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("modern=%t: unused stdin filename was accepted: %+v (report: %v)", modern, got, err)
 		}
 	}
 }

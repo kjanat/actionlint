@@ -108,13 +108,30 @@ func writeRunContext(w io.Writer, run assembly.RunContext) error {
 		add("remote metadata: %d available, %d unavailable (%s)", network.MetadataAvailable, unavailable, strings.Join(reasons, ", "))
 	}
 
-	experimental := "default"
+	experimental := "unset"
 	if run.Flags.Experimental != nil {
 		experimental = strconv.FormatBool(*run.Flags.Experimental)
+	} else if len(run.Flags.EffectiveExperimental) != 0 {
+		effective := make([]string, 0, len(run.Flags.EffectiveExperimental))
+		for _, setting := range run.Flags.EffectiveExperimental {
+			text := strconv.FormatBool(setting.Value)
+			if setting.Configured {
+				text += " from lint.experimental"
+			}
+			effective = append(effective, text)
+		}
+		experimental += " (effective " + strings.Join(effective, ", ") + ")"
 	}
 	add("flags: strict=%t experimental=%s no-ignore=%t; rules run: %d", run.Flags.Strict, experimental, run.Flags.NoIgnore, run.RulesRun)
+	for _, group := range run.RuleSelections {
+		add("rules at %s from %s (%s): %s", group.Level, group.Source, group.Maturity, strings.Join(group.Rules, ", "))
+	}
 	for _, rule := range run.Rules {
-		add("rule %s: %d collected, %d reported", rule.Rule, rule.Collected, rule.Reported)
+		if rule.AddedDuringSuppressionEvaluation == 0 {
+			add("rule %s: %d collected, %d reported", rule.Rule, rule.Collected, rule.Reported)
+		} else {
+			add("rule %s: %d collected, %d added during suppression evaluation, %d reported", rule.Rule, rule.Collected, rule.AddedDuringSuppressionEvaluation, rule.Reported)
+		}
 	}
 
 	var text strings.Builder

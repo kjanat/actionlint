@@ -306,7 +306,7 @@
 		},
 		"supports_actions": true,
 		"scope": 0,
-		"options": "",
+		"options": "*ruleconfig.ScriptInterpolationOptions",
 		"execution": "none",
 		"prepare": false,
 		"enabled": false
@@ -396,14 +396,14 @@
 		"descriptor": {
 			"default_level": "info",
 			"name": "unused-suppression",
-			"description": "Report unused inline suppression selectors",
+			"description": "Report unused inline and configured suppressions",
 			"category": "correctness",
 			"subcategory": "suppressions",
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report inline suppression selectors that match no enabled finding.",
-			"help": "Run actionlint fix --apply or the editor quick fix. The fix keeps used selectors and the reason, and deletes a comment when none of its selectors are used.",
+			"explanation": "Report inline selectors and configured ignores that match no enabled finding. A partial check reports an ignore only if it checks every file the ignore can select.",
+			"help": "Correct or remove an unused configured ignore. For inline suppressions, run actionlint fix or use the editor quick fix.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#unused-suppression"
 		},
 		"supports_actions": true,
@@ -423,7 +423,7 @@
 			"provider": "actionlint",
 			"recommended": true,
 			"explanation": "Report local action references with no manifest or Dockerfile, a missing directory, or an ambiguous path under case-insensitive lookup.",
-			"help": "Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case.",
+			"help": "Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case. For an action directory that Git ignores as build output, map it to its checked-in source in local-actions.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-local-action"
 		},
 		"supports_actions": true,
@@ -525,6 +525,34 @@
 		},
 		"supports_actions": true,
 		"scope": 2,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "step-local-env-reference",
+			"description": "Detect env references to variables that only an earlier step declares",
+			"category": "suspicious",
+			"subcategory": "environment",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report env.\u003cname\u003e in a step when only the env of an earlier step in the same job declares \u003cname\u003e. The runner scopes a step's env to that step. Without a GITHUB_ENV write in an earlier step, the reference evaluates to an empty string.",
+			"help": "Declare the variable in the job or workflow env, or write it to GITHUB_ENV in the earlier step.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#step-local-env-reference",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - env: { FILE: artifact.txt }\n        run: printf 'artifact\\n' \u003e \"${FILE}\"\n      - name: Show ${{ env.FILE }}\n        run: cat \"${FILE}\"\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    env: { FILE: artifact.txt }\n    steps:\n      - run: printf 'artifact\\n' \u003e \"${FILE}\"\n      - name: Show ${{ env.FILE }}\n        run: cat \"${FILE}\"\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
 		"options": "",
 		"execution": "none",
 		"prepare": false,
@@ -861,8 +889,8 @@
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory.",
-			"help": "Fix the path or add the file. For files generated before the run, disable this rule in a per-file override.",
+			"explanation": "Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory. A missing file that the repository's Git ignore rules match is build output, and the rule reports it as information.",
+			"help": "Fix the path or add the file. Build output must exist before a workflow runs the action from a checkout, and the refs that other repositories use must contain it.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-file"
 		},
 		"supports_actions": true,
@@ -1036,6 +1064,27 @@
 	},
 	{
 		"descriptor": {
+			"default_level": "warn",
+			"name": "misspelled-action-metadata-key",
+			"description": "Report action metadata keys that misspell an absent documented key",
+			"category": "suspicious",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "The runner accepts extra keys at the top level of action metadata and in each input declaration, and GitHub ignores them. The rule reports an extra key when it is one edit away from a documented key that the same mapping lacks, for example outputz in metadata without outputs. Extra keys that match no absent documented key pass.",
+			"help": "Rename the key to the suggested documented key. To keep an extension key, rename it or suppress the finding.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#misspelled-action-metadata-key"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
 			"name": "invalid-dockerfile",
 			"description": "Validate the filename of a Docker action's local image definition",
 			"category": "correctness",
@@ -1145,13 +1194,13 @@
 	{
 		"descriptor": {
 			"name": "id",
-			"description": "Report invalid job or step IDs and duplicate step IDs",
+			"description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
 			"category": "correctness",
 			"subcategory": "identity",
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report invalid job or step IDs and duplicate step IDs.",
+			"explanation": "Report invalid job, step, action input or action output IDs and duplicate step IDs.",
 			"help": "Use a unique valid identifier within its job or workflow scope.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#id",
 			"examples": [
@@ -1409,21 +1458,26 @@
 			"provider": "actionlint",
 			"recommended": true,
 			"explanation": "Report numeric values GitHub truncates or that cannot take effect.",
-			"help": "Set max-parallel to a positive whole number.",
+			"help": "Set max-parallel to a positive whole number. Quote a version number in with:, env: or a matrix to keep its trailing zeros.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#numeric-values",
 			"examples": [
 				{
 					"description": "",
 					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 1.5\n      matrix:\n        n: [1, 2]\n    steps:\n      - run: echo ok\n",
 					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 1\n      matrix:\n        n: [1, 2]\n    steps:\n      - run: echo ok\n"
+				},
+				{
+					"description": "Quote a version number.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: 3.10\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: \"3.10\"\n"
 				}
 			]
 		},
-		"supports_actions": false,
-		"scope": 0,
+		"supports_actions": true,
+		"scope": 1,
 		"options": "",
 		"execution": "build",
-		"prepare": false,
+		"prepare": true,
 		"enabled": false
 	},
 	{
@@ -1579,6 +1633,62 @@
 		"execution": "build",
 		"prepare": false,
 		"enabled": true
+	},
+	{
+		"descriptor": {
+			"default_level": "info",
+			"name": "step-name-truncated-in-job-log",
+			"description": "Report step names that GitHub's job log page may cut short",
+			"category": "conventions",
+			"subcategory": "steps",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Report a step name wider than 73 columns. GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. In a 1012 px wide browser window, a name of about 73 columns fills that line. Wide characters such as CJK ideographs and emoji count as two columns. Names with ${{ }} expressions are skipped.",
+			"help": "Shorten the step name, and move details into the step's script or a comment.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#step-name-truncated-in-job-log",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head\n        run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Select checks from build dependencies and PR trailers\n        run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "on",
+			"name": "excessive-macos-runner-usage",
+			"description": "Report workflows that can occupy more macOS runners than their results need",
+			"category": "conventions",
+			"subcategory": "runners",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Warn when a pull request workflow starts two or more GitHub-hosted macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. Report an error when one job matrix starts more GitHub-hosted macOS jobs than max-macos-jobs-per-matrix.",
+			"help": "Add workflow concurrency with group ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }} and cancel-in-progress: true. Remove macOS matrix combinations, or raise max-macos-jobs-per-matrix for intended coverage.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#excessive-macos-runner-usage",
+			"examples": [
+				{
+					"description": "Cancel superseded pull request runs",
+					"before": "on: pull_request\npermissions: {}\njobs:\n  test:\n    strategy:\n      matrix:\n        os: [macos-15, macos-26]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n",
+					"after": "on: pull_request\npermissions: {}\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  test:\n    strategy:\n      matrix:\n        os: [macos-15, macos-26]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "*configuration.ExcessiveMacOSRunnerUsageOptions",
+		"execution": "build",
+		"prepare": true,
+		"enabled": false
 	},
 	{
 		"descriptor": {

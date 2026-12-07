@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/files"
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/pluginreference"
@@ -84,6 +85,19 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 	} else if len(c.Paths) == 1 && c.Paths[0] == "-" {
 		input.Kind, input.Reader, input.Name, input.NormalizePath = checkrequest.Stdin, streams.Stdin, c.StdinFilename, !inv.Legacy
 	}
+	var baseRevision assembly.BaseRevision
+	if c.NewFromRevision != "" {
+		if input.Kind == checkrequest.Stdin {
+			return 0, exitcode.UsageError{Cause: errors.New("--new-from-rev requires files from a Git work tree; stdin has no base revision")}
+		}
+		baseRevision, err = assembly.ResolveBaseRevision(ctx, workingDir, c.NewFromRevision)
+		if errors.Is(err, gitcommand.ErrDirectoryOutsideWorkTree) || errors.Is(err, gitcommand.ErrRevisionDoesNotNameACommit) {
+			return 0, exitcode.UsageError{Cause: fmt.Errorf("--new-from-rev: %w", err)}
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
 	result, err := assembly.CheckProjects(ctx, options, input, c.pluginSelection(streams.Acquisition))
 	if err != nil {
 		if _, ok := errors.AsType[*pluginexecution.LoadError](err); ok && len(c.Plugins) != 0 {
@@ -142,6 +156,7 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		_, err := fmt.Fprintln(out, "Dependencies cached in "+network.Settings(ctx).CacheDirectory)
 		return 0, err
 	}
+	var fixes fixOutcome
 	if c.Fix {
 		if input.Kind == checkrequest.Stdin {
 			return 0, exitcode.UsageError{Cause: errors.New("fix requires files; stdin is read-only")}
@@ -151,16 +166,38 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		if planErr != nil {
 			return 0, planErr
 		}
-		if !c.ApplyFixes {
-			return 0, output.WriteJSONRecord(out, plan)
+		if c.PreviewFixes {
+			return exitcode.AnalysisResult(*result, c.Strict).ExitCode, previewFixes(out, streams.Stderr, workingDir, plan, inv.JSON, r.Quiet)
+		}
+		if err := checkFixTargets(plan); err != nil {
+			return 0, err
 		}
 		written, applyErr := output.ApplyEdits(ctx, plan, reader)
 		if applyErr != nil {
 			return 0, fmt.Errorf("fix stopped after writing %d files: %w", len(written), applyErr)
 		}
-		result, err = assembly.CheckProjects(ctx, options, input, c.pluginSelection(streams.Acquisition))
+		for _, change := range plan.Changes[:len(written)] {
+			fixes.Written = append(fixes.Written, change.Path)
+		}
+		if len(written) > 0 {
+			result, err = assembly.CheckProjects(ctx, options, input, c.pluginSelection(streams.Acquisition))
+			if err != nil {
+				return 0, err
+			}
+			plan, planErr = edits.Build(ctx, results.Diagnostics(result.Diagnostics), fixTargetReader(ctx, result.Inputs), c.IncludeSuggestedFixes)
+			if planErr != nil {
+				return 0, planErr
+			}
+		}
+		fixes.Skipped = plan.Skipped
+	}
+	if c.NewFromRevision != "" {
+		removed, err := assembly.RemoveFindingsPresentAtBaseRevision(ctx, baseRevision, options, c.pluginSelection(streams.Acquisition), result)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("check base revision %s: %w", baseRevision.Commit, err)
+		}
+		if options.Verbose || options.Debug {
+			_, _ = fmt.Fprintf(log, "verbose: base revision %s: %d existing findings not reported\n", baseRevision.Commit, removed)
 		}
 	}
 	if options.Verbose || options.Debug {
@@ -179,6 +216,11 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		_, _ = fmt.Fprintf(log, "verbose: Found %d project findings and %d dependency findings in %d files\n", counts.ProjectFindings, counts.DependencyFindings, result.FileCount)
 	}
 	status = presentation.ExitCode
+	if c.Fix && !r.Quiet {
+		if err := writeFixOutcome(streams.Stderr, workingDir, fixes, inv.JSON); err != nil {
+			return status, err
+		}
+	}
 	if r.Summary && !r.Quiet {
 		summary := report.NewCheckSummary(*result)
 		if inv.JSON {

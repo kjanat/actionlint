@@ -84,3 +84,23 @@ func TestIncompleteSuppressionInvocationInvalidatesOnlyItsRevision(t *testing.T)
 		t.Fatalf("incomplete invocation leaked cleanup or crossed source revisions: %+v", files)
 	}
 }
+
+func TestIncompleteRuleKeepsItsCodeSelectorsUnproven(t *testing.T) {
+	t.Parallel()
+	ref := sourcetext.Reference{Document: "shared-action", Revision: "revision-one"}
+	var usage suppressionUses
+	candidate := func(selector string) *finding.Finding {
+		return &finding.Finding{Rule: "unused-suppression", Reference: &ref, UnusedSuppressionRule: selector}
+	}
+	files := []evaluatedBatch{{
+		Policy:   DocumentInputs{AdditionalRules: []string{"shellcheck", "expression", "custom/check"}},
+		Findings: []*finding.Finding{candidate("shellcheck/SC2086"), candidate("custom/check/CODE"), candidate("expression/invalid-syntax")},
+	}}
+	usage.discardUnproven(files, []report.IncompleteCheck{
+		{Source: ref, Rule: "shellcheck", Reason: "tool unavailable"},
+		{Source: ref, Rule: "custom/check", Reason: "tool unavailable"},
+	})
+	if len(files[0].Findings) != 1 || files[0].Findings[0].UnusedSuppressionRule != "expression/invalid-syntax" {
+		t.Fatalf("incomplete rule reported its code selector as unused: %+v", files[0].Findings)
+	}
+}

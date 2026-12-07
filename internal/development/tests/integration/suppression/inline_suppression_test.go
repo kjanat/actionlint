@@ -1,6 +1,7 @@
 package suppression_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,5 +124,56 @@ permissions: {}
 	got := testutil.WorkflowDiagnostics(t, source, "policy: {disallow-suppressions: true}")
 	if len(got) != 2 || got[0].Rule != "forbidden-suppression" || got[1].Rule != "script-injection" {
 		t.Fatalf("prohibited block suppression: %+v", got)
+	}
+}
+
+func TestInlineSuppressionRuleAndDiagnosticCodeSelectors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		directive, config string
+		want              []string
+	}{
+		{"# ignore[script-injection/untrusted-interpolation]", "", nil},
+		{"# actionlint:ignore script-injection/untrusted-interpolation -- reviewed", "", nil},
+		{"# ignore script-injection/untrusted-interpolation", "", nil},
+		{"# ignore[script-injection/secret-interpolation]", "", []string{
+			"script-injection untrusted-interpolation",
+			`unused-suppression inline suppression of "script-injection/secret-interpolation" did not match any findings`,
+		}},
+		{"# ignore[script-injection/untrusted-interpolation]", "policy: {disallow-suppressions: true}", []string{
+			"script-injection untrusted-interpolation",
+			"forbidden-suppression inline suppression of script-injection/untrusted-interpolation is disallowed by policy.forbidden-suppression",
+		}},
+		{"# ignore[script-injection/]", "", []string{
+			"script-injection untrusted-interpolation",
+			`inline-suppression inline suppression selector "script-injection/" needs a diagnostic code after "/", as in "script-injection/CODE"`,
+		}},
+		{"# ignore[script-injecton/untrusted-interpolation]", "", []string{
+			"script-injection untrusted-interpolation",
+			`inline-suppression unknown inline suppression rule "script-injecton". Did you mean "script-injection"? Run actionlint rules to list available rules.`,
+		}},
+		{"# ignore script-injecton/untrusted-interpolation", "", []string{"script-injection untrusted-interpolation"}},
+	} {
+		t.Run(tc.directive+"/"+tc.config, func(t *testing.T) {
+			t.Parallel()
+			source := `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ github.event.head_commit.message }}" ` + tc.directive + "\n"
+			var got []string
+			for _, diagnostic := range testutil.WorkflowDiagnostics(t, source, tc.config) {
+				if diagnostic.Rule == "script-injection" {
+					got = append(got, diagnostic.Rule+" "+diagnostic.Code)
+				} else {
+					got = append(got, diagnostic.Rule+" "+diagnostic.Message)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

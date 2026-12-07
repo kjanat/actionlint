@@ -8,7 +8,15 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configdecode"
+	"actionlint.kjanat.dev/v2/internal/model/rule"
 )
+
+func unknownSuppressibleRuleError(name string) error {
+	if err := rule.SplitRuleError(name); err != nil {
+		return err
+	}
+	return fmt.Errorf("unknown suppressible rule %q", name)
+}
 
 // ValidateRuleNames leaves complete descriptor validation of config.Overrides to ResolveRules.
 func (ruleSet RuleSet) ValidateRuleNames(config *Config, additional ...string) error {
@@ -32,9 +40,9 @@ func (ruleSet RuleSet) ValidateRuleNames(config *Config, additional ...string) e
 		for _, name := range policy.Rules() {
 			if !ruleSet.Suppressible(name, additional...) {
 				if index, found := policy.locations[name]; found {
-					return configdecode.At("rules", configdecode.At(strconv.Itoa(index), fmt.Errorf("unknown suppressible rule %q", name)))
+					return configdecode.At("rules", configdecode.At(strconv.Itoa(index), unknownSuppressibleRuleError(name)))
 				}
-				return fmt.Errorf("unknown suppressible rule %q", name)
+				return unknownSuppressibleRuleError(name)
 			}
 		}
 		return nil
@@ -58,11 +66,18 @@ func (ruleSet RuleSet) ValidateRuleNames(config *Config, additional ...string) e
 		for i, selector := range lint.Dependencies.FailOnRules {
 			name, code, qualified := strings.Cut(selector, "/")
 			if !ruleSet.Suppressible(name, additional...) || qualified && (code == "" || strings.ContainsAny(code, "/ \t\r\n")) {
-				return configdecode.At("lint", configdecode.At("dependencies", configdecode.At("fail-on-rules", configdecode.At(strconv.Itoa(i), fmt.Errorf("invalid rule selector %q", selector)))))
+				err := rule.SplitRuleError(selector)
+				if err == nil {
+					err = fmt.Errorf("invalid rule selector %q", selector)
+				}
+				return configdecode.At("lint", configdecode.At("dependencies", configdecode.At("fail-on-rules", configdecode.At(strconv.Itoa(i), err))))
 			}
 		}
 		for _, name := range lint.Rules.Disable {
 			if !ruleSet.Suppressible(name, additional...) {
+				if err := rule.SplitRuleError(name); err != nil {
+					return fmt.Errorf("yaml: lint.rules.disable: %s", err.Error())
+				}
 				return fmt.Errorf("yaml: unknown diagnostic rule %q in lint.rules.disable", name)
 			}
 		}

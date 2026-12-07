@@ -5,9 +5,6 @@ import "testing"
 func TestPatternLineBreaks(t *testing.T) {
 	t.Parallel()
 	for _, pattern := range []string{"Build\nCI", "Build\rCI", "Build\r\nCI", "!Build\nCI", "Build\\\nCI"} {
-		if ValidPattern(pattern) {
-			t.Errorf("accepted line break in %q", pattern)
-		}
 		names := Inventory{values: map[string]bool{"Build": true}, complete: true}
 		if names.Missing(pattern) || names.ExcludesAll([]string{"Build", "!Build", pattern}) {
 			t.Errorf("invalid pattern produced a name finding: %q", pattern)
@@ -59,7 +56,12 @@ func TestMissingPattern(t *testing.T) {
 		{"Build [z-a]", "Build", false},
 		{"Build [a-]", "Build", false},
 		{"Build [-a]", "Build", false},
-		{"Build [^x]", "Build", false},
+		{"Build [^x]", "Build", true},
+		{"Build [^x]", "Build y", false},
+		{"Build [A-z]", "Build _", false},
+		{"Build [0-z]", "Build", false},
+		{"Build [a-Z]", "Build", false},
+		{"**/**/Build", "Build", false},
 		{"Build++", "Build", false},
 		{"?Build", "Build", false},
 		{"", "Build", false},
@@ -76,18 +78,6 @@ func TestMissingPattern(t *testing.T) {
 	}
 	if (Inventory{values: map[string]bool{}, complete: false}).Missing("Missing") {
 		t.Fatal("incomplete inventory reported a missing name")
-	}
-}
-
-func TestCompilePatternInvalidRanges(t *testing.T) {
-	t.Parallel()
-	for _, pattern := range []string{"[A-z]", "[0-z]", "[a-Z]", "[z-a]", "[a-]", "[-a]"} {
-		t.Run(pattern, func(t *testing.T) {
-			t.Parallel()
-			if _, ok := compilePattern(pattern); ok {
-				t.Fatalf("accepted invalid character range %q", pattern)
-			}
-		})
 	}
 }
 

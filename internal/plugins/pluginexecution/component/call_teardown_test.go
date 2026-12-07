@@ -52,6 +52,8 @@ func TestCallTeardownPreservesFailuresAndClosesRuntimeLast(t *testing.T) {
 	stdinErr := errors.New("stdin cleanup")
 	annotationsErr := errors.New("annotations cleanup")
 	hostErr := errors.New("host cleanup")
+	worldErr := errors.New("world cleanup")
+	teardown.world.Random.RegisterResource(teardownDrop{t, "world", worldErr, &order})
 	input.RegisterResource(teardownDrop{t, "stdin", stdinErr, &order})
 	annotations.RegisterResource(teardownDrop{t, "annotations", annotationsErr, &order})
 	teardown.host.RegisterResource(teardownDrop{t, "host", hostErr, &order})
@@ -89,17 +91,17 @@ func TestCallTeardownPreservesFailuresAndClosesRuntimeLast(t *testing.T) {
 	result := errors.Join(primary, context.Canceled)
 	teardown.guest, teardown.annotations, teardown.stdin = guest, annotations, input
 	teardown.finish(cancelled, &result)
-	for _, cause := range []error{primary, context.Canceled, guestErr, annotationsErr, stdinErr, outputErr, hostErr, runtimeErr} {
+	for _, cause := range []error{primary, context.Canceled, guestErr, annotationsErr, stdinErr, worldErr, outputErr, hostErr, runtimeErr} {
 		if !errors.Is(result, cause) {
 			t.Errorf("cleanup lost %v: %v", cause, result)
 		}
 	}
-	for _, label := range []string{"close component", "close source annotations", "close stdin", "close host imports", "close runtime"} {
+	for _, label := range []string{"close component", "close source annotations", "close stdin", "close WASI world", "close host imports", "close runtime"} {
 		if !strings.Contains(result.Error(), label) {
 			t.Errorf("cleanup error missing %q: %v", label, result)
 		}
 	}
-	wantOrder := []string{"guest", "guest", "annotations", "stdin", "output", "host", "runtime", "runtime"}
+	wantOrder := []string{"guest", "guest", "annotations", "stdin", "world", "output", "host", "runtime", "runtime"}
 	if !slices.Equal(order, wantOrder) {
 		t.Fatalf("cleanup order %v; want %v", order, wantOrder)
 	}

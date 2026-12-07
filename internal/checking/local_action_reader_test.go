@@ -21,7 +21,7 @@ func TestLocalActionSourceCustomReader(t *testing.T) {
 			manifest := filepath.Join(root, "virtual", "action.yml")
 			reader := func(path string) ([]byte, error) {
 				if path == manifest {
-					return []byte("name: Virtual\ndescription: Virtual\noutputs:\n  result:\n    description: Result\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n"), nil
+					return []byte("name: Virtual\ndescription: Virtual\noutputs:\n  result:\n    description: Result\n    value: ok\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n"), nil
 				}
 				return os.ReadFile(path)
 			}

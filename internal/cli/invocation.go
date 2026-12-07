@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/cli/configcommand"
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
@@ -50,6 +51,7 @@ type checkInvocation struct {
 	WarmCache             bool
 	Fix                   bool
 	ApplyFixes            bool
+	PreviewFixes          bool
 	IncludeSuggestedFixes bool
 	Paths                 []string
 	Config                configuration.ConfigFileSelection
@@ -67,6 +69,7 @@ type checkInvocation struct {
 	NamedTools          []string
 	Deprecations        []string
 	Plugins             []string
+	NewFromRevision     string
 
 	Verbose              bool
 	Debug                bool
@@ -161,6 +164,15 @@ func (a *commandApp) prepareInvocation() error {
 	if i.Operation != "check" && !i.Legacy {
 		return nil
 	}
+	if a.set["stdin-filename"] && i.Operation == operationCheck && !slices.Contains(i.Check.Paths, "-") {
+		return exitcode.UsageError{Cause: i.unreadStdinFilename()}
+	}
+	if a.set["apply"] {
+		if i.Check.PreviewFixes {
+			return exitcode.UsageError{Cause: errors.New("--apply cannot be combined with --diff")}
+		}
+		i.Check.Deprecations = append(i.Check.Deprecations, "--apply is deprecated; fix writes edits by default")
+	}
 	explicitOutput := a.set["output-format"] || a.set["output"] || a.set["o"]
 	if jsonRequested && explicitOutput {
 		for _, mode := range o.output {
@@ -216,6 +228,27 @@ func (a *commandApp) prepareInvocation() error {
 	return nil
 }
 
+func (inv invocation) unreadStdinFilename() error {
+	switch {
+	case inv.Check.PreCommit:
+		return errors.New("pre-commit checks the repository; remove --stdin-filename")
+	case inv.Check.Fix:
+		return errors.New("fix edits files; remove --stdin-filename")
+	}
+	command := "actionlint check"
+	if inv.Legacy {
+		command = "actionlint"
+	}
+	return fmt.Errorf("--stdin-filename names stdin input; add - to read stdin: %s --stdin-filename %s -", command, shellWord(inv.Check.StdinFilename))
+}
+
+func shellWord(value string) string {
+	if value != "" && strings.Trim(value, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./") == "" {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
 func (inv invocation) request() (commandRequest, error) {
 	switch inv.Operation {
 	case operationCacheDir, operationCacheList, operationCachePrune, operationCacheClean:
@@ -234,7 +267,7 @@ func (inv invocation) request() (commandRequest, error) {
 	case operationPluginTest:
 		return newStreamRequest(plugincommand.TestOptions{Paths: inv.Check.Paths, JSON: inv.JSON}), nil
 	case operationPluginSearch, operationPluginVersions, operationPluginInstall, operationPluginList, operationPluginUpdate, operationPluginRemove, operationPluginSync:
-		return newStreamRequest(plugincommand.RegistryRequest{Operation: plugincommand.Operation(inv.Operation), Options: inv.Plugin, Paths: inv.Check.Paths, Config: inv.Check.Config, JSON: inv.JSON}), nil
+		return newStreamRequest(plugincommand.RegistryRequest{Operation: plugincommand.Operation(inv.Operation), Options: inv.Plugin, Paths: inv.Check.Paths, Config: inv.Check.Config, JSON: inv.JSON, Verbose: inv.Check.Verbose && !inv.Render.Quiet}), nil
 	case "lsp":
 		return lspRequest{inv.Check}, nil
 	case operationVersion:

@@ -43,7 +43,13 @@ func TestQueuedCallHonorsCancellationAndTimeout(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("first call did not enter guest")
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			var ctx context.Context
+			var cancel context.CancelFunc
+			if cancelQueued {
+				ctx, cancel = context.WithCancel(t.Context())
+			} else {
+				ctx, cancel = context.WithTimeout(t.Context(), 100*time.Millisecond)
+			}
 			defer cancel()
 			second := make(chan error, 1)
 			go func() {

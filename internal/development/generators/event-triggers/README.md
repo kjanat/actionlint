@@ -14,6 +14,8 @@ go test ./internal/development/generators/event-triggers
 
 Review each reported difference against the Actions documentation. Do not accept all webhook activities mechanically.
 
+The [`token-permission-scopes`](../token-permission-scopes) generator reads the same pinned `workflow-v1.0.json` through the `sources` package. After you update the pin, run `run -s generate:events generate:permission-scopes`.
+
 ## Documentation audit
 
 The HTML parser reads webhook names and activity types from the tables of [the events page](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) and prints a Go map. It writes `Not applicable` as `[]string{}` and `Custom` as `nil`. Its output differs from the canonical registry. Never write it to `webhooks.gen.go`.

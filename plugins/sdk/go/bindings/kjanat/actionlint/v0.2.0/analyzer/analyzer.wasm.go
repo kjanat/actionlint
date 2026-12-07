@@ -5,7 +5,6 @@ package analyzer
 // This file contains wasmimport and wasmexport declarations for "kjanat:actionlint@0.2.0".
 
 //go:wasmexport kjanat:actionlint/analyzer@0.2.0#describe
-//export kjanat:actionlint/analyzer@0.2.0#describe
 func wasmexport_Describe() (result *Descriptor) {
 	result_ := Exports.Describe()
 	result = &result_
@@ -13,7 +12,6 @@ func wasmexport_Describe() (result *Descriptor) {
 }
 
 //go:wasmexport kjanat:actionlint/analyzer@0.2.0#analyze
-//export kjanat:actionlint/analyzer@0.2.0#analyze
 func wasmexport_Analyze(input *Input) (result *Outcome) {
 	input_ := *input
 	result_ := Exports.Analyze(input_)

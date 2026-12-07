@@ -200,7 +200,7 @@ func (rule *checker) checkSelector(selector runnerapi.Selector) ([]value.Value, 
 
 func hasMatrixReference(selection value.Value) bool {
 	for _, candidate := range selectionValues(selection) {
-		if runnerMatrixProperty(candidate.Source()) != "" {
+		if runnerMatrixProperty(candidate.Source()) != "" || matrixExpression(candidate) != nil {
 			return true
 		}
 	}
@@ -220,7 +220,7 @@ func (rule *checker) verifyRunnerLabel(label labelFact) runnerOSCompat {
 	for _, known := range rule.labels {
 		matched, err := path.Match(known, label.text)
 		if err != nil {
-			rule.Errorf(label.start, "label pattern %q is an invalid glob. kindly check list of labels in actionlint.yaml config file: %v", known, err)
+			rule.Errorf(label.start, "label pattern %q is an invalid glob. check repository.runners in the actionlint configuration: %v", known, err)
 			return compatInvalid
 		}
 		if matched {
@@ -234,7 +234,7 @@ func (rule *checker) verifyRunnerLabel(label labelFact) runnerOSCompat {
 		rule.unknownLabels = true
 		return compatInvalid
 	}
-	rule.Errorf(label.start, "label %q is unknown. available labels are %s. if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file", label.text, messages.QuotesAll(allGitHubHostedRunnerLabels, selfHostedRunnerPresetOtherLabels, selfHostedRunnerPresetOSLabels, rule.labels))
+	rule.Errorf(label.start, "label %q is unknown. available labels are %s. if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration", label.text, messages.QuotesAll(allGitHubHostedRunnerLabels, selfHostedRunnerPresetOtherLabels, selfHostedRunnerPresetOSLabels, rule.labels))
 	return compatInvalid
 }
 
@@ -287,10 +287,8 @@ func expressionLabels(expression value.Value, combination matrix.Combination) []
 		return nil
 	}
 	if expression.State() == value.Dynamic {
-		if property := runnerMatrixProperty(expression.Source()); property != "" {
-			if item, ok := combination.Get(property); ok {
-				return labelItems(item, true)
-			}
+		if resolved, ok := resolveMatrixValue(expression, combination); ok {
+			return labelItems(resolved, true)
 		}
 		return nil
 	}

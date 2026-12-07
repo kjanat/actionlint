@@ -108,8 +108,22 @@ func newCommandApp(ctx context.Context, streams *Command) *commandApp {
 		ValidArgsFunction: cobra.FixedCompletions([]string{"yaml", "yml"}, cobra.ShellCompDirectiveFilterFileExt),
 	}
 	a.checkFlags(check, true)
+	check.Flags().StringVar(&a.inv.Check.NewFromRevision, "new-from-rev", "", "Report only findings that the commit `REV` lacks")
+	annotateFlag(check.Flags(), "new-from-rev", "Filtering")
+	if err := check.RegisterFlagCompletionFunc("new-from-rev", cobra.NoFileCompletions); err != nil {
+		panic(err)
+	}
 	fix := &cobra.Command{
-		Use: "fix [flags] [--] [files...]", Short: "Preview or apply suggested source edits", Args: cobra.ArbitraryArgs,
+		Use: "fix [flags] [--] [files...]", Short: "Apply safe fixes and list the fixes left out", Args: cobra.ArbitraryArgs,
+		Long: "Write safe fixes, check the files again and report the remaining findings.\n" +
+			"Each skipped fix shows its location, its edits, the reason and the command that applies it.\n" +
+			"--diff prints the edits as a unified diff on stdout and writes no files.\n" +
+			"--json prints remaining findings as JSON; with --diff it prints the edit plan.",
+		Example: "  actionlint fix                             Write safe fixes in the current repository\n" +
+			"  actionlint fix --diff                      Preview safe fixes as a diff\n" +
+			"  actionlint fix --diff --include-suggested  Preview safe fixes and fixes that need review\n" +
+			"  actionlint fix --include-suggested ci.yml  Write every fix for ci.yml\n" +
+			"  actionlint fix --diff --json               Print the edit plan as JSON",
 		RunE: func(c *cobra.Command, args []string) error {
 			a.inv.Check.Fix = true
 			return a.capture(operationCheck)(c, args)
@@ -117,10 +131,13 @@ func newCommandApp(ctx context.Context, streams *Command) *commandApp {
 		ValidArgsFunction: cobra.FixedCompletions([]string{"yaml", "yml"}, cobra.ShellCompDirectiveFilterFileExt),
 	}
 	a.checkFlags(fix, true)
-	fix.Flags().BoolVar(&a.inv.Check.ApplyFixes, "apply", false, "Apply edits and check the updated files")
-	fix.Flags().BoolVar(&a.inv.Check.IncludeSuggestedFixes, "include-suggested", false, "Include edits that require manual review")
-	annotateFlag(fix.Flags(), "apply", "Fixes")
-	annotateFlag(fix.Flags(), "include-suggested", "Fixes")
+	fix.Flags().BoolVar(&a.inv.Check.PreviewFixes, "diff", false, "Print edits as a unified diff and write no files")
+	fix.Flags().BoolVar(&a.inv.Check.IncludeSuggestedFixes, "include-suggested", false, "Include fixes that need review")
+	fix.Flags().BoolVar(&a.inv.Check.ApplyFixes, "apply", false, "Write edits")
+	_ = fix.Flags().MarkHidden("apply")
+	for _, name := range []string{"diff", "include-suggested", "apply"} {
+		annotateFlag(fix.Flags(), name, "Fixes")
+	}
 	preCommit := &cobra.Command{
 		Use: "pre-commit [flags]", Short: "Check the repository for a pre-commit hook", Hidden: true,
 		Long: "Check every workflow in the nearest repository.\nA repository without workflow files passes.\nArguments that Git passes to a hook are ignored.",

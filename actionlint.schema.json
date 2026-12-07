@@ -304,6 +304,12 @@
           "const": "events"
         },
         {
+          "description": "Report workflows that can occupy more macOS runners than their results need",
+          "markdownDescription": "Report workflows that can occupy more macOS runners than their results need",
+          "type": "string",
+          "const": "excessive-macos-runner-usage"
+        },
+        {
           "description": "Report directly invoked repository scripts not marked executable in Git",
           "markdownDescription": "Report directly invoked repository scripts not marked executable in Git",
           "type": "string",
@@ -352,8 +358,8 @@
           "const": "glob"
         },
         {
-          "description": "Report invalid job or step IDs and duplicate step IDs",
-          "markdownDescription": "Report invalid job or step IDs and duplicate step IDs",
+          "description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+          "markdownDescription": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
           "type": "string",
           "const": "id"
         },
@@ -440,6 +446,12 @@
           "markdownDescription": "Report missing token permission declarations",
           "type": "string",
           "const": "missing-permissions"
+        },
+        {
+          "description": "Report action metadata keys that misspell an absent documented key",
+          "markdownDescription": "Report action metadata keys that misspell an absent documented key",
+          "type": "string",
+          "const": "misspelled-action-metadata-key"
         },
         {
           "description": "Flag condition comparisons that implicitly convert scalar types",
@@ -550,6 +562,18 @@
           "const": "shellcheck"
         },
         {
+          "description": "Detect env references to variables that only an earlier step declares",
+          "markdownDescription": "Detect env references to variables that only an earlier step declares",
+          "type": "string",
+          "const": "step-local-env-reference"
+        },
+        {
+          "description": "Report step names that GitHub's job log page may cut short",
+          "markdownDescription": "Report step names that GitHub's job log page may cut short",
+          "type": "string",
+          "const": "step-name-truncated-in-job-log"
+        },
+        {
           "description": "Flag string conditions whose truthiness may be misleading",
           "markdownDescription": "Flag string conditions whose truthiness may be misleading",
           "type": "string",
@@ -600,8 +624,8 @@
           "const": "unsound-ternary"
         },
         {
-          "description": "Report unused inline suppression selectors",
-          "markdownDescription": "Report unused inline suppression selectors",
+          "description": "Report unused inline and configured suppressions",
+          "markdownDescription": "Report unused inline and configured suppressions",
           "type": "string",
           "const": "unused-suppression"
         },
@@ -658,6 +682,7 @@
         "errexit-status",
         "event-payload",
         "events",
+        "excessive-macos-runner-usage",
         "executable-bit",
         "expression",
         "expression-call",
@@ -681,6 +706,7 @@
         "missing-file",
         "missing-local-action",
         "missing-permissions",
+        "misspelled-action-metadata-key",
         "mixed-type-comparisons",
         "mixed-type-matrix-filters",
         "numeric-values",
@@ -698,6 +724,8 @@
         "script-interpolation",
         "shell-name",
         "shellcheck",
+        "step-local-env-reference",
+        "step-name-truncated-in-job-log",
         "string-conditions",
         "suspicious-coercion",
         "swapped-startswith-endswith-arguments",
@@ -1397,6 +1425,53 @@
                               ],
                               "deprecationMessage": "Deprecated alias. Use forbidden-suppression instead."
                             },
+                            "excessive-macos-runner-usage": {
+                              "title": "excessive-macos-runner-usage",
+                              "description": "Report workflows that can occupy more macOS runners than their results need. Nursery; disabled by default and excluded from stable presets.",
+                              "markdownDescription": "Report workflows that can occupy more macOS runners than their results need. Nursery; disabled by default and excluded from stable presets.",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/plugin-setting"
+                                },
+                                {
+                                  "properties": {
+                                    "options": {
+                                      "title": "options",
+                                      "description": "Options specific to this rule; null resets to defaults.",
+                                      "markdownDescription": "Options specific to this rule; null resets to defaults.",
+                                      "anyOf": [
+                                        {
+                                          "type": "null"
+                                        },
+                                        {
+                                          "allOf": [
+                                            {
+                                              "type": "object",
+                                              "additionalProperties": true
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "max-macos-jobs-per-matrix": {
+                                                  "title": "max-macos-jobs-per-matrix",
+                                                  "description": "Largest number of macOS jobs that one job matrix may start in a workflow run. The default 5 is the concurrent macOS job limit on GitHub plans below Enterprise.",
+                                                  "markdownDescription": "Largest number of macOS jobs that one job matrix may start in a workflow run. The default 5 is the concurrent macOS job limit on GitHub plans below Enterprise.",
+                                                  "default": 5,
+                                                  "type": "integer",
+                                                  "minimum": 1
+                                                }
+                                              },
+                                              "additionalProperties": false
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "additionalProperties": true
+                                }
+                              ]
+                            },
                             "forbidden-suppression": {
                               "title": "forbidden-suppression",
                               "description": "Report suppressions forbidden by policy. Stable; not enabled by the recommended preset.",
@@ -1620,6 +1695,16 @@
                                 }
                               ],
                               "deprecationMessage": "Deprecated alias. Use job-timeout instead."
+                            },
+                            "step-name-truncated-in-job-log": {
+                              "title": "step-name-truncated-in-job-log",
+                              "description": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                              "markdownDescription": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             }
                           },
                           "additionalProperties": {
@@ -1650,6 +1735,7 @@
                                 "join-literal",
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
+                                "step-local-env-reference",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -1673,6 +1759,7 @@
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
+                                "misspelled-action-metadata-key",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -1930,8 +2017,8 @@
                             },
                             "id": {
                               "title": "id",
-                              "description": "Report invalid job or step IDs and duplicate step IDs",
-                              "markdownDescription": "Report invalid job or step IDs and duplicate step IDs",
+                              "description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+                              "markdownDescription": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -2136,7 +2223,56 @@
                               "markdownDescription": "Detect template values that may change script syntax",
                               "allOf": [
                                 {
-                                  "$ref": "#/$defs/rule-setting"
+                                  "$ref": "#/$defs/plugin-setting"
+                                },
+                                {
+                                  "properties": {
+                                    "options": {
+                                      "title": "options",
+                                      "description": "Options specific to this rule; null resets to defaults.",
+                                      "markdownDescription": "Options specific to this rule; null resets to defaults.",
+                                      "anyOf": [
+                                        {
+                                          "type": "null"
+                                        },
+                                        {
+                                          "allOf": [
+                                            {
+                                              "type": "object",
+                                              "additionalProperties": true
+                                            },
+                                            {
+                                              "description": "Interpolated expressions exempt from script-interpolation.",
+                                              "markdownDescription": "Interpolated expressions exempt from script-interpolation.",
+                                              "type": "object",
+                                              "properties": {
+                                                "allow-expressions": {
+                                                  "title": "allow-expressions",
+                                                  "description": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                  "markdownDescription": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                  "oneOf": [
+                                                    {
+                                                      "type": "array",
+                                                      "uniqueItems": true,
+                                                      "items": {
+                                                        "type": "string",
+                                                        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(?:\\.[A-Za-z_][A-Za-z0-9_-]*)+$"
+                                                      }
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                }
+                                              },
+                                              "additionalProperties": false
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "additionalProperties": true
                                 }
                               ]
                             },
@@ -2192,8 +2328,8 @@
                             },
                             "unused-suppression": {
                               "title": "unused-suppression",
-                              "description": "Report unused inline suppression selectors",
-                              "markdownDescription": "Report unused inline suppression selectors",
+                              "description": "Report unused inline and configured suppressions",
+                              "markdownDescription": "Report unused inline and configured suppressions",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -2246,6 +2382,7 @@
                                 "join-literal",
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
+                                "step-local-env-reference",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2254,6 +2391,7 @@
                                 "forbidden-suppression",
                                 "disallow-suppressions",
                                 "credentials",
+                                "misspelled-action-metadata-key",
                                 "errexit-status",
                                 "workflow-command-syntax",
                                 "empty-triggers",
@@ -2263,6 +2401,8 @@
                                 "require-commit-hash",
                                 "job-timeout",
                                 "require-job-timeout",
+                                "step-name-truncated-in-job-log",
+                                "excessive-macos-runner-usage",
                                 "cache-write-untrusted",
                                 "cache-call-unrestricted"
                               ]
@@ -2566,6 +2706,7 @@
                                 "join-literal",
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
+                                "step-local-env-reference",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2590,6 +2731,7 @@
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
+                                "misspelled-action-metadata-key",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -2612,6 +2754,8 @@
                                 "empty-run",
                                 "job-timeout",
                                 "require-job-timeout",
+                                "step-name-truncated-in-job-log",
+                                "excessive-macos-runner-usage",
                                 "cache-operation",
                                 "ruff",
                                 "shellcheck"
@@ -2719,6 +2863,16 @@
                               "description": "Default diagnostic level for rules in this group.",
                               "markdownDescription": "Default diagnostic level for rules in this group."
                             },
+                            "misspelled-action-metadata-key": {
+                              "title": "misspelled-action-metadata-key",
+                              "description": "Report action metadata keys that misspell an absent documented key",
+                              "markdownDescription": "Report action metadata keys that misspell an absent documented key",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
                             "mixed-type-comparisons": {
                               "title": "mixed-type-comparisons",
                               "description": "Flag condition comparisons that implicitly convert scalar types. Stable; not enabled by the recommended preset.",
@@ -2744,6 +2898,16 @@
                               "title": "preset",
                               "description": "Baseline selection within this group: recommended or all or none.",
                               "markdownDescription": "Baseline selection within this group: recommended or all or none."
+                            },
+                            "step-local-env-reference": {
+                              "title": "step-local-env-reference",
+                              "description": "Detect env references to variables that only an earlier step declares",
+                              "markdownDescription": "Detect env references to variables that only an earlier step declares",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             },
                             "string-conditions": {
                               "title": "string-conditions",
@@ -2862,6 +3026,8 @@
                                 "require-commit-hash",
                                 "job-timeout",
                                 "require-job-timeout",
+                                "step-name-truncated-in-job-log",
+                                "excessive-macos-runner-usage",
                                 "cache-write-untrusted",
                                 "cache-call-unrestricted",
                                 "cache-operation",
@@ -3517,6 +3683,53 @@
                                         ],
                                         "deprecationMessage": "Deprecated alias. Use forbidden-suppression instead."
                                       },
+                                      "excessive-macos-runner-usage": {
+                                        "title": "excessive-macos-runner-usage",
+                                        "description": "Report workflows that can occupy more macOS runners than their results need. Nursery; disabled by default and excluded from stable presets.",
+                                        "markdownDescription": "Report workflows that can occupy more macOS runners than their results need. Nursery; disabled by default and excluded from stable presets.",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/plugin-setting"
+                                          },
+                                          {
+                                            "properties": {
+                                              "options": {
+                                                "title": "options",
+                                                "description": "Options specific to this rule; null resets to defaults.",
+                                                "markdownDescription": "Options specific to this rule; null resets to defaults.",
+                                                "anyOf": [
+                                                  {
+                                                    "type": "null"
+                                                  },
+                                                  {
+                                                    "allOf": [
+                                                      {
+                                                        "type": "object",
+                                                        "additionalProperties": true
+                                                      },
+                                                      {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "max-macos-jobs-per-matrix": {
+                                                            "title": "max-macos-jobs-per-matrix",
+                                                            "description": "Largest number of macOS jobs that one job matrix may start in a workflow run. The default 5 is the concurrent macOS job limit on GitHub plans below Enterprise.",
+                                                            "markdownDescription": "Largest number of macOS jobs that one job matrix may start in a workflow run. The default 5 is the concurrent macOS job limit on GitHub plans below Enterprise.",
+                                                            "default": 5,
+                                                            "type": "integer",
+                                                            "minimum": 1
+                                                          }
+                                                        },
+                                                        "additionalProperties": false
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "additionalProperties": true
+                                          }
+                                        ]
+                                      },
                                       "forbidden-suppression": {
                                         "title": "forbidden-suppression",
                                         "description": "Report suppressions forbidden by policy. Stable; not enabled by the recommended preset.",
@@ -3740,6 +3953,16 @@
                                           }
                                         ],
                                         "deprecationMessage": "Deprecated alias. Use job-timeout instead."
+                                      },
+                                      "step-name-truncated-in-job-log": {
+                                        "title": "step-name-truncated-in-job-log",
+                                        "description": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                                        "markdownDescription": "Report step names that GitHub's job log page may cut short. Nursery; disabled by default and excluded from stable presets.",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       }
                                     },
                                     "additionalProperties": {
@@ -3770,6 +3993,7 @@
                                           "join-literal",
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
+                                          "step-local-env-reference",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -3793,6 +4017,7 @@
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
+                                          "misspelled-action-metadata-key",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -4050,8 +4275,8 @@
                                       },
                                       "id": {
                                         "title": "id",
-                                        "description": "Report invalid job or step IDs and duplicate step IDs",
-                                        "markdownDescription": "Report invalid job or step IDs and duplicate step IDs",
+                                        "description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+                                        "markdownDescription": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
@@ -4256,7 +4481,56 @@
                                         "markdownDescription": "Detect template values that may change script syntax",
                                         "allOf": [
                                           {
-                                            "$ref": "#/$defs/rule-setting"
+                                            "$ref": "#/$defs/plugin-setting"
+                                          },
+                                          {
+                                            "properties": {
+                                              "options": {
+                                                "title": "options",
+                                                "description": "Options specific to this rule; null resets to defaults.",
+                                                "markdownDescription": "Options specific to this rule; null resets to defaults.",
+                                                "anyOf": [
+                                                  {
+                                                    "type": "null"
+                                                  },
+                                                  {
+                                                    "allOf": [
+                                                      {
+                                                        "type": "object",
+                                                        "additionalProperties": true
+                                                      },
+                                                      {
+                                                        "description": "Interpolated expressions exempt from script-interpolation.",
+                                                        "markdownDescription": "Interpolated expressions exempt from script-interpolation.",
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "allow-expressions": {
+                                                            "title": "allow-expressions",
+                                                            "description": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                            "markdownDescription": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                            "oneOf": [
+                                                              {
+                                                                "type": "array",
+                                                                "uniqueItems": true,
+                                                                "items": {
+                                                                  "type": "string",
+                                                                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(?:\\.[A-Za-z_][A-Za-z0-9_-]*)+$"
+                                                                }
+                                                              },
+                                                              {
+                                                                "type": "null"
+                                                              }
+                                                            ]
+                                                          }
+                                                        },
+                                                        "additionalProperties": false
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "additionalProperties": true
                                           }
                                         ]
                                       },
@@ -4312,8 +4586,8 @@
                                       },
                                       "unused-suppression": {
                                         "title": "unused-suppression",
-                                        "description": "Report unused inline suppression selectors",
-                                        "markdownDescription": "Report unused inline suppression selectors",
+                                        "description": "Report unused inline and configured suppressions",
+                                        "markdownDescription": "Report unused inline and configured suppressions",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
@@ -4366,6 +4640,7 @@
                                           "join-literal",
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
+                                          "step-local-env-reference",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4374,6 +4649,7 @@
                                           "forbidden-suppression",
                                           "disallow-suppressions",
                                           "credentials",
+                                          "misspelled-action-metadata-key",
                                           "errexit-status",
                                           "workflow-command-syntax",
                                           "empty-triggers",
@@ -4383,6 +4659,8 @@
                                           "require-commit-hash",
                                           "job-timeout",
                                           "require-job-timeout",
+                                          "step-name-truncated-in-job-log",
+                                          "excessive-macos-runner-usage",
                                           "cache-write-untrusted",
                                           "cache-call-unrestricted"
                                         ]
@@ -4686,6 +4964,7 @@
                                           "join-literal",
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
+                                          "step-local-env-reference",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4710,6 +4989,7 @@
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
+                                          "misspelled-action-metadata-key",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -4732,6 +5012,8 @@
                                           "empty-run",
                                           "job-timeout",
                                           "require-job-timeout",
+                                          "step-name-truncated-in-job-log",
+                                          "excessive-macos-runner-usage",
                                           "cache-operation",
                                           "ruff",
                                           "shellcheck"
@@ -4839,6 +5121,16 @@
                                         "description": "Default diagnostic level for rules in this group.",
                                         "markdownDescription": "Default diagnostic level for rules in this group."
                                       },
+                                      "misspelled-action-metadata-key": {
+                                        "title": "misspelled-action-metadata-key",
+                                        "description": "Report action metadata keys that misspell an absent documented key",
+                                        "markdownDescription": "Report action metadata keys that misspell an absent documented key",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
                                       "mixed-type-comparisons": {
                                         "title": "mixed-type-comparisons",
                                         "description": "Flag condition comparisons that implicitly convert scalar types. Stable; not enabled by the recommended preset.",
@@ -4864,6 +5156,16 @@
                                         "title": "preset",
                                         "description": "Baseline selection within this group: recommended or all or none.",
                                         "markdownDescription": "Baseline selection within this group: recommended or all or none."
+                                      },
+                                      "step-local-env-reference": {
+                                        "title": "step-local-env-reference",
+                                        "description": "Detect env references to variables that only an earlier step declares",
+                                        "markdownDescription": "Detect env references to variables that only an earlier step declares",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       },
                                       "string-conditions": {
                                         "title": "string-conditions",
@@ -4982,6 +5284,8 @@
                                           "require-commit-hash",
                                           "job-timeout",
                                           "require-job-timeout",
+                                          "step-name-truncated-in-job-log",
+                                          "excessive-macos-runner-usage",
                                           "cache-write-untrusted",
                                           "cache-call-unrestricted",
                                           "cache-operation",

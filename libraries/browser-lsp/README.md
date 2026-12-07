@@ -49,7 +49,7 @@ Other bundlers must copy `worker.js`, its JavaScript imports, `wasm_exec.js` and
 
 `client.discover(uris, noIgnore)` selects files with actionlint's Go discoverer. Pass absolute file URIs of files, directories or glob patterns.
 
-`filesystem` supplies directory entries, metadata and canonical paths. `gitQuery` runs read-only Git queries. Set the client's `platform` to `windows`, `darwin` or `linux`. The host must enforce its own filesystem scope and Git permissions.
+`filesystem` supplies directory entries, metadata and canonical paths. `gitQuery` runs read-only Git queries. Discovery without `noIgnore` rejects when the host provides no `gitQuery`. Set the client's `platform` to `windows`, `darwin` or `linux`. The host must enforce its own filesystem scope and Git permissions.
 
 ## Connect a VS Code web extension
 

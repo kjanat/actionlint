@@ -50,7 +50,7 @@ func TestWorkflowLiteralUsesDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	remote, err := actions.NewManifest(selection, []byte("name: checkout\ndescription: fixture\noutputs: {commit: {description: commit}}\nruns: {using: composite, steps: []}\n"))
+	remote, err := actions.NewManifest(selection, []byte("name: checkout\ndescription: fixture\noutputs: {commit: {description: commit, value: ok}}\nruns: {using: composite, steps: []}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

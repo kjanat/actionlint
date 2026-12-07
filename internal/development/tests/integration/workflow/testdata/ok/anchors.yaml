@@ -23,6 +23,7 @@ jobs:
     env: &job_env
       FOO1: BAR3
       FOO2: BAR4
+      R: ubuntu-latest
     steps:
       - &step
         run: echo "$R"
