@@ -15,6 +15,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/calls/invocation"
 	"actionlint.kjanat.dev/v2/internal/model/parsing"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/execution"
 )
 
@@ -245,7 +246,7 @@ func TestNestedPreparedJobIgnoresCorruptedCollectorState(t *testing.T) {
 	}
 	analysis.context, analysis.sourceSnapshot = callContext, snapshot
 	analysis.jobID = "corrupted nested collector state"
-	if _, err := analysis.visitMetadataScripts(meta, snapshot, meta.Path(), callContext, nil); err != nil {
+	if _, err := analysis.visitMetadataScripts(meta, snapshot, meta.Path(), callContext, workflows.BoundStep{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := analysis.invocations.Close(callContext); err != nil {
