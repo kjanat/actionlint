@@ -69,13 +69,13 @@ func TestWorkflowCommandValueReferenceRecorded(t *testing.T) {
 			var step strings.Builder
 			step.WriteString("      - run: |\n")
 			for line := range strings.SplitSeq(tc.Script, "\n") {
-				step.WriteString("          " + line + "\n")
+				fmt.Fprintf(&step, "          %s\n", line)
 			}
 			if tc.Shell != "" {
-				step.WriteString("        shell: " + tc.Shell + "\n")
+				fmt.Fprintf(&step, "        shell: %s\n", tc.Shell)
 			}
 			if tc.BASHOPTS != "" {
-				step.WriteString("        env:\n          BASHOPTS: " + tc.BASHOPTS + "\n")
+				fmt.Fprintf(&step, "        env:\n          BASHOPTS: %s\n", tc.BASHOPTS)
 			}
 			workflow := "on: issues\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env:\n      JSON: ${{ toJSON(github.event.issue.title) }}\n      TITLE: ${{ github.event.issue.title }}\n    steps:\n" + step.String()
 			result, err := checking.Analyze(t.Context(), checking.Options{}, []workspace.InputFile{{Path: "reference.yml", Content: []byte(workflow), Config: config}})
