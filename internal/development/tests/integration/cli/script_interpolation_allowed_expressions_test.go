@@ -40,7 +40,7 @@ func scriptInterpolationLocations(t *testing.T, transcript commandTranscript) []
 		if len(parts) != 4 {
 			t.Fatalf("unexpected oneline finding %q", line)
 		}
-		locations = append(locations, strings.Join(parts[:3], ":"))
+		locations = append(locations, filepath.ToSlash(parts[0])+":"+parts[1]+":"+parts[2])
 	}
 	return locations
 }
