@@ -71,6 +71,16 @@ cases=(
   'pipe into a subshell whose block exits before cat|||echo "::notice::$TITLE" | { ( { exit 0; } ); cat; }'
   'pipe into a subshell whose function exits before cat|||stop() { exit 0; }\necho "::notice::$TITLE" | { ( stop ); cat; }'
   'pipe into a cat that reads a file|||echo "::notice::$TITLE" | cat </dev/null'
+  'stderr inside a block with discarded stdout|||{ echo "::notice::$TITLE" >&2; } >/dev/null'
+  'cat that numbers lines|||echo "::notice::$TITLE" | cat -n'
+  'local variable restored after a call|||f() { local TITLE=x; }\nf\necho "::notice::$TITLE"'
+  'assignment before a function call|||notice() { echo "::notice::$COPY"; }\nCOPY="$TITLE" notice'
+  'forwarded positional parameters|||notice() { echo "::notice::$2"; }\nset -- safe "$TITLE"\nnotice "$@"'
+  'early return skips the sanitizer|||sanitize() { if test -z "${READY:-}"; then return; fi; TITLE=safe; }\nsanitize\necho "::notice::$TITLE"'
+  'printf string into a variable|||printf -v COPY "%s" "$TITLE"\necho "::notice::$COPY"'
+  'printf quoting into a variable|||printf -v COPY "%q" "$TITLE"\necho "::notice::$COPY"'
+  'exhaustive case replaces the value|||case "${RUNNER_OS:-}" in Linux) TITLE=linux ;; *) TITLE=other ;; esac\necho "::notice::$TITLE"'
+  'loop-carried copy over three iterations|||a=\nb=\nfor i in 1 2 3; do echo "::notice::$a"; a="$b"; b="$TITLE"; done'
 )
 script=$(mktemp)
 output=$(mktemp)

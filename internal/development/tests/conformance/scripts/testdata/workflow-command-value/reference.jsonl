@@ -68,3 +68,13 @@
 {"name":"pipe into a subshell whose block exits before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { ( { exit 0; } ); cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
 {"name":"pipe into a subshell whose function exits before cat","shell":"","bashopts":"","script":"stop() { exit 0; }\necho \"::notice::$TITLE\" | { ( stop ); cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
 {"name":"pipe into a cat that reads a file","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | cat </dev/null","stdout":"","stderr":""}
+{"name":"stderr inside a block with discarded stdout","shell":"","bashopts":"","script":"{ echo \"::notice::$TITLE\" >&2; } >/dev/null","stdout":"","stderr":"::notice::x\n::error::forged\n"}
+{"name":"cat that numbers lines","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | cat -n","stdout":"     1\t::notice::x\n     2\t::error::forged\n","stderr":""}
+{"name":"local variable restored after a call","shell":"","bashopts":"","script":"f() { local TITLE=x; }\nf\necho \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"assignment before a function call","shell":"","bashopts":"","script":"notice() { echo \"::notice::$COPY\"; }\nCOPY=\"$TITLE\" notice","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"forwarded positional parameters","shell":"","bashopts":"","script":"notice() { echo \"::notice::$2\"; }\nset -- safe \"$TITLE\"\nnotice \"$@\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"early return skips the sanitizer","shell":"","bashopts":"","script":"sanitize() { if test -z \"${READY:-}\"; then return; fi; TITLE=safe; }\nsanitize\necho \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"printf string into a variable","shell":"","bashopts":"","script":"printf -v COPY \"%s\" \"$TITLE\"\necho \"::notice::$COPY\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"printf quoting into a variable","shell":"","bashopts":"","script":"printf -v COPY \"%q\" \"$TITLE\"\necho \"::notice::$COPY\"","stdout":"::notice::$'x\\n::error::forged'\n","stderr":""}
+{"name":"exhaustive case replaces the value","shell":"","bashopts":"","script":"case \"${RUNNER_OS:-}\" in Linux) TITLE=linux ;; *) TITLE=other ;; esac\necho \"::notice::$TITLE\"","stdout":"::notice::other\n","stderr":""}
+{"name":"loop-carried copy over three iterations","shell":"","bashopts":"","script":"a=\nb=\nfor i in 1 2 3; do echo \"::notice::$a\"; a=\"$b\"; b=\"$TITLE\"; done","stdout":"::notice::\n::notice::\n::notice::x\n::error::forged\n","stderr":""}

@@ -1,9 +1,11 @@
 package security
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	shellsyntax "mvdan.cc/sh/v3/syntax"
 
@@ -36,6 +38,9 @@ func TestUnencodedWorkflowCommandValuesOfBoundSteps(t *testing.T) {
 		{name: "environment insertion", script: `echo "::warning::$TITLE"`, shell: "bash", stepEnvironment: &definition.Env{Vars: map[string]*definition.EnvVar{}, Insertions: []*definition.Env{{}}}, workflowEnv: untrusted("TITLE"), want: 0},
 		{name: "powershell", script: `echo "::warning::$TITLE"`, shell: "pwsh", stepEnvironment: untrusted("TITLE"), want: 0},
 		{name: "no workflow command", script: `echo "$TITLE"`, shell: "bash", stepEnvironment: untrusted("TITLE"), want: 0},
+		{name: "escaped command separators", script: `echo \:\:warning\:\:"$TITLE"`, shell: "bash", stepEnvironment: untrusted("TITLE"), want: 1},
+		{name: "deserialized environment value", script: `echo "::warning::$TITLE"`, shell: "bash", stepEnvironment: &definition.Env{Vars: map[string]*definition.EnvVar{"title": {Name: text("TITLE"), Value: text("${{ fromJSON(toJSON(github.event.issue.title)) }}")}}}, want: 1},
+		{name: "serialized environment value", script: `echo "::warning::$TITLE"`, shell: "bash", stepEnvironment: &definition.Env{Vars: map[string]*definition.EnvVar{"title": {Name: text("TITLE"), Value: text("${{ toJSON(github.event.issue.title) }}")}}}, want: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -226,6 +231,42 @@ func TestUnencodedWorkflowCommandValues(t *testing.T) {
 		{"pipe into a block that defines a function before cat", `echo "::notice::$TITLE" | { f() { :; }; cat; }`, false, []string{"notice $TITLE"}},
 		{"pipe into a pipeline that exits before cat", `echo "::notice::$TITLE" | { exit 0 | true; cat; }`, false, []string{"notice $TITLE"}},
 		{"pipe into a block", `echo "::notice::$TITLE" | { tee -a build.log; }`, false, []string{"notice $TITLE"}},
+		{"quoted value with escaping echo", `echo -e "::notice::${TITLE@Q}"`, false, []string{"notice ${TITLE@Q}"}},
+		{"stderr inside a block with discarded stdout", `{ echo "::notice::$TITLE" >&2; } >/dev/null`, false, []string{"notice $TITLE"}},
+		{"stderr of a stage before a counting stage", `echo "::notice::$TITLE" >&2 | wc -l`, false, []string{"notice $TITLE"}},
+		{"array element", "messages=(\"$TITLE\")\necho \"::notice::${messages[0]}\"", false, []string{"notice ${messages[0]}"}},
+		{"array element assignment", "messages=(safe)\nmessages[1]=\"$TITLE\"\necho \"::notice::${messages[1]}\"", false, []string{"notice ${messages[1]}"}},
+		{"loop-carried copy over three iterations", "a=\nb=\nfor i in 1 2 3; do echo \"::notice::$a\"; a=\"$b\"; b=\"$TITLE\"; done", false, []string{"notice $a"}},
+		{"loop-carried copy chain", "a=\"$TITLE\"\nfor i in 1 2 3; do echo \"::notice::$c\"; c=$b; b=$a; done", false, []string{"notice $c"}},
+		{"case that may keep the value", "case \"$RUNNER_OS\" in Linux) TITLE=linux ;; esac\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
+		{"printf string into a variable", "printf -v COPY '%s' \"$TITLE\"\necho \"::notice::$COPY\"", false, []string{"notice $TITLE"}},
+		{"printf quoting into a variable with escaping echo", "printf -v COPY '%q' \"$TITLE\"\necho -e \"::notice::$COPY\"", false, []string{"notice $TITLE"}},
+		{"printf escapes into a variable", "printf -v COPY '%b' \"$SERIALIZED\"\necho \"::notice::$COPY\"", false, []string{"notice $SERIALIZED"}},
+		{"printf with a variable format", "printf -v COPY \"$FORMAT\" \"$TITLE\"\necho \"::notice::$COPY\"", false, []string{"notice $TITLE"}},
+		{"deserialized expression", `echo "::notice::${{ fromJSON(toJSON(github.event.issue.title)) }}"`, false, []string{"notice ${{ fromJSON(toJSON(github.event.issue.title)) }}"}},
+		{"replacement of line-break pairs", "TITLE=\"${TITLE//[$'\\r\\n'][$'\\r\\n']/ }\"\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
+		{"replacement that inserts a line break", "TITLE=\"${TITLE//[$'\\r\\n']/$'\\n'}\"\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
+		{"local variable restored after a call", "f() { local TITLE=x; }\nf\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
+		{"local variable inside the function", "f() { local COPY=\"$TITLE\"; echo \"::notice::$COPY\"; }\nf", false, []string{"notice $COPY"}},
+		{"global declaration inside a function", "f() { declare -g COPY=\"$TITLE\"; }\nf\necho \"::notice::$COPY\"", false, []string{"notice $COPY"}},
+		{"assignment before a function call", "notice() { echo \"::notice::$COPY\"; }\nCOPY=\"$TITLE\" notice", false, []string{"notice $COPY"}},
+		{"unicode escapes in the command prefix", "echo -e '\\" + "u003a\\" + "u003anotice::'\"$TITLE\"", false, []string{"notice $TITLE"}},
+		{"read prompt is not a destination", "read -p TITLE COPY <<< ok\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
+		{"read from an untrusted here-string", "read -r COPY <<< \"$TITLE\"\necho \"::notice::$COPY\"", false, []string{"notice $COPY"}},
+		{"read into an array from an untrusted here-string", "read -r -a WORDS <<< \"$TITLE\"\necho \"::notice::${WORDS[*]}\"", false, []string{"notice ${WORDS[*]}"}},
+		{"mapfile from an untrusted here-string", "mapfile -t LINES <<< \"$TITLE\"\necho \"::notice::${LINES[*]}\"", false, []string{"notice ${LINES[*]}"}},
+		{"getopts option argument", "getopts 'a:' option \"$TITLE\"\necho \"::notice::$OPTARG\"", false, []string{"notice $TITLE"}},
+		{"stop token from a constant substitution", "token=\"$(echo known)\"\necho \"::stop-commands::$token\"\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
+		{"quoted echo command word", `"echo" "::notice::$TITLE"`, false, []string{"notice $TITLE"}},
+		{"forwarded positional parameters", "notice() { echo \"::notice::$2\"; }\nset -- safe \"$TITLE\"\nnotice \"$@\"", false, []string{"notice $TITLE"}},
+		{"assignment by parameter expansion", "DUMMY=\"${COPY:=$TITLE}\"\necho \"::notice::$COPY\"", false, []string{"notice $COPY"}},
+		{"early return skips the sanitizer", "sanitize() { if test -z \"$READY\"; then return; fi; TITLE=safe; }\nsanitize\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
+		{"escaped command separators", `echo \:\:notice\:\:"$TITLE"`, false, []string{"notice $TITLE"}},
+		{"stop token resumed by printf", "token=$(uuidgen)\necho \"::stop-commands::$token\"\nprintf '::%s::\\n' \"$token\"\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
+		{"escape split across adjacent literals", `echo -e '\x3''a:notice::'"$TITLE"`, false, []string{"notice $TITLE"}},
+		{"stderr line between stdout writes", "echo -n \"::notice::\"\necho status >&2\necho \"$TITLE\"", false, []string{"notice $TITLE"}},
+		{"prefix and value on the same branch", "if [ -n x ]; then echo -n \"::notice::\"; COPY=\"$TITLE\"; fi\necho \"$COPY\"", false, []string{"notice $COPY"}},
+		{"cat that squeezes blank lines", `echo "::notice::$TITLE" | cat -s`, false, []string{"notice $TITLE"}},
 		{"pipe into a subshell", `echo "::notice::$TITLE" | ( cat )`, false, []string{"notice $TITLE"}},
 		{"echo through a three-stage pipeline", `echo "::notice::$TITLE" | tee -a build.log | cat`, false, []string{"notice $TITLE"}},
 		{"builtin command with a path", `builtin command /bin/echo "::notice::$TITLE"`, false, []string{"notice $TITLE"}},
@@ -253,7 +294,8 @@ func TestUnencodedWorkflowCommandValues(t *testing.T) {
 		{"double-quoted line continuation", "echo \"::notice::a\\\n$TITLE\"", false, []string{"notice $TITLE"}},
 		{"unquoted line continuation", "echo ::notice::a\\\n$TITLE", false, []string{"notice $TITLE"}},
 		{"backslash removed before escaping echo", "TITLE=\"${TITLE//[$'\\r\\n']/ }\"\nTITLE=\"${TITLE//\\\\/x}\"\necho -e \"::notice::$TITLE\"", false, nil},
-		{"test command resets the line", "echo -n \"::notice::\"\n[[ -n x ]]\necho \"$TITLE\"", false, nil},
+		{"test command keeps the line", "echo -n \"::notice::\"\n[[ -n x ]]\necho \"$TITLE\"", false, []string{"notice $TITLE"}},
+		{"unknown command resets the line", "echo -n \"::notice::\"\nhostname\necho \"$TITLE\"", false, nil},
 		{"assignment in elif branches", "if test -n x; then TITLE=x; elif test -n y; then TITLE=y; fi\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
 		{"assignment in and list", "true && TITLE=x\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
 		{"assignment in case item", "case x in a) TITLE=x;; esac\necho \"::notice::$TITLE\"", false, []string{"notice $TITLE"}},
@@ -328,7 +370,8 @@ func TestUnencodedWorkflowCommandValues(t *testing.T) {
 		{"pipe into a function with a case that drains the input", "log() { case x in x) cat >/dev/null ;; esac; cat; }\necho \"::notice::$TITLE\" | log", false, nil},
 		{"pipe into a function with an if that discards both branches", "log() { if [ -n x ]; then cat >/dev/null; else :; fi; }\necho \"::notice::$TITLE\" | log", false, nil},
 		{"pipe into a read to a NUL delimiter and cat", `echo "::notice::$TITLE" | { read -r -d '' all; cat; }`, false, nil},
-		{"pipe into a read of a fixed count and cat", `echo "::notice::$TITLE" | { read -r -N 100 all; cat; }`, false, nil},
+		{"pipe into a read to a delimiter and cat", `echo "::notice::$TITLE" | { read -r -d : prefix; cat; }`, false, []string{"notice $TITLE"}},
+		{"pipe into a read of a fixed count and cat", `echo "::notice::$TITLE" | { read -r -N 100 prefix; cat; }`, false, []string{"notice $TITLE"}},
 		{"pipe into a shadowed read and cat", "read() { cat >/dev/null; }\necho \"::notice::$TITLE\" | { read -r first; cat; }", false, nil},
 		{"pipe into an or list that drains the input before cat", `echo "::notice::$TITLE" | { cat >/dev/null || true; cat; }`, false, nil},
 		{"pipe into a while loop that drains the input before cat", `echo "::notice::$TITLE" | { while read -r line; do :; done; cat; }`, false, nil},
@@ -401,6 +444,31 @@ func TestUnencodedWorkflowCommandValues(t *testing.T) {
 		{"stdout to other descriptor", `echo "::warning::$TITLE" 1>&3`, false, nil},
 		{"stderr joins stdout before stdout moves", `echo "::warning::$TITLE" 2>&1 >/dev/null`, false, nil},
 		{"stdout closed", `echo "::warning::$TITLE" >&-`, false, nil},
+		{"quoted value", `echo "::notice::${TITLE@Q}"`, false, nil},
+		{"attributes of a value", `echo -e "::notice::${TITLE@a}"`, false, nil},
+		{"block with discarded stdout", `{ echo "::notice::$TITLE"; } >/dev/null`, false, nil},
+		{"stderr inside a block with discarded stderr", `{ echo "::notice::$TITLE" >&2; } 2>/dev/null`, false, nil},
+		{"cat that numbers lines", `echo "::notice::$TITLE" | cat -n`, false, nil},
+		{"cat that numbers nonblank lines", `echo "::notice::$TITLE" | cat -b`, false, nil},
+		{"cat that numbers lines with a long option", `echo "::notice::$TITLE" | cat --number`, false, nil},
+		{"array replaced by literals", "messages=(\"$TITLE\")\nmessages=(safe)\necho \"::notice::${messages[0]}\"", false, nil},
+		{"exhaustive case replaces the value", "case \"$RUNNER_OS\" in Linux) TITLE=linux ;; *) TITLE=other ;; esac\necho \"::notice::$TITLE\"", false, nil},
+		{"printf quoting into a variable", "printf -v COPY '%q' \"$TITLE\"\necho \"::notice::$COPY\"", false, nil},
+		{"printf number into a variable", "printf -v COPY '%d' \"$TITLE\"\necho \"::notice::$COPY\"", false, nil},
+		{"printf format without conversions", "printf -v COPY safe \"$TITLE\"\necho \"::notice::$COPY\"", false, nil},
+		{"serialized deserialized expression", `echo "::notice::${{ toJSON(fromJSON(toJSON(github.event.issue.title))) }}"`, false, nil},
+		{"global assignment inside a function", "f() { TITLE=x; }\nf\necho \"::notice::$TITLE\"", false, nil},
+		{"local variable restored to its literal", "f() { local COPY; COPY=\"$TITLE\"; }\nCOPY=safe\nf\necho \"::notice::$COPY\"", false, nil},
+		{"local declaration without a value", "f() { local TITLE; echo \"::notice::$TITLE\"; }\nf", false, nil},
+		{"assignment before a function call ends with the call", "notice() { :; }\nCOPY=\"$TITLE\" notice\necho \"::notice::$COPY\"", false, nil},
+		{"read from a literal here-string", "read -r COPY <<< safe\necho \"::notice::$COPY\"", false, nil},
+		{"forwarded positional parameters keep their positions", "notice() { echo \"::notice::$1\"; }\nset -- safe \"$TITLE\"\nnotice \"$@\"", false, nil},
+		{"sanitizer without an early return", "sanitize() { TITLE=safe; return; }\nsanitize\necho \"::notice::$TITLE\"", false, nil},
+		{"stop token from openssl", "token=$(openssl rand -hex 16)\necho \"::stop-commands::$token\"\necho \"::notice::$TITLE\"", false, nil},
+		{"stop token from urandom", "token=$(head -c 16 /dev/urandom | base64)\necho \"::stop-commands::$token\"\necho \"::notice::$TITLE\"", false, nil},
+		{"stop token kept by unrelated printf", "token=$(uuidgen)\necho \"::stop-commands::$token\"\nprintf 'x\\n'\necho \"::notice::$TITLE\"", false, nil},
+		{"stdout line between stdout writes", "echo -n \"::notice::\"\necho status\necho \"$TITLE\"", false, nil},
+		{"prefix and value on different branches", "if [ -n x ]; then echo -n \"::notice::\"; else echo -n \"plain \"; COPY=\"$TITLE\"; fi\necho \"$COPY\"", false, nil},
 		{"unpredictable stop token", "token=\"$(uuidgen)\"\necho \"::stop-commands::${token}\"\necho \"::notice::$TITLE\"\necho \"::${token}::\"", false, nil},
 		{"stop token reused", "token=$(uuidgen)\necho \"::stop-commands::$token\"\necho \"::notice::$TITLE\"\necho \"::other::\"\necho \"::notice::$BODY\"", false, nil},
 		{"block output discarded", `{ echo "::warning::$TITLE"; } > /dev/null`, false, nil},
@@ -445,21 +513,24 @@ func TestWorkflowCommandShellTextDecoding(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		text        string
-		hexadecimal bool
-		want        string
-		stopped     bool
+		text                 string
+		hexadecimal, unicode bool
+		want                 string
+		stopped              bool
 	}{
-		{`n\nr\rt\tv\vf\f\\`, true, "n\nr\rt\tv\vf\f\\", false},
-		{`o\0101z\0x`, true, "oAz\x00x", false},
-		{`h\x41\xg\x`, true, "hA\\xg\\x", false},
-		{`h\x41`, false, "h\\x41", false},
-		{`q\q\`, true, "q\\q\\", false},
-		{`a\cb`, true, "a", true},
+		{`n\nr\rt\tv\vf\f\\`, true, true, "n\nr\rt\tv\vf\f\\", false},
+		{`o\0101z\0x`, true, true, "oAz\x00x", false},
+		{`h\x41\xg\x`, true, true, "hA\\xg\\x", false},
+		{`h\x41`, false, false, "h\\x41", false},
+		{`q\q\`, true, true, "q\\q\\", false},
+		{`a\cb`, true, true, "a", true},
+		{`\` + `u003a\` + `U0000003Ab`, true, true, "::b", false},
+		{`\` + `u00e9\ug`, true, true, "\xc3\xa9\\ug", false},
+		{`\` + `u003a`, false, false, `\` + `u003a`, false},
 	} {
-		got, stopped := echoEscapes(tc.text, tc.hexadecimal)
+		got, stopped := echoEscapes(tc.text, tc.hexadecimal, tc.unicode)
 		if got != tc.want || stopped != tc.stopped {
-			t.Errorf("echoEscapes(%q, %v) = %q, %v, want %q, %v", tc.text, tc.hexadecimal, got, stopped, tc.want, tc.stopped)
+			t.Errorf("echoEscapes(%q, %v, %v) = %q, %v, want %q, %v", tc.text, tc.hexadecimal, tc.unicode, got, stopped, tc.want, tc.stopped)
 		}
 	}
 }
@@ -497,6 +568,9 @@ func TestWorkflowCommandPatternCharacters(t *testing.T) {
 		{`[[:cntrl:]]`, "\n\r"},
 		{`[[:punct:]]`, `\`},
 		{`[[:alpha:]]`, ""},
+		{`[$'\r\n'][$'\r\n']`, ""},
+		{`[[:space:]]x`, ""},
+		{`[]x]`, "]x"},
 		{`[a-c]`, "abc"},
 		{`[\\]`, `\`},
 		{`*`, ""},
@@ -527,6 +601,32 @@ func TestWorkflowCommandPatternCharacters(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("pattern %s: got %q, want %q", tc.pattern, got, want)
 		}
+	}
+}
+
+func TestUnencodedWorkflowCommandValuesOfNestedFunctionCalls(t *testing.T) {
+	t.Parallel()
+	var script strings.Builder
+	script.WriteString("f0() { echo \"::notice::$TITLE\"; }\n")
+	for level := 1; level <= 30; level++ {
+		fmt.Fprintf(&script, "f%d() { f%d; f%d; }\n", level, level-1, level-1)
+	}
+	done := make(chan []workflowCommandValue, 1)
+	go func() {
+		done <- unencodedWorkflowCommandValues(script.String(), shellsyntax.LangBash, false, func(name string) lineBreakTaint {
+			if name == "TITLE" {
+				return untrustedTaint("${{ github.event.issue.title }}")
+			}
+			return lineBreakTaint{}
+		})
+	}()
+	select {
+	case values := <-done:
+		if len(values) != 1 {
+			t.Fatalf("got %d values, want 1", len(values))
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("analysis of 30 nested function definitions did not finish within 30 seconds")
 	}
 }
 
