@@ -131,9 +131,58 @@ func (processor Processor) filterForeignInline(path string, source []byte, findi
 		if finding.Source.Suppression != nil && finding.Source.Suppression.Path == "" {
 			finding.Source.Suppression.Path = path
 		}
-		if finding.Path == "" && finding.MetadataDeclarationSuppressionOrigin == nil {
+		if finding.Path == "" {
 			finding.Path = path
 		}
 	}
 	return local
+}
+
+func (processor Processor) filterMetadataDeclarationSuppressions(p DocumentInputs, findings []*finding.Finding, metadataSources map[string][]byte) []*finding.Finding {
+	type declarationSelector struct {
+		path     string
+		position sourcetext.Position
+		selector string
+	}
+	candidatesBySource := make(map[string][]*finding.Finding)
+	reportedFindingByCandidate := make(map[*finding.Finding]*finding.Finding)
+	for _, item := range findings {
+		declaration := item.MetadataDeclarationSuppressionOrigin
+		if declaration == nil || metadataSources[declaration.Path] == nil {
+			continue
+		}
+		candidate := *item
+		candidate.SuppressionOrigin = declaration
+		candidatesBySource[declaration.Path] = append(candidatesBySource[declaration.Path], &candidate)
+		reportedFindingByCandidate[&candidate] = item
+	}
+	suppressedFindings := make(map[*finding.Finding]bool)
+	usedDeclarationSelectors := make(map[declarationSelector]bool)
+	for sourcePath, candidates := range candidatesBySource {
+		scope := p.SourceBindings[sourcePath]
+		var policy *configuration.SuppressionsPolicy
+		if config := scope.Source(); config != nil {
+			policy = config.Policy.DisallowSuppressions
+		}
+		audit := p.inlineAudit(sourcePath, scope.DiagnosticLevel)
+		observeUsedSelector := audit.used
+		audit.used = func(position sourcetext.Position, selector string) {
+			usedDeclarationSelectors[declarationSelector{sourcePath, position, selector}] = true
+			observeUsedSelector(position, selector)
+		}
+		audit.declared = nil
+		kept := make(map[*finding.Finding]bool, len(candidates))
+		for _, item := range processor.filterInlineSuppressionsAt(metadataSources[sourcePath], candidates, policy, sourcePath, audit, p.AdditionalRules...) {
+			kept[item] = true
+		}
+		for _, candidate := range candidates {
+			if !kept[candidate] {
+				suppressedFindings[reportedFindingByCandidate[candidate]] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(findings, func(item *finding.Finding) bool {
+		return suppressedFindings[item] ||
+			item.Rule == "unused-suppression" && usedDeclarationSelectors[declarationSelector{item.Path, item.Start, item.UnusedSuppressionRule}]
+	})
 }

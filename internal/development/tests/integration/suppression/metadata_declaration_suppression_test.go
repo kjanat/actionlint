@@ -3,6 +3,7 @@ package suppression_test
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
@@ -85,6 +86,38 @@ runs:
 			}
 			if len(want) != 0 {
 				t.Fatalf("missing %v in %q", want, reported)
+			}
+		})
+	}
+}
+
+func TestNestedLocalActionCallSiteSuppressionCoversInnerDeclarationFinding(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, config, outerDirective string
+		want                         []string
+	}{
+		{"no suppression", "", "", []string{filepath.Join("outer", "action.yml") + ":6 syntax-check/missing-field"}},
+		{"inline suppression at outer call site", "", " # ignore[syntax-check]", nil},
+		{"configured ignore of outer action", "ignores: [{rule: syntax-check, file: outer/action.yml}]\n", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, _ := testutil.ExecutableFixture(t, "shellcheck")
+			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n"+tc.config)
+			fixturefiles.Write(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n")
+			fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: test\nruns:\n  using: composite\n  steps:\n    - uses: ./inner"+tc.outerDirective+"\n")
+			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./outer\n")
+			result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root}, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{workflow}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reported := make([]string, 0, len(result.Diagnostics))
+			for _, diagnostic := range result.Diagnostics {
+				reported = append(reported, fmt.Sprintf("%s:%d %s/%s", diagnostic.Path, diagnostic.Start.Line, diagnostic.Rule, diagnostic.Code))
+			}
+			if !slices.Equal(reported, tc.want) {
+				t.Fatalf("got %q, want %q", reported, tc.want)
 			}
 		})
 	}

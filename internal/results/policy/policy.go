@@ -82,9 +82,6 @@ func (processor Processor) evaluate(p DocumentInputs, all []*finding.Finding, me
 		key := findingKey(item.Path)
 		if origin := item.SuppressionOrigin; origin != nil && origin.Path != "" {
 			key = origin.Path
-		} else if declaration := item.MetadataDeclarationSuppressionOrigin; declaration != nil && metadataSources[declaration.Path] != nil {
-			item.SuppressionOrigin = declaration
-			key = declaration.Path
 		} else if _, isMetadata := metadataSources[item.Path]; isMetadata {
 			key = item.Path
 		}
@@ -167,6 +164,7 @@ func (processor Processor) evaluate(p DocumentInputs, all []*finding.Finding, me
 		}
 	}
 
+	all = processor.filterMetadataDeclarationSuppressions(p, all, metadataSources)
 	all = append(requiredLifecycle, all...)
 	for _, err := range all {
 		err.Origin = processor.diagnosticOrigin(p, err.Path)
