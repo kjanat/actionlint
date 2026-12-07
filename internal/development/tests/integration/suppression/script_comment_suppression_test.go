@@ -102,6 +102,8 @@ func TestJavaScriptCommentSuppressionScripts(t *testing.T) {
 		{"next line before a multi-line template", "        run: |\n          // actionlint:ignore-next-line script-injection\n          const t = `line1\n          ${'${{ github.event.issue.title }}'}`;\n", map[string][]int{"unused-suppression": {9}, "script-injection": {11}}},
 		{"multi-line block comment", "        run: |\n          /* header\n             actionlint:ignore script-injection */\n          console.log('${{ github.event.issue.title }}');\n", map[string][]int{"script-injection": {11}}},
 		{"non-ASCII before directive", "        run: |\n          console.log('é€😀 ${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{}},
+		{"block comment holding a closing marker in an expression", "        run: |\n          /* ${{ '*/' }} */ console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{"script-interpolation": {9}}},
+		{"block comment holding an unclosed expression", "        run: |\n          /* note ${{ */\n          console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n", map[string][]int{"expression-syntax": {9}, "unused-suppression": {10}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -138,6 +140,30 @@ func TestJavaScriptCommentSuppressionScripts(t *testing.T) {
 			t.Parallel()
 			source := strings.Replace(header, "node {0}", tc.shell, 1) + "        run: |\n          " + tc.script + "\n"
 			if got := scriptCommentFindings(testutil.WorkflowDiagnostics(t, source, "")); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestJavaScriptCommentSuppressionSharedScripts(t *testing.T) {
+	t.Parallel()
+	const header = "on: issues\npermissions: {}\njobs:\n"
+	const script = "console.log('${{ github.event.issue.title }}'); // actionlint:ignore script-injection\n"
+	mixed := map[string][]int{"script-injection": {9}, "inline-suppression": {9}}
+	for _, tc := range []struct {
+		name, jobs string
+		want       map[string][]int
+	}{
+		{"run alias under node and bash", "  a:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n        run: &s |\n          " + script + "  b:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        run: *s\n", mixed},
+		{"run alias under node and deno", "  a:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: node {0}\n        run: &s |\n          " + script + "  b:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: deno run {0}\n        run: *s\n", map[string][]int{}},
+		{"step list under node default and runner default", "  a:\n    runs-on: ubuntu-latest\n    defaults: {run: {shell: 'node {0}'}}\n    steps: &st\n      - run: |\n          " + script + "  b:\n    runs-on: ubuntu-latest\n    steps: *st\n", mixed},
+		{"step list under node and bun defaults", "  a:\n    runs-on: ubuntu-latest\n    defaults: {run: {shell: 'node {0}'}}\n    steps: &st\n      - run: |\n          " + script + "  b:\n    runs-on: ubuntu-latest\n    defaults: {run: {shell: 'bun {0}'}}\n    steps: *st\n", map[string][]int{}},
+		{"step alias with its own node shell", "  a:\n    runs-on: ubuntu-latest\n    steps:\n      - &step\n        shell: node {0}\n        run: |\n          " + script + "  b:\n    runs-on: ubuntu-latest\n    steps:\n      - *step\n", map[string][]int{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := scriptCommentFindings(testutil.WorkflowDiagnostics(t, header+tc.jobs, "")); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
