@@ -45,6 +45,9 @@ func (s *analysisSession) buildChecks(context define.RuleInputs, toolContext con
 		adapter, err := registration.Build(detached)
 		if err != nil {
 			if registration.Required == nil || registration.Required(detached) {
+				if toolContext.Failed != nil {
+					toolContext.Failed(registration.Name, err)
+				}
 				return selected, err
 			}
 			s.log(fmt.Sprintf("Tool %q was disabled:", registration.Name), err)
