@@ -94,7 +94,7 @@ func skipJSONTrivia(src []byte, i, end int) (int, bool) {
 	return i, sawComment
 }
 
-func scanJSONValueEnd(src []byte, start, end int) (elemEnd int, next int, hadComma bool, ok bool) {
+func scanJSONValueEnd(src []byte, start, end int) (elemEnd, next int, hadComma, ok bool) {
 	depth := 0
 	inString := false
 	escaped := false
@@ -219,7 +219,7 @@ func skipTOMLTrivia(src []byte, i, end int) (int, bool) {
 	return i, sawComment
 }
 
-func scanTOMLValueEnd(src []byte, start, end int) (elemEnd int, next int, hadComma bool, ok bool) {
+func scanTOMLValueEnd(src []byte, start, end int) (elemEnd, next int, hadComma, ok bool) {
 	depth := 0
 	lastCode := start
 	for i := start; i < end; i++ {
