@@ -1,10 +1,11 @@
 package suspicious
 
 import (
+	"maps"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
+	"unicode"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/define"
@@ -222,14 +223,11 @@ func (w workspaceWriters) runWritesWorkspace(run *definition.ExecRun) bool {
 	}
 	base, inWorkspace := runnerRelative(directory.Path, w.platform)
 	inWorkspace = inWorkspace && directory.Kind == execution.DirectoryKnown && !inParent(path.Clean(base))
-	scan := scriptScan{platform: w.platform, variant: variant, functions: map[string]*syntax.FuncDecl{}, called: map[string]bool{}}
-	syntax.Walk(file, func(node syntax.Node) bool {
-		if function, ok := node.(*syntax.FuncDecl); ok && function.Name != nil {
-			scan.functions[function.Name.Value] = function
-		}
-		return true
+	scan := scriptScan{platform: w.platform, variant: variant, active: map[string]bool{}}
+	scan.statements(file.Stmts, &shellState{
+		directory: workingDirectory{path: path.Clean(base), known: inWorkspace},
+		functions: map[string]*syntax.FuncDecl{},
 	})
-	scan.statements(file.Stmts, &shellState{directory: workingDirectory{path: path.Clean(base), known: inWorkspace}})
 	return scan.writes
 }
 
@@ -239,23 +237,50 @@ type workingDirectory struct {
 }
 
 type shellState struct {
-	directory, previous workingDirectory
-	stack               []workingDirectory
-	reassigned          bool
+	directory, previous  workingDirectory
+	stack                []workingDirectory
+	functions            map[string]*syntax.FuncDecl
+	reassigned, lastpipe bool
 }
 
-func (state *shellState) subshell() *shellState {
+func (state *shellState) copy() *shellState {
 	copied := *state
 	copied.stack = slices.Clone(state.stack)
+	copied.functions = maps.Clone(state.functions)
 	return &copied
 }
 
+func (state *shellState) join(other *shellState) {
+	if state.directory != other.directory {
+		state.directory = workingDirectory{}
+	}
+	if state.previous != other.previous {
+		state.previous = workingDirectory{}
+	}
+	if !slices.Equal(state.stack, other.stack) {
+		state.stack = nil
+	}
+	maps.DeleteFunc(state.functions, func(name string, function *syntax.FuncDecl) bool {
+		return other.functions[name] != function
+	})
+	state.reassigned = state.reassigned || other.reassigned
+	state.lastpipe = state.lastpipe || other.lastpipe
+}
+
+func (state *shellState) forget() {
+	state.directory, state.previous, state.stack, state.reassigned = workingDirectory{}, workingDirectory{}, nil, true
+}
+
+type callFrame struct {
+	temporary, local bool
+}
+
 type scriptScan struct {
-	platform  runners.Platform
-	variant   syntax.LangVariant
-	functions map[string]*syntax.FuncDecl
-	called    map[string]bool
-	writes    bool
+	platform runners.Platform
+	variant  syntax.LangVariant
+	active   map[string]bool
+	frames   []*callFrame
+	writes   bool
 }
 
 func (s *scriptScan) statements(statements []*syntax.Stmt, state *shellState) {
@@ -267,7 +292,7 @@ func (s *scriptScan) statements(statements []*syntax.Stmt, state *shellState) {
 // Bash runs asynchronous commands and pipeline builtins in a subshell: https://www.gnu.org/software/bash/manual/bash.html#Command-Execution-Environment
 func (s *scriptScan) statement(statement *syntax.Stmt, state *shellState) {
 	if statement.Background || statement.Coprocess {
-		state = state.subshell()
+		state = state.copy()
 	}
 	for _, redirect := range statement.Redirs {
 		s.redirect(redirect, state)
@@ -280,25 +305,143 @@ func (s *scriptScan) statement(statement *syntax.Stmt, state *shellState) {
 func (s *scriptScan) command(command syntax.Command, state *shellState) {
 	switch command := command.(type) {
 	case *syntax.FuncDecl:
-	case *syntax.Subshell:
-		s.statements(command.Stmts, state.subshell())
-	case *syntax.BinaryCmd:
-		left := state
-		if command.Op == syntax.Pipe || command.Op == syntax.PipeAll {
-			left = state.subshell()
+		if command.Name != nil {
+			state.functions[command.Name.Value] = command
 		}
-		s.statement(command.X, left)
-		s.statement(command.Y, state)
+	case *syntax.Subshell:
+		s.statements(command.Stmts, state.copy())
+	case *syntax.BinaryCmd:
+		s.binary(command, state)
+	case *syntax.IfClause:
+		s.ifClause(command, state)
+	case *syntax.WhileClause:
+		s.statements(command.Cond, state)
+		body := state.copy()
+		s.statements(command.Do, body)
+		state.join(body)
+	case *syntax.ForClause:
+		s.expansions(command.Loop, state)
+		if loop, ok := command.Loop.(*syntax.WordIter); ok && loop.Name != nil && loop.Name.Value == "GITHUB_WORKSPACE" {
+			state.reassigned = true
+		}
+		body := state.copy()
+		s.statements(command.Do, body)
+		state.join(body)
+	case *syntax.CaseClause:
+		s.expansions(command.Word, state)
+		branches := state.copy()
+		for _, item := range command.Items {
+			branch := state.copy()
+			for _, pattern := range item.Patterns {
+				s.expansions(pattern, branch)
+			}
+			s.statements(item.Stmts, branch)
+			branches.join(branch)
+		}
+		*state = *branches
 	case *syntax.DeclClause:
 		s.expansions(command, state)
-		for _, assign := range command.Args {
-			state.reassigned = state.reassigned || assign.Name != nil && assign.Name.Value == "GITHUB_WORKSPACE"
-		}
+		s.declare(command, state)
 	case *syntax.CallExpr:
 		s.expansions(command, state)
 		s.call(command, state)
 	default:
 		s.expansions(command, state)
+	}
+}
+
+// Bash runs every pipeline element in a subshell unless lastpipe is set: https://www.gnu.org/software/bash/manual/bash.html#Pipelines
+func (s *scriptScan) binary(command *syntax.BinaryCmd, state *shellState) {
+	switch command.Op {
+	case syntax.Pipe, syntax.PipeAll:
+		s.statement(command.X, state.copy())
+		if s.variant == syntax.LangBash && state.lastpipe {
+			s.statement(command.Y, state)
+		} else {
+			s.statement(command.Y, state.copy())
+		}
+	case syntax.AndStmt, syntax.OrStmt:
+		s.statement(command.X, state)
+		status, known := exitStatus(command.X)
+		runs := command.Op == syntax.AndStmt && status == 0 || command.Op == syntax.OrStmt && status != 0
+		switch {
+		case known && runs:
+			s.statement(command.Y, state)
+		case !known:
+			branch := state.copy()
+			s.statement(command.Y, branch)
+			state.join(branch)
+		}
+	}
+}
+
+func (s *scriptScan) ifClause(clause *syntax.IfClause, state *shellState) {
+	if len(clause.Cond) == 0 {
+		s.statements(clause.Then, state)
+		return
+	}
+	s.statements(clause.Cond, state)
+	status, known := 1, false
+	if len(clause.Cond) == 1 {
+		status, known = exitStatus(clause.Cond[0])
+	}
+	then, otherwise := state.copy(), state.copy()
+	if !known || status == 0 {
+		s.statements(clause.Then, then)
+	}
+	if clause.Else != nil && (!known || status != 0) {
+		s.ifClause(clause.Else, otherwise)
+	}
+	switch {
+	case known && status == 0:
+		*state = *then
+	case known:
+		*state = *otherwise
+	default:
+		then.join(otherwise)
+		*state = *then
+	}
+}
+
+func exitStatus(statement *syntax.Stmt) (int, bool) {
+	call, ok := statement.Cmd.(*syntax.CallExpr)
+	if !ok || statement.Background || len(statement.Redirs) != 0 || len(call.Assigns) != 0 || len(call.Args) != 1 {
+		return 0, false
+	}
+	name, literal := scripts.LiteralShellWord(call.Args[0].Parts)
+	status := 0
+	switch {
+	case !literal:
+		return 0, false
+	case name == "false":
+		status = 1
+	case name != "true" && name != ":":
+		return 0, false
+	}
+	if statement.Negated {
+		status = 1 - status
+	}
+	return status, true
+}
+
+// Bash makes local, and declare or typeset without -g, function-scoped: https://www.gnu.org/software/bash/manual/bash.html#index-declare
+func (s *scriptScan) declare(clause *syntax.DeclClause, state *shellState) {
+	scoped := clause.Variant != nil && (clause.Variant.Value == "local" || clause.Variant.Value == "declare" || clause.Variant.Value == "typeset")
+	for _, assign := range clause.Args {
+		if assign.Naked && assign.Name == nil && assign.Value != nil {
+			if option, literal := scripts.LiteralShellWord(assign.Value.Parts); literal && strings.HasPrefix(option, "-") && strings.Contains(option, "g") {
+				scoped = false
+			}
+		}
+	}
+	for _, assign := range clause.Args {
+		if assign.Name == nil || assign.Name.Value != "GITHUB_WORKSPACE" {
+			continue
+		}
+		state.reassigned = true
+		if scoped && len(s.frames) != 0 {
+			s.frames[len(s.frames)-1].local = true
+		}
 	}
 }
 
@@ -310,25 +453,77 @@ func (s *scriptScan) call(call *syntax.CallExpr, state *shellState) {
 		return
 	}
 	name, literal := scripts.LiteralShellWord(call.Args[0].Parts)
-	switch name {
-	case "read", "unset", "printf", "mapfile", "readarray", "getopts":
-		for _, argument := range call.Args[1:] {
+	if function := state.functions[name]; literal && function != nil {
+		s.callFunction(name, function, call.Assigns, state)
+		return
+	}
+	s.builtin(call.Args, state)
+}
+
+func (s *scriptScan) callFunction(name string, function *syntax.FuncDecl, assigns []*syntax.Assign, state *shellState) {
+	if s.active[name] {
+		state.forget()
+		return
+	}
+	frame, saved := &callFrame{}, state.reassigned
+	for _, assign := range assigns {
+		if assign.Name != nil && assign.Name.Value == "GITHUB_WORKSPACE" {
+			frame.temporary, state.reassigned = true, true
+		}
+	}
+	s.active[name], s.frames = true, append(s.frames, frame)
+	s.statement(function.Body, state)
+	s.frames = s.frames[:len(s.frames)-1]
+	delete(s.active, name)
+	if frame.temporary || frame.local {
+		state.reassigned = saved
+	}
+}
+
+func (s *scriptScan) builtin(arguments []*syntax.Word, state *shellState) {
+	name, literal := scripts.LiteralShellWord(arguments[0].Parts)
+	switch {
+	case !literal && !namesExecutablePath(arguments[0].Parts):
+		state.forget()
+	case name == "command" || name == "builtin":
+		if len(arguments) == 1 {
+			return
+		}
+		if option, literal := scripts.LiteralShellWord(arguments[1].Parts); !literal || strings.HasPrefix(option, "-") {
+			state.forget()
+			return
+		}
+		s.builtin(arguments[1:], state)
+	case name == "eval" || name == "source" || name == ".":
+		state.forget()
+	case name == "cd":
+		s.changeDirectory(arguments[1:], state)
+	case name == "pushd":
+		s.pushDirectory(arguments[1:], state)
+	case name == "popd":
+		popDirectory(arguments[1:], state)
+	case name == "shopt":
+		s.shopt(arguments[1:], state)
+	case name == "read" || name == "unset" || name == "printf" || name == "mapfile" || name == "readarray" || name == "getopts":
+		for _, argument := range arguments[1:] {
 			variable, literal := scripts.LiteralShellWord(argument.Parts)
 			state.reassigned = state.reassigned || literal && variable == "GITHUB_WORKSPACE"
 		}
 	}
-	switch function := s.functions[name]; {
-	case !literal && !namesExecutablePath(call.Args[0].Parts):
-		state.directory = workingDirectory{}
-	case name == "cd":
-		s.changeDirectory(call.Args[1:], state)
-	case name == "pushd":
-		s.pushDirectory(call.Args[1:], state)
-	case name == "popd":
-		popDirectory(call.Args[1:], state)
-	case function != nil && !s.called[name]:
-		s.called[name] = true
-		s.statement(function.Body, state)
+}
+
+func (s *scriptScan) shopt(arguments []*syntax.Word, state *shellState) {
+	set := false
+	for _, argument := range arguments {
+		word, literal := scripts.LiteralShellWord(argument.Parts)
+		switch {
+		case !literal:
+			state.lastpipe = true
+		case word == "-s":
+			set = true
+		case word == "lastpipe":
+			state.lastpipe = state.lastpipe || set
+		}
 	}
 }
 
@@ -393,22 +588,16 @@ func (s *scriptScan) expansions(node syntax.Node, state *shellState) {
 	syntax.Walk(node, func(child syntax.Node) bool {
 		switch child := child.(type) {
 		case *syntax.CmdSubst:
-			s.statements(child.Stmts, state.subshell())
+			s.statements(child.Stmts, state.copy())
 			return false
 		case *syntax.ProcSubst:
-			s.statements(child.Stmts, state.subshell())
+			s.statements(child.Stmts, state.copy())
 			return false
 		case *syntax.Stmt:
 			if child != node {
 				s.statement(child, state)
 				return false
 			}
-		case *syntax.WordIter:
-			for _, item := range child.Items {
-				s.expansions(item, state)
-			}
-			state.reassigned = state.reassigned || child.Name != nil && child.Name.Value == "GITHUB_WORKSPACE"
-			return false
 		case *syntax.FuncDecl:
 			return false
 		}
@@ -421,6 +610,9 @@ func (s *scriptScan) redirect(redirect *syntax.Redirect, state *shellState) {
 		return
 	}
 	s.expansions(redirect.Word, state)
+	if redirect.Hdoc != nil {
+		s.expansions(redirect.Hdoc, state)
+	}
 	if !writesFile(redirect, s.variant) {
 		return
 	}
@@ -584,7 +776,8 @@ func ansiCQuoted(raw string) (string, bool) {
 			continue
 		}
 		var digits string
-		var base, width int
+		var base uint32
+		var width int
 		switch escape {
 		case '0', '1', '2', '3', '4', '5', '6', '7':
 			digits, base, width = "01234567", 8, 3
@@ -616,14 +809,20 @@ func ansiCQuoted(raw string) (string, bool) {
 			text.WriteByte(escape)
 			continue
 		}
-		code, err := strconv.ParseUint(raw[index+1:end], base, 32)
-		if err != nil {
-			return "", false
+		var code uint32
+		for _, digit := range []byte(strings.ToLower(raw[index+1 : end])) {
+			if digit >= 'a' {
+				digit -= 'a' - '9' - 1
+			}
+			code = code*base + uint32(digit-'0')
 		}
 		if escape == 'u' || escape == 'U' {
+			if code > unicode.MaxRune {
+				return "", false
+			}
 			text.WriteRune(rune(code))
 		} else {
-			text.WriteByte(byte(code))
+			text.WriteByte(byte(code & 0xff))
 		}
 		index = end - 1
 	}

@@ -401,7 +401,6 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
 		{"changes that reach later writes", `
       - parallel:
           - uses: actions/checkout@v6
-          - run: true | cd /tmp; echo hi > out.txt
           - run: '{ cd /tmp; }; echo hi > out.txt'
           - run: if true; then cd /tmp; fi; echo hi > out.txt
           - run: (cd /tmp; echo hi > out.txt)
@@ -456,6 +455,116 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
           - run: cd ../..; echo hi > out.txt
             working-directory: sub
           - run: cd /tmp; cd ./sub; echo hi > out.txt`, nil},
+		{"prefix assignment on a function call", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'f() { echo hi > "$GITHUB_WORKSPACE/out.txt"; }; GITHUB_WORKSPACE=/tmp f'`, nil},
+		{"prefix assignment ends with the function call", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'f() { :; }; GITHUB_WORKSPACE=/tmp f; echo hi > "$GITHUB_WORKSPACE/out.txt"'`, []int{8}},
+		{"function called again in another directory", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'write_log() { echo hi > out.txt; }; (cd /tmp; write_log); write_log'`, []int{8}},
+		{"recursive function", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'f() { f; }; f; echo hi > out.txt'`, nil},
+		{"builtins that run code or change directory indirectly", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: eval 'cd /tmp'; echo hi > out.txt
+          - run: source ./env.sh; echo hi > out.txt
+          - run: . ./env.sh; echo hi > "$GITHUB_WORKSPACE/out.txt"
+          - run: command cd /tmp; echo hi > out.txt
+          - run: builtin cd /tmp; echo hi > out.txt
+          - run: command -p cd /tmp; echo hi > out.txt`, nil},
+		{"short-circuit commands that never run", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: true || echo hi > out.txt
+          - run: false && echo hi > out.txt
+          - run: '! true && echo hi > out.txt'
+          - run: ': || echo hi > out.txt'`, nil},
+		{"short-circuit command that runs", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: true && echo hi > out.txt`, []int{8}},
+		{"short-circuit cd that may run", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: test -d sub || cd /tmp; echo hi > out.txt`, nil},
+		{"cd at the end of a pipeline", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: true | cd /tmp; echo hi > out.txt`, []int{8}},
+		{"cd at the end of a pipeline with lastpipe", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: shopt -s lastpipe; true | cd /tmp; echo hi > out.txt`, nil},
+		{"cd in an if branch that never runs", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: if false; then cd /tmp; fi; echo hi > out.txt`, []int{8}},
+		{"if branches that end in different directories", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: if test -n "$X"; then cd /tmp; else cd "$GITHUB_WORKSPACE"; fi; echo hi > out.txt
+          - run: if test -n "$X"; then cd /tmp; elif test -n "$Y"; then :; fi; echo hi > out.txt
+          - run: case "$X" in a) cd /tmp ;; esac; echo hi > out.txt
+          - run: while test -n "$X"; do cd /tmp; done; echo hi > out.txt`, nil},
+		{"write in a case branch", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: case "$X" in a) echo hi > out.txt ;; esac`, []int{8}},
+		{"function redefined after the call", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'f() { echo hi > out.txt; }; f; f() { :; }'`, []int{8}},
+		{"function called before its definition", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'f; f() { echo hi > out.txt; }'`, nil},
+		{"command substitution in a here-document", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: |
+              cat <<EOF
+              $(echo hi > out.txt)
+              EOF`, []int{8}},
+		{"quoted here-document", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: |
+              cat <<'EOF'
+              $(echo hi > out.txt)
+              EOF`, nil},
+		{"local GITHUB_WORKSPACE ends with the function", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'f() { local GITHUB_WORKSPACE=/tmp; }; f; echo hi > "$GITHUB_WORKSPACE/out.txt"'`, []int{8}},
+		{"global GITHUB_WORKSPACE from a function", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'f() { declare -g GITHUB_WORKSPACE=/tmp; }; f; echo hi > "$GITHUB_WORKSPACE/out.txt"'
+          - run: 'f() { GITHUB_WORKSPACE=/tmp; }; f; echo hi > "$GITHUB_WORKSPACE/out.txt"'`, nil},
+		{"function named cd", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'cd() { echo hi > out.txt; }; cd /tmp'`, []int{8}},
+		{"function named cd that returns to the workspace", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'popd() { :; }; cd /tmp; popd; echo hi > out.txt'`, nil},
+		{"ANSI-C escapes beyond the Unicode range", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > $'\U00110000.txt'`, nil},
+		{"ANSI-C octal escape above one byte", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: echo hi > $'\777.txt'`, []int{8}},
 		{"constant false run step", `
       - parallel:
           - uses: actions/checkout@v6
