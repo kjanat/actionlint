@@ -565,6 +565,49 @@ func TestConcurrentWorkspaceCheckout(t *testing.T) {
       - parallel:
           - uses: actions/checkout@v6
           - run: echo hi > $'\777.txt'`, []int{8}},
+		{"bracket test before a write", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: '[ -d x ] || true; echo hi > out.txt'`, []int{8}},
+		{"bracket test in an if condition", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'if [ -n "$X" ]; then :; fi; echo hi > out.txt'`, []int{8}},
+		{"loops whose body never runs", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: while false; do cd /tmp; done; echo hi > out.txt`, []int{8}},
+		{"until loop whose body never runs", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: until true; do cd /tmp; done; echo hi > out.txt`, []int{8}},
+		{"writes after the shell exits", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: exit 0; echo hi > out.txt
+          - run: if true; then exit 0; fi; echo hi > out.txt
+          - run: return; echo hi > out.txt
+          - run: exec make; echo hi > out.txt`, nil},
+		{"write after a branch that may exit", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: test -d x || exit 1; echo hi > out.txt`, []int{8}},
+		{"branch that exits drops out of the join", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: if test -n "$X"; then cd /tmp; exit 1; fi; echo hi > out.txt`, []int{8}},
+		{"exit in a subshell", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: (exit 1); echo hi > out.txt`, []int{8}},
+		{"return ends only the function", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'f() { return; }; f; echo hi > out.txt'`, []int{8}},
+		{"return skips the rest of the function", `
+      - parallel:
+          - uses: actions/checkout@v6
+          - run: 'f() { return; echo hi > out.txt; }; f'`, nil},
 		{"constant false run step", `
       - parallel:
           - uses: actions/checkout@v6

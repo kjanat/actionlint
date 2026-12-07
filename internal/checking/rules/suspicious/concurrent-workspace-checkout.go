@@ -236,11 +236,20 @@ type workingDirectory struct {
 	known bool
 }
 
+type shellStop uint8
+
+const (
+	shellRunning shellStop = iota
+	shellExited
+	shellReturned
+)
+
 type shellState struct {
 	directory, previous  workingDirectory
 	stack                []workingDirectory
 	functions            map[string]*syntax.FuncDecl
 	reassigned, lastpipe bool
+	stopped              shellStop
 }
 
 func (state *shellState) copy() *shellState {
@@ -251,6 +260,13 @@ func (state *shellState) copy() *shellState {
 }
 
 func (state *shellState) join(other *shellState) {
+	switch {
+	case other.stopped != shellRunning:
+		return
+	case state.stopped != shellRunning:
+		*state = *other.copy()
+		return
+	}
 	if state.directory != other.directory {
 		state.directory = workingDirectory{}
 	}
@@ -291,6 +307,9 @@ func (s *scriptScan) statements(statements []*syntax.Stmt, state *shellState) {
 
 // Bash runs asynchronous commands and pipeline builtins in a subshell: https://www.gnu.org/software/bash/manual/bash.html#Command-Execution-Environment
 func (s *scriptScan) statement(statement *syntax.Stmt, state *shellState) {
+	if state.stopped != shellRunning {
+		return
+	}
 	if statement.Background || statement.Coprocess {
 		state = state.copy()
 	}
@@ -316,6 +335,11 @@ func (s *scriptScan) command(command syntax.Command, state *shellState) {
 		s.ifClause(command, state)
 	case *syntax.WhileClause:
 		s.statements(command.Cond, state)
+		if len(command.Cond) == 1 {
+			if status, known := exitStatus(command.Cond[0]); known && (status == 0) == command.Until {
+				return
+			}
+		}
 		body := state.copy()
 		s.statements(command.Do, body)
 		state.join(body)
@@ -478,13 +502,32 @@ func (s *scriptScan) callFunction(name string, function *syntax.FuncDecl, assign
 	if frame.temporary || frame.local {
 		state.reassigned = saved
 	}
+	if state.stopped == shellReturned {
+		state.stopped = shellRunning
+	}
+}
+
+func commandName(word *syntax.Word) (string, bool) {
+	if literal, ok := word.Lit(), len(word.Parts) == 1; ok && literal == "[" {
+		return literal, true
+	}
+	return scripts.LiteralShellWord(word.Parts)
 }
 
 func (s *scriptScan) builtin(arguments []*syntax.Word, state *shellState) {
-	name, literal := scripts.LiteralShellWord(arguments[0].Parts)
+	name, literal := commandName(arguments[0])
 	switch {
 	case !literal && !namesExecutablePath(arguments[0].Parts):
 		state.forget()
+	case name == "exit":
+		state.stopped = shellExited
+	case name == "return":
+		state.stopped = shellReturned
+		if len(s.frames) == 0 {
+			state.stopped = shellExited
+		}
+	case name == "exec" && len(arguments) > 1:
+		state.stopped = shellExited
 	case name == "command" || name == "builtin":
 		if len(arguments) == 1 {
 			return
