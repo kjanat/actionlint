@@ -592,6 +592,9 @@ actionlint reads these comments when the step `shell`, or the inherited `default
 start of a line in any other script, a directive in a `/* */` comment, a directive followed by a closing quote or other text on its YAML line,
 and an `ignore-next-line` comment before a blank line or at the end of the script.
 
+A YAML alias can reuse one script under a JavaScript shell and under another shell. Each `//` directive in that script
+reports `inline-suppression` and suppresses nothing. Put a `#` directive on the `run` line to cover the whole script.
+
 ---
 
 [Checks](checks.md) | [Installation](install.md) | [Usage](usage.md) | [Integration interfaces](api.md) | [References](reference.md)

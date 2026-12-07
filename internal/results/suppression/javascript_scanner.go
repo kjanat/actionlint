@@ -22,22 +22,29 @@ type scriptFork struct {
 	character byte
 }
 
+type commentHistory struct {
+	comment  scriptComment
+	disputed bool
+	earlier  *commentHistory
+}
+
 type scriptReading struct {
 	offset                   int
 	openBracesCloseTemplates []bool
 	openGroups               []byte
 	invalid                  bool
-	comments                 map[int]scriptComment
-	disputed                 map[int]scriptComment
+	history                  *commentHistory
 }
 
 func (r *scriptReading) clone() *scriptReading {
 	copied := *r
 	copied.openBracesCloseTemplates = slices.Clone(r.openBracesCloseTemplates)
 	copied.openGroups = slices.Clone(r.openGroups)
-	copied.comments = maps.Clone(r.comments)
-	copied.disputed = maps.Clone(r.disputed)
 	return &copied
+}
+
+func (r *scriptReading) record(comment scriptComment) {
+	r.history = &commentHistory{comment: comment, earlier: r.history}
 }
 
 func (r *scriptReading) sameState(other *scriptReading) bool {
@@ -46,18 +53,54 @@ func (r *scriptReading) sameState(other *scriptReading) bool {
 }
 
 func (r *scriptReading) absorb(other *scriptReading) {
-	maps.Copy(r.disputed, other.disputed)
-	for offset, comment := range other.comments {
-		if _, shared := r.comments[offset]; !shared {
-			r.disputed[offset] = comment
+	if r.history == other.history {
+		return
+	}
+	shared := sharedHistory(r.history, other.history)
+	type entry struct {
+		comment       scriptComment
+		disputed      bool
+		readingsCount int
+	}
+	entries := map[int]*entry{}
+	for _, history := range []*commentHistory{r.history, other.history} {
+		for node := history; node != shared; node = node.earlier {
+			if existing := entries[node.comment.offset]; existing != nil {
+				existing.disputed = existing.disputed || node.disputed
+				existing.readingsCount++
+			} else {
+				entries[node.comment.offset] = &entry{comment: node.comment, disputed: node.disputed, readingsCount: 1}
+			}
 		}
 	}
-	for offset, comment := range r.comments {
-		if _, shared := other.comments[offset]; !shared {
-			r.disputed[offset] = comment
-			delete(r.comments, offset)
+	offsets := slices.Sorted(maps.Keys(entries))
+	merged := shared
+	for _, offset := range offsets {
+		entry := entries[offset]
+		merged = &commentHistory{comment: entry.comment, disputed: entry.disputed || entry.readingsCount < 2, earlier: merged}
+	}
+	r.history = merged
+}
+
+func sharedHistory(first, second *commentHistory) *commentHistory {
+	seenFirst, seenSecond := map[*commentHistory]bool{}, map[*commentHistory]bool{}
+	for first != nil || second != nil {
+		if first != nil {
+			if seenSecond[first] {
+				return first
+			}
+			seenFirst[first] = true
+			first = first.earlier
+		}
+		if second != nil {
+			if seenFirst[second] {
+				return second
+			}
+			seenSecond[second] = true
+			second = second.earlier
 		}
 	}
+	return nil
 }
 
 func identifierByte(c byte) bool {
@@ -69,7 +112,7 @@ func javaScriptComments(script string) []scriptComment {
 }
 
 func scanJavaScriptComments(script string, limit int) []scriptComment {
-	readings := []*scriptReading{{comments: map[int]scriptComment{}, disputed: map[int]scriptComment{}}}
+	readings := []*scriptReading{{}}
 	var forks []scriptFork
 	guessed := false
 	for {
@@ -99,18 +142,26 @@ func scanJavaScriptComments(script string, limit int) []scriptComment {
 	if len(voters) == 0 {
 		voters = readings
 	}
-	found := map[int]scriptComment{}
-	for _, voter := range voters {
-		maps.Copy(found, voter.disputed)
-		maps.Copy(found, voter.comments)
+	type vote struct {
+		comment       scriptComment
+		disputed      bool
+		readingsCount int
 	}
-	comments := make([]scriptComment, 0, len(found))
-	for offset, comment := range found {
-		comment.ambiguous = guessed || slices.ContainsFunc(voters, func(voter *scriptReading) bool {
-			_, seen := voter.comments[offset]
-			_, disputed := voter.disputed[offset]
-			return !seen || disputed
-		})
+	votes := map[int]*vote{}
+	for _, voter := range voters {
+		for node := voter.history; node != nil; node = node.earlier {
+			if existing := votes[node.comment.offset]; existing != nil {
+				existing.disputed = existing.disputed || node.disputed
+				existing.readingsCount++
+			} else {
+				votes[node.comment.offset] = &vote{comment: node.comment, disputed: node.disputed, readingsCount: 1}
+			}
+		}
+	}
+	comments := make([]scriptComment, 0, len(votes))
+	for offset, vote := range votes {
+		comment := vote.comment
+		comment.ambiguous = guessed || vote.disputed || vote.readingsCount < len(voters)
 		if comment.ambiguous {
 			comment.ambiguityCharacter = '/'
 			for _, fork := range forks {
@@ -153,14 +204,11 @@ func (r *scriptReading) step(script string, fork bool) *scriptReading {
 		if newline := strings.IndexByte(script[i:], '\n'); newline >= 0 {
 			end = i + newline
 		}
-		r.comments[i] = scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end])}
+		r.record(scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end])})
 		r.offset = end
 	case strings.HasPrefix(script[i:], "/*"):
-		end, closed := len(script), false
-		if closing := strings.Index(script[i+2:], "*/"); closing >= 0 {
-			end, closed = i+2+closing, true
-		}
-		r.comments[i] = scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end]), block: true}
+		end, closed := skipBlockComment(script, i+2)
+		r.record(scriptComment{offset: i, text: strings.TrimSpace(script[i+2 : end]), block: true})
 		r.offset, r.invalid = min(end+2, len(script)), r.invalid || !closed
 	case c == '/':
 		end, closed := skipRegex(script, i+1)
@@ -238,6 +286,24 @@ func skipExpression(script string, i int) (int, bool) {
 			if script[i] == '\'' {
 				i++
 			}
+		}
+	}
+	return len(script), false
+}
+
+func skipBlockComment(script string, i int) (int, bool) {
+	for i < len(script) {
+		switch {
+		case strings.HasPrefix(script[i:], "*/"):
+			return i, true
+		case strings.HasPrefix(script[i:], "${{"):
+			end, closed := skipExpression(script, i)
+			if !closed {
+				end = i + 1
+			}
+			i = end
+		default:
+			i++
 		}
 	}
 	return len(script), false

@@ -112,6 +112,24 @@ func TestScriptSuppressionStepLocations(t *testing.T) {
 	}
 }
 
+func TestScriptSuppressionSharedScriptShells(t *testing.T) {
+	t.Parallel()
+	const mixed = `this script also runs with a shell other than node, deno, bun, tsx or ts-node. put a "#" directive on the "run" line to cover the whole script`
+	for _, tc := range []struct{ name, source string }{
+		{"bash before node", "jobs:\n  a:\n    steps:\n      - shell: bash\n        run: &script |\n          f() // ignore expression\n  b:\n    steps:\n      - shell: node {0}\n        run: *script\n"},
+		{"node before bash", "jobs:\n  a:\n    steps:\n      - shell: node {0}\n        run: &script |\n          f() // ignore expression\n  b:\n    steps:\n      - shell: bash\n        run: *script\n"},
+		{"shared step list", "jobs:\n  a:\n    defaults: {run: {shell: bash}}\n    steps: &steps\n      - run: |\n          f() // ignore expression\n  b:\n    defaults: {run: {shell: 'node {0}'}}\n    steps: *steps\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			directives, findings := ParseInlineSuppressions([]byte(tc.source), []string{"expression"}, rule.Names{})
+			if len(directives) != 0 || len(findings) != 1 || findings[0].Message != mixed {
+				t.Fatalf("directives=%+v findings=%+v", directives, findings)
+			}
+		})
+	}
+}
+
 func TestScriptSuppressionProblems(t *testing.T) {
 	t.Parallel()
 	const endsLine = `a "//" suppression comment must end its YAML line. write the script as a block scalar such as "run: |"`
@@ -187,11 +205,11 @@ func TestScriptSuppressionUnmappedPositions(t *testing.T) {
 	t.Parallel()
 	lines := []string{"", "", "", "", "      f(); // ignore expression"}
 	source := definition.NewScriptSource("f(); // ignore expression")
-	if comments := scriptSuppressionComments(source, true, lines); len(comments) != 0 {
+	if comments := scriptSuppressionComments(source, scriptShells{javaScript: true}, lines); len(comments) != 0 {
 		t.Fatalf("comment without a source position: %+v", comments)
 	}
 	source.Spans = []sourcemap.Span{{Start: 3, End: len(source.Value), Document: sourcetext.Position{Line: 5, Column: 10}}}
-	comments := scriptSuppressionComments(source, true, lines)
+	comments := scriptSuppressionComments(source, scriptShells{javaScript: true}, lines)
 	if len(comments) != 1 || comments[0].pos.Line != 5 || comments[0].startLine != 0 || comments[0].endLine != 0 || comments[0].problem != "" {
 		t.Fatalf("want the comment line without a script line range: %+v", comments)
 	}
@@ -200,7 +218,7 @@ func TestScriptSuppressionUnmappedPositions(t *testing.T) {
 		t.Fatalf("directive=%+v err=%+v", directive, err)
 	}
 	source.Spans = []sourcemap.Span{{Start: 3, End: 10, Document: sourcetext.Position{Line: 5, Column: 10}}}
-	if comments := scriptSuppressionComments(source, true, lines); len(comments) != 1 || !strings.HasPrefix(comments[0].problem, `a "//" suppression comment must end its YAML line`) {
+	if comments := scriptSuppressionComments(source, scriptShells{javaScript: true}, lines); len(comments) != 1 || !strings.HasPrefix(comments[0].problem, `a "//" suppression comment must end its YAML line`) {
 		t.Fatalf("comment without a mapped end: %+v", comments)
 	}
 }

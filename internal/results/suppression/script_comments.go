@@ -17,20 +17,31 @@ import (
 var javaScriptRuntimes = []string{"node", "nodejs", "deno", "bun", "tsx", "ts-node"}
 
 func collectScriptSuppressionComments(root *codec.Node, p *parser.Parser, lines []string) []inlineSuppressionComment {
-	var comments []inlineSuppressionComment
-	scanned := map[*codec.Node]bool{}
+	type stepListVisit struct {
+		steps *codec.Node
+		shell string
+	}
+	visited := map[stepListVisit]bool{}
+	shells := map[*codec.Node]scriptShells{}
+	var scripts []*codec.Node
 	var steps func(*codec.Node, string)
 	steps = func(node *codec.Node, shell string) {
-		if node == nil || node.Kind != codec.SequenceNode || scanned[node] {
+		if node == nil || node.Kind != codec.SequenceNode || visited[stepListVisit{node, shell}] {
 			return
 		}
-		scanned[node] = true
+		visited[stepListVisit{node, shell}] = true
 		for _, step := range node.Content {
-			if run := mappingValue(step, "run"); run != nil && run.Kind == codec.ScalarNode && !scanned[run] {
-				scanned[run] = true
-				if source := p.ScriptSource(run); source != nil {
-					comments = append(comments, scriptSuppressionComments(source, javaScriptShell(scalarValue(mappingValue(step, "shell"), shell)), lines)...)
+			if run := mappingValue(step, "run"); run != nil && run.Kind == codec.ScalarNode {
+				if _, seen := shells[run]; !seen {
+					scripts = append(scripts, run)
 				}
+				uses := shells[run]
+				if javaScriptShell(scalarValue(mappingValue(step, "shell"), shell)) {
+					uses.javaScript = true
+				} else {
+					uses.other = true
+				}
+				shells[run] = uses
 			}
 			steps(mappingValue(step, "parallel"), shell)
 		}
@@ -44,8 +55,16 @@ func collectScriptSuppressionComments(root *codec.Node, p *parser.Parser, lines 
 			}
 		}
 	}
+	var comments []inlineSuppressionComment
+	for _, run := range scripts {
+		if source := p.ScriptSource(run); source != nil {
+			comments = append(comments, scriptSuppressionComments(source, shells[run], lines)...)
+		}
+	}
 	return comments
 }
+
+type scriptShells struct{ javaScript, other bool }
 
 func defaultShell(node *codec.Node, inherited string) string {
 	return scalarValue(mappingValue(mappingValue(mappingValue(node, "defaults"), "run"), "shell"), inherited)
@@ -99,9 +118,9 @@ func runtimeName(program string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(name, ".exe"), ".cmd")
 }
 
-func scriptSuppressionComments(source *definition.ScriptSource, javaScript bool, lines []string) []inlineSuppressionComment {
+func scriptSuppressionComments(source *definition.ScriptSource, shells scriptShells, lines []string) []inlineSuppressionComment {
 	var scanned []scriptComment
-	if javaScript {
+	if shells.javaScript {
 		scanned = javaScriptComments(source.Value)
 	} else {
 		for _, line := range source.Lines {
@@ -137,8 +156,10 @@ func scriptSuppressionComments(source *definition.ScriptSource, javaScript bool,
 		command, _, _ := strings.Cut(strings.ReplaceAll(text, "\t", " "), " ")
 		switch {
 		case problem != "":
-		case !javaScript:
+		case !shells.javaScript:
 			problem = `actionlint reads "//" suppression comments only in scripts that run with node, deno, bun, tsx or ts-node. put a "#" directive on the "run" line to cover the whole script`
+		case shells.other:
+			problem = `this script also runs with a shell other than node, deno, bun, tsx or ts-node. put a "#" directive on the "run" line to cover the whole script`
 		case comment.block:
 			problem = `use a "//" line comment for a suppression inside a script`
 		case comment.ambiguous && comment.ambiguityCharacter == '<':

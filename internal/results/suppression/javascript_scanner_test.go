@@ -1,6 +1,7 @@
 package suppression
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +108,8 @@ func TestScriptSuppressionLexer(t *testing.T) {
 		{"generic arrow", "const id = <T,>(x: T): T => x;\nf(); // actionlint:ignore expression", directiveAccepted},
 		{"angle-bracket cast", "const v = <string>input;\nf(); // actionlint:ignore expression", directiveAccepted},
 		{"regex containing actions expression", "const r = /${{ contains('a/ // ignore[expression] -- x', github.ref) }}/; f();", directiveIgnored},
+		{"block comment containing actions expression", "/* ${{ contains('*/ // ignore[expression] -- x', github.ref) }} */ f();", directiveIgnored},
+		{"block comment with unclosed actions expression", "/* ${{ x */ f(); // actionlint:ignore expression", directiveAccepted},
 		{"url string", "import x from 'https://example.com/a.ts'; // actionlint:ignore expression", directiveAccepted},
 		{"prose", "f(); // ignore the result", directiveIgnored},
 		{"unterminated actions expression", "const a = ${{ github.sha // actionlint:ignore expression", directiveIgnored},
@@ -227,6 +230,33 @@ func TestSkipJSXElement(t *testing.T) {
 	}
 }
 
+func TestScriptSuppressionForkedReadingsShareCommentHistory(t *testing.T) {
+	t.Parallel()
+	ancestor := &scriptReading{}
+	for offset := range 8000 {
+		ancestor.record(scriptComment{offset: offset})
+	}
+	first, second := ancestor.clone(), ancestor.clone()
+	if first.history != ancestor.history || second.history != ancestor.history {
+		t.Fatal("a forked reading copied the comment history")
+	}
+	first.record(scriptComment{offset: 9000})
+	first.record(scriptComment{offset: 9002})
+	second.record(scriptComment{offset: 9001})
+	first.absorb(second)
+	var divergent []scriptComment
+	node := first.history
+	for ; node != nil && node != ancestor.history; node = node.earlier {
+		if !node.disputed {
+			t.Fatalf("comment %+v seen by one reading is undisputed", node.comment)
+		}
+		divergent = append(divergent, node.comment)
+	}
+	if node != ancestor.history || !slices.Equal(divergent, []scriptComment{{offset: 9002}, {offset: 9001}, {offset: 9000}}) {
+		t.Fatalf("merged history copied the shared comments: divergent=%+v", divergent)
+	}
+}
+
 func TestScriptSuppressionReadingLimit(t *testing.T) {
 	t.Parallel()
 	comments := scanJavaScriptComments("if (x) {} / 2; // a\n// b", 1)
@@ -248,5 +278,25 @@ func TestScriptSuppressionLexerEndOfScript(t *testing.T) {
 	}
 	if comments := javaScriptComments("f(); /* actionlint:ignore expression"); len(comments) != 1 || !comments[0].block || comments[0].text != "actionlint:ignore expression" {
 		t.Fatalf("unterminated block comment: %+v", comments)
+	}
+}
+
+func TestScriptSuppressionMergedReadingComments(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		script string
+		want   []scriptComment
+	}{
+		{"<b>/* c */</b>/", []scriptComment{{offset: 3, text: "c", block: true, ambiguous: true, ambiguityCharacter: '<'}}},
+		{"/* c */</b>//* c */", []scriptComment{
+			{offset: 0, text: "c", block: true},
+			{offset: 11, text: "* c */", ambiguous: true, ambiguityCharacter: '/'},
+			{offset: 12, text: "c", block: true, ambiguous: true, ambiguityCharacter: '/'},
+		}},
+		{"// c\n(a /(/ b", []scriptComment{{offset: 0, text: "c"}}},
+	} {
+		if comments := javaScriptComments(tc.script); !slices.Equal(comments, tc.want) {
+			t.Errorf("script %q: got %+v, want %+v", tc.script, comments, tc.want)
+		}
 	}
 }
