@@ -71,8 +71,28 @@ jobs:
         env:
           CGO_ENABLED: 0
           ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
-      - if: env.CI_UNIT == 'true'
-        run: go test -trimpath ./...
+      # The CLI suite runs many Git commands. Give it the Intel runner before
+      # starting the other packages so it does not compete for CPU and disk.
+      - name: Run CLI integration tests on Intel macOS
+        if: env.CI_UNIT == 'true' && runner.os == 'macOS' && runner.arch == 'X64'
+        run: go test -trimpath ./internal/development/tests/integration/cli
+        env:
+          ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
+      - name: Run Go unit and integration tests
+        if: env.CI_UNIT == 'true'
+        run: |
+          if [[ "${RUNNER_OS}/${RUNNER_ARCH}" != macOS/X64 ]]; then
+            exec go test -trimpath ./...
+          fi
+
+          all_packages=$(go list ./...)
+          packages=()
+          while IFS= read -r package; do
+            if [[ "${package}" != */internal/development/tests/integration/cli ]]; then
+              packages+=("${package}")
+            fi
+          done <<< "${all_packages}"
+          go test -trimpath "${packages[@]}"
         env:
           ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
   race:

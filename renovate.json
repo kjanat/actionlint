@@ -141,6 +141,23 @@
       ]
     },
     {
+      "description": "Update Go toolchain directives and the mise Go lock together.",
+      "matchManagers": [
+        "gomod",
+        "mise"
+      ],
+      "matchDepTypes": [
+        "toolchain",
+        "tools"
+      ],
+      "matchDepNames": [
+        "go"
+      ],
+      "groupName": "Go toolchain",
+      "groupSlug": "go-toolchain",
+      "separateMajorMinor": false
+    },
+    {
       "groupName": "mise runtime and action",
       "matchPackageNames": [
         "jdx/mise",
