@@ -24,10 +24,6 @@ jobs:
     permissions: { contents: read, id-token: write }
     env: { MISE_ENABLE_TOOLS: "kprint,bun" }
     steps:
-      - &Beepboop
-        uses: kjanat/beepboop/actions/token@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
-        id: beepboop
-        with: { permission-contents: write, permission-pull-requests: write }
       - &Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
@@ -53,13 +49,9 @@ jobs:
         run: |
           mise run --force generate:rules ::: generate:contexts ::: generate:events ::: generate:permission-scopes ::: generate:actions
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+      - uses: &PullRequest kjanat/beepboop/actions/pull-request@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
         with:
-          token: &BeepboopToken ${{ steps.beepboop.outputs.token }}
-          committer: &BeepboopCommitter "${{ steps.beepboop.outputs.bot-login }} <${{ steps.beepboop.outputs.bot-email }}>"
-          author: *BeepboopCommitter
           branch: ci/go-generate
-          delete-branch: true
           add-paths: |
             internal/model/contexts/events/payload_catalogue.json
             :(glob)internal/**/*.gen.go
@@ -81,7 +73,6 @@ jobs:
     permissions: { contents: read, id-token: write }
     env: { MISE_ENABLE_TOOLS: "node" }
     steps:
-      - *Beepboop
       - *Checkout
       - *SetupGo
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
@@ -97,13 +88,9 @@ jobs:
           MISE_ENABLE_TOOLS: node
       - run: node tools/docs/readme-demo.mjs --fix ./README.md
         env: { GITHUB_TOKEN: "${{ github.token }}" }
-      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+      - uses: *PullRequest
         with:
-          token: *BeepboopToken
-          committer: *BeepboopCommitter
-          author: *BeepboopCommitter
           branch: ci/readme-demo
-          delete-branch: true
           add-paths: README.md
           commit-message: "Refresh the README example"
           title: "Refresh the README example"
@@ -123,7 +110,6 @@ jobs:
     env: { MISE_ENABLE_TOOLS: "bun,runner-run" }
     permissions: { contents: read, id-token: write }
     steps:
-      - *Beepboop
       - *Checkout
       - *SetupGo
       - *SetupNode
@@ -158,14 +144,10 @@ jobs:
             if (( status != 75 )); then exit "${status}"; fi
             echo "::notice title=Go toolchain update deferred::Waiting for nixpkgs and cached Linux builds for ${version}."
           fi
-      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+      - uses: *PullRequest
         if: steps.version.outputs.version != ''
         with:
-          token: *BeepboopToken
-          committer: *BeepboopCommitter
-          author: *BeepboopCommitter
           branch: ci/go-toolchain-version
-          delete-branch: true
           add-paths: |
             go.mod
             distribution/docker/Dockerfile
