@@ -36,7 +36,7 @@ runner-guard              = "3.1.5"
 tombi                     = "1.11.1"
 markscribe                = "0.8.1"
 pandoc                    = {
-  version                               = "3.13",
+  version                               = "3.14",
   platforms.windows-arm64.asset_pattern = "pandoc-{{ version }}-windows-x86_64.zip",
 }
 kprint                    = { version = "0.64.1", depends = ["bun"] }
