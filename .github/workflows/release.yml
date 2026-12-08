@@ -27,7 +27,7 @@ jobs:
       - uses: &Checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { fetch-depth: 0, persist-credentials: false }
       - uses: &SetupNode actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: &Node24 { node-version: "24", package-manager-cache: false }
+        with: &Node24 { node-version: "26", package-manager-cache: false }
       - name: Verify the signed normal version tag and every published asset
         id: release
         env: { GH_TOKEN: "${{ github.token }}" }
