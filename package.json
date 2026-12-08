@@ -77,6 +77,6 @@
   "catalog": {
     "@kjanat/dreamcli": "^5.6.0",
     "ansispeck": "^0.4.3",
-    "tsrs": "7.1.0-beta.tsrs4"
+    "tsrs": "7.1.0-rc.1"
   }
 }
