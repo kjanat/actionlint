@@ -120,5 +120,8 @@
       "groupName": "github.com/pb33f/go-yaml",
       "minimumGroupSize": 2
     }
-  ]
+  ],
+  "dependencyDashboard": {
+    "enabled": true
+  }
 }
