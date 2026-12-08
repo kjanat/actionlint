@@ -53,3 +53,23 @@ func TestTemplateStringAlternatives(t *testing.T) {
 		})
 	}
 }
+
+func TestTemplateExpressions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source string
+		want         int
+		parsed       bool
+	}{
+		{"literal", "ci", 0, true},
+		{"one expression", "${{ github.run_id }}", 1, true},
+		{"expressions between literals", "a-${{ github.workflow }}-${{ github.run_id }}-b", 2, true},
+		{"unparsable expression", "ci-${{ ( }}", 0, false},
+		{"unterminated expression", "ci-${{ github.run_id", 0, false},
+	} {
+		expressions, parsed := TemplateExpressions(tc.source)
+		if parsed != tc.parsed || len(expressions) != tc.want {
+			t.Errorf("%s: TemplateExpressions(%q) = %d expressions, parsed %t; want %d, %t", tc.name, tc.source, len(expressions), parsed, tc.want, tc.parsed)
+		}
+	}
+}

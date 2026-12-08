@@ -13,6 +13,8 @@ import (
 // CheckResult consumers should tolerate unknown fields within a supported schema version.
 type CheckResult struct {
 	IncompleteChecks []IncompleteCheck        `json:"incomplete_checks,omitempty"`
+	Providers        []ProviderStatus         `json:"providers,omitempty"`
+	RuleOutcomes     []RuleOutcome            `json:"rules,omitempty"`
 	ActionMetadata   []actions.MetadataReport `json:"action_metadata"`
 	SchemaVersion    int                      `json:"schema_version"`
 	Status           string                   `json:"status"`
@@ -42,6 +44,8 @@ func FromAnalysis(analysis Analysis) CheckResult {
 	r.FileCount = &count
 	r.Documents = analysis.Documents
 	r.IncompleteChecks = append([]IncompleteCheck(nil), analysis.IncompleteChecks...)
+	r.Providers = analysis.ProviderStatusesMergedAcrossBatches()
+	r.RuleOutcomes = analysis.RuleOutcomesMergedAcrossBatches()
 	if analysis.Diagnostics != nil {
 		r.Diagnostics = results.Diagnostics(analysis.Diagnostics)
 	}

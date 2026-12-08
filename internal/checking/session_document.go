@@ -323,6 +323,8 @@ func (s *analysisSession) composeDocument(path, sourcePath, root string, content
 		skippedMu.Unlock()
 	}, Completed: func(name string) {
 		s.checkCompletion.markCompleted(snapshot.Reference(), name)
+	}, Failed: func(name string, err error) {
+		s.checkCompletion.markUnavailable(snapshot.Reference(), name, err.Error())
 	}, Warn: func(err error) {
 		if s.logOut != nil {
 			_, _ = fmt.Fprintln(s.logOut, "warning:", err)

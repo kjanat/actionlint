@@ -51,7 +51,7 @@ func TestRegisteredAnalyzerSuppressions(t *testing.T) {
 		{name: "inline prohibited", directive: " # actionlint:ignore no-sudo -- reviewed", config: "policy: {disallow-suppressions: {rules: [no-sudo], report: all}}\n", want: []string{"forbidden-suppression", "no-sudo"}},
 		{name: "configured prohibited", config: "ignores: [{rule: no-sudo, job: check}]\npolicy: {disallow-suppressions: {rules: [no-sudo], report: all}}\n", want: []string{"forbidden-suppression", "no-sudo"}},
 		{name: "rule options prohibited", directive: " # actionlint:ignore no-sudo -- reviewed", config: "lint: {rules: {policy: {disallow-suppressions: {level: on, options: {rules: [no-sudo], report: all}}}}}\n", want: []string{"forbidden-suppression", "no-sudo"}},
-		{name: "misspelled inline", directive: " # actionlint:ignore no-sudoo -- reviewed", want: []string{"inline-suppression", "no-sudo"}},
+		{name: "misspelled inline", directive: " # actionlint:ignore no-sudoo -- reviewed", want: []string{"no-sudo", "unused-suppression"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

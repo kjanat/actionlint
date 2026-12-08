@@ -7,7 +7,7 @@ import (
 
 func TestScriptInterpolationAllowedExpressionMatching(t *testing.T) {
 	t.Parallel()
-	options, err := NewScriptInterpolationOptions("github.sha", "GitHub.Repository", "steps.build.outputs.version")
+	options, err := NewScriptInterpolationOptions("github.sha", "GitHub.Repository", "steps.build.outputs.version", "env.SAFE_VALUE", "ENV.Mixed_Case", "github.event.client_payload.safe", "github.event.client_payload.kind")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -16,7 +16,17 @@ func TestScriptInterpolationAllowedExpressionMatching(t *testing.T) {
 		want bool
 	}{
 		{[]string{"github", "sha"}, true},
+		{[]string{"GITHUB", "Sha"}, true},
 		{[]string{"github", "repository"}, true},
+		{[]string{"github", "REPOSITORY"}, true},
+		{[]string{"env", "SAFE_VALUE"}, true},
+		{[]string{"ENV", "SAFE_VALUE"}, true},
+		{[]string{"env", "safe_value"}, false},
+		{[]string{"env", "Safe_Value"}, false},
+		{[]string{"env", "Mixed_Case"}, true},
+		{[]string{"env", "mixed_case"}, false},
+		{[]string{"env", "MIXED_CASE"}, false},
+		{[]string{"env", "SAFE_VALUE", "x"}, false},
 		{[]string{"steps", "build", "outputs", "version"}, true},
 		{[]string{"github"}, false},
 		{[]string{"github", "sh"}, false},
@@ -28,17 +38,23 @@ func TestScriptInterpolationAllowedExpressionMatching(t *testing.T) {
 		{[]string{"steps", "build.outputs", "version"}, false},
 		{[]string{"steps", "build", "outputs.version"}, false},
 		{[]string{"env", "sha"}, false},
+		{[]string{"env"}, false},
+		{[]string{"github", "event", "client_payload", "SAFE"}, true},
+		{[]string{"github", "event", "client_payload", "ſafe"}, false},
+		{[]string{"github", "event", "client_payload", "ＳＡＦＥ"}, false},
+		{[]string{"github", "event", "client_payload", "Kind"}, false},
+		{[]string{"env", "ſAFE_VALUE"}, false},
 		{nil, false},
 	} {
-		if got := options.AllowsExpressionReferencePath(tc.path); got != tc.want {
-			t.Errorf("AllowsExpressionReferencePath(%q) = %t, want %t", tc.path, got, tc.want)
+		if got := options.AllowsSpelledExpressionReferencePath(tc.path); got != tc.want {
+			t.Errorf("AllowsSpelledExpressionReferencePath(%q) = %t, want %t", tc.path, got, tc.want)
 		}
 	}
 	var unconfigured *ScriptInterpolationOptions
-	if unconfigured.AllowsExpressionReferencePath([]string{"github", "sha"}) {
+	if unconfigured.AllowsSpelledExpressionReferencePath([]string{"github", "sha"}) {
 		t.Error("nil options allowed github.sha")
 	}
-	if new(ScriptInterpolationOptions).AllowsExpressionReferencePath([]string{"github", "sha"}) {
+	if new(ScriptInterpolationOptions).AllowsSpelledExpressionReferencePath([]string{"github", "sha"}) {
 		t.Error("empty options allowed github.sha")
 	}
 }
@@ -64,7 +80,7 @@ func TestScriptInterpolationOptionsRoundTrip(t *testing.T) {
 	if err := decodeTestConfig([]byte("allow-expressions: [GitHub.SHA, github.repository, inputs.extra-args]"), &options); err != nil {
 		t.Fatal(err)
 	}
-	if !options.AllowsExpressionReferencePath([]string{"inputs", "extra-args"}) || !options.AllowsExpressionReferencePath([]string{"github", "sha"}) {
+	if !options.AllowsSpelledExpressionReferencePath([]string{"inputs", "extra-args"}) || !options.AllowsSpelledExpressionReferencePath([]string{"github", "sha"}) {
 		t.Fatalf("decoded options missed configured paths: %+v", options)
 	}
 	encoded, err := options.EncodeConfig()

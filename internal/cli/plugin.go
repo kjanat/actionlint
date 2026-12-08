@@ -52,6 +52,10 @@ func (a *commandApp) pluginCommand() *cobra.Command {
 			c.Flags().StringVar(&a.inv.Plugin.Version, "version", "", "Exact release tag or latest stable (install default: latest)")
 			annotateFlag(c.Flags(), "version", "Registry")
 		}
+		if item.op == operationPluginInstall || item.op == operationPluginUpdate || item.op == operationPluginRemove {
+			c.Flags().BoolVarP(&a.inv.Check.Verbose, "verbose", "v", false, "Report the configuration file and each plugin declaration change on stderr")
+			annotateFlag(c.Flags(), "verbose", "Output")
+		}
 		parent.AddCommand(c)
 	}
 	return parent

@@ -29,8 +29,9 @@ cache-mode: write
 		{"unrelated selector", "cache-mode: write # actionlint:ignore cache-operation -- unused test selector\n", []string{"cache-write-untrusted", "unused-suppression"}},
 		{"optional reason", "cache-mode: write # actionlint:ignore cache-write-untrusted\n", nil},
 		{"empty reason", "cache-mode: write # actionlint:ignore cache-write-untrusted -- \n", []string{"cache-write-untrusted", "inline-suppression"}},
-		{"misspelled selector", "cache-mode: write # actionlint:ignore cache-write-untrustd -- only reviewed code runs\n", []string{"cache-write-untrusted", "inline-suppression"}},
-		{"wildcard rejected", "cache-mode: write # actionlint:ignore * -- only reviewed code runs\n", []string{"cache-write-untrusted", "inline-suppression"}},
+		{"misspelled selector", "cache-mode: write # actionlint:ignore cache-write-untrustd -- only reviewed code runs\n", []string{"cache-write-untrusted", "unused-suppression"}},
+		{"wildcard matches no finding", "cache-mode: write # actionlint:ignore * -- only reviewed code runs\n", []string{"cache-write-untrusted", "unused-suppression"}},
+		{"directive in selectors", "cache-mode: write # actionlint:ignore cache-write-untrusted actionlint:ignore expression -- reviewed\n", []string{"unused-suppression", "unused-suppression"}},
 		{"unrelated rule does not suppress cache", "cache-mode: write # actionlint:ignore expression -- only reviewed code runs\n", []string{"cache-write-untrusted", "unused-suppression"}},
 		{"wrong directive", "cache-mode: write # actionlint:disable cache-write-untrusted -- only reviewed code runs\n", []string{"cache-write-untrusted", "inline-suppression"}},
 		{"standalone ignore", `# actionlint:ignore cache-write-untrusted -- only reviewed code runs
@@ -232,7 +233,7 @@ func TestCachePolicySuppressionGrammar(t *testing.T) {
 		name, suffix string
 		invalid      bool
 	}{
-		{"unsupported rule", "unknown-rule -- reviewed", true},
+		{"rule without a diagnostic code after the slash", "cache-write-untrusted/ -- reviewed", true},
 		{"optional reason", "cache-write-untrusted", false},
 		{"empty reason", "cache-write-untrusted --", true},
 		{"duplicate selector", "cache-write-untrusted,cache-write-untrusted -- reviewed", false},
@@ -242,7 +243,6 @@ func TestCachePolicySuppressionGrammar(t *testing.T) {
 		{"no selector", " -- reviewed", true},
 		{"directive in reason", "cache-write-untrusted -- reviewed actionlint:ignore expression", false},
 		{"separator in reason", "cache-write-untrusted -- reviewed -- restricted to reviewed code", false},
-		{"directive in selectors", "cache-write-untrusted actionlint:ignore expression -- reviewed", true},
 	} {
 		for _, preceding := range []bool{false, true} {
 			t.Run(tc.name+map[bool]string{false: "/trailing", true: "/preceding"}[preceding], func(t *testing.T) {
@@ -280,7 +280,7 @@ func TestCachePolicyUnsupportedSuppressionPlacements(t *testing.T) {
 	const body = `jobs:
   test:
 ` + testutil.WorkflowSteps + "permissions: {}\n"
-	const directive = "# actionlint:ignore unknown-rule -- reviewed"
+	const directive = "# actionlint:ignore cache-write-untrusted/ -- reviewed"
 	for _, tc := range []struct {
 		name, source string
 		line         int
@@ -312,7 +312,7 @@ jobs: {test: {runs-on: ubuntu-latest, cache-mode: read, steps: [
 		{"mapping key", header + "cache-mode: " + directive + "\n  write\n" + body, 2, "cache-write-untrusted"},
 		{"mapping value", header + "cache-mode:\n  write " + directive + "\n" + body, 3, "cache-write-untrusted"},
 		{"anchor head", header + `env:
-  # actionlint:ignore-next-line unknown-rule -- reviewed
+  # actionlint:ignore-next-line cache-write-untrusted/ -- reviewed
   MODE: &mode write
 cache-mode: *mode
 ` + body, 3, "cache-write-untrusted"},

@@ -423,7 +423,7 @@
 			"provider": "actionlint",
 			"recommended": true,
 			"explanation": "Report local action references with no manifest or Dockerfile, a missing directory, or an ambiguous path under case-insensitive lookup.",
-			"help": "Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case.",
+			"help": "Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case. For an action directory that Git ignores as build output, map it to its checked-in source in local-actions.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-local-action"
 		},
 		"supports_actions": true,
@@ -889,8 +889,8 @@
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory.",
-			"help": "Fix the path or add the file. For files generated before the run, disable this rule in a per-file override.",
+			"explanation": "Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory. A missing file that the repository's Git ignore rules match is build output, and the rule reports it as information.",
+			"help": "Fix the path or add the file. Build output must exist before a workflow runs the action from a checkout, and the refs that other repositories use must contain it.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-file"
 		},
 		"supports_actions": true,
@@ -1458,21 +1458,26 @@
 			"provider": "actionlint",
 			"recommended": true,
 			"explanation": "Report numeric values GitHub truncates or that cannot take effect.",
-			"help": "Set max-parallel to a positive whole number.",
+			"help": "Set max-parallel to a positive whole number. Quote a version number in with:, env: or a matrix to keep its trailing zeros.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#numeric-values",
 			"examples": [
 				{
 					"description": "",
 					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 1.5\n      matrix:\n        n: [1, 2]\n    steps:\n      - run: echo ok\n",
 					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 1\n      matrix:\n        n: [1, 2]\n    steps:\n      - run: echo ok\n"
+				},
+				{
+					"description": "Quote a version number.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: 3.10\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: \"3.10\"\n"
 				}
 			]
 		},
-		"supports_actions": false,
-		"scope": 0,
+		"supports_actions": true,
+		"scope": 1,
 		"options": "",
 		"execution": "build",
-		"prepare": false,
+		"prepare": true,
 		"enabled": false
 	},
 	{
@@ -1655,6 +1660,34 @@
 		"options": "",
 		"execution": "build",
 		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "on",
+			"name": "excessive-macos-runner-usage",
+			"description": "Report workflows that can occupy more macOS runners than their results need",
+			"category": "conventions",
+			"subcategory": "runners",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Warn when a pull request workflow starts two or more GitHub-hosted macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. Report an error when one job matrix starts more GitHub-hosted macOS jobs than max-macos-jobs-per-matrix.",
+			"help": "Add workflow concurrency with group ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }} and cancel-in-progress: true. Remove macOS matrix combinations, or raise max-macos-jobs-per-matrix for intended coverage.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#excessive-macos-runner-usage",
+			"examples": [
+				{
+					"description": "Cancel superseded pull request runs",
+					"before": "on: pull_request\npermissions: {}\njobs:\n  test:\n    strategy:\n      matrix:\n        os: [macos-15, macos-26]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n",
+					"after": "on: pull_request\npermissions: {}\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  test:\n    strategy:\n      matrix:\n        os: [macos-15, macos-26]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "*configuration.ExcessiveMacOSRunnerUsageOptions",
+		"execution": "build",
+		"prepare": true,
 		"enabled": false
 	},
 	{

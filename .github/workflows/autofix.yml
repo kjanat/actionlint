@@ -106,7 +106,8 @@ jobs:
         id: tables
         timeout-minutes: 10
         if: steps.inputs.outputs.tables == 'true'
-        run: bash tools/ci/autofix-step.bash mise run generate:rules generate:contexts generate:events generate:permission-scopes generate:actions
+        run: |
+          bash tools/ci/autofix-step.bash mise run generate:rules ::: generate:contexts ::: generate:events ::: generate:permission-scopes ::: generate:actions
         env: { GH_TOKEN: "${{ github.token }}" }
       - name: Refresh the affected README demo
         id: readme

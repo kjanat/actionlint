@@ -123,6 +123,37 @@ func TestRunnerServiceConfigurationAndFlagPrecedence(t *testing.T) {
 	}
 }
 
+func TestExplicitRunnerServiceIgnoresMalformedGitHubServerURL(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GITHUB_SERVER_URL", "https://github.com/owner/repo")
+	const malformed = `invalid GitHub execution server URL "https://github.com/owner/repo"`
+	for _, tc := range []struct {
+		name                string
+		args                []string
+		rejected, supported bool
+	}{
+		{"check with github.com", []string{"check", "--no-config", "--no-tools", "--runner-service", "github.com", "--runner-as-of", "2026-12-08", "--color=never", "-"}, false, true},
+		{"check with unknown", []string{"check", "--no-config", "--no-tools", "--runner-service", "unknown", "--runner-as-of", "2026-12-08", "--color=never", "-"}, false, false},
+		{"check without service", []string{"check", "--no-config", "--no-tools", "--color=never", "-"}, true, false},
+		{"lsp with github.com", []string{"lsp", "--no-config", "--no-tools", "--runner-service", "github.com"}, false, false},
+		{"lsp without service", []string{"lsp", "--no-config", "--no-tools"}, true, false},
+	} {
+		var output bytes.Buffer
+		command := Command{Stdin: strings.NewReader(arm32Workflow), Stdout: &output, Stderr: &output}
+		if tc.args[0] == "lsp" {
+			command.Stdin = strings.NewReader("")
+		}
+		status := command.MainContext(t.Context(), append([]string{"actionlint"}, tc.args...))
+		rejected := status == 3 && strings.Contains(output.String(), malformed)
+		if rejected != tc.rejected || !rejected && status >= 2 {
+			t.Errorf("%s: status=%d, malformed URL rejection=%t, want %t: %s", tc.name, status, rejected, tc.rejected, &output)
+		}
+		if supported := strings.Contains(output.String(), "runner-support"); supported != tc.supported {
+			t.Errorf("%s: runner-support finding=%t, want %t: %s", tc.name, supported, tc.supported, &output)
+		}
+	}
+}
+
 func TestRunnerSupportComponentCLI(t *testing.T) {
 	artifact, err := filepath.Abs("internal/plugins/pluginexecution/component/testdata/plugins/runner-support-0.3.0.wasm")
 	if err != nil {

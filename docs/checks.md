@@ -25,11 +25,11 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:6:5: unexpected key "default" for "job" section. did you mean "defaults"? [syntax-check]
+test.yaml:6:5: unknown-key: unexpected key "default" for "job" section. did you mean "defaults"? [syntax-check]
   |
 6 |     default:
   |     ^~~~~~~~
-test.yaml:12:9: unexpected key "Shell" for step to run shell command. did you mean "shell"? [syntax-check]
+test.yaml:12:9: unknown-key: unexpected key "Shell" for step to run shell command. did you mean "shell"? [syntax-check]
    |
 12 |         Shell: bash
    |         ^~~~~~
@@ -61,11 +61,11 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:3:3: "runs-on" section is missing in job "test" [syntax-check]
+test.yaml:3:3: missing-key: "runs-on" section is missing in job "test" [syntax-check]
   |
 3 |   test:
   |   ^~~~~
-test.yaml:8:9: key "VERSION_NAME" is duplicated in "matrix" section. previously defined at line:7,col:9. note that this key is case insensitive [syntax-check]
+test.yaml:8:9: duplicate-key: key "VERSION_NAME" is duplicated in "matrix" section. previously defined at line:7,col:9. note that this key is case insensitive [syntax-check]
   |
 8 |         VERSION_NAME: [V1, V2]
   |         ^~~~~~~~~~~~~
@@ -88,7 +88,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:2:6: "jobs" section should not be empty. please remove this section if it's unnecessary [syntax-check]
+test.yaml:2:6: empty-value: "jobs" section should not be empty. please remove this section if it's unnecessary [syntax-check]
   |
 2 | jobs:
   |      ^
@@ -121,7 +121,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:6:18: expecting a single ${{...}} expression or boolean literal "true" or "false", but found plain text node [syntax-check]
+test.yaml:6:18: expression-form: expecting a single ${{...}} expression or boolean literal "true" or "false", but found plain text node [syntax-check]
   |
 6 |       fail-fast: off
   |                  ^~~
@@ -129,13 +129,71 @@ test.yaml:7:21: truncated: "max-parallel" value 1.5 is truncated to 1 [numeric-v
   |
 7 |       max-parallel: 1.5
   |                     ^~~
-test.yaml:12:26: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]
+test.yaml:12:26: expression-form: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]
    |
 12 |         timeout-minutes: two minutes
    |                          ^~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNo0zF2KQjEMxfH3u4qzgQ53BuYlu8mFVCv9oklQEfcu1foUzp/wa5XQXc/bpR1KG2CiNi+gNtjkdP8sIHLKIbIaocW4YuFb6Dw4Z8mE35//dx9eNUzaD6/mIfNklypdv2SYnwTNIh1/+74yYKlIcwslVTdRgl0b1ti6jJJUU6tKeDxfAwD1zTt+)
+
+<a id="check-trailing-zero-floats"></a>
+
+## Version numbers that YAML reads as numbers
+
+Example input:
+
+```yaml
+on: push
+env:
+  # ERROR: YAML reads 1.20 as the number 1.2
+  GO_VERSION: 1.20
+jobs:
+  test:
+    strategy:
+      matrix:
+        # ERROR: YAML reads 3.10 as the number 3.1
+        python: [3.9, 3.10]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v6
+        with:
+          # ERROR: YAML reads 1.30 as the number 1.3
+          node-version: 1.30
+      - uses: actions/setup-node@v6
+        with:
+          # OK: YAML reads a value with two dots as a string
+          node-version: 22.20.0
+      - uses: actions/setup-go@v6
+        with:
+          # OK: A quoted value stays a string
+          go-version: "1.20"
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:4:15: trailing-zero-float: YAML reads the unquoted 1.20 as the number 1.2. Quote it to keep "1.20" [numeric-values]
+  |
+4 |   GO_VERSION: 1.20
+  |               ^~~~
+test.yaml:10:23: trailing-zero-float: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+   |
+10 |         python: [3.9, 3.10]
+   |                       ^~~~
+test.yaml:19:25: trailing-zero-float: YAML reads the unquoted 1.30 as the number 1.3. Quote it to keep "1.30" [numeric-values]
+   |
+19 |           node-version: 1.30
+   |                         ^~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNqskU9LxDAQR+/9FMPi0cT+AcGcvIh4cUHBi4h0dWgjbhIyk+pS+t1lbGtvOXkKvzx4LxDvDIREfYFuMAXA7f716ebh8W5/b6DSdVl8+AMJYCSWE4A4tozdaV4Ax5aj/V4XQDhxL9rnRl+dQ6Or8uWXxeRICUiH5Dipz1acixIDrQYFiZAMtG9svaMLQk5Bzdbr4fKv82W536prVw0YyUrmbByXt+kZwTRlE86/Yy4gfNNXuin/UVfXui513tj5nK/zm20nf7crAsajJbkiA+P0MwAmF4ux)
+
+GitHub passes every action input and environment variable as a string. A matrix value becomes a string when an expression such as `${{ matrix.python }}` inserts it. An unquoted `3.10` reaches the action as `3.1`, and `actions/setup-python` installs Python 3.1. actionlint reports a `with:` value, an `env:` value or a matrix value when YAML reads it as a number and the value ends in a zero after the decimal point. For a reusable workflow call, actionlint checks the `with:` values of inputs that the called workflow declares as `type: string`. The suggested fix quotes the value.
 
 <a id="check-syntax-expression"></a>
 
@@ -660,15 +718,15 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:7:13: invalid value "0b10" for "!!int" tag [syntax-check]
+test.yaml:7:13: tag-value: invalid value "0b10" for "!!int" tag [syntax-check]
   |
 7 |           - !!int 0b10
   |             ^~~~~
-test.yaml:10:13: tag of a quoted or block scalar must be "!!str" but got "!!bool" [syntax-check]
+test.yaml:10:13: unknown-tag: tag of a quoted or block scalar must be "!!str" but got "!!bool" [syntax-check]
    |
 10 |           - !!bool "true"
    |             ^~~~~~
-test.yaml:13:13: tag of a YAML scalar must be one of "!!str", "!!bool", "!!int", "!!float", "!!null" but got "!!timestamp" [syntax-check]
+test.yaml:13:13: unknown-tag: tag of a YAML scalar must be one of "!!str", "!!bool", "!!int", "!!float", "!!null" but got "!!timestamp" [syntax-check]
    |
 13 |           - !!timestamp 2026-08-21
    |             ^~~~~~~~~~~
@@ -1070,7 +1128,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:4:5: unexpected key "branch" for "push" section. expected one of "branches", "branches-ignore", "paths", "paths-ignore", "tags", "tags-ignore", "types", "workflows" [syntax-check]
+test.yaml:4:5: unknown-key: unexpected key "branch" for "push" section. expected one of "branches", "branches-ignore", "paths", "paths-ignore", "tags", "tags-ignore", "types", "workflows" [syntax-check]
   |
 4 |     branch: foo
   |     ^~~~~~~
@@ -1148,7 +1206,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:5:15: input type of workflow_dispatch event must be one of "string", "number", "boolean", "choice", "environment" but got "text" [syntax-check]
+test.yaml:5:15: invalid-value: input type of workflow_dispatch event must be one of "string", "number", "boolean", "choice", "environment" but got "text" [syntax-check]
   |
 5 |         type: text
   |               ^~~~
@@ -1337,19 +1395,19 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:10:13: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:10:13: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 10 |           - linux-latest
    |             ^~~~~~~~~~~~
-test.yaml:16:13: label "gpu" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:16:13: label "gpu" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 16 |           - gpu
    |             ^~~
-test.yaml:22:14: label "macos-10.13" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:22:14: label "macos-10.13" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 22 |     runs-on: macos-10.13
    |              ^~~~~~~~~~~
-test.yaml:28:14: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:28:14: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 28 |     runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'linux-latest' }}
    |              ^~~
@@ -1381,6 +1439,75 @@ test.yaml:4:30: label "windows-latest" conflicts with label "ubuntu-latest" defi
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNosi8ENAjEMBP+pYgsgKSCtIB4cWLogsKNbW/dA9I4M91qtZsa0YwbX8rCFvQAu9FxgC2VNfo4l1KM+rwlP2IfebefxLz+ZLpP/DqjZdshtNbTWypTtNchhyo735zsAgkclJA==)
+
+<a id="check-macos-runner-usage"></a>
+
+## macOS runner usage
+
+`conventions.excessive-macos-runner-usage` is a nursery rule. The example enables it with
+`lint: {rules: {conventions: {excessive-macos-runner-usage: on}}}` in [`actionlint.yaml`](config.md).
+
+Example input:
+
+```yaml
+on: pull_request
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+        go: ["1.24", "1.25", "1.26"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: go test ./...
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+test.yaml:1:5: superseded-pull-request-runs: each new commit on a pull request starts another "pull_request" run while the superseded run can keep 6 macOS jobs running (job "test": 6), and no concurrency group cancels the superseded run. add workflow-level concurrency with group "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}" and cancel-in-progress: true [excessive-macos-runner-usage]
+  |
+1 | on: pull_request
+  |     ^~~~~~~~~~~~
+test.yaml:5:7: matrix-above-macos-job-limit: job "test" starts 6 macOS jobs in each "pull_request" run, above the max-macos-jobs-per-matrix limit of 5. matrix axes "go" (3 values) and "os" (2 values) produce them. remove macOS combinations with exclude or shorter axes, or raise the limit for intended coverage. strategy.max-parallel only limits how many of them run at once [excessive-macos-runner-usage]
+  |
+5 |       matrix:
+  |       ^~~~~~~
+```
+
+<!-- Skip playground link -->
+
+Each new commit on a pull request starts another run. The superseded run keeps its macOS jobs until they finish unless a
+concurrency group cancels it. The rule warns when a `pull_request` or `pull_request_target` workflow that runs on
+`synchronize` starts two or more macOS jobs per run without `cancel-in-progress` on the workflow or on those jobs. The
+rule evaluates `cancel-in-progress` and `concurrency:` expressions for the pull request event. An expression counts as
+cancellation when it evaluates to `true`, to a mapping with `cancel-in-progress: true`, or depends on runtime data. The
+rule recognises a group such as `${{ github.run_id }}` or `ci-${{ github.run_number }}` as unique to each run. It also
+recognises a single direct identifier alongside text and a workflow name, as in
+`${{ github.workflow }}-${{ github.run_id }}`. Unresolved expressions can suppress the warning. For example,
+`${{ github.head_ref || github.run_id }}` can use the same head branch across runs. This workflow-level group cancels the
+superseded run of the same pull request:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+```
+
+The rule reports an error when one job matrix starts more macOS jobs than `max-macos-jobs-per-matrix`. The default of 5
+is the concurrent macOS job limit of the GitHub Free, Pro and Team plans in
+[GitHub's job concurrency limits](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners).
+`strategy.max-parallel` limits how many jobs run at once and still runs every combination. Remove macOS combinations with
+`exclude` or shorter axes. Raise the limit in the rule options when the coverage is intended.
+
+The rule counts jobs on GitHub-hosted macOS runners, whose labels and matrix combinations actionlint can resolve.
+Self-hosted runners and runner groups stay out of the count. The rule skips a job with a
+`runs-on:` expression that depends on runtime values or a matrix built with `fromJSON()`. The pull request warning also
+skips a job whose `if:` condition can be false. The matrix error skips a job whose `if:` condition excludes every
+workflow trigger, and it names the triggers that can start the job.
 
 <a id="check-action-format"></a>
 
@@ -1584,7 +1711,7 @@ test.yaml:10:13: step ID "STEP_ID" duplicates. previously defined at line:7,col:
    |
 10 |         id: STEP_ID
    |             ^~~~~~~
-test.yaml:12:3: key "TEST" is duplicated in "jobs" section. previously defined at line:3,col:3. note that this key is case insensitive [syntax-check]
+test.yaml:12:3: duplicate-key: key "TEST" is duplicated in "jobs" section. previously defined at line:3,col:3. note that this key is case insensitive [syntax-check]
    |
 12 |   TEST:
    |   ^~~~~
@@ -1779,6 +1906,9 @@ test.yaml:13:21: "FILE" is declared only at line 8, in the env of an earlier ste
 
 [Playground](https://kjanat.github.io/actionlint/#eNpkjsFKQzEQRff9ikspdJW6FLIQERQEP8FNXpvyIq+TkJmpQsi/y1gbCt0lc+6dOZk8ivK8+soT+xUwaVoO9gCqEjsL6KQk6pYgkeUPscTClxTgQOEUPV6s+j8DIp39+ABv7x+vHqFKOoa97ORHBqxqEjWRHLG9Jj5piyesN82KfT1OKUf2CHtJmfhBy5LDwV1Lz+fHsfU7yXwrcHHctGZmO9uK3m94CTLf8xLrKTHbMY/WfwcA5F9WRQ==)
 
+Linux and macOS runners compare `env` names case-sensitively, and Windows runners ignore case. actionlint compares names
+the way the job's runner does. On Linux, a job `env` entry named `file` leaves `env.FILE` reported.
+
 <a id="cache-mode"></a>
 
 ## Cache access
@@ -1800,11 +1930,11 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:2:13: "restore" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
+test.yaml:2:13: type-mismatch: "restore" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
   |
 2 | cache-mode: restore
   |             ^~~~~~~
-test.yaml:6:17: "read-write" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
+test.yaml:6:17: type-mismatch: "read-write" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
   |
 6 |     cache-mode: read-write
   |                 ^~~~~~~~~~
@@ -1961,7 +2091,7 @@ test.yaml:15:18: input of workflow_call event "port" is typed as number but its 
    |
 15 |         default: ":1234"
    |                  ^~~~~~~
-test.yaml:20:15: invalid value "object" for input type of workflow_call event. it must be one of "boolean", "number", or "string" [syntax-check]
+test.yaml:20:15: invalid-value: invalid value "object" for input type of workflow_call event. it must be one of "boolean", "number", or "string" [syntax-check]
    |
 20 |         type: object
    |               ^~~~~~
@@ -2013,7 +2143,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:5:5: when a reusable workflow is called with "uses", "runs-on" is not available. only following keys are allowed: "name", "uses", "with", "secrets", "needs", "if", "permissions", "cache-mode", "strategy", and "concurrency" in job "job1" [syntax-check]
+test.yaml:5:5: unknown-key: when a reusable workflow is called with "uses", "runs-on" is not available. only following keys are allowed: "name", "uses", "with", "secrets", "needs", "if", "permissions", "cache-mode", "strategy", and "concurrency" in job "job1" [syntax-check]
   |
 5 |     runs-on: ubuntu-latest
   |     ^~~~~~~~
@@ -2021,7 +2151,7 @@ test.yaml:8:11: reusable workflow call "./.github/workflows/ci.yml@main" at "use
   |
 8 |     uses: ./.github/workflows/ci.yml@main
   |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:10:5: "with" is only available for a reusable workflow call with "uses" but "uses" is not found in job "job3" [syntax-check]
+test.yaml:10:5: unknown-key: "with" is only available for a reusable workflow call with "uses" but "uses" is not found in job "job3" [syntax-check]
    |
 10 |     with:
    |     ^~~~~
@@ -2636,6 +2766,10 @@ actionlint parses `runs.pre-if` and `runs.post-if` of JavaScript and Docker acti
 use the `env`, `github`, `inputs`, `job`, `matrix`, `needs`, `runner`, `secrets`, `steps`, `strategy` and `vars`
 contexts and the `always()`, `cancelled()`, `failure()`, `success()` and `hashFiles()` functions.
 
+A missing `runs.main`, `runs.pre`, `runs.post` or local Dockerfile path that a `.gitignore` file in the repository
+ignores is build output. actionlint reports it at the `info` level, below the failure threshold of `--strict`. A path
+that only `core.excludesFile` or `.git/info/exclude` ignores stays an error, as do all other missing paths.
+
 <a id="deprecated-inputs-usage"></a>
 
 ## Deprecated inputs usage
@@ -2732,7 +2866,7 @@ test.yaml:10:21: "password" section in "redis" service should be specified via s
    |
 10 |           password: P@ssw0rd
    |                     ^~~~~~~~
-test.yaml:12:11: unexpected key "email" for "credentials" section. expected one of "password", "username" [syntax-check]
+test.yaml:12:11: unknown-key: unexpected key "email" for "credentials" section. expected one of "password", "username" [syntax-check]
    |
 12 |           email: me@example.com
    |           ^~~~~~
@@ -2771,19 +2905,19 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:18:14: anchor "credentials" is defined but not used [syntax-check]
+test.yaml:18:14: alias: anchor "credentials" is defined but not used [syntax-check]
    |
 18 |         env: &credentials
    |              ^~~~~~~~~~~~
-test.yaml:18:14: expecting a single ${{...}} expression or mapping value for "env" section, but found plain text node [syntax-check]
+test.yaml:18:14: expression-form: expecting a single ${{...}} expression or mapping value for "env" section, but found plain text node [syntax-check]
    |
 18 |         env: &credentials
    |              ^~~~~~~~~~~~
-test.yaml:22:14: "env" section is alias node but mapping node is expected [syntax-check]
+test.yaml:22:14: type-mismatch: "env" section is alias node but mapping node is expected [syntax-check]
    |
 22 |         env: *recursive
    |              ^~~~~~~~~~
-test.yaml:22:14: recursive alias "recursive" is found. anchor was declared at line:19, column:9 [syntax-check]
+test.yaml:22:14: alias: recursive alias "recursive" is found. anchor was declared at line:19, column:9 [syntax-check]
    |
 22 |         env: *recursive
    |              ^~~~~~~~~~
@@ -2809,7 +2943,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:9:14: could not parse as YAML: unknown anchor 'credentials' referenced [syntax-check]
+test.yaml:9:14: yaml: could not parse as YAML: unknown anchor 'credentials' referenced [syntax-check]
   |
 9 |         env: *credentials
   |              ^~~~~~~~~~~~

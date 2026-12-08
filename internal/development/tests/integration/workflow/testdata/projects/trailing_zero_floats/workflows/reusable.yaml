@@ -1,0 +1,12 @@
+on:
+  workflow_call:
+    inputs:
+      python-version: { type: string, required: true }
+      ratio: { type: number, required: false }
+permissions: {}
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "${{ inputs.python-version }} ${{ inputs.ratio }}"

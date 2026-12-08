@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/files"
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/pluginreference"
@@ -83,6 +84,19 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		input.Kind, input.AllowEmptyRepository = checkrequest.Repository, c.PreCommit
 	} else if len(c.Paths) == 1 && c.Paths[0] == "-" {
 		input.Kind, input.Reader, input.Name, input.NormalizePath = checkrequest.Stdin, streams.Stdin, c.StdinFilename, !inv.Legacy
+	}
+	var baseRevision assembly.BaseRevision
+	if c.NewFromRevision != "" {
+		if input.Kind == checkrequest.Stdin {
+			return 0, exitcode.UsageError{Cause: errors.New("--new-from-rev requires files from a Git work tree; stdin has no base revision")}
+		}
+		baseRevision, err = assembly.ResolveBaseRevision(ctx, workingDir, c.NewFromRevision)
+		if errors.Is(err, gitcommand.ErrDirectoryOutsideWorkTree) || errors.Is(err, gitcommand.ErrRevisionDoesNotNameACommit) {
+			return 0, exitcode.UsageError{Cause: fmt.Errorf("--new-from-rev: %w", err)}
+		}
+		if err != nil {
+			return 0, err
+		}
 	}
 	result, err := assembly.CheckProjects(ctx, options, input, c.pluginSelection(streams.Acquisition))
 	if err != nil {
@@ -176,6 +190,15 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 			}
 		}
 		fixes.Skipped = plan.Skipped
+	}
+	if c.NewFromRevision != "" {
+		removed, err := assembly.RemoveFindingsPresentAtBaseRevision(ctx, baseRevision, options, c.pluginSelection(streams.Acquisition), result)
+		if err != nil {
+			return 0, fmt.Errorf("check base revision %s: %w", baseRevision.Commit, err)
+		}
+		if options.Verbose || options.Debug {
+			_, _ = fmt.Fprintf(log, "verbose: base revision %s: %d existing findings not reported\n", baseRevision.Commit, removed)
+		}
 	}
 	if options.Verbose || options.Debug {
 		run := assembly.NewRunContext(ctx, assembly.RunContextInputs{Options: options, IgnoreSelectors: c.IgnoreSelectors, Getenv: os.Getenv, Result: result})

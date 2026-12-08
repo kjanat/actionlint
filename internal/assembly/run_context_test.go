@@ -181,6 +181,55 @@ func TestNewRunContextAccountsRulesAndIgnores(t *testing.T) {
 	}
 }
 
+func TestNewRunContextGroupsRuleSelections(t *testing.T) {
+	t.Parallel()
+	result := &report.Analysis{RuleSelections: []report.RuleSelection{
+		{Rule: "errexit-status", Maturity: "nursery", Level: "off", Source: "default"},
+		{Rule: "shell-name", Maturity: "stable", Level: "on", Source: "default"},
+		{Rule: "expression", Maturity: "stable", Level: "on", Source: "default"},
+		{Rule: "expression", Maturity: "stable", Level: "on", Source: "default"},
+		{Rule: "runtime-lifecycle", Maturity: "stable", Level: "warn", Source: "default"},
+		{Rule: "script-interpolation", Maturity: "stable", Level: "warn", Source: "lint.rules.correctness.script-interpolation"},
+		{Rule: "invalid-output-file", Maturity: "stable", Level: "error", Source: "--strict"},
+	}}
+	run := NewRunContext(t.Context(), RunContextInputs{Result: result})
+	want := []RuleSelectionGroup{
+		{Maturity: "stable", Level: "on", Source: "default", Rules: []string{"expression", "shell-name"}},
+		{Maturity: "stable", Level: "error", Source: "--strict", Rules: []string{"invalid-output-file"}},
+		{Maturity: "stable", Level: "warn", Source: "default", Rules: []string{"runtime-lifecycle"}},
+		{Maturity: "stable", Level: "warn", Source: "lint.rules.correctness.script-interpolation", Rules: []string{"script-interpolation"}},
+		{Maturity: "nursery", Level: "off", Source: "default", Rules: []string{"errexit-status"}},
+	}
+	if !slices.EqualFunc(run.RuleSelections, want, func(a, b RuleSelectionGroup) bool {
+		return a.Maturity == b.Maturity && a.Level == b.Level && a.Source == b.Source && slices.Equal(a.Rules, b.Rules)
+	}) {
+		t.Errorf("RuleSelections = %+v, want %+v", run.RuleSelections, want)
+	}
+}
+
+func TestNewRunContextReportsEffectiveExperimental(t *testing.T) {
+	t.Parallel()
+	enabled, disabled := report.ExperimentalSetting{Value: true, Configured: true}, report.ExperimentalSetting{Configured: true}
+	for _, tc := range []struct {
+		name     string
+		settings []report.ExperimentalSetting
+		flag     *bool
+		want     []report.ExperimentalSetting
+	}{
+		{"no files", nil, nil, []report.ExperimentalSetting{{}}},
+		{"default", []report.ExperimentalSetting{{}}, nil, []report.ExperimentalSetting{{}}},
+		{"merged batches", []report.ExperimentalSetting{enabled, {}, disabled, enabled}, nil, []report.ExperimentalSetting{{}, disabled, enabled}},
+		{"flag", []report.ExperimentalSetting{enabled}, new(false), nil},
+	} {
+		options := checking.Options{}
+		options.Presets.Experimental = tc.flag
+		run := NewRunContext(t.Context(), RunContextInputs{Options: options, Result: &report.Analysis{ExperimentalSettings: tc.settings}})
+		if !slices.Equal(run.Flags.EffectiveExperimental, tc.want) {
+			t.Errorf("%s: EffectiveExperimental = %+v, want %+v", tc.name, run.Flags.EffectiveExperimental, tc.want)
+		}
+	}
+}
+
 func TestNewRunContextRedactsRemoteConfigurationQueries(t *testing.T) {
 	t.Parallel()
 	remote := "https://example.org/config.yaml?token=SECRET"

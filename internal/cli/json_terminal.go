@@ -72,7 +72,7 @@ func formatJSONWithJQ(ctx context.Context, jq string, data []byte, colored bool)
 	}
 	cmd := exec.CommandContext(ctx, jq, color, ".")
 	cmd.Stdin = bytes.NewReader(data)
-	cmd.WaitDelay = 100 * time.Millisecond
+	cmd.WaitDelay = time.Second
 	output, err := cmd.Output()
 	if err != nil {
 		if ctx.Err() != nil {

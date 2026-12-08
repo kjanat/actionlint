@@ -45,7 +45,12 @@ func setJSONList(original []byte, member string, sequence []any) ([]byte, error)
 		}
 		end = int(decoder.InputOffset())
 		if key == member {
-			return splice(original, start, int(decoder.InputOffset()), value), nil
+			if formatted, ok, err := preserveJSONListLayout(original[start:end], sequence); err != nil {
+				return nil, err
+			} else if ok {
+				return splice(original, start, end, formatted), nil
+			}
+			return splice(original, start, end, value), nil
 		}
 		count++
 	}
@@ -59,4 +64,33 @@ func setJSONList(original []byte, member string, sequence []any) ([]byte, error)
 	}
 	replacement := append(append(prefix, value...), '\n')
 	return splice(original, end, end, replacement), nil
+}
+
+func decodeScannedJSONListItem(raw string) (value any, decoded bool) {
+	decoder := json.NewDecoder(bytes.NewReader(jsonc.ToJSON([]byte(raw))))
+	decoder.UseNumber()
+	decoded = decoder.Decode(&value) == nil
+	return value, decoded
+}
+
+func preserveJSONListLayout(arraySrc []byte, sequence []any) ([]byte, bool, error) {
+	parsed, ok := scanJSONArrayLayout(arraySrc)
+	if !ok || !parsed.hasLayout || len(parsed.items) == 0 || len(sequence) == 0 {
+		return nil, false, nil
+	}
+	oldValues := make([]any, len(parsed.items))
+	for i, item := range parsed.items {
+		value, decoded := decodeScannedJSONListItem(item.raw)
+		if !decoded {
+			return nil, false, nil
+		}
+		oldValues[i] = value
+	}
+	return rebuildFormattedList(parsed, oldValues, sequence, func(entry any) (string, error) {
+		encoded, err := json.Marshal(entry)
+		if err != nil {
+			return "", err
+		}
+		return string(encoded), nil
+	}, true)
 }

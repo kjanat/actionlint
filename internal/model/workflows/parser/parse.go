@@ -59,6 +59,7 @@ func newString(n *codec.Node) *definition.String {
 		SourceScalar: definition.SourceScalar{
 			HasSource: true,
 			Kind:      n.Kind,
+			Style:     n.Style,
 			Tag:       n.Tag,
 			Value:     n.Value,
 			Pos:       pos,
@@ -1095,7 +1096,7 @@ func (p *Parser) ParseRawYAMLValue(n *codec.Node) definition.RawYAMLValue {
 		if !p.checkRawYAMLTag(n) {
 			tag = definition.YamlTagStr
 		}
-		return &definition.RawYAMLString{Value: n.Value, Tag: tag, Position: PosAt(n)}
+		return &definition.RawYAMLString{Value: n.Value, Tag: tag, Style: n.Style, Position: PosAt(n)}
 	case codec.SequenceNode:
 		vs := make([]definition.RawYAMLValue, 0, len(n.Content))
 		for _, c := range n.Content {
@@ -2060,10 +2061,10 @@ func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *
 	p.IndexScalarSources(root)
 	p.checkFlowMappingNulls(root, false)
 	uses := inspectYAMLAliases(root, func(node *codec.Node, kind YamlAliasDiagnostic, message string) {
-		p.error(node, CodeAlias, message)
-		if kind == YamlAliasDiagnosticUnusedAnchor {
-			p.errs[len(p.errs)-1].Complete = true
-		}
+		p.errs = append(p.errs, &SyntaxError{
+			Message: message, Position: sourcetext.Position{Line: node.Line, Column: node.Column}, Kind: "syntax-check", Code: CodeAlias,
+			Complete: kind == YamlAliasDiagnosticUnusedAnchor,
+		})
 	})
 	if err := admitYAMLAliasUses(root, uses); err != nil {
 		p.errs = append(p.errs, HandleYAMLUnmarshalError(err)...)

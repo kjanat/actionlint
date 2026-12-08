@@ -166,8 +166,13 @@ names a step that uses the action, with the step's position and its `uses:` valu
 
 `--help --json` describes commands, flags and exit codes. `version --json` prints build metadata.
 
-`--verbose` and `--debug` log the inputs and settings behind the findings. Compare these lines when
-two runs disagree:
+`--verbose` and `--debug` log the inputs and settings behind the findings. Each `rules at` line
+groups the rules that ran by maturity, effective level and the setting that chose the level.
+`default` marks the built-in selection. It keeps recommended stable rules at their declared level
+and sets nursery rules and stable rules outside the recommended set to `off`. Without
+`--experimental`, the `flags` line shows the effective nursery selection, such as
+`experimental=unset (effective true from lint.experimental)`. Compare these lines when two runs
+disagree:
 
 ```text
 verbose: repository: /src/app at HEAD 4addf20f4554 (dirty, 2 changed paths)
@@ -185,6 +190,9 @@ verbose: network: online, GitHub token from GH_TOKEN, cache /home/me/.cache/acti
 verbose: network requests: 2 attempts, 0 failed; metadata cache: 37 hits, 2 misses; resolver cache hits: 0
 verbose: remote metadata: 39 available
 verbose: flags: strict=true experimental=true no-ignore=false; rules run: 41
+verbose: rules at on from --strict (stable): expression, id, script-injection
+verbose: rules at error from lint.rules.security.unpinned-reference (stable): unpinned-reference
+verbose: rules at warn from --experimental=true (nursery): errexit-status
 verbose: rule script-injection: 1 collected, 0 reported
 verbose: rule unpinned-reference: 2 collected, 0 reported
 ```
@@ -197,6 +205,8 @@ separately:
 ```text
 verbose: rule inline-suppression: 0 collected, 1 added during suppression evaluation, 1 reported
 ```
+
+JSON results list the plugins and tools in `providers` and every rule that ran in `rules`. See [analyzer coverage](results.md#analyzer-coverage).
 
 `--offline` blocks network requests for every command. Download dependencies before you disconnect:
 
@@ -221,7 +231,8 @@ actionlint cache clean
 except plugin revocation records.
 
 Offline checks warn about missing dependencies. A missing required config or plugin produces a
-warning and exit status 0.
+warning and exit status 0, except `config init --offline`, which exits with status 3 when default
+plugins are not cached so no config file is created.
 The verbose metadata summary counts verified Dockerfile-only actions as unavailable with the reason `dockerfile-only` because they lack a YAML manifest. See [remote action metadata](remote-actions.md) for lookup order and resolver configuration.
 
 ### Network accounting
@@ -286,7 +297,8 @@ actionlint config schema
 
 Repository discovery looks for `.github/actionlint.yaml`, `.github/actionlint.yml`,
 `.github/actionlint.json`, `.github/actionlint.jsonc`, then `.github/actionlint.toml`.
-`--no-config` skips project configuration but still loads
+[Configuration file discovery](config.md#configuration-file-discovery) defines the search, errors,
+symbolic links and file name case. `--no-config` skips project configuration but still loads
 [shared network policies](config.md#shared-defaults-and-restrictions).
 
 `config show --origin` adds the source of each value. `config validate` runs the same validation as
@@ -311,6 +323,9 @@ In GitHub Actions, actionlint reads the service from `GITHUB_SERVER_URL`. For lo
 actionlint check --runner-service github.com workflow.yml
 actionlint check --runner-service ghes --runner-service-version 3.19 workflow.yml
 ```
+
+`--runner-service` overrides `GITHUB_SERVER_URL`. With the flag set, actionlint leaves the variable
+unread.
 
 `--as-of YYYY-MM-DD` evaluates lifecycle events on a fixed UTC date. Unknown support data never
 produces a violation. See [dated runner support](plugins.md#dated-runner-support).
@@ -438,7 +453,7 @@ actionlint completion powershell | Out-String | Invoke-Expression
 ### Ignore some errors
 
 Every rule supports [inline suppression comments](config.md#inline-diagnostic-suppressions) with a
-rule name or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
+rule name, a diagnostic code or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
 `actionlint:ignore-next-line` on the line before. A directive on a YAML block scalar header covers
 its body.
 
@@ -468,6 +483,7 @@ rule. Ignored findings do not affect the exit status.
 ```sh
 actionlint check --ignore missing-permissions --ignore SC2086 workflow.yml
 actionlint check --ignore shellcheck/SC2086 workflow.yml
+actionlint check --ignore syntax-check/unknown-key workflow.yml
 ```
 
 A selector that names `action` stops the run with exit status 2. Use the rule IDs in
@@ -523,6 +539,36 @@ arguments.
 
 actionlint passes `--norc` by default. Set [`tools.shellcheck.config`](config.md#shellcheck) to an
 inline mapping or an rc file.
+
+### Report only new findings
+
+`actionlint check --new-from-rev REV` reports only the findings that the commit `REV` lacks. Use it
+to gate a pull request on the findings it adds.
+
+```sh
+actionlint check --new-from-rev origin/main
+```
+
+actionlint checks the same files again as they were at `REV`, with the current configuration. Files
+that the configuration extends or names, such as tool backends, come from the current checkout. Each finding at `REV` hides one current finding with the same rule,
+file, job, step, message subject, line text and column. A step is identified by its `id`, then its
+`name`. Steps with neither match any step of the same job. The message subject is the message up
+to the end of its first quoted value, with line and column numbers removed. A finding that moves to
+another line together with its text stays hidden. actionlint follows files that Git detects as
+renamed since `REV`. Files that `REV` lacks report every finding. The exit status counts only the
+reported findings. `--log-level info` prints how many findings `REV` already has.
+
+`REV` must be a commit in the local repository. A partial clone fetches the missing files of `REV`
+from its promisor remote, and `--offline` stops that fetch. In a pull request workflow, fetch the history before
+the check:
+
+```yaml
+- uses: actions/checkout@v7
+  with: { fetch-depth: 0, persist-credentials: false }
+- env:
+    BASE: ${{ github.event.pull_request.base.sha }}
+  run: actionlint check --new-from-rev "$BASE"
+```
 
 <a id="format"></a>
 
@@ -600,6 +646,8 @@ actionlint unescapes backslash escapes such as `\n` in the format string.
 | `3`         | Could not initialize or complete, including invalid config, regex or template                             |
 
 Errors fail a check. With `--strict`, warnings also fail it. Informational findings never do.
+[`missing-file`](rules.md#missing-file) reports a missing action entry point that the repository's Git ignore rules
+match as build output at the `info` level.
 Dependency findings fail a check only when [`lint.dependencies`](config.md#findings-in-dependencies)
 selects them. Known execution errors in downloaded actions always count.
 
@@ -706,6 +754,46 @@ Pass `SHELLCHECK_OPTS` into the container with `-e`:
 docker run --rm -v "$(git rev-parse --show-toplevel):/w" \
   -e SHELLCHECK_OPTS='-e SC2086' ghcr.io/kjanat/actionlint:latest -color
 ```
+
+### Configuration files in the container
+
+The image entrypoint is `actionlint`, and arguments after the image name go to it. The image runs as user 405
+in the working directory `/w`, with `HOME=/home/actionlint`. Git in the image trusts every directory and
+accepts a mounted repository with any owner.
+
+actionlint applies [configuration file discovery](config.md#configuration-file-discovery) to container
+paths:
+
+- Mount the repository root with its `.git` entry. A run without path arguments starts the search at `/w`.
+  To mount the repository elsewhere, pass the mount point with `-w`, or pass paths below it.
+- A mount without `.git` has no repository root. The stdin and workflows directory examples above check
+  files without the repository's configuration file. A run without path arguments exits with status 3.
+  To use a configuration file, mount it and pass `--config`:
+
+  ```sh
+  docker run --rm -v "$(git rev-parse --show-toplevel)/.github:/cfg:ro" \
+    ghcr.io/kjanat/actionlint:latest --config /cfg/actionlint.yaml /cfg/workflows/ci.yml
+  ```
+
+- A Git worktree or submodule has a `.git` file that points to a host path. When Git cannot open that path
+  in the container, a run without path arguments exits with status 3. Pass `--no-ignore` or file paths
+  instead. The `executable-bit` check then reports that it could not read the Git index.
+- Diagnostics show paths below the working directory relative to it. Other paths appear as absolute
+  container paths, such as `/src/.github/workflows/ci.yml`. Configuration errors show absolute container
+  paths, such as `/w/.github/actionlint.yaml`.
+- User 405 must be able to read the mounted files. When the host files allow only their owner, actionlint
+  exits with status 3 and the message contains `permission denied`. Run as your own user instead. The
+  default `HOME` belongs to user 405. Set `HOME` to a writable directory as well:
+
+  ```sh
+  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -v "$(git rev-parse --show-toplevel):/w" ghcr.io/kjanat/actionlint:latest
+  ```
+
+- Checks work on a read-only mount such as `-v "$PWD:/w:ro"`. `config init` writes
+  `.github/actionlint.yaml` and needs a writable mount.
+- actionlint keeps downloaded plugins in `$HOME/.cache`. Each new container starts with an empty cache.
+  Mount a volume at `/home/actionlint` to keep the cache between runs.
 
 <a id="tools-integ"></a>
 
@@ -860,6 +948,10 @@ version to the config's `plugins` list. Commit that file. `plugin sync` restores
 `plugin update` refreshes declared versions. See
 [plugin installation](plugins.md#install-from-the-registry).
 
+`plugin install`, `plugin update` and `plugin remove` keep the line layout of a multiline `plugins`
+list in a JSON, JSONC or TOML config. An entry that stays keeps the comments above it and beside it.
+A comment beside a removed entry leaves with that entry.
+
 `plugin versions owner/repo` marks each published tag `compatible` or `incompatible` with this
 actionlint. An incompatible tag shows the reason, such as an unsupported interface or metadata
 that declares an interface the component does not export. A tag is `unknown` when the registry
@@ -872,6 +964,17 @@ A release is loadable when its downloaded component passes the checks that loadi
 registry's import and export lists only rule out releases before the download. Install, update
 and sync fail on a component that this actionlint cannot load, and install and update then leave
 the config unchanged.
+
+`plugin install`, `plugin update` and `plugin remove` accept `--verbose`. It writes the
+configuration path, each added, kept, updated or removed declaration, and whether the file
+changed to stderr. A declaration with a `registry` shows it after the reference, such as
+`(registry https://mirror.example/)`:
+
+```text
+verbose: configuration: .github/actionlint.yaml
+verbose: updated github.com/kjanat/actionlint-plugin-ruff@v0.1.0 to github.com/kjanat/actionlint-plugin-ruff@v0.2.0
+verbose: .github/actionlint.yaml changed
+```
 
 `--plugin PATH` loads a WebAssembly plugin or a replacement resolver component. A `.json` path
 loads a [local tool provider manifest](plugins.md#local-tool-provider-manifests) that runs a

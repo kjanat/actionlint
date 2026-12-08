@@ -25,6 +25,8 @@ func TestRemoveSuppressionSelectors(t *testing.T) {
 		{"duplicate selectors", "run: echo ok # actionlint-ignore expression expression,shellcheck\n", "run: echo ok # actionlint-ignore shellcheck\n", []string{"expression"}},
 		{"bracket whitespace", "run: echo ok # ignore[ expression, shellcheck  ] -- café\n", "run: echo ok # ignore[ shellcheck  ] -- café\n", []string{"expression"}},
 		{"tabs", "run: echo ok # ignore\texpression\tshellcheck\n", "run: echo ok # ignore\tshellcheck\n", []string{"expression"}},
+		{"plain ignore keeps diagnostic codes active after its leading rule is removed", "run: echo ok # ignore expression SC2086 SC2016 -- keep\n", "run: echo ok # ignore[SC2086, SC2016] -- keep\n", []string{"expression"}},
+		{"plain ignore without a reason keeps diagnostic codes active after its leading rule is removed", "run: echo ok # ignore expression SC2086\n", "run: echo ok # ignore[SC2086]\n", []string{"expression"}},
 		{"next line", "# actionlint-ignore-next-line expression\nrun: echo ok\n", "run: echo ok\n", []string{"expression"}},
 		{"partial next line", "# ignore-next-line expression shellcheck -- keep\nrun: echo ok\n", "# ignore-next-line shellcheck -- keep\nrun: echo ok\n", []string{"expression"}},
 		{"do not activate preceding directive", "# ignore-next-line expression\n# ignore-next-line shellcheck\nrun: echo ok\n", "# ignore-next-line expression\n\nrun: echo ok\n", []string{"shellcheck"}},
@@ -55,5 +57,23 @@ func TestRemoveSuppressionSelectors(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRemoveRuleFromPlainIgnoreCommentThatStartsWithADiagnosticCode(t *testing.T) {
+	t.Parallel()
+	const source = "run: echo ok # ignore SC2086 for now expression -- keep\n"
+	position := sourcetext.Position{Line: 1, Column: strings.Index(source, "#") + 1}
+	edit, ok := Remove([]byte(source), position, []string{"expression"}, []string{"expression", "shellcheck"}, rule.Names{})
+	if !ok {
+		t.Fatal("no removal edit")
+	}
+	first, last, err := byteoffset.Range([]byte(source), sourcetext.YAML, edit.Start, edit.End)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "run: echo ok # ignore SC2086 for now -- keep\n"
+	if got := source[:first] + edit.Replacement + source[last:]; got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

@@ -176,6 +176,64 @@ func TestRegistryCLI(t *testing.T) {
 	pluginCommandTest(t, acquisition, 0, "check", "--no-tool=ruff", "--no-tool=shellcheck", "workflow.yml")
 }
 
+func TestRegistryVerboseReportsDeclarationChanges(t *testing.T) {
+	r := fixtureregistry.NewPluginRegistry(t)
+	acquisition := dependencycache.Acquisition{UserCacheDir: r.UserCacheDir(), Connections: r.Connections()}
+	wasm, err := os.ReadFile("internal/plugins/pluginexecution/component/testdata/plugins/no-sudo.wasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Add(t, "v1.9.0", wasm)
+	r.Add(t, "v1.10.0", wasm)
+	t.Setenv("ACTIONLINT_CONFIG", "")
+	t.Setenv("ACTIONLINT_NO_CONFIG", "")
+	dir, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err == nil {
+		dir = link
+	}
+	t.Chdir(dir)
+	config := "actionlint.yaml"
+	plugin := fixtureregistry.FixturePluginName
+	comment := func() {
+		content, err := os.ReadFile(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		commented := strings.Replace(string(content), "plugins:\n", "plugins:\n  # pinned for the release branch\n", 1)
+		if commented == string(content) {
+			t.Fatalf("config has no plugins block: %q", content)
+		}
+		if err := os.WriteFile(config, []byte(commented), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range []struct {
+		prepare func()
+		args    []string
+		want    string
+	}{
+		{nil, []string{"install", plugin + "@v1.9.0", "--registry", fixtureregistry.FixtureRegistryURL, "--verbose"}, "verbose: configuration: actionlint.yaml\nverbose: added " + plugin + "@v1.9.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml changed\n"},
+		{nil, []string{"update", "-v"}, "verbose: configuration: actionlint.yaml\nverbose: kept " + plugin + "@v1.9.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml unchanged\n"},
+		{comment, []string{"update", "-v"}, "verbose: configuration: actionlint.yaml\nverbose: kept " + plugin + "@v1.9.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml unchanged\n"},
+		{nil, []string{"update", plugin, "--version", "latest", "--verbose"}, "verbose: configuration: actionlint.yaml\nverbose: updated " + plugin + "@v1.9.0 (registry " + fixtureregistry.FixtureRegistryURL + ") to " + plugin + "@v1.10.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml changed\n"},
+		{nil, []string{"remove", plugin, "-v"}, "verbose: configuration: actionlint.yaml\nverbose: removed " + plugin + "@v1.10.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\nverbose: actionlint.yaml changed\n"},
+		{nil, []string{"install", plugin + "@v1.9.0", "--registry", fixtureregistry.FixtureRegistryURL, "--verbose", "--quiet"}, ""},
+	} {
+		if step.prepare != nil {
+			step.prepare()
+		}
+		var stdout, stderr bytes.Buffer
+		command := Command{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, Acquisition: acquisition}
+		args := append([]string{"actionlint", "plugin"}, step.args...)
+		if status := command.MainContext(t.Context(), append(args, "--config", config)); status != 0 {
+			t.Fatalf("%v: status %d: %s%s", step.args, status, &stdout, &stderr)
+		}
+		if stderr.String() != step.want {
+			t.Errorf("%v stderr:\ngot  %q\nwant %q", step.args, &stderr, step.want)
+		}
+	}
+}
+
 func TestRegistryManifestInstallAndMissingConfiguration(t *testing.T) {
 	r := fixtureregistry.NewPluginRegistry(t)
 	acquisition := dependencycache.Acquisition{UserCacheDir: r.UserCacheDir(), Connections: r.Connections()}

@@ -43,15 +43,18 @@ func defaultLevel(d rule.Declaration) ruleconfig.Level {
 }
 
 func (ruleSet RuleSet) SettingFor(cfg *Config, d rule.Declaration, p Presets, selected bool) ruleconfig.Setting {
-	setting, _ := ruleSet.settingFor(cfg, d, p, selected)
+	setting, _, _ := ruleSet.settingFor(cfg, d, p, selected)
 	return setting
 }
 
-func (ruleSet RuleSet) settingFor(cfg *Config, d rule.Declaration, p Presets, selected bool) (ruleconfig.Setting, bool) {
+func (ruleSet RuleSet) settingFor(cfg *Config, d rule.Declaration, p Presets, selected bool) (ruleconfig.Setting, bool, string) {
+	experimentalSource := "--experimental"
 	if p.Experimental == nil && cfg != nil {
 		p.Experimental = cfg.Lint.Experimental
+		experimentalSource = "lint.experimental"
 	}
 	level := defaultLevel(d)
+	source := "default"
 	fixed := false
 	if d.Experimental() || !d.Recommended && !selected {
 		level = "off"
@@ -61,14 +64,19 @@ func (ruleSet RuleSet) settingFor(cfg *Config, d rule.Declaration, p Presets, se
 		if policy.enabled(cfg) {
 			level = "on"
 		}
+		source = "policy." + d.Policy
 	}
 	var rules LintRulesConfig
 	if cfg != nil {
 		rules = cfg.Lint.Rules
 	}
-	level = presetLevel(rules.Preset, d, level)
+	if rules.Preset.Valid() {
+		level = presetLevel(rules.Preset, d, level)
+		source = "lint.rules.preset=" + string(rules.Preset)
+	}
 	if p.Strict && !d.Experimental() && d.Category != "conventions" {
 		level = "on"
+		source = "--strict"
 		if d.DefaultLevel != "" {
 			level = "error"
 			fixed = true
@@ -76,67 +84,87 @@ func (ruleSet RuleSet) settingFor(cfg *Config, d rule.Declaration, p Presets, se
 	}
 	if p.Experimental != nil && *p.Experimental && d.Experimental() {
 		level = "on"
+		source = experimentalSource + "=true"
 		fixed = false
 	}
-	groups := []ruleconfig.Group{}
+	type labeledGroup struct {
+		path  string
+		group ruleconfig.Group
+	}
+	groups := []labeledGroup{}
 	legacyCategory := ruleSet.LegacyGroup(d.Name)
 	if legacy, removed := rules.LegacyGroups()[legacyCategory]; removed {
-		groups = append(groups, legacy)
+		groups = append(groups, labeledGroup{"lint.rules." + legacyCategory, legacy})
 	} else if legacyCategory != d.Category {
 		legacy := rules.Groups()[legacyCategory]
 		if _, explicit := ruleSet.canonicalSetting(legacy, d.Name); explicit {
-			groups = append(groups, legacy)
+			groups = append(groups, labeledGroup{"lint.rules." + legacyCategory, legacy})
 		}
 	}
 	if selected {
-		groups = append(groups, rules.Plugins)
+		groups = append(groups, labeledGroup{"lint.rules.plugins", rules.Plugins})
 	}
 	if d.Experimental() {
 		if rules.Nursery.Preset() == "all" {
 			level = "on"
+			source = "lint.rules.nursery.preset=all"
 		}
 		if legacyLevel := rules.Nursery.Level(); legacyLevel != "" && legacyLevel != "default" {
 			level = legacyLevel
+			source = "lint.rules.nursery.level=" + string(legacyLevel)
 		}
-		groups = append(groups, rules.Nursery)
+		groups = append(groups, labeledGroup{"lint.rules.nursery", rules.Nursery})
 	}
-	groups = append(groups, rules.Groups()[d.Category])
+	groups = append(groups, labeledGroup{"lint.rules." + d.Category, rules.Groups()[d.Category]})
 	var explicit ruleconfig.Setting
 	var explicitLevel ruleconfig.Level
-	for _, group := range groups {
+	explicitSource := ""
+	for _, labeled := range groups {
+		group := labeled.group
 		if !d.Experimental() {
-			level = presetLevel(group.Preset(), d, level)
-			if group.Preset() == "recommended" || group.Preset() == "all" || group.Preset() == "none" {
+			if group.Preset().Valid() {
+				level = presetLevel(group.Preset(), d, level)
+				source = labeled.path + ".preset=" + string(group.Preset())
 				fixed = false
 			}
 		} else if group.Preset() == "none" {
 			level = "off"
+			source = labeled.path + ".preset=none"
 		}
 		if group.Level() != "" && group.Level() != "default" && (!d.Experimental() || level != "off" || group.Level() == "off") {
 			level = group.Level()
+			source = labeled.path + ".level=" + string(group.Level())
 			fixed = level == "warn" || level == "info" || level == "error"
 		}
 		if setting, found := ruleSet.canonicalSetting(group, d.Name); found {
 			explicit = setting
 			if setting.Level() != "" && setting.Level() != "default" {
 				explicitLevel = setting.Level()
+				explicitSource = labeled.path + "." + d.Name
 			}
 		}
 	}
 	if explicitLevel != "" {
 		level = explicitLevel
+		source = explicitSource
 		fixed = level == "warn" || level == "info" || level == "error"
 	}
 	if d.Experimental() && p.Experimental != nil && !*p.Experimental {
 		level = "off"
+		source = experimentalSource + "=false"
 	}
-	if ruleSet.disabled(rules.Disable, d.Name) || cfg != nil && cfg.Lint.Enabled != nil && !*cfg.Lint.Enabled {
+	if ruleSet.disabled(rules.Disable, d.Name) {
 		level = "off"
+		source = "lint.rules.disable"
+	}
+	if cfg != nil && cfg.Lint.Enabled != nil && !*cfg.Lint.Enabled {
+		level = "off"
+		source = "lint.enabled=false"
 	}
 	if level == "on" {
 		level = defaultLevel(d)
 	}
-	return explicit.WithLevel(level), fixed
+	return explicit.WithLevel(level), fixed, source
 }
 
 func (ruleSet RuleSet) FixedDiagnosticLevel(cfg *Config, name string) (ruleconfig.Level, bool) {
@@ -147,10 +175,35 @@ func (ruleSet RuleSet) FixedDiagnosticLevel(cfg *Config, name string) (ruleconfi
 		}
 	}
 	if descriptor, ok := ruleSet.FindRule(name); ok {
-		setting, fixed := ruleSet.settingFor(cfg, descriptor, Presets{}, false)
+		setting, fixed, _ := ruleSet.settingFor(cfg, descriptor, Presets{}, false)
 		return setting.Level(), fixed
 	}
 	return "on", false
+}
+
+type RuleSelection struct {
+	Level  ruleconfig.Level
+	Source string
+}
+
+func (ruleSet RuleSet) Selection(cfg *Config, name string) RuleSelection {
+	name = ruleSet.ResolveAlias(name)
+	if cfg != nil {
+		if cfg.Lint.Enabled != nil && !*cfg.Lint.Enabled {
+			return RuleSelection{Level: "off", Source: "lint.enabled=false"}
+		}
+		if ruleSet.disabled(cfg.Lint.Rules.Disable, name) {
+			return RuleSelection{Level: "off", Source: "lint.rules.disable"}
+		}
+		if level, ok := cfg.Lint.Rules.ResolvedLevel(name); ok {
+			return RuleSelection{Level: level, Source: cfg.Lint.Rules.resolvedSources[name]}
+		}
+	}
+	if descriptor, ok := ruleSet.FindRule(name); ok {
+		setting, _, source := ruleSet.settingFor(cfg, descriptor, Presets{}, ruleSet.registered[name])
+		return RuleSelection{Level: setting.Level(), Source: source}
+	}
+	return RuleSelection{Level: "on", Source: "default"}
 }
 
 func (ruleSet RuleSet) DiagnosticLevel(cfg *Config, name string) ruleconfig.Level {
@@ -212,6 +265,7 @@ func (ruleSet RuleSet) resolveSettings(p Presets, config *Config) (*Config, erro
 	resolved := make(map[string]ruleconfig.Level)
 	next.Lint.Rules.SetResolved(resolved)
 	next.Lint.Rules.resolvedFixed = make(map[string]bool)
+	next.Lint.Rules.resolvedSources = make(map[string]string)
 	next.Lint.Rules.boundSettings = make(map[string]boundSetting)
 	next.Lint.Rules.ruleSet = ruleSet
 	descriptors := ruleSet.Rules()
@@ -220,9 +274,10 @@ func (ruleSet RuleSet) resolveSettings(p Presets, config *Config) (*Config, erro
 		return nil, err
 	}
 	for _, d := range descriptors {
-		setting, fixed := ruleSet.settingFor(config, d, p, seen[d.Name])
+		setting, fixed, source := ruleSet.settingFor(config, d, p, seen[d.Name])
 		resolved[d.Name] = setting.Level()
 		next.Lint.Rules.resolvedFixed[d.Name] = fixed
+		next.Lint.Rules.resolvedSources[d.Name] = source
 		next.Lint.Rules.boundSettings[d.Name] = boundSetting{Setting: setting}
 		if policy, projected := policySettings[d.Policy]; projected {
 			policy.configure(&next, setting)

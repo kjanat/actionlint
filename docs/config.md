@@ -7,6 +7,81 @@ Configuration is optional. actionlint reads the first of `actionlint.yaml`, `act
 `actionlint config init --toml` creates `.github/actionlint.toml`. `--json`, `--jsonc`, `--yaml` and `--yml` select other formats, and YAML is the
 default. Both `.json` and `.jsonc` files accept comments and trailing commas.
 
+## Configuration file discovery
+
+actionlint chooses the configuration for each input in this order:
+
+1. A configuration flag decides first. `actionlint check --config PATH` applies one file to every input. A relative
+   `PATH` resolves against the current directory. `--no-config` selects no configuration file. `--config` together with
+   `--no-config` exits with status 2. The legacy form `actionlint --config PATH`, without the `check` subcommand, also
+   applies `PATH`. It still reads the repository file from step 3, and an error in that file stops the run with exit
+   status 3.
+2. Without a configuration flag, `ACTIONLINT_CONFIG=PATH` acts like `--config PATH`, and `ACTIONLINT_NO_CONFIG=true`
+   acts like `--no-config`. A configuration flag overrides both variables. A nonempty `ACTIONLINT_CONFIG` together with
+   `ACTIONLINT_NO_CONFIG=true` exits with status 2.
+3. Otherwise, actionlint finds the repository root of the input and reads the first existing file from this list:
+   `.github/actionlint.yaml`, `.github/actionlint.yml`, `.github/actionlint.json`, `.github/actionlint.jsonc`,
+   `.github/actionlint.toml`.
+
+The repository root is the nearest directory that contains a `.git` directory or `.git` file. The search starts at the
+input path and ends at the file system root. On Windows, it ends at the root of the drive or network share. An input
+outside any repository has no configuration file.
+
+| Input                       | Search starts at                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------- |
+| No path arguments           | The current directory                                                                 |
+| File or directory path      | The path as written. A relative path resolves against the current directory first.    |
+| `-` with `--stdin-filename` | The `--stdin-filename` path. When that path does not exist, stdin has no config file. |
+| `-` alone                   | No search. stdin has no config file.                                                  |
+
+The table covers lint settings. A check reads [`output` settings](#cli-reporting-defaults) separately, from `--config`
+or from the repository that contains the current directory. This applies to stdin as well. An error in that file stops
+the run with exit status 3, even for `-` alone.
+
+Each repository uses its own file. A nested repository, Git worktree or submodule with its own `.git` entry uses the
+file in its own `.github` directory. A symbolic link to a workflow in another repository uses the configuration of the
+repository that contains the link.
+
+`actionlint config path` prints the selected file. `config show`, `config validate` and `doctor` start the search at
+the current directory.
+
+### Errors and several candidate files
+
+actionlint skips a candidate name that does not exist. A symbolic link to a missing target also counts as missing.
+
+actionlint reads only the first existing candidate. It leaves later candidates unread, including invalid ones. For
+example, with a valid `actionlint.yaml` and an invalid `actionlint.toml`, `actionlint config validate` reports
+`actionlint.yaml` as valid.
+
+These errors in the first existing candidate stop the run with exit status 3:
+
+- The file contains invalid syntax, a setting with an invalid value, or an unknown key below the top level, such as
+  `tools.shellcheck.unexpected`. An unknown top-level key produces a warning instead. Unknown keys inside the legacy
+  `self-hosted-runner` and `paths` sections also produce warnings.
+- The file or its directory denies read access. The message contains `permission denied`.
+- The candidate name belongs to a directory.
+
+### Symbolic links
+
+actionlint follows a symbolic link at a candidate name. Messages show the path of the link. Relative `extends` entries
+resolve against the directory that contains the link.
+
+A linked configuration file that lists at least one plugin under `plugins` stops the run with exit status 3. A linked
+file with `plugins: []` or `plugins: null` runs normally. A `.github` directory that is a symbolic link also stops the
+run with exit status 3. The message contains `symlink refused`.
+
+### File name case
+
+actionlint opens the lowercase candidate names. The file system decides whether another spelling matches. On a
+case-insensitive file system, such as the macOS and Windows defaults, `.github/ActionLint.YAML` matches
+`actionlint.yaml`, and messages show the lowercase path. On a case-sensitive file system, such as the Linux default,
+actionlint ignores `.github/ActionLint.YAML`.
+
+### Windows paths
+
+On Windows, `--config`, `ACTIONLINT_CONFIG`, `--stdin-filename` and input paths accept backslashes, forward slashes or
+both.
+
 ## Configuration file
 
 ```yaml
@@ -411,6 +486,18 @@ lint:
         options: { min-minutes: 5, max-minutes: 60 }
 ```
 
+`conventions.excessive-macos-runner-usage` is a nursery rule. It reports pull request workflows that keep superseded
+macOS jobs running and job matrices that start more macOS jobs than `max-macos-jobs-per-matrix`. The default limit is 5:
+
+```yaml
+lint:
+  rules:
+    conventions:
+      excessive-macos-runner-usage:
+        level: on
+        options: { max-macos-jobs-per-matrix: 12 }
+```
+
 `security.missing-permissions` is recommended. By default, a workflow-level `permissions` key or one on every job
 satisfies it, and it skips workflows triggered only by `workflow_call`. `require-at` accepts `workflow`, `every-job`, or
 both as an array. With `require-at`, the rule also checks `workflow_call` workflows.
@@ -441,6 +528,9 @@ With this configuration, the rule accepts `${{ github.sha }}` and `${{ github['S
 `${{ github.repository_owner }}`, child properties of a listed path, and larger expressions that contain a listed path,
 such as `${{ format('{0}', github.sha) }}`. Each entry applies to every script that the configuration covers. List only
 values that trusted users set.
+
+The rule compares variable names after `env.` exactly. Linux and macOS runners treat those names as case-sensitive. An
+entry for `env.SAFE_VALUE` accepts `${{ env.SAFE_VALUE }}` and reports `${{ env.safe_value }}`.
 
 ### forbidden-suppression
 
@@ -477,6 +567,10 @@ local-actions:
 
 actionlint reads the action metadata from the source directory. Both paths are relative to the repository root. A
 missing source is an error. Overrides can give different workflows different mappings.
+
+Map only a directory whose `action.yml` is generated. Lint an action with a checked-in `action.yml` and built entry
+points, such as `runs.main: dist/main.mjs` with `dist/` in `.gitignore`, from its own directory. The
+[`missing-file`](rules.md#missing-file) rule reports those entry points as build output at the `info` level.
 
 Local action lookup tries `action.yml`, `action.yaml`, `Dockerfile`, then `dockerfile`. actionlint accepts any input for
 a Dockerfile-only action.
@@ -529,22 +623,28 @@ after the rule, as in `error[script-interpolation] unknown-script-value`:
 - run: npx formatter ${{ env.cmd }} # ignore[script-interpolation/unknown-script-value] -- reviewed caller
 ```
 
-The rule part must name a rule from `actionlint rules`. `unused-suppression` reports a selector whose code matches no
-finding.
+A diagnostic code alone suppresses that code from every rule, as `--ignore` does:
 
-The bare `# ignore RULE` form reads the comment as prose when its first rule ID is unknown. Comments such as
-`# ignore unknown files` stay ordinary comments. A misspelled first rule ID in this form suppresses nothing and reports
-nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms report an unknown rule
-ID as `inline-suppression` and suggest the closest rule. Use one of these forms when you want actionlint to check the
-rule IDs.
+```yaml
+- run: echo $TARGET # ignore[SC2086] -- reviewed value
+```
+
+`unused-suppression` reports a selector that matches no finding. When a check of the file failed or was skipped, actionlint
+leaves that rule's selectors and every code selector unreported. The suppression policy of the finding's rule also applies to a code selector.
+
+The bare `# ignore RULE` form also accepts a diagnostic code first, as in `# ignore SC2086`, when a finding on its lines
+has one of the codes in the comment. It reads any other comment with an unknown first name as prose. Comments such as
+`# ignore unknown files` stay ordinary comments. A misspelled first name in this form suppresses nothing and reports
+nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms read every
+name as a selector, and `unused-suppression` reports a name that matches no finding and suggests the closest rule.
 
 ```yaml
 - run: echo ok # ignore shellchek
 - run: echo ok # actionlint:ignore shellchek
 ```
 
-The first line stays a comment. The second line reports `unknown inline suppression rule "shellchek". Did you mean
-"shellcheck"?`.
+The first line stays a comment. The second line reports `inline suppression of "shellchek" did not match any findings.
+Did you mean "shellcheck"?`.
 
 For ShellCheck findings in sourced scripts, put the directive on the `run` line or its block header. Comments inside
 sourced scripts suppress nothing.

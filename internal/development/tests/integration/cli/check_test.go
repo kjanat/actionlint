@@ -11,13 +11,16 @@ import (
 	"strings"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/assembly"
 	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/registry"
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
 	"actionlint.kjanat.dev/v2/internal/integrations/buildinfo"
 	"actionlint.kjanat.dev/v2/internal/model/outputformat"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
 	"actionlint.kjanat.dev/v2/internal/output"
+	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
 	"actionlint.kjanat.dev/v2/internal/results"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
@@ -216,8 +219,11 @@ func TestCommandNativeJSON(t *testing.T) {
 					t.Fatalf("missing diagnostic context: %+v", actual)
 				}
 				expected[i].Reference = actual.Reference
-				if actual.Rule == "expression-reference" {
+				switch actual.Rule {
+				case "expression-reference":
 					expected[i].Code = "unknown-variable"
+				case "syntax-check":
+					expected[i].Code = "empty-value"
 				}
 				descriptor, ok := checking.FindRule(actual.Rule)
 				if !ok {
@@ -302,7 +308,7 @@ func TestApplicationBuiltInOutput(t *testing.T) {
 	t.Parallel()
 	for _, format := range []outputformat.Format{outputformat.Text, outputformat.Oneline, outputformat.JSON, outputformat.JSONL, outputformat.SARIF} {
 		var out bytes.Buffer
-		result, err := checking.Check(t.Context(), checking.Options{}, checkrequest.Request{Kind: checkrequest.Stdin, Reader: strings.NewReader(commandBadWorkflow)})
+		result, err := assembly.CheckWithPlugins(t.Context(), checking.Options{Tools: registry.Registrations(nil)}, checkrequest.Request{Kind: checkrequest.Stdin, Reader: strings.NewReader(commandBadWorkflow)}, pluginselection.Sources{DisabledTools: []string{"shellcheck", "ruff"}})
 		if err != nil || len(result.Diagnostics) != 1 {
 			t.Fatalf("%s: %v, %v", format, result, err)
 		}

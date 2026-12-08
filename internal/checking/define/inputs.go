@@ -23,6 +23,7 @@ import (
 type RuleInputs struct {
 	Bindings                    *rulebinding.Scope
 	RequiredPermissionLocations []configuration.PermissionLocation
+	MaxMacOSJobsPerMatrix       int
 	Lifecycle                   actionmeta.LifecycleContext
 
 	Debug                         io.Writer

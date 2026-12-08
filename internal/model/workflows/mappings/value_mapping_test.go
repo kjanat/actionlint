@@ -190,3 +190,27 @@ func TestDynamicWholeMappingMarksIncompleteWithoutInventingDeclaration(t *testin
 func text(source string) value.Value {
 	return value.YAMLScalar(source, "!!str", value.Origin{})
 }
+
+func TestMappingLookupExactRequiresTheSpelling(t *testing.T) {
+	t.Parallel()
+	single := Resolve(&DeclaredMapping{Values: map[string]DeclaredEntry{"Value": {Name: text("Value"), Value: text("safe")}}})
+	if got, ok := single.LookupExact("Value").ScalarString(); !ok || got != "safe" {
+		t.Fatalf("exact spelling=%q, %t", got, ok)
+	}
+	for _, name := range []string{"value", "VALUE", "absent"} {
+		if got := single.LookupExact(name).State(); got != value.Missing {
+			t.Errorf("LookupExact(%q).State()=%v, want Missing", name, got)
+		}
+	}
+	both := Resolve(&DeclaredMapping{Values: map[string]DeclaredEntry{
+		"VALUE": {Name: text("VALUE"), Value: text("upper")},
+		"value": {Name: text("value"), Value: text("lower")},
+	}})
+	if got := both.LookupExact("VALUE").State(); got != value.Dynamic {
+		t.Fatalf("exact spelling beside another spelling state=%v, want Dynamic", got)
+	}
+	incomplete := Resolve(&DeclaredMapping{Values: map[string]DeclaredEntry{"Value": {Name: text("Value"), Value: text("safe")}}, Expression: value.DynamicValue("${{ inputs.mapping }}", value.KindUnknown, value.Origin{})})
+	if got := incomplete.LookupExact("value").State(); got != value.Dynamic {
+		t.Fatalf("other spelling beside a dynamic mapping state=%v, want Dynamic", got)
+	}
+}

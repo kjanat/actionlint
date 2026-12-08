@@ -1,2 +1,2 @@
-// Package conventions implements repository conventions for workflow names, timeouts, references and suppressions.
+// Package conventions implements repository conventions for workflow names, timeouts, macOS runner usage, references and suppressions.
 package conventions

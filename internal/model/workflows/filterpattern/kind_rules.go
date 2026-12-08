@@ -22,10 +22,6 @@ func (pattern parsedFilterPattern) segments() []filterPatternSegment {
 			current = filterPatternSegment{openingSeparatorColumn: element.column}
 			continue
 		}
-		if _, ok := element.atom.(leadingDirectoriesWildcard); ok {
-			current = filterPatternSegment{openingSeparatorColumn: element.column + 2}
-			continue
-		}
 		current.elements = append(current.elements, element)
 	}
 	return append(segments, current)

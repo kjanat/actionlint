@@ -259,7 +259,10 @@ func TestCandidateCLIUpdatesSameVersion(t *testing.T) {
 	if got := candidateDigest(t, configPath); got != digest {
 		t.Fatalf("ordinary check changed candidate digest to %q", got)
 	}
-	pluginCommandTest(t, acquisition, 0, "plugin", "update", "publisher/plugin")
+	updated := pluginCommandTest(t, acquisition, 0, "plugin", "update", "publisher/plugin", "-v")
+	if want := ") sha256:" + digest + " to "; !strings.Contains(updated, want) || !strings.Contains(updated, ") sha256:"+next+"\n") {
+		t.Fatalf("verbose update lacks both candidate digests:\n%s", updated)
+	}
 	if got := candidateDigest(t, configPath); got != next {
 		t.Fatalf("explicit update digest = %q, want %q", got, next)
 	}
