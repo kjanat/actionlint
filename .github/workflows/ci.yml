@@ -36,15 +36,15 @@ jobs:
         if: env.CI_UNIT == 'true'
         with: &NoCreds { persist-credentials: false }
       # Parallel setup steps race while the runner rewrites event.json on Windows.
-      - uses: &SetupGo actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: &SetupGo actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: env.CI_UNIT == 'true'
         with: &GoMod { go-version-file: go.mod }
-      - uses: &SetupUv astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: &SetupUv astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: env.CI_UNIT == 'true'
         with: &NoCache { enable-cache: false }
       - name: Install Node.js, npm, Bun and ShellCheck
         if: env.CI_UNIT == 'true'
-        uses: &SetupMise jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        uses: &SetupMise jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         env: &MiseTemp { TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" }
         with: &TestTools
           version: 2026.11.10
@@ -186,7 +186,7 @@ jobs:
       - parallel:
           - &Go { uses: *SetupGo, with: *GoMod }
           - name: Install syft for SBOM generation
-            uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+            uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
           - name: Install Node.js, npm, Bun, Pandoc and GoReleaser
             uses: *SetupMise
             with: {
@@ -504,7 +504,7 @@ jobs:
               --require-label org.opencontainers.image.licenses:spdx
               - < distribution/docker/Dockerfile
           - name: Lint Dockerfile with droast
-            uses: immanuwell/dockerfile-roast@1c87b2aa189338c24db4acde40864dae8994de8f # 1.7.0
+            uses: immanuwell/dockerfile-roast@aa73c7a170beb780292b63a1d52025ce57092645 # 1.8.0
             with: { files: distribution/docker/Dockerfile }
   action:
     needs: [changes, checks]

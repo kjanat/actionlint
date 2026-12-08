@@ -28,7 +28,7 @@ jobs:
     concurrency: { group: release-notes, cancel-in-progress: false, queue: max }
     permissions: { contents: read, id-token: write }
     steps:
-      - uses: &BeepboopToken kjanat/beepboop/actions/token@7b199879046b5a8b4d445db31a3cea97e415e6d0 # v1.4.8
+      - uses: &BeepboopToken kjanat/beepboop/actions/token@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
         id: beepboop
         with: { permission-contents: write }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -36,7 +36,7 @@ jobs:
           ref: ${{ github.event_name == 'release' && 'refs/heads/master' || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, package-manager-cache: false }
       - name: Update every release whose notes file changed
         env:

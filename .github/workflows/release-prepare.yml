@@ -35,7 +35,7 @@ jobs:
       version: ${{ steps.candidate.outputs.version }}
     env: { MISE_ENABLE_TOOLS: "node,npm,bun,shellcheck,pandoc,runner-run,goreleaser" }
     steps:
-      - uses: &BeepboopToken kjanat/beepboop/actions/token@7b199879046b5a8b4d445db31a3cea97e415e6d0 # v1.4.8
+      - uses: &BeepboopToken kjanat/beepboop/actions/token@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
         id: beepboop
         with: { permission-contents: read }
       - uses: &Checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -52,10 +52,10 @@ jobs:
           test -z "${existing_tag}"
       - parallel:
           - &SetupGo
-            uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+            uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with: { go-version-file: go.mod, cache: false }
           - name: Install the project Node.js and npm versions
-            uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+            uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
             with:
               version: 2026.11.10
               mise_dir: "${{ github.workspace }}-mise"
@@ -113,7 +113,7 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@latest -scan=package ./cmd/actionlint
       - run: mise run man:roff
       - name: Install syft for SBOM generation
-        uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - name: Build archives and distribution manifests without publishing
         run: goreleaser release --clean --skip=publish --release-notes="${RUNNER_TEMP}/release-notes.md"
         env:
@@ -151,7 +151,7 @@ jobs:
     steps:
       - uses: *Checkout
         with: { ref: "${{ needs.prepare.outputs.source }}", fetch-depth: 0, persist-credentials: false }
-      - uses: &SetupNode actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: &SetupNode actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: &Node24 { node-version: "24", package-manager-cache: false }
       - *SetupGo
       - uses: &Download actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

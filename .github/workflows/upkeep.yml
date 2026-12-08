@@ -25,19 +25,19 @@ jobs:
     env: { MISE_ENABLE_TOOLS: "kprint,bun" }
     steps:
       - &Beepboop
-        uses: kjanat/beepboop/actions/token@7b199879046b5a8b4d445db31a3cea97e415e6d0 # v1.4.8
+        uses: kjanat/beepboop/actions/token@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
         id: beepboop
         with: { permission-contents: write, permission-pull-requests: write }
       - &Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
       - &SetupGo
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
       - &SetupNode
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, package-manager-cache: false }
-      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.11.10
           mise_dir: "${{ github.workspace }}-mise"
@@ -53,7 +53,7 @@ jobs:
         run: |
           mise run --force generate:rules ::: generate:contexts ::: generate:events ::: generate:permission-scopes ::: generate:actions
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: peter-evans/create-pull-request@15733dbdfeedb4f7fdb73d13c6f5ac83b710fab8 # v8.1.2
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: &BeepboopToken ${{ steps.beepboop.outputs.token }}
           committer: &BeepboopCommitter "${{ steps.beepboop.outputs.bot-login }} <${{ steps.beepboop.outputs.bot-email }}>"
@@ -84,7 +84,7 @@ jobs:
       - *Beepboop
       - *Checkout
       - *SetupGo
-      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.11.10
           mise_dir: "${{ github.workspace }}-mise"
@@ -97,7 +97,7 @@ jobs:
           MISE_ENABLE_TOOLS: node
       - run: node tools/docs/readme-demo.mjs --fix ./README.md
         env: { GITHUB_TOKEN: "${{ github.token }}" }
-      - uses: peter-evans/create-pull-request@15733dbdfeedb4f7fdb73d13c6f5ac83b710fab8 # v8.1.2
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: *BeepboopToken
           committer: *BeepboopCommitter
@@ -127,8 +127,8 @@ jobs:
       - *Checkout
       - *SetupGo
       - *SetupNode
-      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # 31.11.3
-      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with: {
           version: 2026.11.10,
           mise_dir: "${{ github.workspace }}-mise",
@@ -152,7 +152,7 @@ jobs:
           fi
           node tools/toolchain/update-go-toolchain.mjs "${version}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
-      - uses: peter-evans/create-pull-request@15733dbdfeedb4f7fdb73d13c6f5ac83b710fab8 # v8.1.2
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: *BeepboopToken
           committer: *BeepboopCommitter

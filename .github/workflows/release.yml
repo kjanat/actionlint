@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: &Checkout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { fetch-depth: 0, persist-credentials: false }
-      - uses: &SetupNode actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: &SetupNode actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: &Node24 { node-version: "24", package-manager-cache: false }
       - name: Verify the signed normal version tag and every published asset
         id: release
@@ -175,7 +175,7 @@ jobs:
     permissions: { contents: read, id-token: write }
     steps:
       - &BeepboopIssues
-        uses: kjanat/beepboop/actions/token@7b199879046b5a8b4d445db31a3cea97e415e6d0 # v1.4.8
+        uses: kjanat/beepboop/actions/token@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
         id: beepboop
         with: { permission-contents: read, permission-issues: write }
       - uses: *Checkout
@@ -336,7 +336,7 @@ jobs:
     timeout-minutes: 10
     permissions: { contents: read, id-token: write }
     steps:
-      - uses: kjanat/beepboop/actions/token@7b199879046b5a8b4d445db31a3cea97e415e6d0 # v1.4.8
+      - uses: kjanat/beepboop/actions/token@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
         id: beepboop
         with: { permission-contents: write }
       - uses: *Checkout
