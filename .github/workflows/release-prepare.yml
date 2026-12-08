@@ -52,7 +52,7 @@ jobs:
           test -z "${existing_tag}"
       - parallel:
           - &SetupGo
-            uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+            uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
             with: { go-version-file: go.mod, cache: false }
           - name: Install the project Node.js and npm versions
             uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
