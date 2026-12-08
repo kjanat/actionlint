@@ -14,7 +14,10 @@ read_hash() {
 	sed -nE 's/^  vendorHash = "(sha256-[A-Za-z0-9+/=]+)";$/\1/p' "$1"
 }
 
-current=$(read_hash "${package}")
+current=$(
+	set -e
+	read_hash "${package}"
+)
 if [[ ! "${current}" =~ ${hash_pattern} ]]; then
 	echo "${package} must contain exactly one SHA-256 vendorHash" >&2
 	exit 1
@@ -45,7 +48,10 @@ write_hash() {
 	sed "s#^  vendorHash = \"${current}\";\$#  vendorHash = \"$1\";#" \
 		"${scratch}/original" >"${scratch}/candidate"
 	local candidate_hash
-	candidate_hash=$(read_hash "${scratch}/candidate")
+	candidate_hash=$(
+		set -e
+		read_hash "${scratch}/candidate"
+	)
 	if [[ "${candidate_hash}" != "$1" ]]; then
 		echo "Cannot replace vendorHash in ${package}" >&2
 		return 1
