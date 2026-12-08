@@ -20,7 +20,7 @@ func unchangedPath(path string) string { return path }
 
 func locatedBy(path func(string) string) func(results.PublishedDiagnostic) introducedfindings.FindingLocation {
 	return func(f results.PublishedDiagnostic) introducedfindings.FindingLocation {
-		return introducedfindings.LocationOfFinding(f, path(f.Path), introducedfindings.EnclosingNodeOfFinding(f, nil))
+		return introducedfindings.LocationOfFinding(f, path(f.Path), introducedfindings.EnclosingNodeOfFinding(f, introducedfindings.DecodedYAMLDocument{}))
 	}
 }
 
@@ -117,6 +117,21 @@ func TestRemoveFindingsPresentAtBaseComparesMessageSubjects(t *testing.T) {
 	}
 }
 
+func TestRemoveFindingsPresentAtBaseKeepsFindingsWithOtherDiagnosticCodes(t *testing.T) {
+	t.Parallel()
+	findingWithCode := func(code string) results.PublishedDiagnostic {
+		f := finding("shellcheck", "ci.yml", 6, 14, "      - run: echo $A $B")
+		f.Code = code
+		return f
+	}
+	base := []results.PublishedDiagnostic{findingWithCode("SC2086")}
+	current := []results.PublishedDiagnostic{findingWithCode("SC2154")}
+	introduced, removed := introducedfindings.RemoveFindingsPresentAtBase(current, locatedBy(unchangedPath), base, locatedBy(unchangedPath))
+	if removed != 0 || len(introduced) != 1 || introduced[0].Code != "SC2154" {
+		t.Fatalf("introduced = %+v, removed = %d; want the SC2154 finding reported", introduced, removed)
+	}
+}
+
 func TestRemoveFindingsPresentAtBaseKeepsFindingsOfOtherJobs(t *testing.T) {
 	t.Parallel()
 	const message = `"github.event.issue.title" is potentially untrusted`
@@ -148,7 +163,7 @@ func TestStableAddressNamesStepsByIDOrName(t *testing.T) {
 		`jobs["a"]`:          `jobs["a"]`,
 		`$`:                  ``,
 	} {
-		if got := introducedfindings.StableAddress([]byte(workflow), address); got != want {
+		if got := introducedfindings.DecodeYAMLDocument([]byte(workflow)).StableAddress(address); got != want {
 			t.Errorf("StableAddress(%q) = %q, want %q", address, got, want)
 		}
 	}
@@ -157,7 +172,7 @@ func TestStableAddressNamesStepsByIDOrName(t *testing.T) {
 		{"jobs: [", `jobs["a"].steps[1]`, `jobs["a"].steps[]`},
 		{workflow, `jobs["a"]..steps[1]`, `jobs["a"]..steps[]`},
 	} {
-		if got := introducedfindings.StableAddress([]byte(unreadable.document), unreadable.address); got != unreadable.want {
+		if got := introducedfindings.DecodeYAMLDocument([]byte(unreadable.document)).StableAddress(unreadable.address); got != unreadable.want {
 			t.Errorf("StableAddress(%q, %q) = %q, want the address without indices", unreadable.document, unreadable.address, got)
 		}
 	}
