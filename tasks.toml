@@ -322,10 +322,11 @@ sources     = [
   "plugins/protocol/**",
   "plugins/sdk/rust/**",
   "rust-toolchain.toml",
+  "Cargo.toml",
   "Cargo.lock"
 ]
 outputs     = []
-env         = { ACTIONLINT_RUST_SDK_INTEGRATION = "1" }
+env         = { ACTIONLINT_RUST_SDK_INTEGRATION = "1", CARGO_PROFILE_DEV_DEBUG = "0", CARGO_PROFILE_DEV_INCREMENTAL = "false" }
 run         = [
   "cargo build --locked -j 1 --manifest-path plugins/sdk/rust/tests/script-engine-consumer/Cargo.toml --target-dir target/script-engine-consumer --target wasm32-unknown-unknown --lib",
   "cargo build --locked -j 1 --manifest-path plugins/sdk/rust/tests/script-engine-consumer/Cargo.toml --target-dir target/script-engine-consumer --target wasm32-unknown-unknown --lib --features v03",

@@ -30,11 +30,11 @@
   },
   "overrides": {
     "@typescript-eslint": {
-      "typescript": "<7"
+      "typescript": "<8"
     },
     "diff": "^9.0.0",
     "eslint": {
-      "typescript": "<7"
+      "typescript": "<8"
     },
     "serialize-javascript": "^7.0.5"
   },
