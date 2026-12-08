@@ -29,7 +29,7 @@ wasm-tools                = "1.263.0"
 wit-bindgen               = "0.63.0"
 uv                        = "0.13.7"
 yamllint                  = { version = "1.38.0", depends = ["uv"] }
-zizmor                    = "1.31.1"
+zizmor                    = "1.33.1"
 grant                     = "0.8.0"
 poutine                   = { version = "1.1.6", os = ["linux", "macos"] }
 runner-guard              = "3.1.5"
