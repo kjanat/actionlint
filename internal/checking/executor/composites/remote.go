@@ -42,7 +42,7 @@ func (analysis *compositeAnalyzer) checkRemoteMetadata(address string, meta *act
 			}
 			for _, item := range validation.Errs() {
 				if item.Path == "" {
-					item.Path = address
+					item.Path, item.Source.Content = address, snapshot.Content()
 				}
 				document.metadataFindings = append(document.metadataFindings, item)
 			}

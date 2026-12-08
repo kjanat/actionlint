@@ -164,6 +164,7 @@ func (processor Processor) evaluate(p DocumentInputs, all []*finding.Finding, me
 		}
 	}
 
+	all = processor.filterMetadataDeclarationSuppressions(p, all, metadataSources)
 	all = append(requiredLifecycle, all...)
 	for _, err := range all {
 		err.Origin = processor.diagnosticOrigin(p, err.Path)
