@@ -144,12 +144,20 @@
     {
       "groupName": "WebAssembly tooling",
       "matchManagers": [
-        "cargo",
-        "mise"
+        "cargo"
       ],
       "matchPackageNames": [
         "wasm-encoder",
         "wasmparser",
+        "wit-bindgen"
+      ]
+    },
+    {
+      "groupName": "WebAssembly tooling",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchDepNames": [
         "wasm-tools",
         "wit-bindgen"
       ]
