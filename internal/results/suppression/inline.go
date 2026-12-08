@@ -74,8 +74,11 @@ func KnownRulePredicate(allowed []string, names rule.Names) func(string) bool {
 }
 
 func ParseInlineSuppressions(source []byte, rules []string, names rule.Names) ([]Directive, []results.Diagnostic) {
-	var directives []Directive
-	var findings []results.Diagnostic
+	directives, _, findings := ParseInlineSuppressionsAndPlainIgnoreCommentsNamingNoRule(source, rules, names)
+	return directives, findings
+}
+
+func ParseInlineSuppressionsAndPlainIgnoreCommentsNamingNoRule(source []byte, rules []string, names rule.Names) (directives, plainIgnoreCommentsNamingNoRule []Directive, findings []results.Diagnostic) {
 	isKnownRule := KnownRulePredicate(rules, names)
 	for _, comment := range collectInlineSuppressionComments(source) {
 		if words := strings.Fields(comment.text); len(words) > 0 && words[0] == "ignore" {
@@ -83,6 +86,9 @@ func ParseInlineSuppressions(source []byte, rules []string, names rule.Names) ([
 				continue
 			}
 			if firstSelector, _, _ := strings.Cut(words[1], ","); !isKnownRule(ParseSelector(firstSelector, isKnownRule).RuleName) {
+				if directive, err := parseInlineSuppression(comment, rules, names); err == nil {
+					plainIgnoreCommentsNamingNoRule = append(plainIgnoreCommentsNamingNoRule, directive)
+				}
 				continue
 			}
 		}
@@ -93,7 +99,7 @@ func ParseInlineSuppressions(source []byte, rules []string, names rule.Names) ([
 			directives = append(directives, directive)
 		}
 	}
-	return directives, findings
+	return directives, plainIgnoreCommentsNamingNoRule, findings
 }
 
 func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, index rule.Names) (Directive, *results.Diagnostic) {

@@ -60,6 +60,30 @@ func TestUnavailableRuleLeavesADiagnosticCodeSelectorUnproven(t *testing.T) {
 	}
 }
 
+func TestMisspelledRuleNameStaysReportedWhenChecksAreIncomplete(t *testing.T) {
+	t.Parallel()
+	ref := sourcetext.Reference{Document: "workflow", Revision: "revision-one"}
+	usedElsewhere := sourcetext.Position{Line: 9, Column: 3}
+	var usage suppressionUses
+	usage.observe(ref, usedElsewhere, "shellchekc")
+	candidate := func(selector string, position sourcetext.Position) *finding.Finding {
+		return &finding.Finding{Rule: "unused-suppression", Start: position, Reference: &ref, UnusedSuppressionRule: selector}
+	}
+	files := []evaluatedBatch{{
+		Policy: DocumentInputs{AdditionalRules: []string{"shellcheck", "expression-reference"}},
+		Findings: []*finding.Finding{
+			candidate("shellchekc", sourcetext.Position{Line: 4, Column: 3}),
+			candidate("shellchekc", usedElsewhere),
+			candidate("SC2086", sourcetext.Position{Line: 5, Column: 3}),
+			candidate("shellcheck", sourcetext.Position{Line: 6, Column: 3}),
+		},
+	}}
+	usage.discardUnproven(files, []report.IncompleteCheck{{Source: ref}, {Source: ref, Rule: "shellcheck"}})
+	if len(files[0].Findings) != 1 || files[0].Findings[0].UnusedSuppressionRule != "shellchekc" || files[0].Findings[0].Start.Line != 4 {
+		t.Fatalf("want only the misspelled rule name on line 4 kept: %+v", files[0].Findings)
+	}
+}
+
 func TestUnusedFixKeepsSelectorsUsedByOtherInvocations(t *testing.T) {
 	t.Parallel()
 	const content = "run: echo ok # ignore shellcheck expression-reference -- keep reason\n"

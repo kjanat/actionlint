@@ -153,6 +153,15 @@ func TestInlineSuppressionRuleAndDiagnosticCodeSelectors(t *testing.T) {
 			`unused-suppression inline suppression of "script-injecton/untrusted-interpolation" did not match any findings. Did you mean "script-injection"?`,
 		}},
 		{"# ignore script-injecton/untrusted-interpolation", "", []string{"script-injection untrusted-interpolation"}},
+		{"# ignore untrusted-interpolation", "", nil},
+		{"# ignore untrusted-interpolation IGNORES CRAP", "", nil},
+		{"# ignore IGNORES untrusted-interpolation", "", nil},
+		{"# ignore IGNORES CRAP", "", []string{"script-injection untrusted-interpolation"}},
+		{"# ignore[untrusted-interpolation]", "", nil},
+		{"# ignore[secret-interpolation]", "", []string{
+			"script-injection untrusted-interpolation",
+			`unused-suppression inline suppression of "secret-interpolation" did not match any findings`,
+		}},
 	} {
 		t.Run(tc.directive+"/"+tc.config, func(t *testing.T) {
 			t.Parallel()

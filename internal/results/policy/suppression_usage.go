@@ -97,18 +97,23 @@ func (u *suppressionUses) discardUnproven(files []evaluatedBatch, checks []repor
 	}
 	for index := range files {
 		file := &files[index]
-		isKnownRule := suppression.KnownRulePredicate(file.Processor.SuppressionRules(file.Policy.AdditionalRules...), file.Processor.RuleSet.Names())
+		ruleNames := file.Processor.SuppressionRules(file.Policy.AdditionalRules...)
+		isKnownRule := suppression.KnownRulePredicate(ruleNames, file.Processor.RuleSet.Names())
 		file.Findings = slices.DeleteFunc(file.Findings, func(finding *finding.Finding) bool {
 			ref := finding.Reference
 			if finding.UnusedSuppressionRule == "" || ref == nil {
 				return false
 			}
+			if u.seen[suppressionUse{ref.Document, ref.Revision, finding.UnusedSuppressionRule, finding.Start}] {
+				return true
+			}
 			selected := suppression.ParseSelector(finding.UnusedSuppressionRule, isKnownRule)
+			if selected.SelectsDiagnosticCodeOfAnyRule() && suppression.RuleNameSimilarToSelector(selected, ruleNames) != "" {
+				return false
+			}
 			skipped := unavailable[checkRule{ref.Document, ref.Revision, selected.RuleName}] ||
 				selected.SelectsDiagnosticCodeOfAnyRule() && someRuleUnavailable[checkRevision{ref.Document, ref.Revision}]
-			return (incomplete[checkRevision{ref.Document, ref.Revision}] ||
-				skipped ||
-				u.seen[suppressionUse{ref.Document, ref.Revision, finding.UnusedSuppressionRule, finding.Start}])
+			return incomplete[checkRevision{ref.Document, ref.Revision}] || skipped
 		})
 	}
 }
