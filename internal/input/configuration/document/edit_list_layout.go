@@ -7,8 +7,79 @@ import (
 )
 
 type formattedListItem struct {
-	leading string
-	raw     string
+	leading              string
+	raw                  string
+	betweenValueAndComma string
+	commentOnTheSameLine string
+}
+
+type endOfCommentsOnTheSameLine func(src []byte, start, end int) int
+
+func scannedListItem(src []byte, leading string, elemStart, elemEnd, afterComma, end int, hadComma bool, endOfComments endOfCommentsOnTheSameLine) (item formattedListItem, next int) {
+	item = formattedListItem{leading: leading, raw: string(src[elemStart:elemEnd])}
+	commentStart := elemEnd
+	if hadComma {
+		item.betweenValueAndComma = string(src[elemEnd : afterComma-1])
+		commentStart = afterComma
+	}
+	next = endOfComments(src, commentStart, end)
+	item.commentOnTheSameLine = string(src[commentStart:next])
+	return item, next
+}
+
+func (item formattedListItem) hasCommentOutsideLeading() bool {
+	return strings.TrimSpace(item.betweenValueAndComma) != "" || item.commentOnTheSameLine != ""
+}
+
+func startsOnNewLine(trivia string) bool {
+	return strings.HasPrefix(strings.TrimLeft(trivia, " \t\r"), "\n")
+}
+
+func endOfJSONCommentsOnTheSameLine(src []byte, start, end int) int {
+	endOfAcceptedComments := start
+	for i := start; i < end; {
+		switch {
+		case src[i] == ' ' || src[i] == '\t' || src[i] == '\r':
+			i++
+		case src[i] == '\n':
+			return endOfAcceptedComments
+		case src[i] == '/' && i+1 < end && src[i+1] == '/':
+			for i < end && src[i] != '\n' {
+				i++
+			}
+			return i
+		case src[i] == '/' && i+1 < end && src[i+1] == '*':
+			closeIdx := bytes.Index(src[i+2:end], []byte("*/"))
+			if closeIdx < 0 {
+				return start
+			}
+			afterComment := i + 2 + closeIdx + 2
+			if bytes.IndexByte(src[i:afterComment], '\n') >= 0 {
+				return endOfAcceptedComments
+			}
+			i = afterComment
+			endOfAcceptedComments = i
+		default:
+			return start
+		}
+	}
+	return start
+}
+
+func endOfTOMLCommentsOnTheSameLine(src []byte, start, end int) int {
+	for i := start; i < end; i++ {
+		switch src[i] {
+		case ' ', '\t', '\r':
+		case '#':
+			for i < end && src[i] != '\n' {
+				i++
+			}
+			return i
+		default:
+			return start
+		}
+	}
+	return start
 }
 
 type formattedList struct {
@@ -48,16 +119,16 @@ func scanJSONArrayLayout(src []byte) (formattedList, bool) {
 		if !ok {
 			return formattedList{}, false
 		}
-		res.items = append(res.items, formattedListItem{
-			leading: leading,
-			raw:     string(src[elemStart:elemEnd]),
-		})
+		item, afterItem := scannedListItem(src, leading, elemStart, elemEnd, afterComma, end, hadComma, endOfJSONCommentsOnTheSameLine)
+		res.items = append(res.items, item)
+		res.hasLayout = res.hasLayout || item.hasCommentOutsideLeading()
 		res.trailingComma = hadComma
 		if !hadComma {
-			res.tail = string(src[elemEnd:end])
+			res.tail = string(src[afterItem:end])
 			res.hasLayout = res.hasLayout || strings.ContainsRune(res.tail, '\n')
+			break
 		}
-		i = afterComma
+		i = afterItem
 	}
 	return res, true
 }
@@ -187,16 +258,16 @@ func scanTOMLArrayLayout(src []byte) (formattedList, bool) {
 		if !ok {
 			return formattedList{}, false
 		}
-		res.items = append(res.items, formattedListItem{
-			leading: leading,
-			raw:     string(src[elemStart:elemEnd]),
-		})
+		item, afterItem := scannedListItem(src, leading, elemStart, elemEnd, afterComma, end, hadComma, endOfTOMLCommentsOnTheSameLine)
+		res.items = append(res.items, item)
+		res.hasLayout = res.hasLayout || item.hasCommentOutsideLeading()
 		res.trailingComma = hadComma
 		if !hadComma {
-			res.tail = string(src[elemEnd:end])
+			res.tail = string(src[afterItem:end])
 			res.hasLayout = res.hasLayout || strings.ContainsRune(res.tail, '\n')
+			break
 		}
-		i = afterComma
+		i = afterItem
 	}
 	return res, true
 }
@@ -404,9 +475,12 @@ func rebuildFormattedList(
 	indent := detectListItemIndent(parsed.items)
 	var buf strings.Builder
 	buf.WriteByte('[')
+	previousEntryEndsWithComment := false
 	for j, entry := range sequence {
 		var leading, raw string
+		var kept formattedListItem
 		if idx := matched[j]; idx >= 0 {
+			kept = parsed.items[idx]
 			leading = parsed.items[idx].leading
 			if exact[j] {
 				raw = parsed.items[idx].raw
@@ -425,19 +499,26 @@ func rebuildFormattedList(
 			}
 			raw = rendered
 		}
-		if j > 0 && !strings.ContainsRune(leading, '\n') {
+		if j > 0 && !strings.ContainsRune(leading, '\n') || previousEntryEndsWithComment && !startsOnNewLine(leading) {
 			leading = parsed.newline + indent + strings.TrimLeft(leading, " \t")
 		}
 		buf.WriteString(leading)
 		buf.WriteString(raw)
-		if j < len(sequence)-1 || (allowTrailingComma && parsed.trailingComma) {
+		writesComma := j < len(sequence)-1 || (allowTrailingComma && parsed.trailingComma)
+		if writesComma || strings.TrimSpace(kept.betweenValueAndComma) != "" {
+			buf.WriteString(kept.betweenValueAndComma)
+		}
+		if writesComma {
 			buf.WriteByte(',')
 		}
+		buf.WriteString(kept.commentOnTheSameLine)
+		previousEntryEndsWithComment = kept.commentOnTheSameLine != ""
 	}
-	if parsed.tail != "" {
-		buf.WriteString(parsed.tail)
-	} else {
+	if previousEntryEndsWithComment && !startsOnNewLine(parsed.tail) {
 		buf.WriteString(parsed.newline)
+		buf.WriteString(strings.TrimLeft(parsed.tail, " \t"))
+	} else {
+		buf.WriteString(parsed.tail)
 	}
 	buf.WriteByte(']')
 	return []byte(buf.String()), true, nil
@@ -446,7 +527,8 @@ func rebuildFormattedList(
 func detectListItemIndent(items []formattedListItem) string {
 	for _, item := range items {
 		if idx := strings.LastIndexByte(item.leading, '\n'); idx >= 0 {
-			indent := item.leading[idx+1:]
+			lastLine := item.leading[idx+1:]
+			indent := lastLine[:len(lastLine)-len(strings.TrimLeft(lastLine, " \t"))]
 			if indent != "" {
 				return indent
 			}
@@ -461,7 +543,7 @@ func listEntryIdentity(entry any) string {
 		if at := strings.LastIndexByte(value, '@'); at > 0 {
 			return "str:" + value[:at]
 		}
-		return ""
+		return "str:" + value
 	case map[string]any:
 		name, ok := value["name"].(string)
 		if !ok || name == "" {

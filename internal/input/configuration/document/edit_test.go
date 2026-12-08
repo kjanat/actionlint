@@ -75,6 +75,8 @@ func TestEditorSetListPreservesMultilineLayoutAndComments(t *testing.T) {
 	shellcheck := "github.com/kjanat/actionlint-plugin-shellcheck@v0.3.1"
 	shellcheckUpdated := "github.com/kjanat/actionlint-plugin-shellcheck@v0.4.0"
 	ruff := "github.com/kjanat/actionlint-plugin-ruff@v0.2.0"
+	shellcheckUnversioned := "github.com/kjanat/actionlint-plugin-shellcheck"
+	python := "github.com/kjanat/actionlint-plugin-python@v1.0.0"
 
 	for _, test := range []struct {
 		name, path, source string
@@ -119,6 +121,125 @@ func TestEditorSetListPreservesMultilineLayoutAndComments(t *testing.T) {
 			},
 			want: "{\n  \"plugins\": [\n    // shellcheck first\n    \"" + shellcheck + "\",\n    \"" + ruff + "\",\n  ],\n}\n",
 		},
+		{
+			name:    "jsonc remove keeps comment between kept value and its comma",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\" /* keep */,\n    \"" + ruff + "\"\n  ]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\" /* keep */\n  ]\n}\n",
+		},
+		{
+			name:    "toml remove keeps comment between kept value and its comma",
+			path:    "actionlint.toml",
+			source:  "plugins = [\n  \"" + shellcheck + "\" # keep\n  ,\n  \"" + ruff + "\",\n]\n",
+			entries: []any{shellcheck},
+			want:    "plugins = [\n  \"" + shellcheck + "\" # keep\n  ,\n]\n",
+		},
+		{
+			name:    "toml remove keeps end-of-line comment of kept entry",
+			path:    "actionlint.toml",
+			source:  "plugins = [\n  \"" + shellcheck + "\", # keep shellcheck\n  \"" + ruff + "\",\n]\n",
+			entries: []any{shellcheck},
+			want:    "plugins = [\n  \"" + shellcheck + "\", # keep shellcheck\n]\n",
+		},
+		{
+			name:    "jsonc remove keeps end-of-line comment of kept entry",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\", // keep shellcheck\n    \"" + ruff + "\"\n  ]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\" // keep shellcheck\n  ]\n}\n",
+		},
+		{
+			name:    "jsonc remove drops end-of-line comment of removed last entry",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\",\n    \"" + ruff + "\" // about ruff\n  ]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\"\n  ]\n}\n",
+		},
+		{
+			name:    "jsonc append keeps end-of-line comment with the former last entry",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\",\n    \"" + ruff + "\" // about ruff\n  ]\n}\n",
+			entries: []any{shellcheck, ruff, python},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\",\n    \"" + ruff + "\", // about ruff\n    \"" + python + "\"\n  ]\n}\n",
+		},
+		{
+			name:    "toml remove starts the next kept entry on its own line after an end-of-line comment",
+			path:    "actionlint.toml",
+			source:  "plugins = [\n  \"" + shellcheck + "\", # keep shellcheck\n  \"" + ruff + "\", \"" + python + "\",\n]\n",
+			entries: []any{shellcheck, python},
+			want:    "plugins = [\n  \"" + shellcheck + "\", # keep shellcheck\n  \"" + python + "\",\n]\n",
+		},
+		{
+			name:    "jsonc remove keeps block comment after the comma of kept entry",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\", /* keep shellcheck */\n    \"" + ruff + "\"\n  ]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\" /* keep shellcheck */\n  ]\n}\n",
+		},
+		{
+			name:    "jsonc remove takes multi-line block comment with the removed entry",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\", /* about\n    ruff */\n    \"" + ruff + "\"\n  ]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\"\n  ]\n}\n",
+		},
+		{
+			name:    "jsonc remove takes comment before a value on the same line with that value",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\", /* about ruff */ \"" + ruff + "\"\n  ]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\"\n  ]\n}\n",
+		},
+		{
+			name:    "jsonc remove moves a kept entry with a multi-line leading comment below an end-of-line comment",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\", // keep shellcheck\n    \"" + ruff + "\", /* about\n    python */ \"" + python + "\"\n  ]\n}\n",
+			entries: []any{shellcheck, python},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\", // keep shellcheck\n    /* about\n    python */ \"" + python + "\"\n  ]\n}\n",
+		},
+		{
+			name:    "jsonc remove closes the array on a new line after an end-of-line comment",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\", // keep shellcheck\n    \"" + ruff + "\" ]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\" // keep shellcheck\n]\n}\n",
+		},
+		{
+			name:    "jsonc remove drops the space before a comma that is no longer written",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\" ,\n    \"" + ruff + "\"\n  ]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\"\n  ]\n}\n",
+		},
+		{
+			name:    "jsonc remove keeps comment before the comma in a one-line list",
+			path:    "actionlint.jsonc",
+			source:  "{\"plugins\": [\"" + shellcheck + "\" /* keep */, \"" + ruff + "\"]}\n",
+			entries: []any{shellcheck},
+			want:    "{\"plugins\": [\"" + shellcheck + "\" /* keep */]}\n",
+		},
+		{
+			name:    "toml remove closes the array on a new line after an end-of-line comment",
+			path:    "actionlint.toml",
+			source:  "plugins = [\n  \"" + shellcheck + "\", # keep shellcheck\n  \"" + ruff + "\", ]\n",
+			entries: []any{shellcheck},
+			want:    "plugins = [\n  \"" + shellcheck + "\", # keep shellcheck\n]\n",
+		},
+		{
+			name:    "toml pinning an unversioned entry keeps its comment",
+			path:    "actionlint.toml",
+			source:  "plugins = [\n  # shellcheck first\n  \"" + shellcheckUnversioned + "\",\n  \"" + ruff + "\",\n]\n",
+			entries: []any{shellcheck, ruff},
+			want:    "plugins = [\n  # shellcheck first\n  \"" + shellcheck + "\",\n  \"" + ruff + "\",\n]\n",
+		},
+		{
+			name:    "jsonc append indents with whitespace when a block comment closes on the entry line",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n/* note\n*/ \"" + shellcheck + "\"\n  ]\n}\n",
+			entries: []any{shellcheck, ruff},
+			want:    "{\n  \"plugins\": [\n/* note\n*/ \"" + shellcheck + "\",\n  \"" + ruff + "\"\n  ]\n}\n",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -134,5 +255,14 @@ func TestEditorSetListPreservesMultilineLayoutAndComments(t *testing.T) {
 				t.Errorf("\ngot:\n%s\nwant:\n%s", got, test.want)
 			}
 		})
+	}
+}
+
+func TestEndOfJSONCommentsOnTheSameLineLeavesAnUnterminatedBlockComment(t *testing.T) {
+	t.Parallel()
+	const source = `"a", /* unterminated`
+	afterComma := strings.IndexByte(source, ',') + 1
+	if got := endOfJSONCommentsOnTheSameLine([]byte(source), afterComma, len(source)); got != afterComma {
+		t.Fatalf("end = %d, want %d", got, afterComma)
 	}
 }
