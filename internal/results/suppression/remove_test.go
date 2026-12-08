@@ -59,3 +59,21 @@ func TestRemoveSuppressionSelectors(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveRuleFromPlainIgnoreCommentThatStartsWithADiagnosticCode(t *testing.T) {
+	t.Parallel()
+	const source = "run: echo ok # ignore SC2086 for now expression -- keep\n"
+	position := sourcetext.Position{Line: 1, Column: strings.Index(source, "#") + 1}
+	edit, ok := Remove([]byte(source), position, []string{"expression"}, []string{"expression", "shellcheck"}, rule.Names{})
+	if !ok {
+		t.Fatal("no removal edit")
+	}
+	first, last, err := byteoffset.Range([]byte(source), sourcetext.YAML, edit.Start, edit.End)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "run: echo ok # ignore SC2086 for now -- keep\n"
+	if got := source[:first] + edit.Replacement + source[last:]; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

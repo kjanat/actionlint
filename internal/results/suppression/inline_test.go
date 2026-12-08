@@ -395,3 +395,34 @@ func TestRuleAndDiagnosticCodeSelectorErrors(t *testing.T) {
 		t.Fatalf("bare prose with an unknown rule became a directive: %+v, %+v", directives, findings)
 	}
 }
+
+func TestSelectorEqualToTheWholeDiagnosticCodeSelectsIt(t *testing.T) {
+	t.Parallel()
+	directives, findings := ParseInlineSuppressions([]byte("run: echo ok # ignore[grant/license-policy]\n"), []string{"grant", "expression"}, rule.Names{})
+	if len(findings) != 0 || len(directives) != 1 || !slices.Equal(directives[0].Selectors, []Selector{{RuleName: "grant", DiagnosticCode: "license-policy"}}) {
+		t.Fatalf("directives=%+v findings=%+v", directives, findings)
+	}
+	selector := directives[0].Selectors[0]
+	line := sourcetext.LineRange{First: 1, Last: 1}
+	evaluation, _ := Evaluate(directives, func(name string) Decision {
+		return Decision{Suppress: name != "expression", Report: name == "expression"}
+	}, rule.Names{})
+	for _, tc := range []struct {
+		ruleName, diagnosticCode string
+		matches, suppressed      bool
+	}{
+		{"grant", "license-policy", true, true},
+		{"grant", "grant/license-policy", true, true},
+		{"another-rule", "grant/license-policy", true, true},
+		{"expression", "grant/license-policy", true, false},
+		{"grant", "other-code", false, false},
+		{"another-rule", "license-policy", false, false},
+	} {
+		if got := selector.MatchesDiagnostic(rule.Names{}, tc.ruleName, tc.diagnosticCode); got != tc.matches {
+			t.Errorf("%s %s: matches=%t, want %t", tc.ruleName, tc.diagnosticCode, got, tc.matches)
+		}
+		if got := evaluation.SuppressesDiagnostic(tc.ruleName, tc.diagnosticCode, line); got != tc.suppressed {
+			t.Errorf("%s %s: suppressed=%t, want %t", tc.ruleName, tc.diagnosticCode, got, tc.suppressed)
+		}
+	}
+}

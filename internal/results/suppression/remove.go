@@ -18,7 +18,8 @@ func Remove(content []byte, position sourcetext.Position, rules, allowed []strin
 	if len(rules) == 0 {
 		return results.Edit{}, false
 	}
-	directives, _ := ParseInlineSuppressions(content, allowed, names)
+	directives, plainIgnoreCommentsNamingNoRule, _ := ParseInlineSuppressionsAndPlainIgnoreCommentsNamingNoRule(content, allowed, names)
+	directives = append(directives, plainIgnoreCommentsNamingNoRule...)
 	var declaration *Directive
 	for i := range directives {
 		if directives[i].Position == position {
@@ -44,6 +45,9 @@ func Remove(content []byte, position sourcetext.Position, rules, allowed []strin
 	comment := line[column:]
 	end := sourcetext.Position{Line: position.Line, Column: utf8.RuneCountInString(line) + 1}
 	edit := results.Edit{Start: position, End: end}
+	isKnownRule := KnownRulePredicate(allowed, names)
+	startsWithARule := func(selectorText string) bool { return isKnownRule(ParseSelector(selectorText, isKnownRule).RuleName) }
+	declarationStartsWithARule := startsWithARule(declared[0])
 	remaining := slices.DeleteFunc(declared, func(name string) bool { return slices.Contains(rules, name) })
 	if len(remaining) == 0 {
 		prefix := strings.TrimRight(line[:column], " \t")
@@ -70,7 +74,7 @@ func Remove(content []byte, position sourcetext.Position, rules, allowed []strin
 			selectorEnd = strings.LastIndex(declarationText, "]")
 		} else {
 			boundary := strings.IndexAny(comment[start:], " \t")
-			if plainIgnore := comment[start:start+max(boundary, 0)] == "ignore"; plainIgnore && !KnownRulePredicate(allowed, names)(ParseSelector(remaining[0], KnownRulePredicate(allowed, names)).RuleName) {
+			if plainIgnore := comment[start:start+max(boundary, 0)] == "ignore"; plainIgnore && declarationStartsWithARule && !startsWithARule(remaining[0]) {
 				edit.Replacement = comment[:start] + "ignore[" + strings.Join(remaining, ", ") + "]" + comment[selectorEnd:]
 				_, _, err := byteoffset.Range(content, sourcetext.YAML, edit.Start, edit.End)
 				return edit, err == nil

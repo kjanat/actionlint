@@ -48,10 +48,10 @@ func (selector Selector) SelectsDiagnosticCodeOfAnyRule() bool {
 }
 
 func (selector Selector) MatchesDiagnostic(names rule.Names, ruleName, diagnosticCode string) bool {
-	if selector.SelectsDiagnosticCodeOfAnyRule() {
-		return selector.DiagnosticCode == diagnosticCode
+	if selector.DiagnosticCode != "" && selector.String() == diagnosticCode {
+		return true
 	}
-	return names.ResolveAlias(selector.RuleName) == names.ResolveAlias(ruleName) && (selector.DiagnosticCode == "" || selector.DiagnosticCode == diagnosticCode)
+	return !selector.SelectsDiagnosticCodeOfAnyRule() && names.ResolveAlias(selector.RuleName) == names.ResolveAlias(ruleName) && (selector.DiagnosticCode == "" || selector.DiagnosticCode == diagnosticCode)
 }
 
 // ParseSelector accepts plugin rule names that contain "/".
@@ -221,8 +221,10 @@ func Evaluate(directives []Directive, policy func(string) Decision, names rule.N
 	for _, directive := range directives {
 		var prohibited []string
 		for _, selector := range directive.Selectors {
+			if selector.DiagnosticCode != "" {
+				result.directivesByDiagnosticCodeOfAnyRule[selector.String()] = append(result.directivesByDiagnosticCodeOfAnyRule[selector.String()], directive)
+			}
 			if selector.SelectsDiagnosticCodeOfAnyRule() {
-				result.directivesByDiagnosticCodeOfAnyRule[selector.DiagnosticCode] = append(result.directivesByDiagnosticCodeOfAnyRule[selector.DiagnosticCode], directive)
 				continue
 			}
 			current := names.ResolveAlias(selector.RuleName)

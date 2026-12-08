@@ -108,12 +108,14 @@ func (u *suppressionUses) discardUnproven(files []evaluatedBatch, checks []repor
 				return true
 			}
 			selected := suppression.ParseSelector(finding.UnusedSuppressionRule, isKnownRule)
-			if selected.SelectsDiagnosticCodeOfAnyRule() && suppression.RuleNameSimilarToSelector(selected, ruleNames) != "" {
-				return false
-			}
 			skipped := unavailable[checkRule{ref.Document, ref.Revision, selected.RuleName}] ||
 				selected.SelectsDiagnosticCodeOfAnyRule() && someRuleUnavailable[checkRevision{ref.Document, ref.Revision}]
-			return incomplete[checkRevision{ref.Document, ref.Revision}] || skipped
+			unproven := incomplete[checkRevision{ref.Document, ref.Revision}] || skipped
+			if unproven && selected.SelectsDiagnosticCodeOfAnyRule() && suppression.RuleNameSimilarToSelector(selected, ruleNames) != "" {
+				finding.UnusedSuppressionRule = ""
+				return false
+			}
+			return unproven
 		})
 	}
 }

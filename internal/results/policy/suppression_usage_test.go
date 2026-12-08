@@ -79,8 +79,19 @@ func TestMisspelledRuleNameStaysReportedWhenChecksAreIncomplete(t *testing.T) {
 		},
 	}}
 	usage.discardUnproven(files, []report.IncompleteCheck{{Source: ref}, {Source: ref, Rule: "shellcheck"}})
-	if len(files[0].Findings) != 1 || files[0].Findings[0].UnusedSuppressionRule != "shellchekc" || files[0].Findings[0].Start.Line != 4 {
+	if len(files[0].Findings) != 1 || files[0].Findings[0].Start.Line != 4 {
 		t.Fatalf("want only the misspelled rule name on line 4 kept: %+v", files[0].Findings)
+	}
+	if files[0].Findings[0].UnusedSuppressionRule != "" {
+		t.Fatalf("an unproven selector kept its removal fix candidate: %+v", files[0].Findings[0])
+	}
+	proven := []evaluatedBatch{{
+		Policy:   DocumentInputs{AdditionalRules: []string{"shellcheck", "expression-reference"}},
+		Findings: []*finding.Finding{candidate("shellchekc", sourcetext.Position{Line: 4, Column: 3})},
+	}}
+	usage.discardUnproven(proven, nil)
+	if len(proven[0].Findings) != 1 || proven[0].Findings[0].UnusedSuppressionRule != "shellchekc" {
+		t.Fatalf("a proven unused selector lost its removal fix candidate: %+v", proven[0].Findings)
 	}
 }
 
