@@ -2,7 +2,7 @@ module example.com/actionlint-plugin-insecure-download
 
 go 1.27.0
 
-toolchain go1.27.3
+toolchain go1.27.4
 
 require (
 	actionlint.kjanat.dev/v2/plugins/sdk/go v0.0.0
