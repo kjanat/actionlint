@@ -155,7 +155,7 @@ func (s *analysisSession) analyzeDocument(path, sourcePath string, captured capt
 	if err != nil {
 		return all, outline, nil, err
 	}
-	if !document.CanAnalyze() || len(document.SyntaxErrors) != 0 || document.ParseError != nil {
+	if !document.CanAnalyze() || document.HasPartialSyntaxErrors() || document.ParseError != nil {
 		s.checkCompletion.markIncomplete(snapshot.Reference())
 	}
 	// The requested path must resolve before the captures are sealed.

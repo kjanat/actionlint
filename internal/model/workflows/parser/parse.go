@@ -2060,8 +2060,11 @@ func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *
 	p := NewSourceParser(source)
 	p.IndexScalarSources(root)
 	p.checkFlowMappingNulls(root, false)
-	uses := inspectYAMLAliases(root, func(node *codec.Node, _ YamlAliasDiagnostic, message string) {
-		p.error(node, CodeAlias, message)
+	uses := inspectYAMLAliases(root, func(node *codec.Node, kind YamlAliasDiagnostic, message string) {
+		p.errs = append(p.errs, &SyntaxError{
+			Message: message, Position: sourcetext.Position{Line: node.Line, Column: node.Column}, Kind: "syntax-check", Code: CodeAlias,
+			Complete: kind == YamlAliasDiagnosticUnusedAnchor,
+		})
 	})
 	if err := admitYAMLAliasUses(root, uses); err != nil {
 		p.errs = append(p.errs, HandleYAMLUnmarshalError(err)...)

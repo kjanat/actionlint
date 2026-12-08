@@ -10,7 +10,7 @@ import (
 type WorkflowOutline struct {
 	Path string `json:"path"`
 	Name string `json:"name,omitempty"`
-	// ParseStatus is complete, partial (a tree with parser errors), or failed (no tree).
+	// ParseStatus is complete, partial (a tree with parser errors other than an unused YAML anchor), or failed (no tree).
 	ParseStatus string       `json:"parse_status"`
 	Triggers    []string     `json:"triggers"`
 	Jobs        []JobOutline `json:"jobs"`

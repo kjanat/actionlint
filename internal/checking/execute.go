@@ -382,7 +382,7 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 			return names.Unknown(), err
 		}
 		workflow, errs := parser.ParseWorkflow(captured.Bytes())
-		if workflow == nil || len(errs) > 0 {
+		if workflow == nil || slices.ContainsFunc(errs, func(syntaxError *parser.SyntaxError) bool { return !syntaxError.Complete }) {
 			return names.Unknown(), nil
 		}
 		return names.Declare(workflow.Name), nil

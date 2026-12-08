@@ -68,7 +68,7 @@ The optional `documents` array outlines the parsed workflows and action manifest
 }
 ```
 
-`parse_status` is `complete`, `partial` when the parser recovered a tree despite errors, or `failed`. A `complete` outline can still describe invalid input. Positions follow the diagnostic convention and are omitted when unknown.
+`parse_status` is `complete`, `partial` when the parser recovered a tree despite errors, or `failed`. An unused YAML anchor reports a `syntax-check` finding and leaves the status `complete`. A `complete` outline can still describe invalid input. Positions follow the diagnostic convention and are omitted when unknown.
 
 Known step kinds are `run`, `uses`, `wait`, `cancel`, `parallel` and `unknown`. Consumers must tolerate new kinds. A `uses` string can carry a structured `reference` of kind repository, workspace, self-repository, container, builtin or unknown. A job's `./` workflow call is a self-repository reference, like `$/`. Outlines omit script bodies and do not expand composite steps into callers.
 
