@@ -11,7 +11,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/output"
-	"actionlint.kjanat.dev/v2/internal/results"
+	"actionlint.kjanat.dev/v2/internal/results/report"
 
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 )
@@ -85,17 +85,12 @@ func (a *commandApp) reportError(err error) int {
 	if a.errorJSON || a.jsonOutput() {
 		if a.inv.Operation == "check" {
 			result := exitcode.NewCheckResult(status)
-			result.Error = err.Error()
 			if failure, ok := errors.AsType[*checkAnalysisError](err); ok {
-				result.ActionMetadata = exitcode.AnalysisResult(*failure.result, false).ActionMetadata
-				result.Diagnostics = results.Diagnostics(failure.result.Diagnostics)
-				result.Documents = failure.result.Documents
-				count := failure.result.FileCount
-				result.FileCount = &count
-				for _, config := range failure.result.Configurations {
-					result.AddConfiguration(config)
-				}
+				partial := report.FromAnalysis(*failure.result)
+				partial.Status, partial.Completed, partial.ExitCode = result.Status, result.Completed, result.ExitCode
+				result = partial
 			}
+			result.Error = err.Error()
 			_ = output.WriteJSONRecord(a.streams.Stderr, result)
 			return status
 		}

@@ -151,15 +151,7 @@ func NewRunContext(ctx context.Context, inputs RunContextInputs) RunContext {
 		run.Configurations = append(run.Configurations, configurationState(options.WorkingDir, configuration))
 	}
 	run.Ignores = ignoreEntries(options.WorkingDir, inputs.IgnoreSelectors, options.IgnorePatterns, result)
-	// Each repository batch reports its own providers.
-	run.Providers = slices.Clone(result.Providers)
-	slices.SortStableFunc(run.Providers, func(a, b report.ProviderStatus) int {
-		return cmp.Or(strings.Compare(string(a.Kind), string(b.Kind)), strings.Compare(a.Name, b.Name), strings.Compare(a.Inactive, b.Inactive))
-	})
-	run.Providers = slices.CompactFunc(run.Providers, func(a, b report.ProviderStatus) bool {
-		return a.Kind == b.Kind && a.Name == b.Name && a.Version == b.Version && a.Digest == b.Digest &&
-			a.OnDemand == b.OnDemand && a.Inactive == b.Inactive && slices.Equal(a.Incomplete, b.Incomplete)
-	})
+	run.Providers = result.ProviderStatusesMergedAcrossBatches()
 	run.Network = networkState(ctx, inputs.Getenv, result.ActionMetadata)
 	run.Flags = ResultFlags{Strict: options.Presets.Strict, NoIgnore: options.NoIgnore}
 	if experimental := options.Presets.Experimental; experimental != nil {
@@ -501,25 +493,19 @@ func networkState(ctx context.Context, getenv func(string) string, metadata []ac
 func ruleOutcomes(result *report.Analysis) (int, []RuleOutcome) {
 	collected := map[string]int{}
 	addedDuringSuppressionEvaluation := map[string]int{}
-	for _, item := range result.CollectedByRule {
-		collected[item.Rule] += item.Findings
-	}
-	for _, item := range result.FindingsAddedDuringSuppressionEvaluationByRule {
-		addedDuringSuppressionEvaluation[item.Rule] += item.Findings
+	rulesRun := 0
+	names := map[string]bool{}
+	for _, outcome := range result.RuleOutcomesMergedAcrossBatches() {
+		collected[outcome.Rule] = outcome.Collected
+		addedDuringSuppressionEvaluation[outcome.Rule] = outcome.AddedDuringSuppressionEvaluation
+		names[outcome.Rule] = true
+		if outcome.Completed != nil {
+			rulesRun++
+		}
 	}
 	reported := map[string]int{}
 	for _, diagnostic := range result.Diagnostics {
 		reported[diagnostic.Rule]++
-		if diagnostic.ConfiguredIgnoreNotice {
-			addedDuringSuppressionEvaluation[diagnostic.Rule]++
-		}
-	}
-	names := map[string]bool{}
-	for name := range collected {
-		names[name] = true
-	}
-	for name := range addedDuringSuppressionEvaluation {
-		names[name] = true
 	}
 	for name := range reported {
 		names[name] = true
@@ -530,5 +516,5 @@ func ruleOutcomes(result *report.Analysis) (int, []RuleOutcome) {
 			outcomes = append(outcomes, RuleOutcome{Rule: name, Collected: collected[name], AddedDuringSuppressionEvaluation: addedDuringSuppressionEvaluation[name], Reported: reported[name]})
 		}
 	}
-	return len(collected), outcomes
+	return rulesRun, outcomes
 }
