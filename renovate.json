@@ -200,22 +200,13 @@
         "go"
       ],
       "matchPackageNames": [
-        "github.com/kjanat/go-modules"
-      ],
-      "enabled": true,
-      "groupName": "github.com/kjanat/go-modules",
-      "minimumGroupSize": 2
-    },
-    {
-      "matchDatasources": [
-        "go"
-      ],
-      "matchPackageNames": [
+        "github.com/kjanat/go-modules",
         "github.com/kjanat/go-modules/cm"
       ],
       "enabled": true,
-      "groupName": "github.com/kjanat/go-modules/cm",
-      "minimumGroupSize": 2
+      "groupName": "github.com/kjanat/go-modules",
+      "minimumGroupSize": 2,
+      "separateMajorMinor": false
     },
     {
       "matchDepNames": [
