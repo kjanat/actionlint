@@ -389,7 +389,7 @@ func TestAnalyzerCoverageToolOutcomes(t *testing.T) {
 		{"failing shellcheck in a local composite action", []string{"--no-tool=ruff", failingShellcheck, composite}, 3, func(t *testing.T, r report.CheckResult) {
 			t.Helper()
 			failed(t, r, requireToolProvider(t, r, "shellcheck"), "exited with status 1")
-			for _, document := range []string{filepath.Join(".github", "actions", "local", "action.yml"), filepath.Join(".github", "workflows", "ci.yml")} {
+			for _, document := range []string{".github/actions/local/action.yml", ".github/workflows/ci.yml"} {
 				if !slices.ContainsFunc(r.IncompleteChecks, func(check report.IncompleteCheck) bool {
 					return check.Rule == "shellcheck" && strings.HasSuffix(check.Source.Document, document)
 				}) {
