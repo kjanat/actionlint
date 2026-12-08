@@ -12,9 +12,15 @@ snapshot() {
 	GIT_INDEX_FILE="${temporary}/index" git write-tree
 }
 
-before=$(snapshot)
+before=$(
+	set -e
+	snapshot
+)
 "$@"
-after=$(snapshot)
+after=$(
+	set -e
+	snapshot
+)
 
 if [[ "${before}" != "${after}" ]]; then
 	echo 'changed=true' >>"${output_file}"

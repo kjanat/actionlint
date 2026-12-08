@@ -31,7 +31,10 @@ output() {
 
 expect_output() {
 	local actual
-	actual="$(output "$1")"
+	actual="$(
+		set -e
+		output "$1"
+	)"
 	if [[ "${actual}" != "$2" ]]; then
 		printf 'Expected %s=%s, got %s\n' "$1" "$2" "${actual}" >&2
 		cat "${temporary}/action.log" >&2
@@ -82,7 +85,10 @@ expect_status 0 testdata/err/one_error.yaml json '.*' '' false false . '' true
 expect_output problem-count 0
 
 expect_status 0 testdata/err/shellcheck_default_shell_detection.yaml json '' '' true false . '' false
-problem_count="$(output problem-count)"
+problem_count="$(
+	set -e
+	output problem-count
+)"
 [[ "${problem_count}" -gt 0 ]]
 tool_environment=(-e INPUT_DISABLE-TOOLS=shellcheck)
 expect_status 0 testdata/err/shellcheck_default_shell_detection.yaml json '' '' false false . '' true
