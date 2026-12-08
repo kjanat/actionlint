@@ -44,10 +44,7 @@ func endOfJSONCommentsOnTheSameLine(src []byte, start, end int) int {
 		case src[i] == '\n':
 			return endOfAcceptedComments
 		case src[i] == '/' && i+1 < end && src[i+1] == '/':
-			for i < end && src[i] != '\n' {
-				i++
-			}
-			return i
+			return endOfLineCommentBeforeItsLineBreak(src, i, end)
 		case src[i] == '/' && i+1 < end && src[i+1] == '*':
 			closeIdx := bytes.Index(src[i+2:end], []byte("*/"))
 			if closeIdx < 0 {
@@ -71,15 +68,23 @@ func endOfTOMLCommentsOnTheSameLine(src []byte, start, end int) int {
 		switch src[i] {
 		case ' ', '\t', '\r':
 		case '#':
-			for i < end && src[i] != '\n' {
-				i++
-			}
-			return i
+			return endOfLineCommentBeforeItsLineBreak(src, i, end)
 		default:
 			return start
 		}
 	}
 	return start
+}
+
+func endOfLineCommentBeforeItsLineBreak(src []byte, commentStart, end int) int {
+	i := commentStart
+	for i < end && src[i] != '\n' {
+		i++
+	}
+	if i < end && src[i-1] == '\r' {
+		return i - 1
+	}
+	return i
 }
 
 type formattedList struct {

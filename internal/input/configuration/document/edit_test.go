@@ -227,6 +227,27 @@ func TestEditorSetListPreservesMultilineLayoutAndComments(t *testing.T) {
 			want:    "plugins = [\n  \"" + shellcheck + "\", # keep shellcheck\n]\n",
 		},
 		{
+			name:    "toml append after an end-of-line comment keeps one CRLF",
+			path:    "actionlint.toml",
+			source:  "plugins = [\r\n  \"" + shellcheck + "\", # keep shellcheck\r\n]\r\n",
+			entries: []any{shellcheck, ruff},
+			want:    "plugins = [\r\n  \"" + shellcheck + "\", # keep shellcheck\r\n  \"" + ruff + "\",\r\n]\r\n",
+		},
+		{
+			name:    "toml remove after an end-of-line comment keeps one CRLF",
+			path:    "actionlint.toml",
+			source:  "plugins = [\r\n  \"" + shellcheck + "\", # keep shellcheck\r\n  \"" + ruff + "\", \"" + python + "\",\r\n]\r\n",
+			entries: []any{shellcheck, python},
+			want:    "plugins = [\r\n  \"" + shellcheck + "\", # keep shellcheck\r\n  \"" + python + "\",\r\n]\r\n",
+		},
+		{
+			name:    "jsonc remove after an end-of-line comment keeps one CRLF",
+			path:    "actionlint.jsonc",
+			source:  "{\r\n  \"plugins\": [\r\n    \"" + shellcheck + "\", // keep shellcheck\r\n    \"" + ruff + "\", \"" + python + "\"\r\n  ]\r\n}\r\n",
+			entries: []any{shellcheck, python},
+			want:    "{\r\n  \"plugins\": [\r\n    \"" + shellcheck + "\", // keep shellcheck\r\n    \"" + python + "\"\r\n  ]\r\n}\r\n",
+		},
+		{
 			name:    "toml pinning an unversioned entry keeps its comment",
 			path:    "actionlint.toml",
 			source:  "plugins = [\n  # shellcheck first\n  \"" + shellcheckUnversioned + "\",\n  \"" + ruff + "\",\n]\n",
