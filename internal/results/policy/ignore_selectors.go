@@ -7,6 +7,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
 	"actionlint.kjanat.dev/v2/internal/results"
+	"actionlint.kjanat.dev/v2/internal/results/suppression"
 )
 
 // IgnoreSelectors matches a bare diagnostic code from any rule.
@@ -28,12 +29,13 @@ func CompileIgnoreSelectors(values []string) (IgnoreSelectors, error) {
 }
 
 func (selectors IgnoreSelectors) matches(rules configuration.RuleSet, diagnostic results.Diagnostic) bool {
+	names := rules.Names()
+	isRuleOfDiagnostic := suppression.KnownRulePredicate([]string{diagnostic.Rule}, names)
 	for _, selector := range selectors.selectors {
-		if rules.ResolveAlias(selector) == rules.ResolveAlias(diagnostic.Rule) || diagnostic.Code != "" && selector == diagnostic.Code {
+		if diagnostic.Code != "" && selector == diagnostic.Code {
 			return true
 		}
-		name, code, qualified := strings.Cut(selector, "/")
-		if qualified && rules.ResolveAlias(name) == rules.ResolveAlias(diagnostic.Rule) && code == diagnostic.Code {
+		if suppression.ParseSelector(selector, isRuleOfDiagnostic).MatchesDiagnostic(names, diagnostic.Rule, diagnostic.Code) {
 			return true
 		}
 	}

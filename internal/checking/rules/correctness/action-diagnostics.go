@@ -26,8 +26,8 @@ var MissingFileRule = &define.Rule{
 	Subcategory:     "files",
 	Recommended:     true,
 	SupportsActions: true,
-	Explanation:     "Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory.",
-	Help:            "Fix the path or add the file. For files generated before the run, disable this rule in a per-file override.",
+	Explanation:     "Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory. A missing file that the repository's Git ignore rules match is build output, and the rule reports it as information.",
+	Help:            "Fix the path or add the file. Build output must exist before a workflow runs the action from a checkout, and the refs that other repositories use must contain it.",
 	DeclaredBy:      "action metadata traversal",
 }
 

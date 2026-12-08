@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -213,10 +214,6 @@ type MappingError struct{ cause error }
 func (e MappingError) Error() string { return e.cause.Error() }
 func (e MappingError) Unwrap() error { return e.cause }
 
-func missingLocalActionMetadata(spec string) error {
-	return UnresolvedError(fmt.Sprintf("local action %q has no action.yml, action.yaml, Dockerfile or dockerfile; check the path and ensure the action is available when linting", spec))
-}
-
 func (c *Resolver) findRepositoryMetadata(spec string, certain bool) (MetadataResult, bool) {
 	original := spec
 	mapped := false
@@ -250,12 +247,17 @@ func (c *Resolver) findRepositoryMetadata(spec string, certain bool) (MetadataRe
 			}
 			if mapped {
 				if errors.Is(err, os.ErrNotExist) {
-					return MetadataResult{status: MetadataMappingFailed, cause: missingMappedLocalAction(original, spec)}, false
+					return MetadataResult{status: MetadataMappingFailed, cause: c.missingMappedLocalAction(original, spec)}, false
 				}
 				return MetadataResult{status: MetadataMappingFailed, cause: MappingError{fmt.Errorf("source mapping for local action %q: cannot resolve source %q under case-insensitive lookup: %w", original, spec, err)}}, false
 			}
 			if !certain && errors.Is(err, os.ErrNotExist) {
 				return MetadataResult{status: MetadataPlacementUncertain}, false
+			}
+			if errors.Is(err, os.ErrNotExist) {
+				if buildOutput, ignored := c.base.buildOutputLocalAction(spec); ignored {
+					return MetadataResult{status: MetadataMissingManifest, cause: buildOutput}, false
+				}
 			}
 			return MetadataResult{status: MetadataMissingManifest, cause: UnresolvedError(fmt.Sprintf("cannot resolve local action %q: its path is missing or ambiguous under case-insensitive lookup", spec))}, false
 		}
@@ -264,7 +266,7 @@ func (c *Resolver) findRepositoryMetadata(spec string, certain bool) (MetadataRe
 	if mapped && c.base.root != "" && !c.base.customReader && !explicit {
 		if err := checkMappedSource(c.base.sourceRoot, spec); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				return MetadataResult{status: MetadataMappingFailed, cause: missingMappedLocalAction(original, spec)}, false
+				return MetadataResult{status: MetadataMappingFailed, cause: c.missingMappedLocalAction(original, spec)}, false
 			}
 			return MetadataResult{status: MetadataMappingFailed, cause: MappingError{fmt.Errorf("source mapping for local action %q: %w", original, err)}}, false
 		}
@@ -272,7 +274,7 @@ func (c *Resolver) findRepositoryMetadata(spec string, certain bool) (MetadataRe
 	result, cached := c.base.LookupMetadata(spec)
 	if _, missing := errors.AsType[UnresolvedError](result.Err()); missing {
 		if mapped {
-			result.status, result.cause = MetadataMappingFailed, missingMappedLocalAction(original, spec)
+			result.status, result.cause = MetadataMappingFailed, c.missingMappedLocalAction(original, spec)
 		} else if !certain {
 			result.status, result.cause = MetadataPlacementUncertain, nil
 		}
@@ -294,8 +296,16 @@ func (c *Resolver) findRepositoryMetadata(spec string, certain bool) (MetadataRe
 	return result, cached
 }
 
-func missingMappedLocalAction(alias, source string) error {
-	return UnresolvedError(fmt.Sprintf("source mapping for local action %q: %s", alias, missingLocalActionMetadata(source)))
+func (c *Resolver) missingMappedLocalAction(alias, source string) error {
+	advice := fmt.Sprintf("map %q to the checked-in directory that holds its action.yml", alias)
+	for _, name := range []string{"action.yml", "action.yaml"} {
+		manifest := strings.TrimSuffix(alias, "/") + "/" + name
+		if exists, err := c.base.reader.PathExists(filepath.Join(c.base.sourceRoot, filepath.FromSlash(manifest))); err == nil && exists {
+			advice = fmt.Sprintf("delete this mapping to read %q", manifest)
+			break
+		}
+	}
+	return UnresolvedError(fmt.Sprintf("source mapping for local action %q: local action %q has no action.yml, action.yaml, Dockerfile or dockerfile; %s", alias, source, advice))
 }
 
 func (c *Resolver) currentCheckout() execution.Directory {

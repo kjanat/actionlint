@@ -26,6 +26,16 @@ type MetadataMirrorsConfig struct {
 
 type MetadataMirrorServices []string
 
+func (v *NetworkConfig) DecodeConfig(value any) error {
+	type plain NetworkConfig
+	var next plain
+	if err := configdecode.Decode(value, &next); err != nil {
+		return err
+	}
+	*v = NetworkConfig(next)
+	return nil
+}
+
 func (c *MetadataMirrorsConfig) DecodeConfig(value any) error {
 	type plain MetadataMirrorsConfig
 	var next plain

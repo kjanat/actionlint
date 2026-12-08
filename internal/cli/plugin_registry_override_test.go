@@ -47,6 +47,15 @@ func TestRegistryInstallExplicitRegistryOverride(t *testing.T) {
 	if selected.Plugins[0].Registry != mirror || selected.Plugins[0].Selector != "v1.0.0" || selected.Plugins[0].Version != "v1.0.0" {
 		t.Fatalf("registry selection: %#v", selected.Plugins[0])
 	}
+	moved := pluginCommandTest(t, acquisition, 0, "plugin", "install", "publisher/plugin", "--registry", fixtureregistry.FixtureRegistryURL, "-v")
+	for _, want := range []string{
+		"verbose: added github.com/publisher/plugin@v1.0.0 (registry " + fixtureregistry.FixtureRegistryURL + ")\n",
+		"verbose: removed github.com/publisher/plugin@v1.0.0 (registry " + mirror + ")\n",
+	} {
+		if !strings.Contains(moved, want) {
+			t.Errorf("registry change report lacks %q:\n%s", want, moved)
+		}
+	}
 	r.SetOffline(true)
 	requests := len(r.Requests())
 	pluginCommandTest(t, acquisition, 0, "plugin", "install")

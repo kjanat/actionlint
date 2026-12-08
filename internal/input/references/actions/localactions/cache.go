@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/base/capture"
 	"actionlint.kjanat.dev/v2/internal/base/files"
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/input/discovery"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
@@ -212,7 +213,7 @@ func (c *ManifestCache) LookupMetadata(spec string) (MetadataResult, bool) {
 			return c.writeCache(spec, DockerfileOnlyMetadata(), metadataSource{})
 		}
 		c.debug("No action metadata found in %s", dir)
-		return c.writeCache(spec, MetadataResult{status: MetadataMissingManifest, cause: missingLocalActionMetadata(spec)}, metadataSource{})
+		return c.writeCache(spec, MetadataResult{status: MetadataMissingManifest, cause: c.missingLocalActionMetadata(spec)}, metadataSource{})
 	}
 	loadedSource := metadataSource{path: filepath.Join(dir, f), address: filepath.Join(address, f), captured: captured}
 	document := parsing.Action(loadedSource.path, captured.Bytes())
@@ -237,6 +238,22 @@ func (c *ManifestCache) LookupMetadata(spec string) (MetadataResult, bool) {
 		c.onDocument(captured, loadedSource.path, meta, parseErr)
 	}
 	return result, cached
+}
+
+func (c *ManifestCache) missingLocalActionMetadata(spec string) error {
+	if buildOutput, ignored := c.buildOutputLocalAction(spec); ignored {
+		return buildOutput
+	}
+	return UnresolvedError(fmt.Sprintf("local action %q has no action.yml, action.yaml, Dockerfile or dockerfile; check the path and ensure the action is available when linting", spec))
+}
+
+func (c *ManifestCache) buildOutputLocalAction(spec string) (UnresolvedError, bool) {
+	directory := strings.TrimSuffix(spec, "/") + "/"
+	ignored, err := discovery.PathsMatchedByGitIgnoreRules(c.ctx, c.sourceRoot, []string{directory}, c.reader, nil)
+	if err != nil || !ignored[directory] {
+		return "", false
+	}
+	return UnresolvedError(fmt.Sprintf("local action %q is build output absent from the checkout: it has no action.yml, action.yaml, Dockerfile or dockerfile, and the repository's Git ignore rules match it. add a local-actions entry that maps %q to the checked-in directory that holds its action.yml", spec, spec)), true
 }
 
 func (c *ManifestCache) hasDockerfile(dir string) (bool, error) {

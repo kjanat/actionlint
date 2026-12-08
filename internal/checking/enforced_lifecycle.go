@@ -24,10 +24,7 @@ func prepareEnforcedLifecycle(ctx context.Context, options Options) (Options, er
 	}
 	paths := make([]string, 0, len(options.EnforcePolicies))
 	for _, path := range options.EnforcePolicies {
-		if strings.TrimSpace(path) != "" && !configsource.IsRemoteAddress(path) && (!strings.Contains(path, ":") || filepath.VolumeName(path) != "") && !filepath.IsAbs(path) && options.WorkingDir != "" {
-			path = filepath.Join(options.WorkingDir, path)
-		}
-		paths = append(paths, path)
+		paths = append(paths, EnforcedPolicyPathFromWorkingDirectory(options.WorkingDir, path))
 	}
 	reader := configsource.New(ctx, options.ReadFile, options.ConfigConnections)
 	loaded, err := configuration.ReadEnforcedLifecyclePolicies(paths, reader.ReadConfig)
@@ -38,4 +35,11 @@ func prepareEnforcedLifecycle(ctx context.Context, options Options) (Options, er
 	options.enforcedPolicyInputs = slices.Concat(options.enforcedPolicyInputs, loaded.Files())
 	options.EnforcePolicies = nil
 	return options, nil
+}
+
+func EnforcedPolicyPathFromWorkingDirectory(workingDir, path string) string {
+	if strings.TrimSpace(path) != "" && !configsource.IsRemoteAddress(path) && (!strings.Contains(path, ":") || filepath.VolumeName(path) != "") && !filepath.IsAbs(path) && workingDir != "" {
+		return filepath.Join(workingDir, path)
+	}
+	return path
 }

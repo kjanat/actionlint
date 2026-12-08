@@ -1,0 +1,16 @@
+on: push
+permissions: {}
+jobs:
+  string-input:
+    uses: ./workflows/reusable.yaml
+    with:
+      python-version: 3.10
+  number-input:
+    uses: ./workflows/reusable.yaml
+    with:
+      python-version: "3.10"
+      ratio: 1.50
+  missing-workflow:
+    uses: ./workflows/missing.yaml
+    with:
+      python-version: 3.10

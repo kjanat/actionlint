@@ -290,7 +290,7 @@ func mapYAMLType(t reflect.Type, lookupComment func(reflect.Type, string) string
 			array.Items = &jsonschema.Schema{Type: "string", Pattern: ruleconfig.ExpressionReferencePathPattern}
 			array.UniqueItems = true
 		})
-		allowExpressions.Description = "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it."
+		allowExpressions.Description = "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case, except for variable names after env., which must match exactly. The rule still checks child properties of a listed path and larger expressions that contain it."
 		mapping.Description = "Interpolated expressions exempt from script-interpolation."
 		mapping.Version = ""
 		mapping.ID = ""

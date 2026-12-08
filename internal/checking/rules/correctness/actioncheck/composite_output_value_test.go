@@ -62,6 +62,30 @@ func TestCompositeOutputRequiresValue(t *testing.T) {
 	}
 }
 
+func TestCompositeOutputValueCheckReadsTheFirstDuplicateOutputsKey(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, first, second string
+		want                bool
+	}{
+		{"first mapping lacks the value", "{probe: {description: test}}", "{probe: {value: ok}}", true},
+		{"first mapping has the value", "{probe: {value: ok}}", "{probe: {description: test}}", false},
+	} {
+		source := "name: Probe\ndescription: Audit\noutputs: " + tc.first + "\noutputs: " + tc.second + "\nruns: {using: composite, steps: []}\n"
+		meta, _ := actionmeta.ParseActionMetadata("action.yml", []byte(source))
+		if meta == nil {
+			t.Fatalf("%s: no metadata for a document with a duplicate key", tc.name)
+		}
+		found := false
+		for _, f := range actioncheck.Standalone(meta, actionmeta.ReferencedFiles{}) {
+			found = found || f.Code == "missing-field"
+		}
+		if found != tc.want {
+			t.Errorf("%s: missing-field finding = %t, want %t", tc.name, found, tc.want)
+		}
+	}
+}
+
 func TestCompositeOutputValueCheckWithoutSourceTree(t *testing.T) {
 	t.Parallel()
 	meta := &actionmeta.Metadata{Name: "Probe", Description: "Audit", Runs: actionmeta.Runs{Using: "composite", Steps: []*actionmeta.CompositeStep{}}}

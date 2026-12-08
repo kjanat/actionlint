@@ -551,7 +551,6 @@
   {
     "cases": {
       "languageservices/workflow-parser/testdata/reader/yaml-schema-bool.yml": "b8e67227f96729d37df7634c49457dee40f0b41875b5c502a7229f4172037ee1",
-      "languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml": "72afbff780478195dd023a91c0848c51f22f1a5b3cf84386d9763221f71b3f9e",
       "languageservices/workflow-parser/testdata/reader/yaml-schema-int.yml": "a091b37db864349dd94d282581c6805b0d894213b53887cd23d3f6bc09a69192",
       "languageservices/workflow-parser/testdata/reader/yaml-schema-null.yml": "ef66c05659f590bf4bf95821dd7b70dfc4a0ba69f8f8b03b237722382e4b0304",
       "languageservices/workflow-parser/testdata/reader/yaml-schema-str-block-styles.yml": "675701279bfb55360810c352b46b9a570d09edfed782d6c3a33f4b46a6b93b85",
@@ -564,7 +563,6 @@
         "rationale": "Extra matrix check: the YAML scalar reader fixtures deliberately contain equivalent values; actionlint reports duplicate matrix entries after resolving their YAML types.",
         "evidence": [
           "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-bool.yml",
-          "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml",
           "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-int.yml",
           "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-null.yml",
           "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-str-block-styles.yml",
@@ -2172,6 +2170,29 @@
           "fixture:schemastore/src/test/github-workflow/npm-publish.yaml",
           "source:internal/checking/rules/correctness/runtime-lifecycle.go",
           "https://raw.githubusercontent.com/nodejs/Release/6065a837c0c151577f449c666fec019069ffba77/schedule.json"
+        ]
+      }
+    ]
+  },
+  {
+    "cases": {
+      "languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml": "2a37cff0661b0b6a3968d14d03709b1e5fab0b2e4af7c75e7cb04151b7fa0da9"
+    },
+    "findings": [
+      {
+        "category": "extra-lint",
+        "scope": "fixture",
+        "rationale": "Extra matrix check: the YAML scalar reader fixtures deliberately contain equivalent values; actionlint reports duplicate matrix entries after resolving their YAML types.",
+        "evidence": [
+          "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml"
+        ]
+      },
+      {
+        "category": "extra-lint",
+        "scope": "fixture",
+        "rationale": "Extra numeric-values check: the YAML float reader fixture lists unquoted floats with trailing zeros such as -2.0 and 0.0. YAML reads each one as a number without its trailing zeros, and actionlint reports it with a suggested fix that quotes the value.",
+        "evidence": [
+          "fixture:languageservices/workflow-parser/testdata/reader/yaml-schema-float.yml"
         ]
       }
     ]

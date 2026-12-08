@@ -1,12 +1,15 @@
 package configuration_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/configdecode"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 )
 
@@ -48,6 +51,20 @@ func TestMetadataMirrorConfiguration(t *testing.T) {
 	for _, invalid := range []string{`{"services":["typo"]}`, `{"services":"jsdelivr"}`, `{"allow-unknown-repositories":"yes"}`, `{"allow-unknown-repository":true}`} {
 		if _, err := rules.ParseConfig([]byte(`{"network":{"metadata-mirrors":` + invalid + `}}`)); err == nil {
 			t.Errorf("accepted invalid configuration %s", invalid)
+		}
+	}
+}
+
+func TestNetworkConfigurationRejectsUnknownKeys(t *testing.T) {
+	t.Parallel()
+	rules := checking.ConfigurationRules()
+	for _, input := range []string{
+		`{"network":{"unexpected":1}}`,
+		`{"network":{"metadata-mirrors":{"allow-unknown-repositories":true},"unexpected":1}}`,
+	} {
+		_, err := rules.ParseConfig([]byte(input))
+		if !errors.Is(err, configdecode.ErrUnknownKey) || !strings.Contains(err.Error(), "/network/unexpected") {
+			t.Errorf("%s: error = %v, want an unknown key at /network/unexpected", input, err)
 		}
 	}
 }

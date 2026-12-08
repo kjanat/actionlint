@@ -1,0 +1,17 @@
+/composite/action\.yaml:8:22: YAML reads the unquoted 24\.0 as the number 24\. Quote it to keep "24\.0" \[numeric-values\]/
+/composite/action\.yaml:10:25: YAML reads the unquoted 3\.10 as the number 3\.1\. Quote it to keep "3\.10" \[numeric-values\]/
+workflows/call.yaml:7:23: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+workflows/probes.yaml:4:7: YAML reads the unquoted 1.0 as the number 1. Quote it to keep "1.0" [numeric-values]
+workflows/probes.yaml:11:19: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+workflows/probes.yaml:11:70: YAML reads the unquoted .0 as the number 0. Quote it to keep ".0" [numeric-values]
+workflows/probes.yaml:11:74: YAML reads the unquoted +1.0 as the number 1. Quote it to keep "+1.0" [numeric-values]
+workflows/probes.yaml:11:80: YAML reads the unquoted -0.0 as a number and drops its trailing zeros. Quote it to keep "-0.0" [numeric-values]
+workflows/probes.yaml:14:25: YAML reads the unquoted 2.0 as the number 2. Quote it to keep "2.0" [numeric-values]
+workflows/probes.yaml:20:16: YAML reads the unquoted 1.0 as the number 1. Quote it to keep "1.0" [numeric-values]
+workflows/probes.yaml:21:16: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+workflows/probes.yaml:29:21: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+workflows/probes.yaml:31:16: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+workflows/probes.yaml:39:16: YAML reads the unquoted 100.0 as the number 100. Quote it to keep "100.0" [numeric-values]
+workflows/probes.yaml:41:13: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+workflows/probes.yaml:43:31: YAML reads the unquoted 1.30 as the number 1.3. Quote it to keep "1.30" [numeric-values]
+workflows/probes.yaml:47:23: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
