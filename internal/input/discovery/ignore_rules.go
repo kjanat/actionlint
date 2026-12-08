@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/files"
@@ -48,11 +49,11 @@ func PathsMatchedByGitIgnoreRules(ctx context.Context, directory string, paths [
 		if strings.HasSuffix(path, "/") {
 			checked += "/"
 		}
-		ignored, err := git.checkIgnore(checked)
+		decidingPattern, found, err := git.checkIgnore(checked)
 		if err != nil {
 			return nil, err
 		}
-		if ignored {
+		if found && decidingPattern.ignoresPath() && decidingPattern.comesFromGitignoreFileInWorkTree(sources.top) {
 			matched[path] = true
 		}
 	}
@@ -60,20 +61,47 @@ func PathsMatchedByGitIgnoreRules(ctx context.Context, directory string, paths [
 	return matched, nil
 }
 
-// git check-ignore exits 0 for an ignored path and 1 for a path that no rule ignores.
-func (git gitRunner) checkIgnore(path string) (bool, error) {
-	output, err := git.query(git.ctx, git.root, "check-ignore", "-q", "--", path)
+type gitIgnorePattern struct {
+	sourceFile string
+	pattern    string
+}
+
+func (p gitIgnorePattern) ignoresPath() bool { return !strings.HasPrefix(p.pattern, "!") }
+
+// Git prints the source of a .gitignore pattern relative to the top of the work tree.
+func (p gitIgnorePattern) comesFromGitignoreFileInWorkTree(workTreeTop string) bool {
+	location := filepath.FromSlash(p.sourceFile)
+	if filepath.Base(location) != ".gitignore" {
+		return false
+	}
+	if !filepath.IsAbs(location) {
+		location = filepath.Join(workTreeTop, location)
+	}
+	fromTop, err := filepath.Rel(workTreeTop, location)
+	return err == nil && filepath.IsLocal(fromTop)
+}
+
+// git check-ignore -v prints "<source>:<line>:<pattern><TAB><path>" for the pattern that decides a path.
+var gitCheckIgnoreVerboseLine = regexp.MustCompile(`^(.*?):\d+:(.*)\t`)
+
+// git check-ignore exits 0 when a pattern decides the path and 1 when no pattern matches it.
+func (git gitRunner) checkIgnore(path string) (gitIgnorePattern, bool, error) {
+	output, err := git.query(git.ctx, git.root, "check-ignore", "-v", "--", path)
 	if ctxErr := git.ctx.Err(); ctxErr != nil {
-		return false, ctxErr
+		return gitIgnorePattern{}, false, ctxErr
 	}
 	message := strings.TrimSpace(string(output.Stderr))
 	var exit interface{ ExitCode() int }
 	switch {
 	case err == nil:
-		return true, nil
+		fields := gitCheckIgnoreVerboseLine.FindSubmatch(output.Stdout)
+		if fields == nil {
+			return gitIgnorePattern{}, false, fmt.Errorf("git check-ignore %q printed no pattern source: %q", path, output.Stdout)
+		}
+		return gitIgnorePattern{sourceFile: string(fields[1]), pattern: string(fields[2])}, true, nil
 	case message == "" && errors.As(err, &exit) && exit.ExitCode() == 1:
-		return false, nil
+		return gitIgnorePattern{}, false, nil
 	default:
-		return false, fmt.Errorf("git check-ignore %q: %w: %s", path, err, message)
+		return gitIgnorePattern{}, false, fmt.Errorf("git check-ignore %q: %w: %s", path, err, message)
 	}
 }

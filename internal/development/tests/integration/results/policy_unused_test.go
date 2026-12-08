@@ -88,7 +88,7 @@ func TestLegacyAndCanonicalInlineSuppressionSelectors(t *testing.T) {
 	}
 }
 
-func TestRetiredPermissionSuppressionSelectorsAreRejected(t *testing.T) {
+func TestRetiredPermissionSuppressionSelectorsMatchNoFinding(t *testing.T) {
 	t.Parallel()
 	for _, selector := range []string{"require-permissions", "explicit-permissions", "missing-workflow-permissions"} {
 		t.Run(selector, func(t *testing.T) {
@@ -99,13 +99,13 @@ func TestRetiredPermissionSuppressionSelectorsAreRejected(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			invalid, reported := false, false
+			unused, reported := false, false
 			for _, item := range findings {
-				invalid = invalid || item.Rule == "inline-suppression"
+				unused = unused || item.Rule == "unused-suppression"
 				reported = reported || item.Rule == "missing-permissions"
 			}
-			if !invalid || !reported {
-				t.Fatalf("retired selector %q suppressed the finding or was accepted: %+v", selector, findings)
+			if !unused || !reported || len(findings) != 2 {
+				t.Fatalf("retired selector %q suppressed the finding or was reported as used: %+v", selector, findings)
 			}
 		})
 	}

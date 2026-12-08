@@ -122,3 +122,33 @@ func TestNestedLocalActionCallSiteSuppressionCoversInnerDeclarationFinding(t *te
 		})
 	}
 }
+
+func TestDeclarationSuppressionIsUsedWhenTheActionFileDisablesTheRule(t *testing.T) {
+	t.Parallel()
+	const metadata = `name: inner
+description: test
+inputs:
+  1bad: # ignore[id/invalid-input-id]
+    description: bad
+runs:
+  using: composite
+  steps:
+    - run: echo ok
+      shell: bash
+`
+	root, _ := testutil.ExecutableFixture(t, "shellcheck")
+	fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\noverrides: [{includes: ['inner/**'], lint: {rules: {disable: [id]}}}]\n")
+	action := fixturefiles.Write(t, root, "inner/action.yml", metadata)
+	workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n")
+	result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root}, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{workflow, action}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := make([]string, 0, len(result.Diagnostics))
+	for _, diagnostic := range result.Diagnostics {
+		reported = append(reported, fmt.Sprintf("%s:%d %s/%s %s", diagnostic.Path, diagnostic.Start.Line, diagnostic.Rule, diagnostic.Code, diagnostic.Message))
+	}
+	if len(reported) != 0 {
+		t.Fatalf("want no diagnostics, got %q", reported)
+	}
+}

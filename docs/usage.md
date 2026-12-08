@@ -453,7 +453,7 @@ actionlint completion powershell | Out-String | Invoke-Expression
 ### Ignore some errors
 
 Every rule supports [inline suppression comments](config.md#inline-diagnostic-suppressions) with a
-rule name or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
+rule name, a diagnostic code or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
 `actionlint:ignore-next-line` on the line before. A directive on a YAML block scalar header covers
 its body.
 
@@ -483,6 +483,7 @@ rule. Ignored findings do not affect the exit status.
 ```sh
 actionlint check --ignore missing-permissions --ignore SC2086 workflow.yml
 actionlint check --ignore shellcheck/SC2086 workflow.yml
+actionlint check --ignore syntax-check/unknown-key workflow.yml
 ```
 
 A selector that names `action` stops the run with exit status 2. Use the rule IDs in
@@ -946,6 +947,10 @@ as `outputz` to `outputs`, need `--include-suggested`.
 version to the config's `plugins` list. Commit that file. `plugin sync` restores exact pins, and
 `plugin update` refreshes declared versions. See
 [plugin installation](plugins.md#install-from-the-registry).
+
+`plugin install`, `plugin update` and `plugin remove` keep the line layout of a multiline `plugins`
+list in a JSON, JSONC or TOML config. An entry that stays keeps the comments above it and beside it.
+A comment beside a removed entry leaves with that entry.
 
 `plugin versions owner/repo` marks each published tag `compatible` or `incompatible` with this
 actionlint. An incompatible tag shows the reason, such as an unsupported interface or metadata
