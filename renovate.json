@@ -159,6 +159,10 @@
   "ignorePaths": [
     "**/node_modules/**",
     "**/bower_components/**",
+    "**/vendor/**",
+    "**/__fixtures__/**",
+    "**/.mise/locks/**",
+    "**/.config/mise/locks/**",
     "**/testdata/**"
   ]
 }
