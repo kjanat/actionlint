@@ -232,17 +232,18 @@ func mayCancelInProgress(concurrency *definition.Concurrency, event string) bool
 		if expression == nil {
 			return true
 		}
-		resolved, known := evaluateForRun(expression, event, firstRunIdentifier)
-		if !known {
-			return true
+		resolved, known := evaluateForRun(expression, event, "")
+		if known {
+			mapping, object := resolved.(map[string]any)
+			return object && mapping["cancel-in-progress"] == true
 		}
-		mapping, object := resolved.(map[string]any)
-		if !object || mapping["cancel-in-progress"] != true {
-			return false
-		}
-		resolvedForSecondRun, _ := evaluateForRun(expression, event, secondRunIdentifier)
-		mappingForSecondRun, _ := resolvedForSecondRun.(map[string]any)
-		return fmt.Sprint(mapping["group"]) == fmt.Sprint(mappingForSecondRun["group"])
+		// Use sample runs to compare groups only. Cancellation can depend on the actual run.
+		first, firstKnown := evaluateForRun(expression, event, firstRunIdentifier)
+		second, secondKnown := evaluateForRun(expression, event, secondRunIdentifier)
+		firstMapping, firstObject := first.(map[string]any)
+		secondMapping, secondObject := second.(map[string]any)
+		return !firstKnown || !secondKnown || !firstObject || !secondObject ||
+			fmt.Sprint(firstMapping["group"]) == fmt.Sprint(secondMapping["group"])
 	}
 	cancel := concurrency.CancelInProgress
 	if cancel == nil {
@@ -255,7 +256,7 @@ func mayCancelInProgress(concurrency *definition.Concurrency, event string) bool
 	if expression == nil {
 		return true
 	}
-	resolved, known := evaluateForRun(expression, event, firstRunIdentifier)
+	resolved, known := evaluateForRun(expression, event, "")
 	if !known {
 		return true
 	}
@@ -291,7 +292,7 @@ func evaluateForRun(expression syntax.Node, event, runIdentifier string) (any, b
 		case strings.EqualFold(name, "github.event_name"):
 			return event, true
 		case strings.EqualFold(name, "github.run_id"), strings.EqualFold(name, "github.run_number"):
-			return runIdentifier, true
+			return runIdentifier, runIdentifier != ""
 		}
 		return nil, false
 	})

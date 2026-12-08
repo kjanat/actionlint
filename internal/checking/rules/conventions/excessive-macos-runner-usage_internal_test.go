@@ -23,6 +23,10 @@ func TestMayCancelInProgress(t *testing.T) {
 		{"other event", &definition.Concurrency{CancelInProgress: &definition.Bool{Expression: expression("${{ github.event_name == 'push' }}")}}, false},
 		{"this event", &definition.Concurrency{CancelInProgress: &definition.Bool{Expression: expression("${{ github.event_name == 'pull_request' }}")}}, true},
 		{"unknown cancellation", &definition.Concurrency{CancelInProgress: &definition.Bool{Expression: expression("${{ vars.CANCEL == 'yes' }}")}}, true},
+		// GitHub increments run_number for each run of a workflow.
+		// https://docs.github.com/actions/reference/workflows-and-actions/contexts#github-context
+		{"run-dependent cancellation", &definition.Concurrency{Group: expression("ci"), CancelInProgress: &definition.Bool{Expression: expression("${{ github.run_number > 1 }}")}}, true},
+		{"mapping with run-dependent cancellation", &definition.Concurrency{Expression: expression(`${{ fromJSON(format('{{"group":"ci","cancel-in-progress":{0}}}', github.run_number > 1)) }}`)}, true},
 		{"group name expression", &definition.Concurrency{Expression: expression("${{ 'ci' }}")}, false},
 		{"number expression", &definition.Concurrency{Expression: expression("${{ 1 }}")}, false},
 		{"mapping without cancellation", &definition.Concurrency{Expression: expression(`${{ fromJSON('{"group":"ci"}') }}`)}, false},
