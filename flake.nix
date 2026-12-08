@@ -62,6 +62,7 @@
         package = self.packages.${pkgs.stdenv.hostPlatform.system}.actionlint;
         integration = pkgs.callPackage ./distribution/nix/check.nix {
           actionlint = self.packages.${pkgs.stdenv.hostPlatform.system}.actionlint;
+          inherit goVersion;
         };
         completion = pkgs.callPackage ./distribution/nix/completion.nix {
           actionlint = self.packages.${pkgs.stdenv.hostPlatform.system}.actionlint;
