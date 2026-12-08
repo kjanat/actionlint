@@ -25,7 +25,11 @@ func TestInlineSuppressionSelectsARuleADiagnosticCodeOrBoth(t *testing.T) {
 		{name: "name of no rule and no diagnostic code", comment: "# ignore[sytax-check]", rules: []string{"inline-suppression", "syntax-check"}, message: `unknown inline suppression rule "sytax-check". Did you mean "syntax-check"? Run actionlint rules to list available rules.`},
 		{name: "unknown rule and the diagnostic code", comment: "# ignore[sytax-check/missing-key]", rules: []string{"inline-suppression", "syntax-check"}, message: `unknown inline suppression rule "sytax-check". Did you mean "syntax-check"? Run actionlint rules to list available rules.`},
 		{name: "diagnostic code beside a name of no rule", comment: "# ignore[missing-key, sytax-check]", rules: []string{"inline-suppression", "syntax-check"}, message: `unknown inline suppression rule "sytax-check". Did you mean "syntax-check"? Run actionlint rules to list available rules.`},
-		{name: "plain ignore with a diagnostic code is prose", comment: "# ignore missing-key", rules: []string{"syntax-check"}},
+		{name: "plain ignore with the diagnostic code", comment: "# ignore missing-key"},
+		{name: "plain ignore with the diagnostic code and a reason", comment: "# ignore missing-key -- reviewed"},
+		{name: "plain ignore with a misspelled diagnostic code is prose", comment: "# ignore mising-key", rules: []string{"syntax-check"}},
+		{name: "plain ignore with the diagnostic code inside a sentence is prose", comment: "# ignore missing-key for now", rules: []string{"syntax-check"}},
+		{name: "plain ignore sentence is prose", comment: "# ignore this for now", rules: []string{"syntax-check"}},
 		{name: "diagnostic code under a policy that forbids suppressions", comment: "# ignore[missing-key]", config: disallowSuppressions, rules: []string{"forbidden-suppression", "syntax-check"}, message: "inline suppression of missing-key is disallowed by policy.forbidden-suppression"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

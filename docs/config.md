@@ -635,9 +635,10 @@ A diagnostic code alone suppresses that code from every rule, as `--ignore` does
 actionlint reports `inline-suppression` for a name that matches no rule and no code of a finding on the covered lines.
 The suppression policy of the finding's rule also applies to a code selector.
 
-The bare `# ignore RULE` form reads the comment as prose when its first rule ID is unknown. Comments such as
-`# ignore unknown files` stay ordinary comments. A misspelled first rule ID in this form suppresses nothing and reports
-nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms report an unknown rule
+The bare `# ignore RULE` form accepts a first name that is no rule when every name in the comment is the code of a
+finding on its lines, as in `# ignore SC2086`. It reads any other comment with an unknown first name as prose. Comments
+such as `# ignore unknown files` stay ordinary comments. A misspelled first name in this form suppresses nothing and
+reports nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms report an unknown rule
 ID as `inline-suppression` and suggest the closest rule. Use one of these forms when you want actionlint to check the
 rule IDs.
 
