@@ -36,6 +36,133 @@
   ],
   "packageRules": [
     {
+      "groupName": "Go module updates",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDatasources": [
+        "go"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "Rust crate updates",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "JavaScript dependency updates",
+      "matchManagers": [
+        "bun",
+        "npm"
+      ],
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "GitHub Actions updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "GitHub Actions updates",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "mise tool updates",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "mise runtime and action",
+      "matchPackageNames": [
+        "jdx/mise",
+        "jdx/mise-action",
+        "mise"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "Wasmtime runtime",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "wasmtime",
+        "wasmtime-wasi"
+      ]
+    },
+    {
+      "groupName": "WebAssembly tooling",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "wasm-encoder",
+        "wasmparser",
+        "wit-bindgen"
+      ]
+    },
+    {
+      "groupName": "WebAssembly tooling",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchDepNames": [
+        "wasm-tools",
+        "wit-bindgen"
+      ]
+    },
+    {
       "matchDatasources": [
         "go"
       ],
@@ -73,22 +200,13 @@
         "go"
       ],
       "matchPackageNames": [
-        "github.com/kjanat/go-modules"
-      ],
-      "enabled": true,
-      "groupName": "github.com/kjanat/go-modules",
-      "minimumGroupSize": 2
-    },
-    {
-      "matchDatasources": [
-        "go"
-      ],
-      "matchPackageNames": [
+        "github.com/kjanat/go-modules",
         "github.com/kjanat/go-modules/cm"
       ],
       "enabled": true,
-      "groupName": "github.com/kjanat/go-modules/cm",
-      "minimumGroupSize": 2
+      "groupName": "github.com/kjanat/go-modules",
+      "minimumGroupSize": 2,
+      "separateMajorMinor": false
     },
     {
       "matchDepNames": [
