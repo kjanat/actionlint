@@ -28,10 +28,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
       - &SetupGo
-        uses: &SetupGoAction actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: &SetupGoInputs { go-version-file: go.mod }
-      - uses: &SetupNodeAction actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: &SetupNodeInputs { node-version-file: .node-version, package-manager-cache: false }
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, package-manager-cache: false }
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.12.5
@@ -103,89 +103,28 @@ jobs:
           assignees: ${{ github.repository_owner }}
 
   go-toolchain:
-    name: Complete Renovate's Go toolchain bump
+    name: Retry Renovate's Go toolchain sync
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository_owner == 'kjanat'
     runs-on: ubuntu-latest
-    env:
-      GO_TOOLCHAIN_BRANCH: renovate/go-toolchain
-      GOTOOLCHAIN: local
-      MISE_ENABLE_TOOLS: "tinygo,wasm-tools"
-    permissions: { contents: read, pull-requests: read, id-token: write }
+    permissions: { actions: write, pull-requests: read }
     steps:
-      - name: Find the open Renovate Go toolchain PR
-        id: pr
-        env: { GH_TOKEN: "${{ github.token }}" }
-        shell: bash -euo pipefail {0}
-        run: |
-          revisions="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/pulls" \
-            -f state=open -f "head=${GITHUB_REPOSITORY_OWNER}:${GO_TOOLCHAIN_BRANCH}" \
-            --jq '.[] | select(.user.login == "renovate[bot]" and .head.repo.full_name == .base.repo.full_name) | [.head.sha, .base.sha] | @tsv')"
-          if [[ -z "${revisions}" ]]; then exit 0; fi
-          IFS=$'\t' read -r sha base <<< "${revisions}"
-          [[ "${sha}" =~ ^[0-9a-f]{40}$ && "${base}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${revisions}" == "${sha}"$'\t'"${base}" ]]
-          printf 'sha=%s\nbase=%s\n' "${sha}" "${base}" >> "${GITHUB_OUTPUT}"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: steps.pr.outputs.sha != ''
-        with: { ref: "${{ steps.pr.outputs.sha }}", persist-credentials: false }
-      - uses: *SetupGoAction
-        if: steps.pr.outputs.sha != ''
-        with: *SetupGoInputs
-      - uses: *SetupNodeAction
-        if: steps.pr.outputs.sha != ''
-        with: *SetupNodeInputs
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-        if: steps.pr.outputs.sha != ''
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
-        if: steps.pr.outputs.sha != ''
-        with: {
-          version: 2026.12.5,
-          mise_dir: "${{ github.workspace }}-mise",
-          cache: true,
-          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
-          monorepo: false,
-          add_shims_to_path: false,
-        }
-      - name: Test synchronized toolchain updates
-        if: steps.pr.outputs.sha != ''
-        run: node --test tools/toolchain/update-go-toolchain.test.mjs
-      - name: Sync the Go pins and mise lock
-        if: steps.pr.outputs.sha != ''
-        id: pins
-        env: { GH_TOKEN: "${{ github.token }}", BASE_SHA: "${{ steps.pr.outputs.base }}" }
-        shell: bash -euo pipefail {0}
-        run: |
-          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
-          bash tools/toolchain/sync-renovate-go.bash "${BASE_SHA}"
-      - name: Rebuild the Go plugin fixture
-        if: steps.pins.outputs.version != ''
-        id: sync
-        shell: bash -euo pipefail {0}
-        run: |
-          mise run --force plugin:example:insecure-download
-          git add -- go.mod plugins/sdk/go/go.mod plugins/examples/insecure-download/go.mod \
-            distribution/docker/Dockerfile flake.nix flake.lock mise.lock \
-            internal/plugins/pluginexecution/component/testdata/plugins/insecure-download.wasm
-          if ! git diff --cached --quiet; then
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-          fi
-      - uses: kjanat/beepboop/actions/token@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
-        if: steps.sync.outputs.changed == 'true'
-        id: toolchain-token
-        with: { permission-contents: write }
-      - name: Update the existing Renovate PR
-        if: steps.sync.outputs.changed == 'true'
+      - name: Rerun Autofix for the open Renovate Go toolchain PR
         env:
-          GH_TOKEN: ${{ steps.toolchain-token.outputs.token }}
-          "${{ insert }}": ${{ fromJSON(steps.toolchain-token.outputs.gitId || '{}') }}
+          GH_TOKEN: ${{ github.token }}
+          GO_TOOLCHAIN_BRANCH: renovate/go-toolchain
         shell: bash -euo pipefail {0}
         run: |
-          ref="refs/heads/${GO_TOOLCHAIN_BRANCH}"
-          remote="$(git ls-remote origin "${ref}" | cut -f1)"
-          if [[ "${remote}" != "$(git rev-parse HEAD)" ]]; then
-            echo "::notice::Renovate changed the branch while Upkeep was running."
-            exit 0
-          fi
-          git commit -m "Sync the Go toolchain pins and generated files"
-          gh auth setup-git
-          git push origin "HEAD:${ref}"
+          pull="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/pulls" \
+            -f state=open -f "head=${GITHUB_REPOSITORY_OWNER}:${GO_TOOLCHAIN_BRANCH}" \
+            --jq '.[] | select(.user.login == "renovate[bot]" and .head.repo.full_name == .base.repo.full_name) | [.number, .head.sha] | @tsv')"
+          if [[ -z "${pull}" ]]; then exit 0; fi
+          IFS=$'\t' read -r number sha <<< "${pull}"
+          [[ "${number}" =~ ^[0-9]+$ && "${sha}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${pull}" == "${number}"$'\t'"${sha}" ]]
+          # Retry the original read-only pull_request run. Upkeep needs no checkout.
+          run_id="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/autofix.yml/runs" \
+            -f event=pull_request -f "branch=${GO_TOOLCHAIN_BRANCH}" -f "head_sha=${sha}" -F per_page=1 \
+            | jq -r --argjson pr "${number}" '.workflow_runs[0] | select(.status == "completed" and any(.pull_requests[]; .number == $pr)) | .id')"
+          if [[ -z "${run_id}" ]]; then exit 0; fi
+          [[ "${run_id}" =~ ^[0-9]+$ ]]
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/rerun"
