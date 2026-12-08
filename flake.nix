@@ -21,12 +21,14 @@
         "aarch64-darwin"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
-      toolchain = builtins.head (
-        builtins.filter (line: nixpkgs.lib.hasPrefix "toolchain go" line) (
+      goDirective = builtins.head (
+        builtins.filter (line: nixpkgs.lib.hasPrefix "go " line) (
           nixpkgs.lib.splitString "\n" (builtins.readFile ./go.mod)
         )
       );
-      goVersion = nixpkgs.lib.removePrefix "toolchain go" (nixpkgs.lib.removeSuffix "\r" toolchain);
+      goMinimum = nixpkgs.lib.removePrefix "go " (nixpkgs.lib.removeSuffix "\r" goDirective);
+      # This version describes the nixpkgs-go pin, independently of Go's toolchain preference.
+      goVersion = "1.27.4";
       goParts = nixpkgs.lib.splitString "." goVersion;
       goMajor = builtins.elemAt goParts 0;
       goMinor = builtins.elemAt goParts 1;
@@ -41,6 +43,7 @@
               pkgs.callPackage (nixpkgs-go + "/pkgs/development/compilers/go/${goMajor}.${goMinor}.nix") { };
         in
         assert go.version == goVersion;
+        assert nixpkgs.lib.versionAtLeast go.version goMinimum;
         go;
       goBuilderFor = pkgs: pkgs.buildGoModule.override { go = goFor pkgs; };
       version = nixpkgs.lib.trim (builtins.readFile ./VERSION);

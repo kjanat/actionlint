@@ -144,7 +144,7 @@ provenance = "github-attestations"
 version = "1.27.5"
 backend = "core:go"
 specifiers = [
-    "1.27.4",
+    "1.27.5",
     "latest",
 ]
 

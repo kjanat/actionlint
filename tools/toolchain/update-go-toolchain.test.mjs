@@ -45,6 +45,8 @@ function fixture(
 	/** @type {Record<string, string>} */
 	const files = {
 		'go.mod': 'module test\n\ngo 1.26.0\n\ntoolchain go1.98.2\n',
+		'plugins/sdk/go/go.mod': 'module test/sdk\n\ngo 1.26.0\n\ntoolchain go1.98.2\n',
+		'plugins/examples/insecure-download/go.mod': 'module test/example\n\ngo 1.26.0\n\ntoolchain go1.98.2\n',
 		'distribution/docker/Dockerfile': 'ARG GOLANG_VER=1.98.2\n# Keep other settings\n',
 		'flake.nix': `{
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -52,6 +54,9 @@ function fixture(
     url = "github:NixOS/nixpkgs/${oldRevision}";
     flake = false;
   };
+  outputs = _: let
+    goVersion = "1.98.2";
+  in { };
 }
 `,
 		'flake.lock': JSON.stringify({
@@ -121,9 +126,14 @@ function fixture(
 test('checks all three compiler versions and looks up only the Linux outputs', t => {
 	const f = fixture(t);
 	assert.equal(updateToolchain('go1.99.3', f), newRevision);
-	assert.match(readFileSync(join(f.root, 'go.mod'), 'utf8'), /go 1\.26\.0\n\ntoolchain go1\.99\.3/);
+	for (const name of Object.keys(f.files).filter(name => name.endsWith('go.mod'))) {
+		assert.match(readFileSync(join(f.root, name), 'utf8'), /go 1\.26\.0\n\ntoolchain go1\.99\.3/);
+	}
 	assert.match(readFileSync(join(f.root, 'distribution/docker/Dockerfile'), 'utf8'), /GOLANG_VER=1\.99\.3/);
-	assert.equal(readFileSync(join(f.root, 'flake.nix'), 'utf8'), f.files['flake.nix'].replace(oldRevision, newRevision));
+	assert.equal(
+		readFileSync(join(f.root, 'flake.nix'), 'utf8'),
+		f.files['flake.nix'].replace(oldRevision, newRevision).replace('1.98.2', '1.99.3'),
+	);
 	const evals = f.calls.filter(call => call[0] === 'nix' && call[1] === 'eval');
 	assert.equal(evals.length, 1);
 	assert.match(evals[0].at(-1) ?? '', /\.go_1_99 or null/);
@@ -193,13 +203,24 @@ test('a failed cache query propagates as a command failure', t => {
 
 test('leaves an already synchronized toolchain untouched', t => {
 	const f = fixture(t, { currentMatches: true });
-	for (const name of ['go.mod', 'distribution/docker/Dockerfile']) {
+	for (const name of Object.keys(f.files).filter(name => name !== 'flake.lock')) {
 		f.files[name] = f.files[name].replace('1.98.2', '1.99.3');
 		writeFileSync(join(f.root, name), f.files[name]);
 	}
 	assert.equal(updateToolchain('go1.99.3', { ...f, write: () => assert.fail('wrote synchronized file') }), oldRevision);
 	assert.deepEqual(f.calls.map(call => call.slice(0, 2)), [['curl', '--silent'], ['nix', 'eval']]);
 	for (const [name, before] of Object.entries(f.files)) assert.equal(readFileSync(join(f.root, name), 'utf8'), before);
+});
+
+test('Upkeep synchronizes Go and Docker while the pinned Nix compiler is still usable', t => {
+	const f = fixture(t, { available: false });
+	t.mock.method(console, 'log', () => {});
+	assert.equal(updateToolchain('go1.99.3', { ...f, allowPendingNix: true }), undefined);
+	for (const [name, before] of Object.entries(f.files)) {
+		const expected = name.startsWith('flake.') ? before : before.replace('1.98.2', '1.99.3');
+		assert.equal(readFileSync(join(f.root, name), 'utf8'), expected);
+	}
+	assert.equal(f.calls.some(call => call[1] === 'flake'), false);
 });
 
 for (

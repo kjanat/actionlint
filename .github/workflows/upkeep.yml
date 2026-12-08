@@ -4,6 +4,9 @@ on:
     # Every Saturday 10:21 in JST
     - cron: "21 1 * * 6"
   workflow_run: { workflows: [Release], types: [completed] }
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: [go.mod, mise.lock, distribution/docker/Dockerfile, .github/workflows/upkeep.yml]
   workflow_dispatch:
 
 concurrency:
@@ -19,7 +22,7 @@ env:
 jobs:
   generate:
     name: Regenerate the Go tables
-    if: github.event_name != 'workflow_run' && github.repository_owner == 'kjanat'
+    if: github.repository_owner == 'kjanat' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions: { contents: read, id-token: write }
     env: { MISE_ENABLE_TOOLS: "kprint,bun" }
@@ -28,11 +31,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
       - &SetupGo
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version-file: go.mod }
-      - &SetupNode
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version-file: .node-version, package-manager-cache: false }
+        uses: &SetupGoAction actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: &SetupGoInputs { go-version-file: go.mod }
+      - uses: &SetupNodeAction actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: &SetupNodeInputs { node-version-file: .node-version, package-manager-cache: false }
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.12.5
@@ -68,7 +70,7 @@ jobs:
 
   readme:
     name: Refresh the README demo section
-    if: github.repository_owner == 'kjanat' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    if: github.repository_owner == 'kjanat' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     permissions: { contents: read, id-token: write }
     env: { MISE_ENABLE_TOOLS: "node" }
@@ -104,17 +106,65 @@ jobs:
           assignees: ${{ github.repository_owner }}
 
   go-toolchain:
-    name: Bump Go toolchain
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository_owner == 'kjanat'
+    name: Complete Renovate's Go toolchain bump
+    if: >-
+      github.repository_owner == 'kjanat' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.head.ref == 'renovate/go-toolchain' &&
+         github.event.pull_request.user.login == 'renovate[bot]'))
     runs-on: ubuntu-latest
-    env: { MISE_ENABLE_TOOLS: "bun,runner-run" }
-    permissions: { contents: read, id-token: write }
+    env:
+      GO_TOOLCHAIN_BRANCH: renovate/go-toolchain
+      GOTOOLCHAIN: local
+      MISE_ENABLE_TOOLS: "tinygo,wasm-tools"
+    permissions: { contents: read, pull-requests: read, id-token: write }
     steps:
-      - *Checkout
-      - *SetupGo
-      - *SetupNode
+      - name: Find the open Renovate Go toolchain PR
+        id: pr
+        env: { GH_TOKEN: "${{ github.token }}", EVENT_HEAD_SHA: "${{ github.event.pull_request.head.sha }}" }
+        shell: bash -euo pipefail {0}
+        run: |
+          revisions="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/pulls" \
+            -f state=open -f "head=${GITHUB_REPOSITORY_OWNER}:${GO_TOOLCHAIN_BRANCH}" \
+            --jq '.[] | select(.user.login == "renovate[bot]" and .head.repo.full_name == .base.repo.full_name) | [.head.sha, .base.sha] | @tsv')"
+          if [[ -z "${revisions}" ]]; then exit 0; fi
+          IFS=$'\t' read -r sha base <<< "${revisions}"
+          [[ "${sha}" =~ ^[0-9a-f]{40}$ && "${base}" =~ ^[0-9a-f]{40}$ ]]
+          [[ "${revisions}" == "${sha}"$'\t'"${base}" ]]
+          if [[ -n "${EVENT_HEAD_SHA}" && "${sha}" != "${EVENT_HEAD_SHA}" ]]; then exit 0; fi
+          printf 'sha=%s\nbase=%s\n' "${sha}" "${base}" >> "${GITHUB_OUTPUT}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.pr.outputs.sha != ''
+        with: { ref: "${{ steps.pr.outputs.sha }}", persist-credentials: false }
+      - name: Check that Renovate has both compiler pins
+        if: steps.pr.outputs.sha != ''
+        id: pins
+        env: { BASE_SHA: "${{ steps.pr.outputs.base }}" }
+        shell: bash -euo pipefail {0}
+        run: |
+          version="$(sed -n 's/^toolchain //p' go.mod)"
+          docker="$(sed -n 's/^ARG GOLANG_VER=//p' distribution/docker/Dockerfile)"
+          [[ "${version}" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "${docker}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          previous="$(git show FETCH_HEAD:go.mod | sed -n 's/^toolchain //p')"
+          if [[ "${version}" == "${previous}" || "${version}" != "go${docker}" ]]; then
+            echo "::notice::Waiting for Renovate to update go.mod and Docker to the same new Go version."
+            exit 0
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+      - uses: *SetupGoAction
+        if: steps.pins.outputs.version != ''
+        with: *SetupGoInputs
+      - uses: *SetupNodeAction
+        if: steps.pins.outputs.version != ''
+        with: *SetupNodeInputs
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        if: steps.pins.outputs.version != ''
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        if: steps.pins.outputs.version != ''
         with: {
           version: 2026.12.5,
           mise_dir: "${{ github.workspace }}-mise",
@@ -124,42 +174,46 @@ jobs:
           add_shims_to_path: false,
         }
       - name: Test synchronized toolchain updates
-        env: { MISE_TASK_RUN_AUTO_INSTALL: "false" }
-        run: run //tools/toolchain:test
-      - name: Check the latest stable Go toolchain
-        id: version
-        env: { GH_TOKEN: "${{ github.token }}" }
+        if: steps.pins.outputs.version != ''
+        run: node --test tools/toolchain/update-go-toolchain.test.mjs
+      - name: Sync the Go toolchain and generated files
+        if: steps.pins.outputs.version != ''
+        id: sync
+        env: { GH_TOKEN: "${{ github.token }}", TOOLCHAIN: "${{ steps.pins.outputs.version }}" }
         shell: bash -euo pipefail {0}
         run: |
-          version="$(curl --fail --silent --show-error --location 'https://go.dev/VERSION?m=text' | sed -n '1p')"
-          if [[ ! "${version}" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error title=Invalid Go version::go.dev returned '${version}'"
-            exit 1
+          node tools/toolchain/update-go-toolchain.mjs "${TOOLCHAIN}" --allow-pending-nix
+          MISE_ENABLE_TOOLS=go mise lock go
+          MISE_ENABLE_TOOLS=go mise lock --check go
+          mise run --force plugin:example:insecure-download
+          git add -- go.mod plugins/sdk/go/go.mod plugins/examples/insecure-download/go.mod \
+            distribution/docker/Dockerfile flake.nix flake.lock mise.lock \
+            internal/plugins/pluginexecution/component/testdata/plugins/insecure-download.wasm
+          if ! git diff --cached --quiet; then
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
-          if node tools/toolchain/update-go-toolchain.mjs "${version}"; then
-            echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          else
-            status=$?
-            # EX_TEMPFAIL means the compiler or its Linux cache entries are pending.
-            if (( status != 75 )); then exit "${status}"; fi
-            echo "::notice title=Go toolchain update deferred::Waiting for nixpkgs and cached Linux builds for ${version}."
-          fi
-      - uses: *PullRequest
-        if: steps.version.outputs.version != ''
+      - uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a # v1
+        if: github.event_name == 'pull_request' && steps.sync.outputs.changed == 'true'
         with:
-          branch: ci/go-toolchain-version
-          add-paths: |
-            go.mod
-            distribution/docker/Dockerfile
-            flake.nix
-            flake.lock
-          commit-message: "Bump Go toolchain to ${{ steps.version.outputs.version }}"
-          title: "Bump Go toolchain to ${{ steps.version.outputs.version }}"
-          body: |
-            Updates the preferred Go toolchain and Docker builder to `${{ steps.version.outputs.version }}`. The Nix compiler pin provides cached builds for both Linux architectures.
-
-            Created by [this Upkeep run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
-          labels: |
-            area:toolchain
-            type:maintenance
-          assignees: ${{ github.repository_owner }}
+          commit-message: "Sync the Go toolchain pins and generated files"
+          fail-fast: false
+      - uses: kjanat/beepboop/actions/token@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
+        if: github.event_name != 'pull_request' && steps.sync.outputs.changed == 'true'
+        id: toolchain-token
+        with: { permission-contents: write }
+      - name: Update the existing Renovate PR
+        if: github.event_name != 'pull_request' && steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.toolchain-token.outputs.token }}
+          "${{ insert }}": ${{ fromJSON(steps.toolchain-token.outputs.gitId || '{}') }}
+        shell: bash -euo pipefail {0}
+        run: |
+          ref="refs/heads/${GO_TOOLCHAIN_BRANCH}"
+          remote="$(git ls-remote origin "${ref}" | cut -f1)"
+          if [[ "${remote}" != "$(git rev-parse HEAD)" ]]; then
+            echo "::notice::Renovate changed the branch while Upkeep was running."
+            exit 0
+          fi
+          git commit -m "Sync the Go toolchain pins and generated files"
+          gh auth setup-git
+          git push origin "HEAD:${ref}"
