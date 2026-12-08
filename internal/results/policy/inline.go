@@ -197,6 +197,7 @@ func (processor Processor) filterMetadataDeclarationSuppressions(p DocumentInput
 	}
 	suppressedFindings := make(map[*finding.Finding]bool)
 	usedDeclarationSelectors := make(map[declarationSelector]bool)
+	var policyReports []*finding.Finding
 	for sourcePath, candidates := range candidatesBySource {
 		scope := p.SourceBindings[sourcePath]
 		var policy *configuration.SuppressionsPolicy
@@ -213,6 +214,22 @@ func (processor Processor) filterMetadataDeclarationSuppressions(p DocumentInput
 		kept := make(map[*finding.Finding]bool, len(candidates))
 		for _, item := range processor.filterInlineSuppressionsAt(metadataSources[sourcePath], candidates, policy, sourcePath, audit, p.AdditionalRules...) {
 			kept[item] = true
+			if _, isCandidate := reportedFindingByCandidate[item]; isCandidate || item.Rule != "forbidden-suppression" {
+				continue
+			}
+			level := scope.DiagnosticLevel(item.Rule)
+			if level == "off" {
+				continue
+			}
+			if selected, ok := level.Severity(); ok {
+				item.Severity = selected
+			}
+			item.Path, item.Source.Content, item.Binding = sourcePath, metadataSources[sourcePath], scope.Rule(item.Rule).ID()
+			if !slices.ContainsFunc(findings, func(reported *finding.Finding) bool {
+				return reported.Rule == item.Rule && reported.Path == item.Path && reported.Start == item.Start && reported.Message == item.Message
+			}) {
+				policyReports = append(policyReports, item)
+			}
 		}
 		for _, candidate := range candidates {
 			if !kept[candidate] {
@@ -220,8 +237,8 @@ func (processor Processor) filterMetadataDeclarationSuppressions(p DocumentInput
 			}
 		}
 	}
-	return slices.DeleteFunc(findings, func(item *finding.Finding) bool {
+	return append(slices.DeleteFunc(findings, func(item *finding.Finding) bool {
 		return suppressedFindings[item] ||
 			item.Rule == "unused-suppression" && usedDeclarationSelectors[declarationSelector{item.Path, item.Start, item.UnusedSuppressionRule}]
-	})
+	}), policyReports...)
 }

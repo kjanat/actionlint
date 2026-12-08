@@ -152,3 +152,44 @@ runs:
 		t.Fatalf("want no diagnostics, got %q", reported)
 	}
 }
+
+func TestDeclarationCodeSelectorKeepsItsPolicyReport(t *testing.T) {
+	t.Parallel()
+	const metadata = `name: inner
+description: test
+inputs:
+  1bad: # ignore[%s]
+    description: bad
+runs:
+  using: composite
+  steps:
+    - run: echo ok
+      shell: bash
+`
+	for _, tc := range []struct {
+		name, selector, report string
+		want                   []string
+	}{
+		{"code selector, suppression reported", "invalid-input-id", "suppression", []string{filepath.Join("inner", "action.yml") + ":4 forbidden-suppression inline suppression of invalid-input-id is disallowed by policy.forbidden-suppression"}},
+		{"rule and code selector, suppression reported", "id/invalid-input-id", "suppression", []string{filepath.Join("inner", "action.yml") + ":4 forbidden-suppression inline suppression of id/invalid-input-id is disallowed by policy.forbidden-suppression"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, _ := testutil.ExecutableFixture(t, "shellcheck")
+			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\npolicy: {disallow-suppressions: {report: "+tc.report+"}}\n")
+			fixturefiles.Write(t, root, "inner/action.yml", fmt.Sprintf(metadata, tc.selector))
+			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n")
+			result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root}, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{workflow}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reported := make([]string, 0, len(result.Diagnostics))
+			for _, diagnostic := range result.Diagnostics {
+				reported = append(reported, fmt.Sprintf("%s:%d %s %s", diagnostic.Path, diagnostic.Start.Line, diagnostic.Rule, diagnostic.Message))
+			}
+			if !slices.Equal(reported, tc.want) {
+				t.Fatalf("got %q, want %q", reported, tc.want)
+			}
+		})
+	}
+}
