@@ -11,6 +11,8 @@ const gitRevision = /^[a-f0-9]{40}$/;
 const compilerPin =
 	/^(?<prefix>[ \t]*inputs\.nixpkgs-go\s*=\s*\{\s*url\s*=\s*"github:NixOS\/nixpkgs\/)(?<revision>[a-f0-9]{40})(?<suffix>";)/m;
 
+export class ToolchainUnavailableError extends Error {}
+
 /** @typedef {(command: string, args: string[]) => string} Run */
 
 /** @param {Run} run */
@@ -94,12 +96,15 @@ in {
 
 /** @param {string[]} outputs @param {Run} run */
 function availableInCache(outputs, run) {
-	try {
-		run('nix', ['path-info', '--store', cacheURL, ...outputs]);
-		return true;
-	} catch {
-		return false;
+	// Nix reports missing store paths as null in JSON and propagates command failures.
+	const paths = JSON.parse(run('nix', ['path-info', '--json', '--store', cacheURL, ...outputs]));
+	for (const path of outputs) {
+		const info = paths?.[path];
+		if (typeof info !== 'object' || Array.isArray(info)) {
+			throw new Error(`Invalid cache response for ${path}`);
+		}
 	}
+	return outputs.every(path => paths[path] !== null);
 }
 
 /**
@@ -136,7 +141,7 @@ export function updateToolchain(version, { root = process.cwd(), run, write = wr
 		}
 	}
 	if (!revision) {
-		throw new Error(
+		throw new ToolchainUnavailableError(
 			`No nixpkgs revision provides ${version} on all supported systems with both Linux builds on ${cacheURL}`,
 		);
 	}
@@ -192,6 +197,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 		updateToolchain(process.argv[2] ?? '');
 	} catch (error) {
 		reportFailure(error);
-		process.exitCode = 1;
+		process.exitCode = error instanceof ToolchainUnavailableError ? 75 : 1;
 	}
 }

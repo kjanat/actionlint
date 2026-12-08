@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { updateToolchain } from './update-go-toolchain.mjs';
+import { ToolchainUnavailableError, updateToolchain } from './update-go-toolchain.mjs';
 
 const oldRevision = 'a'.repeat(40);
 const newRevision = 'b'.repeat(40);
@@ -101,8 +101,7 @@ function fixture(
 			});
 		}
 		if (args[0] === 'path-info') {
-			if (args.slice(3).some(path => !cachedOutputs.has(path))) throw new Error('Go output is not in the binary cache');
-			return '';
+			return JSON.stringify(Object.fromEntries(args.slice(4).map(path => [path, cachedOutputs.has(path) ? {} : null])));
 		}
 		if (args[1] === 'lock') {
 			const lock = JSON.parse(files['flake.lock']);
@@ -134,6 +133,7 @@ test('checks all three compiler versions and looks up only the Linux outputs', t
 	assert.deepEqual(f.calls.find(call => call[1] === 'path-info'), [
 		'nix',
 		'path-info',
+		'--json',
 		'--store',
 		'https://cache.nixos.org',
 		...linuxOutputs(newRevision),
@@ -154,7 +154,7 @@ test('finds a cached staging-next ancestor when the newer revisions lack a Linux
 	);
 	const cacheChecks = f.calls.filter(call => call[1] === 'path-info');
 	assert.deepEqual(
-		cacheChecks.map(call => call.slice(4)),
+		cacheChecks.map(call => call.slice(5)),
 		[newRevision, stagingHead, stagingCached].map(linuxOutputs),
 	);
 });
@@ -170,16 +170,26 @@ for (
 ) {
 	test(`${name} rejects without modifying files`, t => {
 		const f = fixture(t, options);
-		assert.throws(
-			() => updateToolchain('go1.99.3', f),
-			/No nixpkgs revision provides go1\.99\.3 on all supported systems/,
-		);
+		assert.throws(() => updateToolchain('go1.99.3', f), ToolchainUnavailableError);
 		for (const [name, before] of Object.entries(f.files)) {
 			assert.equal(readFileSync(join(f.root, name), 'utf8'), before);
 		}
 		assert.equal(f.calls.some(call => call[1] === 'flake'), false);
 	});
 }
+
+test('a failed cache query propagates as a command failure', t => {
+	const f = fixture(t);
+	const failure = new Error('could not contact the Nix cache');
+	const run = (/** @type {string} */ command, /** @type {string[]} */ args) => {
+		if (command === 'nix' && args[0] === 'path-info') throw failure;
+		return f.run(command, args);
+	};
+	assert.throws(() => updateToolchain('go1.99.3', { ...f, run }), error => error === failure);
+	for (const [name, before] of Object.entries(f.files)) {
+		assert.equal(readFileSync(join(f.root, name), 'utf8'), before);
+	}
+});
 
 test('leaves an already synchronized toolchain untouched', t => {
 	const f = fixture(t, { currentMatches: true });

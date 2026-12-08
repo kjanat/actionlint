@@ -150,9 +150,16 @@ jobs:
             echo "::error title=Invalid Go version::go.dev returned '${version}'"
             exit 1
           fi
-          node tools/toolchain/update-go-toolchain.mjs "${version}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          if node tools/toolchain/update-go-toolchain.mjs "${version}"; then
+            echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          else
+            status=$?
+            # EX_TEMPFAIL means the compiler or its Linux cache entries are pending.
+            if (( status != 75 )); then exit "${status}"; fi
+            echo "::notice title=Go toolchain update deferred::Waiting for nixpkgs and cached Linux builds for ${version}."
+          fi
       - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        if: steps.version.outputs.version != ''
         with:
           token: *BeepboopToken
           committer: *BeepboopCommitter
