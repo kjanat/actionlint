@@ -94,3 +94,39 @@ func TestRemoteMetadataAcquisitionLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteMetadataFindingsCarryRemoteActionPath(t *testing.T) {
+	t.Parallel()
+	provider := budgetManifestProvider{
+		t,
+		map[string]string{
+			"example/remote": "name: remote\ndescription: missing output value\noutputs:\n  out:\n    description: missing value\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ok\n",
+		},
+		map[string]int{},
+	}
+	service := remote.New(provider)
+	const workflow = "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: example/remote@v1\n"
+	fixture := newInvocationFixture(t, t.Context(), workflow, nil, &invocation.Budget{MaxDepth: 3, MaxCalls: 3, MaxScripts: 10})
+	fixture.options.RemoteActions = service
+	fixture.options.PrepareSource = func(_ parsing.SourceSnapshot, references []string) error {
+		for _, reference := range references {
+			if _, err := service.Inspect(t.Context(), reference); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	wantURL := "https://github.com/example/remote/blob/" + strings.Repeat("a", 40) + "/action.yml"
+	result, err := Workflow(fixture.options, fixture.root)
+	if err != nil {
+		t.Fatalf("Workflow() error = %v", err)
+	}
+	if len(result.Findings) == 0 {
+		t.Fatal("expected metadata finding on remote composite output without value")
+	}
+	for _, f := range result.Findings {
+		if f.Path != wantURL {
+			t.Fatalf("finding Path = %q, want %q (rule=%s message=%s)", f.Path, wantURL, f.Rule, f.Message)
+		}
+	}
+}
