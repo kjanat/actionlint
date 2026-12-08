@@ -10,7 +10,7 @@
     "tar": "8.1.5"
   },
   "devDependencies": {
-    "@bytecodealliance/jco": "1.42.0",
+    "@bytecodealliance/jco": "1.43.0",
     "typescript": "6.0.3"
   }
 }
