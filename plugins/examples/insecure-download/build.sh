@@ -10,16 +10,15 @@ tinygo_root="$(tinygo env TINYGOROOT)"
 
 compose="$(mktemp -d)"
 trap 'rm -rf "${compose}"' EXIT
-mkdir -p "${compose}/deps/actionlint" "${compose}/deps/cli"
+mkdir -p "${compose}/deps/actionlint"
 cp "${contract}"/*.wit "${compose}/deps/actionlint/"
 cp -R "${contract}"/deps/. "${compose}/deps/"
-cp "${tinygo_root}"/lib/wasi-cli/wit/*.wit "${compose}/deps/cli/"
-cp -R "${tinygo_root}"/lib/wasi-cli/wit/deps/. "${compose}/deps/"
+cp -R "${tinygo_root}"/lib/wasi-libc/wasi/p2/wit/deps/. "${compose}/deps/"
 cat >"${compose}/world.wit" <<'WIT'
 package example:insecure-download;
 
 world insecure-download {
-    include wasi:cli/imports@0.2.0;
+    include wasi:cli/imports@0.2.12;
     include kjanat:actionlint/plugin@0.2.0;
 }
 WIT
