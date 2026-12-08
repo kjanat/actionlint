@@ -8,15 +8,21 @@
 
 - Add `actionlint check --new-from-rev REV` to report only the findings that the commit `REV` lacks. Findings match by rule, file, job, step `id` or `name`, message subject, line text and column. A finding that moves with its line stays hidden. Files renamed since `REV` keep their matches. `--log-level info` prints how many findings `REV` already has. See [Report only new findings](docs/usage.md#report-only-new-findings). (kjanat/actionlint#453)
 
+- List the selected plugins and tools in JSON results under `providers`, with each idle provider's reason and incomplete checks. List every rule that ran under `rules`, with the findings it collected, the findings from suppression evaluation and the documents it finished. Failed checks keep both lists and `incomplete_checks` in their JSON result. A tool that fails or finishes no document is idle, and its error appears in its `incomplete` reasons and in `incomplete_checks`. See [Analyzer coverage](docs/results.md#analyzer-coverage). (kjanat/actionlint#189)
+
 - Log what determined a check's findings with `--verbose` or `--debug`: each repository's HEAD and uncommitted linted files, a digest of every linted and configuration file, settings that differ from the defaults, ignore entries and where each was declared, active and inactive plugins and tools, network mode, token source, metadata cache hits and misses, result flags and, per rule, the findings collected and reported. `--network-stats` adds `cache_misses` and `cache` request groups for metadata cache lookups. See [Logging](docs/usage.md).
 
 - Make `--offline` block all network requests, including plugin and configuration downloads. Use cached remote configuration, plugin artifacts and tag resolutions. Missing dependencies produce warnings. Skip native tools and resolver processes offline. Add `actionlint cache warm` to download dependencies for selected workflows before disconnecting.
+
+- Compare `env` variable names the way the runner does. Linux and macOS runners treat `env.FILE` and `env.file` as different variables, and Windows runners treat them as one. `script-interpolation` matches `allow-expressions` entries under `env.` by exact spelling, and it reads step `env` values with the comparison of the job's runner. `step-local-env-reference` also follows the job's runner: on Linux and macOS, a job `env` entry named `file` leaves `env.FILE` reported, and on Windows the rule matches names in any case.
 
 - Accept `plugins` as an alias for `plugin` and `plugin add` as an alias for `plugin install`. Help and shell completion list only the canonical names.
 
 - Remove the retired GitHub-hosted `macos-14`, `macos-14-large`, and `macos-14-xlarge` labels. Custom self-hosted labels can still be configured explicitly. (kjanat/actionlint#216)
 
-- Report `paths` and `paths-ignore` entries that start or end with `/`, contain `//`, or contain a `.` or `..` directory, including negated entries. GitHub accepts these entries and matches nothing with them. Write `docs/**` for `/docs/**` and `docs/`.
+- Report `paths` and `paths-ignore` entries that start or end with `/`, contain `//`, or contain a `.` or `..` directory, including negated entries. GitHub accepts these entries and matches nothing with them. Write `docs/**` for `/docs/**` and `docs/`. GitHub reads `**/` as `**`, so `docs/**/`, `**//a.txt` and `**/./a.txt` stay valid. `**//a.txt` matches `d/a.txt`, and `**/./a.txt` matches `x./a.txt`.
+
+- Accept branch, tag, path and `workflow_run` workflow-name filters that start with `?` or `+`, as GitHub does. A leading `?` matches every value that ends with the rest of the filter, so `?w.txt` matches `w.txt`, `xw.txt` and `d/w.txt`. A leading `+` changes nothing, and a filter of only `+` matches nothing and is reported. Match `**/` like `**` everywhere: `docs/**/` matches `docs/a.md`, `**/R.md` matches `xR.md`, and `a/**/b.txt` matches `a/xb.txt`.
 
 - Report branch and tag filters that only invalid Git ref names could match: `..`, `@{`, `//`, `\`, ASCII control characters, a `/`-separated part that starts with `.` or ends with `.lock`, and negated filters that start with `/`.
 

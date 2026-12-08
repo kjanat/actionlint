@@ -64,12 +64,17 @@ jobs:
       - name: Install the YAML language server for editor completion tests
         if: env.CI_UNIT == 'true'
         run: bun install --frozen-lockfile --ignore-scripts
+      - name: Build the CLI for shell completion tests without CGO
+        if: env.CI_UNIT == 'true'
+        run: |
+          go build -trimpath -o "${ACTIONLINT_TEST_BIN_DIR}/" ./cmd/actionlint
+        env:
+          CGO_ENABLED: 0
+          ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
       - if: env.CI_UNIT == 'true'
         run: go test -trimpath ./...
-      # Check that actionlint builds without CGO.
-      - if: env.CI_UNIT == 'true'
-        run: go build ./cmd/actionlint
-        env: { CGO_ENABLED: 0 }
+        env:
+          ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
   race:
     needs: [changes, checks]
     if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['race']) }}

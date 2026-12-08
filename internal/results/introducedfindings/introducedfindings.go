@@ -13,6 +13,7 @@ import (
 
 type FindingLocation struct {
 	Rule           string
+	Code           string
 	Path           string
 	EnclosingNode  string
 	MessageSubject string
@@ -37,24 +38,35 @@ func LocationOfFinding(finding results.PublishedDiagnostic, path, enclosingNode 
 		message = subject
 	}
 	return FindingLocation{
-		Rule: finding.Rule, Path: path, EnclosingNode: enclosingNode, MessageSubject: message,
+		Rule: finding.Rule, Code: finding.Code, Path: path, EnclosingNode: enclosingNode, MessageSubject: message,
 		LineText: finding.Excerpt.Line, Column: finding.Start.Column,
 	}
 }
 
-func EnclosingNodeOfFinding(finding results.PublishedDiagnostic, document []byte) string {
+type DecodedYAMLDocument struct {
+	firstDocumentNode *yaml.Node
+}
+
+func DecodeYAMLDocument(content []byte) DecodedYAMLDocument {
+	var root yaml.Node
+	if err := yaml.NewDecoder(bytes.NewReader(content)).Decode(&root); err != nil || len(root.Content) == 0 {
+		return DecodedYAMLDocument{}
+	}
+	return DecodedYAMLDocument{firstDocumentNode: root.Content[0]}
+}
+
+func EnclosingNodeOfFinding(finding results.PublishedDiagnostic, document DecodedYAMLDocument) string {
 	if finding.Reference == nil {
 		return ""
 	}
-	return StableAddress(document, finding.Reference.Address)
+	return document.StableAddress(finding.Reference.Address)
 }
 
-func StableAddress(document []byte, address string) string {
-	var root yaml.Node
-	if err := yaml.NewDecoder(bytes.NewReader(document)).Decode(&root); err != nil || len(root.Content) == 0 {
+func (document DecodedYAMLDocument) StableAddress(address string) string {
+	if document.firstDocumentNode == nil {
 		return addressWithoutIndices(address)
 	}
-	node := root.Content[0]
+	node := document.firstDocumentNode
 	var stable strings.Builder
 	for rest := strings.TrimPrefix(address, "$"); rest != ""; {
 		match := addressSegment.FindStringSubmatch(rest)

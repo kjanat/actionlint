@@ -10,14 +10,18 @@ import (
 
 func TestStepLocalEnvReference(t *testing.T) {
 	t.Parallel()
-	earlier := map[string]StepEnvironmentDeclaration{StepEnvironmentKey("FILE"): {Name: "FILE", Line: 11}}
+	earlier := func(reference string) (StepEnvironmentDeclaration, bool) {
+		return StepEnvironmentDeclaration{Name: "FILE", Line: 11}, reference == "FILE"
+	}
 	for _, tc := range []struct {
 		expression string
 		want       []string
 	}{
 		{`env.FILE`, []string{"env.FILE"}},
-		{`ENV.file`, []string{"ENV.file"}},
+		{`ENV.FILE`, []string{"ENV.FILE"}},
+		{`ENV.file`, nil},
 		{`env['FILE']`, []string{"env.FILE"}},
+		{`env['file']`, nil},
 		{`format('dist/{0}', env.FILE)`, []string{"env.FILE"}},
 		{`env.FILE || env.FILE`, []string{"env.FILE", "env.FILE"}},
 		{`env.OTHER`, nil},

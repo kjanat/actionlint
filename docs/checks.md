@@ -1484,8 +1484,12 @@ Each new commit on a pull request starts another run. The superseded run keeps i
 concurrency group cancels it. The rule warns when a `pull_request` or `pull_request_target` workflow that runs on
 `synchronize` starts two or more macOS jobs per run without `cancel-in-progress` on the workflow or on those jobs. The
 rule evaluates `cancel-in-progress` and `concurrency:` expressions for the pull request event. An expression counts as
-cancellation when it evaluates to `true`, to a mapping with `cancel-in-progress: true`, or depends on runtime data. This
-workflow-level group cancels the superseded run of the same pull request:
+cancellation when it evaluates to `true`, to a mapping with `cancel-in-progress: true`, or depends on runtime data. The
+rule recognises a group such as `${{ github.run_id }}` or `ci-${{ github.run_number }}` as unique to each run. It also
+recognises a single direct identifier alongside text and a workflow name, as in
+`${{ github.workflow }}-${{ github.run_id }}`. Unresolved expressions can suppress the warning. For example,
+`${{ github.head_ref || github.run_id }}` can use the same head branch across runs. This workflow-level group cancels the
+superseded run of the same pull request:
 
 ```yaml
 concurrency:
@@ -1901,6 +1905,9 @@ test.yaml:13:21: "FILE" is declared only at line 8, in the env of an earlier ste
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNpkjsFKQzEQRff9ikspdJW6FLIQERQEP8FNXpvyIq+TkJmpQsi/y1gbCt0lc+6dOZk8ivK8+soT+xUwaVoO9gCqEjsL6KQk6pYgkeUPscTClxTgQOEUPV6s+j8DIp39+ABv7x+vHqFKOoa97ORHBqxqEjWRHLG9Jj5piyesN82KfT1OKUf2CHtJmfhBy5LDwV1Lz+fHsfU7yXwrcHHctGZmO9uK3m94CTLf8xLrKTHbMY/WfwcA5F9WRQ==)
+
+Linux and macOS runners compare `env` names case-sensitively, and Windows runners ignore case. actionlint compares names
+the way the job's runner does. On Linux, a job `env` entry named `file` leaves `env.FILE` reported.
 
 <a id="cache-mode"></a>
 
