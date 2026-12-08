@@ -229,7 +229,8 @@ actionlint cache clean
 except plugin revocation records.
 
 Offline checks warn about missing dependencies. A missing required config or plugin produces a
-warning and exit status 0.
+warning and exit status 0, except `config init --offline`, which exits with status 3 when default
+plugins are not cached so no config file is created.
 The verbose metadata summary counts verified Dockerfile-only actions as unavailable with the reason `dockerfile-only` because they lack a YAML manifest. See [remote action metadata](remote-actions.md) for lookup order and resolver configuration.
 
 ### Network accounting
