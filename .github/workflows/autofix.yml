@@ -50,7 +50,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { fetch-depth: 0 }
+        with:
+          # Autofix applies its patch to the PR head, so generate it from that commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - name: Test autofix change tracking
         run: bash tools/ci/test-autofix-step.bash
       - name: Select generators affected by this change
