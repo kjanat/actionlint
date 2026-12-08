@@ -34,14 +34,20 @@ func TestCompletionProtocolWithFilename(t *testing.T) {
 
 func TestCompletionShellBehaviour(t *testing.T) {
 	t.Parallel()
-	binDir := t.TempDir()
+	binDir := os.Getenv("ACTIONLINT_TEST_BIN_DIR")
+	if binDir == "" {
+		binDir = t.TempDir()
+		build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", binDir+string(os.PathSeparator), "./cmd/actionlint")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build CLI: %v\n%s", err, out)
+		}
+	}
 	exe := filepath.Join(binDir, "actionlint")
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./cmd/actionlint")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build CLI: %v\n%s", err, out)
+	if _, err := exec.LookPath(exe); err != nil {
+		t.Fatalf("find completion test CLI: %v", err)
 	}
 	tests := []struct {
 		shell  string
