@@ -4,7 +4,7 @@ import { shellcheckOutput, shellcheckRequest } from '#shellcheck-request';
 
 const cdn = `https://cdn.jsdelivr.net/npm/@kjanat/rshellcheck-wasm@${pkg.devDependencies['@kjanat/rshellcheck-wasm']}`;
 export const shellcheckAssets = {
-	wasm: `${cdn}/shellcheck_wasm.wasm`,
+	wasm: `${cdn}/rshellcheck_wasm.wasm`,
 	worker: `${cdn}/worker.mjs`,
 	license: `${cdn}/LICENSE`,
 };

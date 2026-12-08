@@ -114,7 +114,7 @@ describe('ShellCheck worker boundary', () => {
 		assert.match(version, /^\d+\.\d+\.\d+$/, 'CDN and offline tests must use one exact version');
 		assert.equal(
 			shellcheckAssets.wasm,
-			`https://cdn.jsdelivr.net/npm/@kjanat/rshellcheck-wasm@${version}/shellcheck_wasm.wasm`,
+			`https://cdn.jsdelivr.net/npm/@kjanat/rshellcheck-wasm@${version}/rshellcheck_wasm.wasm`,
 		);
 		assert.equal(
 			shellcheckAssets.worker,
