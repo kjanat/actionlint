@@ -5,6 +5,10 @@
   "scripts": {
     "test": "node test.mjs"
   },
+  "overrides": {
+    "minimatch": "11.0.11",
+    "tar": "8.1.5"
+  },
   "devDependencies": {
     "@bytecodealliance/jco": "1.42.0",
     "typescript": "6.0.3"
