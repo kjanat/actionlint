@@ -14,7 +14,7 @@ members  = [
 edition = "2024"
 
 [workspace.dependencies]
-wit-bindgen = "0.63"
+wit-bindgen = "0.64"
 
 [profile.release]
 codegen-units = 1

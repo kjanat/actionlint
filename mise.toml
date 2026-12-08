@@ -25,7 +25,7 @@ grype                     = "0.122.1"
 ruff                      = "0.17.6"
 syft                      = "1.57.2"
 tinygo                    = "0.45.0"
-wasm-tools                = "1.263.0"
+wasm-tools                = "1.264.0"
 wit-bindgen               = "0.63.0"
 uv                        = "0.13.13"
 yamllint                  = { version = "1.38.0", depends = ["uv"] }
