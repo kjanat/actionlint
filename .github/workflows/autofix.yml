@@ -82,7 +82,10 @@ jobs:
       - name: Select mise tools for the remaining steps
         run: printf 'MISE_ENABLE_TOOLS=%s\n' "${MISE_ENABLE_TOOLS}" >> "${GITHUB_ENV}"
         env:
-          MISE_ENABLE_TOOLS: ${{ steps.inputs.outputs.fixtures == 'true' && 'kprint,node,npm,bun,tinygo,wasi-sdk,wasm-tools,wit-bindgen' || (steps.inputs.outputs.tables == 'true' || steps.inputs.outputs.readme == 'true') && 'kprint,node,npm,bun' || 'kprint,bun' }}
+          MISE_ENABLE_TOOLS: ${{ case(
+            fromjson(steps.inputs.outputs.fixtures), 'kprint,node,npm,bun,tinygo,wasi-sdk,wasm-tools,wit-bindgen',
+            (fromjson(steps.inputs.outputs.tables) || fromjson(steps.inputs.outputs.readme)), 'kprint,node,npm,bun',
+            'kprint,bun') }}
       - name: Set up mise for formatting and affected generators
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
