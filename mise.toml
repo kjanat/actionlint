@@ -16,7 +16,7 @@ args    = ["run", "golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize
 [tools]
 jq                        = "1.8.2"
 bun                       = "1.4.5"
-npm                       = { version = "12.2.0", depends = ["bun"] }
+npm                       = { version = "12.2.3", depends = ["bun"] }
 go                        = "latest"                                                             # set using idiomatic_version_file_enable_tools and go.mod's toolchain
 node                      = "26"
 shellcheck                = "0.11.0"
