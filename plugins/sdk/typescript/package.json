@@ -72,7 +72,7 @@
     "@types/bun": "^1.4.4",
     "typescript": "npm:@typescript/typescript6@^6"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "devEngines": {
     "runtime": {
       "name": "bun"
