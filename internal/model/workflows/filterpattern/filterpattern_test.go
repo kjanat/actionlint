@@ -76,9 +76,7 @@ func TestFilterPatternAcceptedByEveryKind(t *testing.T) {
 		// `git check-ref-format refs/heads/@` and `git check-ref-format refs/tags/@` exit 0.
 		"@",
 		"?",
-		"+",
 		"!?",
-		"!+",
 		"?a",
 		"+a",
 		"!?a",
@@ -149,15 +147,21 @@ func TestFilterPatternSyntaxProblems(t *testing.T) {
 	}{
 		{"empty", "", []string{"glob pattern cannot be empty"}},
 		{"nothing after negate", "!", []string{"at least one character must follow !"}},
-		{"? following special character", "*?", []string{"the preceding character must not be special character"}},
 		{"? following ?", "a??", []string{"the preceding character must not be special character"}},
-		{"? following leading ?", "??", []string{"the preceding character must not be special character"}},
-		{"+ following leading ?", "?+", []string{"the preceding character must not be special character"}},
-		{"? following leading +", "+?", []string{"the preceding character must not be special character"}},
-		{"+ following leading +", "++", []string{"the preceding character must not be special character"}},
-		{"? following negated leading +", "!+?", []string{"the preceding character must not be special character"}},
-		{"+ following special character", "*+", []string{"the preceding character must not be special character"}},
-		{"+ following +", "a++", []string{"the preceding character must not be special character"}},
+		// On github.com, a push `paths` entry of only `+`, and `!+` after `**`, matched no changed file.
+		{"only +", "+", []string{"a pattern of only + matches nothing"}},
+		{"negated only +", "!+", []string{"a pattern of only + matches nothing"}},
+
+		// On github.com, each push `paths` entry `*?w.txt`, `??w.txt`, `?+w.txt`, `+?w.txt`, `++w.txt`, `*+w.txt`, `w++.txt` and `!+?w.txt` failed every run with a workflow file issue.
+		{"? following special character", "*?w.txt", []string{"the preceding character must not be special character"}},
+		{"? following leading ?", "??w.txt", []string{"the preceding character must not be special character"}},
+		{"+ following leading ?", "?+w.txt", []string{"the preceding character must not be special character"}},
+		{"? following leading +", "+?w.txt", []string{"the preceding character must not be special character"}},
+		{"+ following leading +", "++w.txt", []string{"the preceding character must not be special character"}},
+		{"? following negated leading +", "!+?w.txt", []string{"the preceding character must not be special character"}},
+		{"+ following special character", "*+w.txt", []string{"the preceding character must not be special character"}},
+		{"+ following +", "w++.txt", []string{"the preceding character must not be special character"}},
+
 		{"+ following **", "**+", []string{"the preceding character must not be special character"}},
 		{"newline in pattern", "foo\nbar", []string{"newline cannot be contained"}},
 		{`newline with \r in pattern`, "foo\rbar", []string{`'\r'`}},
@@ -311,6 +315,8 @@ func TestFilterPatternProblemColumn(t *testing.T) {
 	}{
 		{"", GitReferenceNameFilterPattern, 0},
 		{"!", GitReferenceNameFilterPattern, 1},
+		{"+", GitReferenceNameFilterPattern, 1},
+		{"!+", GitReferenceNameFilterPattern, 2},
 		{"??", GitReferenceNameFilterPattern, 2},
 		{"!++", GitReferenceNameFilterPattern, 3},
 		{"*?", GitReferenceNameFilterPattern, 2},
@@ -424,7 +430,7 @@ func TestFilterPatternMatching(t *testing.T) {
 	}
 }
 
-// On github.com, a push that changed only the file `value`, a push that created only the branch `value`, or a completed run of the workflow named `value` started the workflow filtered by `pattern` exactly when `matches` is true, and for a negated `pattern` listed after `**` skipped it exactly then.
+// On github.com, a push that changed only the file `value`, a push that created only the branch or tag `value`, or a completed run of the workflow named `value` started the workflow filtered by `pattern` exactly when `matches` is true, and for a negated `pattern` listed after `**` skipped it exactly then.
 func TestFilterPatternMatchingObservedOnGitHub(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -466,6 +472,25 @@ func TestFilterPatternMatchingObservedOnGitHub(t *testing.T) {
 		{RepositoryFilePathFilterPattern, "x**/y.txt", "x/y.txt", true},
 		{RepositoryFilePathFilterPattern, "x**/y.txt", "xz/y.txt", true},
 		{RepositoryFilePathFilterPattern, "x**/y.txt", "xz/q/y.txt", true},
+		{RepositoryFilePathFilterPattern, "**//a.txt", "d/a.txt", true},
+		{RepositoryFilePathFilterPattern, "**//a.txt", "x./a.txt", true},
+		{RepositoryFilePathFilterPattern, "**//a.txt", "a.txt", false},
+		{RepositoryFilePathFilterPattern, "**//a.txt", "xa.txt", false},
+		{RepositoryFilePathFilterPattern, "**//a.txt", "d/xa.txt", false},
+		{RepositoryFilePathFilterPattern, "**/./a.txt", "x./a.txt", true},
+		{RepositoryFilePathFilterPattern, "**/./a.txt", "d/a.txt", false},
+		{RepositoryFilePathFilterPattern, "**/./a.txt", "a.txt", false},
+		{RepositoryFilePathFilterPattern, "?", "w.txt", true},
+		{RepositoryFilePathFilterPattern, "?", "d/xa.txt", true},
+		{RepositoryFilePathFilterPattern, "!?", "z.txt", true},
+		{RepositoryFilePathFilterPattern, "!?", "x./a.txt", true},
+		{RepositoryFilePathFilterPattern, "?*", "z.txt", true},
+		{RepositoryFilePathFilterPattern, "?*", "d/xa.txt", true},
+		{RepositoryFilePathFilterPattern, "?/a.txt", "d/a.txt", true},
+		{RepositoryFilePathFilterPattern, "?/a.txt", "x./a.txt", true},
+		{RepositoryFilePathFilterPattern, "?/a.txt", "a.txt", false},
+		{RepositoryFilePathFilterPattern, "?/a.txt", "xa.txt", false},
+		{RepositoryFilePathFilterPattern, "?/a.txt", "d/xa.txt", false},
 		{GitReferenceNameFilterPattern, "?q-target", "q-target", true},
 		{GitReferenceNameFilterPattern, "?q-target", "xx-q-target", true},
 		{GitReferenceNameFilterPattern, "?q-target", "a/q-target", true},
@@ -475,6 +500,10 @@ func TestFilterPatternMatchingObservedOnGitHub(t *testing.T) {
 		{GitReferenceNameFilterPattern, "**/", "@", true},
 		{GitReferenceNameFilterPattern, "**/", "feature/x", true},
 		{GitReferenceNameFilterPattern, "feature/**/", "feature/x", true},
+		{GitReferenceNameFilterPattern, "?v1", "v1", true},
+		{GitReferenceNameFilterPattern, "?v1", "xv1", true},
+		{GitReferenceNameFilterPattern, "+v1", "v1", true},
+		{GitReferenceNameFilterPattern, "+v1", "xv1", false},
 		{WorkflowNameFilterPattern, "?Build", "Build", true},
 		{WorkflowNameFilterPattern, "?Build", "Pre Build", true},
 		{WorkflowNameFilterPattern, "+Build", "Build", true},

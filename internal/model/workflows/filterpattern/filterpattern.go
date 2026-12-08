@@ -245,6 +245,9 @@ func (parser *filterPatternParser) parse() parsedFilterPattern {
 			pattern.elements = append(pattern.elements, filterPatternElement{atom: literalCharacter{character, false}, column: column})
 		}
 	}
+	if len(pattern.elements) == 0 && len(parser.problems) == 0 {
+		parser.report(len(parser.characters), "a leading + is ignored, so a pattern of only + matches nothing")
+	}
 	return pattern
 }
 
