@@ -160,7 +160,7 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 				return Directive{}, invalid(err.Error() + ".")
 			}
 			if !selector.SelectsDiagnosticCodeOfAnyRule() && !isKnownRule(selector.RuleName) {
-				return Directive{}, invalid(UnknownRuleMessage(selector.RuleName, allowed))
+				return Directive{}, invalid("unknown inline suppression rule " + strconv.Quote(selector.RuleName) + ". Run actionlint rules to list available rules.")
 			}
 			if selector.String() != name {
 				return Directive{}, invalid("inline suppression selector " + strconv.Quote(name) + " needs a diagnostic code after \"/\", as in " + strconv.Quote(selector.RuleName+"/CODE"))
@@ -173,13 +173,9 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 	return Directive{Position: comment.pos, Lines: sourcetext.LineRange{First: target, Last: max(target, comment.endLine)}, Selectors: parsedSelectors, Reason: strings.TrimSpace(reason)}, nil
 }
 
-func UnknownRuleMessage(selectorText string, allowed []string) string {
-	name, _, _ := strings.Cut(selectorText, "/")
-	message := "unknown inline suppression rule " + strconv.Quote(name) + "."
-	if suggestion := messages.CloseName(name, allowed); suggestion != "" {
-		message += " Did you mean " + strconv.Quote(suggestion) + "?"
-	}
-	return message + " Run actionlint rules to list available rules."
+func RuleNameSimilarToSelector(selector Selector, ruleNames []string) string {
+	nameBeforeDiagnosticCode, _, _ := strings.Cut(selector.String(), "/")
+	return messages.CloseName(nameBeforeDiagnosticCode, ruleNames)
 }
 
 func trailingTextAfterClosingBracket(comment inlineSuppressionComment, bracketContent, trailingText, reasonAfterDelimiter string) *results.Diagnostic {

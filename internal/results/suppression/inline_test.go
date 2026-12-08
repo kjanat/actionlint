@@ -103,12 +103,11 @@ func TestIgnoreProse(t *testing.T) {
 	}
 }
 
-func TestUnknownSuppressionRuleMessage(t *testing.T) {
+func TestRuleNameSimilarToSelector(t *testing.T) {
 	t.Parallel()
-	const want = "unknown inline suppression rule \"unknown\". Run actionlint rules to list available rules."
-	for _, selectorText := range []string{"unknown", "unknown/code"} {
-		if got := UnknownRuleMessage(selectorText, []string{"expression", "shellcheck"}); got != want {
-			t.Errorf("%s: message=%q, want %q", selectorText, got, want)
+	for selectorText, want := range map[string]string{"unknown": "", "unknown/code": "", "shellchekc": "shellcheck", "shellchekc/SC2086": "shellcheck"} {
+		if got := RuleNameSimilarToSelector(Selector{DiagnosticCode: selectorText}, []string{"expression", "shellcheck"}); got != want {
+			t.Errorf("%s: similar rule name=%q, want %q", selectorText, got, want)
 		}
 	}
 }
@@ -180,16 +179,6 @@ func TestActionSuppressionRuleNamesTheSplit(t *testing.T) {
 		_, findings := ParseInlineSuppressions([]byte("main: dist/main.mjs # "+tc.declaration+"\n"), []string{"missing-file", "invalid-action-reference"}, rule.Names{})
 		if len(findings) != 1 || findings[0].Message != want {
 			t.Errorf("%s: findings=%v, want one finding with message %q", tc.declaration, findings, want)
-		}
-	}
-}
-
-func TestMisspelledSuppressionRuleMessage(t *testing.T) {
-	t.Parallel()
-	const want = "unknown inline suppression rule \"shellchekc\". Did you mean \"shellcheck\"? Run actionlint rules to list available rules."
-	for _, selectorText := range []string{"shellchekc", "shellchekc/SC2086"} {
-		if got := UnknownRuleMessage(selectorText, []string{"expression", "shellcheck"}); got != want {
-			t.Errorf("%s: message=%q, want %q", selectorText, got, want)
 		}
 	}
 }

@@ -623,32 +623,28 @@ after the rule, as in `error[script-interpolation] unknown-script-value`:
 - run: npx formatter ${{ env.cmd }} # ignore[script-interpolation/unknown-script-value] -- reviewed caller
 ```
 
-The rule part must name a rule from `actionlint rules`. `unused-suppression` reports a selector whose code matches no
-finding.
-
 A diagnostic code alone suppresses that code from every rule, as `--ignore` does:
 
 ```yaml
 - run: echo $TARGET # ignore[SC2086] -- reviewed value
 ```
 
-actionlint reports `inline-suppression` for a name that matches no rule and no code of a finding on the covered lines.
-The suppression policy of the finding's rule also applies to a code selector.
+`unused-suppression` reports a selector that matches no finding. When a check of the file failed or was skipped, actionlint
+leaves that rule's selectors and every code selector unreported. The suppression policy of the finding's rule also applies to a code selector.
 
 The bare `# ignore RULE` form accepts a first name that is no rule when every name in the comment is the code of a
 finding on its lines, as in `# ignore SC2086`. It reads any other comment with an unknown first name as prose. Comments
 such as `# ignore unknown files` stay ordinary comments. A misspelled first name in this form suppresses nothing and
-reports nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms report an unknown rule
-ID as `inline-suppression` and suggest the closest rule. Use one of these forms when you want actionlint to check the
-rule IDs.
+reports nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms read every
+name as a selector, and `unused-suppression` reports a name that matches no finding and suggests the closest rule.
 
 ```yaml
 - run: echo ok # ignore shellchek
 - run: echo ok # actionlint:ignore shellchek
 ```
 
-The first line stays a comment. The second line reports `unknown inline suppression rule "shellchek". Did you mean
-"shellcheck"?`.
+The first line stays a comment. The second line reports `inline suppression of "shellchek" did not match any findings.
+Did you mean "shellcheck"?`.
 
 For ShellCheck findings in sourced scripts, put the directive on the `run` line or its block header. Comments inside
 sourced scripts suppress nothing.
