@@ -29,6 +29,13 @@ func TestMayCancelInProgress(t *testing.T) {
 		{"mapping with false", &definition.Concurrency{Expression: expression(`${{ fromJSON('{"group":"ci","cancel-in-progress":false}') }}`)}, false},
 		{"mapping with string", &definition.Concurrency{Expression: expression(`${{ fromJSON('{"group":"ci","cancel-in-progress":"true"}') }}`)}, false},
 		{"mapping with true", &definition.Concurrency{Expression: expression(`${{ fromJSON('{"group":"ci","cancel-in-progress":true}') }}`)}, true},
+		{"group of the run id", &definition.Concurrency{Group: expression("${{ github.run_id }}"), CancelInProgress: &definition.Bool{Value: true}}, false},
+		{"group of the workflow and the run id", &definition.Concurrency{Group: expression("${{ github.workflow }}-${{ github.run_id }}"), CancelInProgress: &definition.Bool{Value: true}}, false},
+		{"group of the run number", &definition.Concurrency{Group: expression("ci-${{ github.run_number }}"), CancelInProgress: &definition.Bool{Expression: expression("${{ true }}")}}, false},
+		{"group of the pull request", &definition.Concurrency{Group: expression("${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"), CancelInProgress: &definition.Bool{Value: true}}, true},
+		{"group of the head ref with a run id fallback", &definition.Concurrency{Group: expression("${{ github.head_ref || github.run_id }}"), CancelInProgress: &definition.Bool{Value: true}}, true},
+		{"group with an unparsable expression", &definition.Concurrency{Group: expression("${{ ( }}"), CancelInProgress: &definition.Bool{Value: true}}, true},
+		{"mapping with the run id as group", &definition.Concurrency{Expression: expression(`${{ fromJSON(format('{{"group":"{0}","cancel-in-progress":true}}', github.run_id)) }}`)}, false},
 		{"unknown expression", &definition.Concurrency{Expression: expression("${{ vars.CONCURRENCY }}")}, true},
 		{"unparsable expression", &definition.Concurrency{Expression: expression("${{ ( }}")}, true},
 	} {

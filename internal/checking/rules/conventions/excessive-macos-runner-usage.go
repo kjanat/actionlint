@@ -228,26 +228,70 @@ func mayCancelInProgress(concurrency *definition.Concurrency, event string) bool
 		return false
 	}
 	if concurrency.Expression != nil {
-		resolved, known := evaluateForEvent(concurrency.Expression.Value, event)
+		expression := syntax.ParseAssignedExpression(concurrency.Expression.Value)
+		if expression == nil {
+			return true
+		}
+		resolved, known := evaluateForRun(expression, event, firstRunIdentifier)
+		if !known {
+			return true
+		}
 		mapping, object := resolved.(map[string]any)
-		return !known || object && mapping["cancel-in-progress"] == true
+		if !object || mapping["cancel-in-progress"] != true {
+			return false
+		}
+		resolvedForSecondRun, _ := evaluateForRun(expression, event, secondRunIdentifier)
+		mappingForSecondRun, _ := resolvedForSecondRun.(map[string]any)
+		return fmt.Sprint(mapping["group"]) == fmt.Sprint(mappingForSecondRun["group"])
 	}
 	cancel := concurrency.CancelInProgress
-	if cancel == nil || cancel.Expression == nil {
-		return cancel != nil && cancel.Value
+	if cancel == nil {
+		return false
 	}
-	resolved, known := evaluateForEvent(cancel.Expression.Value, event)
-	return !known || resolved == true
+	if cancel.Expression == nil {
+		return cancel.Value && !groupDiffersBetweenRuns(concurrency.Group, event)
+	}
+	expression := syntax.ParseAssignedExpression(cancel.Expression.Value)
+	if expression == nil {
+		return true
+	}
+	resolved, known := evaluateForRun(expression, event, firstRunIdentifier)
+	if !known {
+		return true
+	}
+	return resolved == true && !groupDiffersBetweenRuns(concurrency.Group, event)
 }
 
-func evaluateForEvent(text, event string) (any, bool) {
-	expression := syntax.ParseAssignedExpression(text)
-	if expression == nil {
-		return nil, false
+const (
+	firstRunIdentifier  = "1"
+	secondRunIdentifier = "2"
+)
+
+func groupDiffersBetweenRuns(group *definition.String, event string) bool {
+	if group == nil {
+		return false
 	}
+	expressions, parsed := evaluate.TemplateExpressions(group.Value)
+	if !parsed {
+		return false
+	}
+	for _, expression := range expressions {
+		first, firstKnown := evaluateForRun(expression, event, firstRunIdentifier)
+		second, secondKnown := evaluateForRun(expression, event, secondRunIdentifier)
+		if firstKnown && secondKnown && fmt.Sprint(first) != fmt.Sprint(second) {
+			return true
+		}
+	}
+	return false
+}
+
+func evaluateForRun(expression syntax.Node, event, runIdentifier string) (any, bool) {
 	return evaluate.ExpressionValueWithLookup(expression, func(name string) (any, bool) {
-		if strings.EqualFold(name, "github.event_name") {
+		switch {
+		case strings.EqualFold(name, "github.event_name"):
 			return event, true
+		case strings.EqualFold(name, "github.run_id"), strings.EqualFold(name, "github.run_number"):
+			return runIdentifier, true
 		}
 		return nil, false
 	})

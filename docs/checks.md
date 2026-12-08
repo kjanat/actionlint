@@ -1484,8 +1484,9 @@ Each new commit on a pull request starts another run. The superseded run keeps i
 concurrency group cancels it. The rule warns when a `pull_request` or `pull_request_target` workflow that runs on
 `synchronize` starts two or more macOS jobs per run without `cancel-in-progress` on the workflow or on those jobs. The
 rule evaluates `cancel-in-progress` and `concurrency:` expressions for the pull request event. An expression counts as
-cancellation when it evaluates to `true`, to a mapping with `cancel-in-progress: true`, or depends on runtime data. This
-workflow-level group cancels the superseded run of the same pull request:
+cancellation when it evaluates to `true`, to a mapping with `cancel-in-progress: true`, or depends on runtime data. A
+group that contains `github.run_id` or `github.run_number` differs for every run and cancels nothing. The rule warns
+for such a group. This workflow-level group cancels the superseded run of the same pull request:
 
 ```yaml
 concurrency:
