@@ -176,7 +176,7 @@ func (rule *validator) checkLocalCompositeActionRuns(meta *actionmeta.Metadata, 
 
 // https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#outputsoutput_idvalue
 func (rule *validator) checkCompositeActionOutputValues(meta *actionmeta.Metadata, pos *sourcetext.Position) {
-	outputs := metadataMappingValue(actionmeta.Node(meta.Root), "outputs")
+	_, outputs := actionmeta.FirstMappingEntryNamed(actionmeta.Node(meta.Root), "outputs")
 	if outputs == nil || outputs.Kind != codec.MappingNode {
 		return
 	}
@@ -196,12 +196,8 @@ func (rule *validator) checkCompositeActionOutputValues(meta *actionmeta.Metadat
 }
 
 func compositeOutputHasValue(output *codec.Node) bool {
-	for i := 0; i+1 < len(output.Content); i += 2 {
-		if strings.EqualFold(actionmeta.Key(output.Content[i]), "value") {
-			return true
-		}
-	}
-	return false
+	key, _ := actionmeta.FirstMappingEntryNamed(output, "value")
+	return key != nil
 }
 
 func (rule *validator) compositeStepErrorf(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int, code actionmeta.ProblemCode, format string, args ...any) {
@@ -391,10 +387,10 @@ func (rule *validator) checkLocalJavaScriptActionRuns(r *actionmeta.Runs, dir, n
 }
 
 func (rule *validator) checkLifecycleConditions(meta *actionmeta.Metadata) {
-	runs := metadataMappingValue(actionmeta.Node(meta.Root), "runs")
+	_, runs := actionmeta.FirstMappingEntryNamed(actionmeta.Node(meta.Root), "runs")
 	for _, condition := range [...]struct{ key, schemaPath string }{{"pre-if", actionmeta.PreIfField}, {"post-if", actionmeta.PostIfField}} {
 		schemaPath := condition.schemaPath
-		node := metadataMappingValue(runs, condition.key)
+		_, node := actionmeta.FirstMappingEntryNamed(runs, condition.key)
 		if node == nil || node.Kind != codec.ScalarNode || node.Tag != "!!str" || node.Value == "" {
 			continue
 		}
@@ -408,19 +404,6 @@ func (rule *validator) checkLifecycleConditions(meta *actionmeta.Metadata) {
 			rule.metadataErrorfAt(meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, value, v), v.Code, "%s at %q in action metadata", message, schemaPath)
 		}
 	}
-}
-
-func metadataMappingValue(node *codec.Node, key string) *codec.Node {
-	if node == nil || node.Kind != codec.MappingNode {
-		return nil
-	}
-	var value *codec.Node
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if strings.EqualFold(actionmeta.Key(node.Content[i]), key) {
-			value = actionmeta.Node(node.Content[i+1])
-		}
-	}
-	return value
 }
 
 func (rule *validator) checkLocalActionInputs(meta *actionmeta.Metadata, pos *sourcetext.Position) {
@@ -652,19 +635,12 @@ func actionMetadataFieldPosition(meta *actionmeta.Metadata, fallback *sourcetext
 	node := actionmeta.Node(meta.Root)
 	pos := &sourcetext.Position{Line: 1, Column: 1}
 	for _, field := range fields {
-		if node == nil || node.Kind != codec.MappingNode {
+		key, value := actionmeta.FirstMappingEntryNamed(node, field)
+		if key == nil {
 			break
 		}
-		var next *codec.Node
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			key := node.Content[i]
-			if strings.EqualFold(actionmeta.Key(key), field) {
-				pos = &sourcetext.Position{Line: key.Line, Column: key.Column}
-				next = actionmeta.Node(node.Content[i+1])
-				break
-			}
-		}
-		node = next
+		pos = &sourcetext.Position{Line: key.Line, Column: key.Column}
+		node = value
 	}
 	return pos
 }
