@@ -30,6 +30,9 @@ func TestIgnoreSelectors(t *testing.T) {
 		{"vendor/check", "another-plugin", "vendor/check", true},
 		{"shellcheck/vendor/check", "shellcheck", "vendor/check", true},
 		{"vendor/check", "vendor/check", "", true},
+		{"vendor/check/detail", "vendor/check", "detail", true},
+		{"vendor/check/detail", "vendor/check", "other", false},
+		{"vendor/check/detail", "vendor", "check/detail", true},
 		{"SC208", "shellcheck", "SC2086", false},
 		{"SC2086", "shellcheck", "", false},
 		{"shell.*", "shellcheck", "SC2086", false},
@@ -59,5 +62,21 @@ func TestInvalidIgnoreSelectors(t *testing.T) {
 		if _, err := CompileIgnoreSelectors([]string{value}); err == nil {
 			t.Errorf("accepted invalid selector %q", value)
 		}
+	}
+}
+
+func TestActionIgnoreSelectorsNameTheSplit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ value, detail string }{
+		{"action", `use the rule IDs listed at`},
+		{"action/missing-file", `diagnostic code "missing-file" belongs to rule "missing-file"; see`},
+	} {
+		want := `invalid --ignore selector "` + tc.value + `": rule "action" was split into one rule ID per action check; ` + tc.detail + ` https://github.com/kjanat/actionlint/blob/master/docs/config-migration.md#action-rule-split`
+		if _, err := CompileIgnoreSelectors([]string{"missing-file", tc.value}); err == nil || err.Error() != want {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+	if _, err := CompileIgnoreSelectors([]string{"action-branding/invalid-branding-icon", "actions"}); err != nil {
+		t.Fatal(err)
 	}
 }

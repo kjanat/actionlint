@@ -143,9 +143,13 @@ func literalChoices(candidate value.Value) ([]value.Value, bool) {
 }
 
 func referencesMatrixRow(expression syntax.Node) bool {
+	return referencesContext(expression, "matrix", "strategy")
+}
+
+func referencesContext(expression syntax.Node, names ...string) bool {
 	found := false
 	syntax.Visit(expression, func(node, _ syntax.Node, entering bool) {
-		if variable, ok := node.(*syntax.VariableNode); entering && ok && (strings.EqualFold(variable.Name, "matrix") || strings.EqualFold(variable.Name, "strategy")) {
+		if variable, ok := node.(*syntax.VariableNode); entering && ok && slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(variable.Name, name) }) {
 			found = true
 		}
 	})
@@ -240,7 +244,48 @@ func resolveMatrixValue(source value.Value, combination matrix.Combination) (val
 	if source.Known() {
 		return source, true
 	}
+	if expression := matrixExpression(source); expression != nil && matrixPropertiesPresent(expression, combination) {
+		if result, known := evaluate.ExpressionValue(expression, combination.LookupExpressionVariable); known {
+			return value.FromJSON(result, source.Origin()), true
+		}
+	}
 	return value.Value{}, false
+}
+
+func matrixExpression(candidate value.Value) syntax.Node {
+	if candidate.State() != value.Dynamic {
+		return nil
+	}
+	expression := syntax.ParseAssignedExpression(candidate.Source())
+	if expression == nil || !referencesContext(expression, "matrix") {
+		return nil
+	}
+	return expression
+}
+
+func matrixPropertiesPresent(expression syntax.Node, combination matrix.Combination) bool {
+	accessed, present := false, true
+	syntax.Visit(expression, func(node, _ syntax.Node, entering bool) {
+		var receiver syntax.Node
+		var property string
+		switch reference := node.(type) {
+		case *syntax.ObjectDerefNode:
+			receiver, property = reference.Receiver, reference.Property
+		case *syntax.IndexAccessNode:
+			key, literal := reference.Index.(*syntax.StringNode)
+			if !literal {
+				return
+			}
+			receiver, property = reference.Operand, key.Value
+		default:
+			return
+		}
+		if context, variable := receiver.(*syntax.VariableNode); entering && variable && strings.EqualFold(context.Name, "matrix") {
+			_, found := combination.Get(property)
+			accessed, present = true, present && found
+		}
+	})
+	return accessed && present
 }
 
 func constraintsFor(candidate value.Value, nullIsLabel bool, combination matrix.Combination) ([]runnerapi.Constraint, bool) {

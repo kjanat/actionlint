@@ -142,6 +142,9 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 		for _, name := range names {
 			selector := ParseSelector(name, isKnownRule)
 			if !isKnownRule(selector.RuleName) {
+				if err := rule.SplitRuleError(name); err != nil {
+					return Directive{}, invalid(err.Error() + ".")
+				}
 				message := "unknown inline suppression rule " + strconv.Quote(selector.RuleName) + "."
 				if suggestion := messages.CloseName(selector.RuleName, allowed); suggestion != "" {
 					message += " Did you mean " + strconv.Quote(suggestion) + "?"

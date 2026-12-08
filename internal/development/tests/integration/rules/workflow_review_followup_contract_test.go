@@ -19,7 +19,7 @@ import (
 
 func TestWorkflowRunLiteralPatternValidation(t *testing.T) {
 	t.Parallel()
-	for _, pattern := range []string{"Build [", "?Build", "Build*", "!Build*", "Build's CI", "${{ vars.WORKFLOW }}"} {
+	for _, pattern := range []string{"Build [", "??Build", "?Build", "Build*", "!Build*", "Build's CI", "${{ vars.WORKFLOW }}"} {
 		reference := "${{ '" + strings.ReplaceAll(pattern, "'", "''") + "' }}"
 		if strings.HasPrefix(pattern, "${{") {
 			reference = pattern
@@ -34,7 +34,7 @@ jobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}}
 		if err := rule.VisitWorkflowPre(declarations.Workflow(workflow)); err != nil {
 			t.Fatal(err)
 		}
-		want := pattern == "Build [" || pattern == "?Build" || pattern == "!Build*"
+		want := pattern == "Build [" || pattern == "??Build" || pattern == "!Build*"
 		if (len(rule.Errs()) != 0) != want {
 			t.Fatalf("literal pattern %q: %v", pattern, rule.Errs())
 		}

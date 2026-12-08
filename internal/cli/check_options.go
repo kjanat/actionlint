@@ -26,11 +26,16 @@ func (c checkInvocation) checkingOptions(workingDir string, acquisition dependen
 		LogWriter:            log,
 		Tools:                registry.Registrations(c.Tools),
 	}
-	options, err := assembly.ConnectGitHub(options, assembly.GitHubAccess{
-		Getenv:      os.Getenv,
-		Acquisition: acquisition,
-		Offline:     c.Offline,
-		Resolver:    assembly.ResolverCommand{Command: c.ResolverCommand, Arguments: c.ResolverArguments},
+	runners, err := c.runners()
+	if err != nil {
+		return options, err
+	}
+	options, err = assembly.ConnectGitHub(options, assembly.GitHubAccess{
+		Getenv:                  os.Getenv,
+		Acquisition:             acquisition,
+		Offline:                 c.Offline,
+		Resolver:                assembly.ResolverCommand{Command: c.ResolverCommand, Arguments: c.ResolverArguments},
+		ExplicitWorkflowService: runners.Service,
 	})
 	if err != nil {
 		if _, ok := errors.AsType[*assembly.MetadataError](err); ok {
@@ -38,6 +43,6 @@ func (c checkInvocation) checkingOptions(workingDir string, acquisition dependen
 		}
 		return options, err
 	}
-	options.Runners, err = c.runners()
-	return options, err
+	options.Runners = runners
+	return options, nil
 }

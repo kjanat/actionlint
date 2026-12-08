@@ -24,6 +24,7 @@ type resolverState struct {
 	checkout             execution.CheckoutPlacement
 	platform             runners.Platform
 	caseInsensitive      bool
+	runnerPathsUnknown   bool
 	checkoutEnvUnknown   bool
 	persistentEnvUnknown bool
 	shellEnvUnknown      bool
@@ -39,7 +40,7 @@ type compositeBranch struct {
 // state requires c.mu.
 func (c *Resolver) state() resolverState {
 	return resolverState{
-		checkout: c.checkout, platform: c.platform, caseInsensitive: c.caseInsensitive,
+		checkout: c.checkout, platform: c.platform, caseInsensitive: c.caseInsensitive, runnerPathsUnknown: c.runnerPathsUnknown,
 		checkoutEnvUnknown: c.checkoutEnvUnknown, persistentEnvUnknown: c.persistentEnvUnknown,
 		shellEnvUnknown: c.shellEnvUnknown, checkoutShell: c.checkoutShell,
 	}
@@ -50,8 +51,9 @@ func (c *Resolver) BeginJob(workflowEnv mappings.Mapping, workflowShell value.Va
 	knowledge := c.runners.Job(job)
 	c.platform = knowledge.Platform
 	c.caseInsensitive = knowledge.CaseInsensitive
+	c.runnerPathsUnknown = !knowledge.PathsKnown
 	jobEnv := workflows.Environment(job.Env)
-	c.checkoutEnvUnknown = !knowledge.PathsKnown || execution.CheckoutEnvironmentUnknown(workflowEnv, c.platform) || execution.CheckoutEnvironmentUnknown(jobEnv, c.platform)
+	c.checkoutEnvUnknown = execution.CheckoutEnvironmentUnknown(workflowEnv, c.platform) || execution.CheckoutEnvironmentUnknown(jobEnv, c.platform)
 	c.persistentEnvUnknown = false
 	c.shellEnvUnknown = c.shellEnvironmentUnknown(workflowEnv) || c.shellEnvironmentUnknown(jobEnv)
 	runnerShell := scripts.DefaultShell(workflows.Container(job.Container), knowledge.Shell)
@@ -75,7 +77,7 @@ func (c *Resolver) ForkComposite(context invocation.Context) (*Resolver, error) 
 	before := c.state()
 	child := &Resolver{
 		runners: c.runners, base: c.base, sourceMappings: c.sourceMappings, documents: shared,
-		checkout: before.checkout, platform: before.platform, caseInsensitive: before.caseInsensitive,
+		checkout: before.checkout, platform: before.platform, caseInsensitive: before.caseInsensitive, runnerPathsUnknown: before.runnerPathsUnknown,
 		checkoutEnvUnknown: before.checkoutEnvUnknown, persistentEnvUnknown: before.persistentEnvUnknown,
 		shellEnvUnknown: before.shellEnvUnknown,
 		branch:          &compositeBranch{parent: c, context: context, before: before},

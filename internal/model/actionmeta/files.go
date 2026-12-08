@@ -12,6 +12,7 @@ const (
 	FileUnknown FileAvailability = iota
 	FilePresent
 	FileMissing
+	FileMissingMatchedByGitIgnoreRules
 )
 
 // ReferencedFiles treats an absent entry as unknown.

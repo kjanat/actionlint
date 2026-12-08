@@ -137,6 +137,11 @@ func (paths Paths) CheckoutFor(relativePath string) (string, bool) {
 		if !placement.Present() || placement.Details().Directory.Kind != DirectoryKnown {
 			return "", false
 		}
+		if placement.Details().PathsBelowCheckoutRootUnknown {
+			if relative, _ := placement.Relative(relativePath); relative != "." {
+				return "", false
+			}
+		}
 		if placement.Details().CaseInsensitive && placement.Details().Directory.Path != "" && placement.Details().Directory.Path != "." {
 			prefix := path.Clean(placement.Details().Directory.Path)
 			if prefix == "." {

@@ -73,6 +73,65 @@ func TestCompositeActionPathCasing(t *testing.T) {
 	}
 }
 
+func TestUnknownRunnerRootCheckoutResolvesOnlyTheWorkspaceRoot(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeFixture(t, root, "scripts/lib.sh", "VALUE=42\n")
+	wantRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, runner, checkout string
+		rootKnown              bool
+	}{
+		{"dynamic runner root checkout", "${{ matrix.runner }}", "{persist-credentials: false}", true},
+		{"self-hosted runner root checkout", "self-hosted", "{path: .}", true},
+		{"dynamic runner placed checkout", "${{ matrix.runner }}", "{path: scripts}", false},
+		{"dynamic runner dynamic checkout path", "${{ matrix.runner }}", "{path: '${{ matrix.path }}'}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			content := []byte("on: push\njobs:\n  test:\n    runs-on: " + tc.runner + "\n    steps:\n      - uses: actions/checkout@v4\n        with: " + tc.checkout + "\n      - uses: ./scripts\n")
+			parsed := parsing.Workflow(content)
+			if len(parsed.SyntaxErrors) != 0 {
+				t.Fatal(parsed.SyntaxErrors)
+			}
+			snapshots := newCapturedSnapshots(t, sourceFixtureBase(t))
+			snapshot, err := snapshots.Document("fixture.yml", content, parsed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			workflow, present := snapshot.WorkflowView()
+			if !present {
+				t.Fatal("workflow view unavailable")
+			}
+			job, present := workflow.Job("test")
+			if !present {
+				t.Fatal("job view unavailable")
+			}
+			resolver := NewResolver(newCapturedActionCache(t, t.TempDir(), nil), nil)
+			resolver.BeginJob(workflows.Environment(workflow.Env), workflows.DefaultsRun(workflow.Defaults), job)
+			resolver.ObserveCheckout(slices.Collect(job.Steps())[0])
+			paths := resolver.ApplyCheckout(execution.Paths{Workspace: root, Analysis: root})
+			paths.Platform = resolver.Platform()
+			reader := files.New(t.Context(), nil, nil)
+			for _, directory := range []string{"", "."} {
+				got := runnerpaths.ResolveDirectory(paths, paths.EffectiveDirectory(value.Template(directory, value.Origin{}), execution.Directory{}, execution.Directory{}), reader)
+				if (got.Kind == execution.DirectoryKnown) != tc.rootKnown || tc.rootKnown && got.Path != wantRoot {
+					t.Fatalf("working directory %q resolved to %+v, want known=%t", directory, got, tc.rootKnown)
+				}
+			}
+			if got := runnerpaths.ResolveDirectory(paths, paths.EffectiveDirectory(value.Template("scripts", value.Origin{}), execution.Directory{}, execution.Directory{}), reader); got.Kind == execution.DirectoryKnown {
+				t.Fatalf("subdirectory below an unknown runner's checkout resolved to %+v", got)
+			}
+			if local, ok := resolver.localSpec("./scripts"); ok {
+				t.Fatalf("local action below an unknown runner's checkout mapped to %q", local)
+			}
+		})
+	}
+}
+
 func TestWindowsCheckoutPathMatchesCaseInsensitively(t *testing.T) {
 	t.Parallel()
 	content := []byte("on: push\njobs:\n  test:\n    runs-on: windows-latest\n    steps:\n      - uses: actions/checkout@v4\n        with: {path: repo}\n      - uses: ./REPO/child\n")

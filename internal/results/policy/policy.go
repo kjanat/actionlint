@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/severity"
 	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
+	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
 type DocumentInputs struct {
@@ -33,6 +34,8 @@ type DocumentInputs struct {
 	Debug               func(string, ...any)
 	usedSuppression     func(string, sourcetext.Position, string)
 	declaredSuppression func(string, sourcetext.Position, string)
+
+	configuredUses map[report.ConfiguredIgnoreLocation]struct{}
 }
 
 func (processor Processor) evaluate(p DocumentInputs, all []*finding.Finding, metadataSources map[string][]byte, authority map[*finding.Finding]obligation) ([]*finding.Finding, error) {
@@ -56,7 +59,7 @@ func (processor Processor) evaluate(p DocumentInputs, all []*finding.Finding, me
 	}
 	if metadata == nil {
 		all = processor.filterInlineSuppressionsAt(content, all, suppressionPolicy, "", p.inlineAudit(configPath, processor.levels(cfg)), additionalRules...)
-		all = processor.filterConfigured(configPath, root, content, all, cfg, false, processor.levels(cfg), additionalRules...)
+		all = processor.filterConfigured(configPath, root, content, all, configuredPolicy{cfg: cfg, level: processor.levels(cfg), uses: p.configuredUses, additional: additionalRules})
 	}
 	type occurrenceScope struct {
 		path    string
@@ -121,7 +124,7 @@ func (processor Processor) evaluate(p DocumentInputs, all []*finding.Finding, me
 				policy = findingConfig.Policy.DisallowSuppressions
 			}
 			findings = processor.filterForeignInline(sourcePath, source, findings, policy, p.inlineAudit(sourcePath, diagnosticLevel), additionalRules...)
-			findings = processor.filterConfigured(sourcePath, root, source, findings, findingConfig, true, diagnosticLevel, additionalRules...)
+			findings = processor.filterConfigured(sourcePath, root, source, findings, configuredPolicy{cfg: findingConfig, foreign: true, level: diagnosticLevel, uses: p.configuredUses, additional: additionalRules})
 		}
 		for _, item := range findings {
 			if !item.Binding.Valid() {

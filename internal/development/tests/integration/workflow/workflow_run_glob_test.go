@@ -18,9 +18,11 @@ func TestWorkflowRunGlobDiagnostics(t *testing.T) {
 		pattern, producer, rule string
 	}{
 		{"Build [", "Build", "glob"},
-		{"?Build", "Build", "glob"},
+		{"??Build", "Build", "glob"},
+		{"?Build", "Pre Build", ""},
+		{"+Build", "Pre Build", "workflow-run-names"},
 		{"Build [z-a]", "Build", "glob"},
-		{"Build [A-z]", "Build", "glob"},
+		{"Build [A-z]", "Build", "workflow-run-names"},
 		{"Build [ab_]", "Build", "glob"},
 		{"!Build [", "Build", "glob"},
 		{"Build*", "Build CI", ""},
@@ -70,7 +72,7 @@ func TestWorkflowRunGlobWithoutProject(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		source := `on: {workflow_run: {workflows: ['?Build'], types: [completed]}}
+		source := `on: {workflow_run: {workflows: ['??Build'], types: [completed]}}
 jobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}}
 permissions: {}
 `

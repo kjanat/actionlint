@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"actionlint.kjanat.dev/v2/internal/base/files"
+	"actionlint.kjanat.dev/v2/internal/input/discovery"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 )
 
@@ -18,6 +19,7 @@ func InspectReferencedFiles(ctx context.Context, meta *actionmeta.Metadata, read
 		reader = files.New(ctx, nil, nil)
 	}
 	availability := make(map[string]actionmeta.FileAvailability)
+	var missing []string
 	for _, file := range meta.Runs.FileReferences() {
 		if _, checked := availability[file]; checked {
 			continue
@@ -33,9 +35,19 @@ func InspectReferencedFiles(ctx context.Context, meta *actionmeta.Metadata, read
 			availability[file] = actionmeta.FilePresent
 		case err == nil:
 			availability[file] = actionmeta.FileMissing
+			missing = append(missing, file)
 		case errors.Is(err, os.ErrPermission), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 			return actionmeta.ReferencedFiles{}, fmt.Errorf("inspect action execution file %q: %w", path, err)
 		}
 	}
-	return actionmeta.NewReferencedFiles(availability), ctx.Err()
+	ignored, err := discovery.PathsMatchedByGitIgnoreRules(ctx, meta.Dir(), missing, reader, nil)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return actionmeta.ReferencedFiles{}, ctxErr
+	}
+	if err == nil {
+		for file := range ignored {
+			availability[file] = actionmeta.FileMissingMatchedByGitIgnoreRules
+		}
+	}
+	return actionmeta.NewReferencedFiles(availability), nil
 }

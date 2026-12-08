@@ -36,7 +36,7 @@ type File struct {
 	original   []byte
 	parsed     *document.Editor
 	snapshots  map[string][]byte
-	merged     any
+	merged     *document.Node
 	readSource func(context.Context, string) ([]byte, error)
 }
 
@@ -116,7 +116,7 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 	}
 	manifest.original, manifest.parsed = manifest.snapshots[absolute], loaded.Selected
 	merged := loaded.Root.Value()
-	manifest.merged = merged
+	manifest.merged = loaded.Root
 	manifest.References, manifest.Declared, err = References(merged)
 	if err != nil {
 		return nil, fmt.Errorf("plugins in %s: %w", absolute, err)
@@ -126,7 +126,7 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 		if !ok {
 			return nil, errors.New("config must be a mapping")
 		}
-		manifest.merged = selectFields(root, "plugins", "extends")
+		manifest.merged = document.Capture(selectFields(root, "plugins", "extends"), loaded.Root.Origins())
 	}
 	return manifest, nil
 }
@@ -417,7 +417,7 @@ func (m *File) Save(ctx context.Context, refs []pluginreference.Reference) (err 
 	return nil
 }
 
-func (m *File) MergedDocument() any { return m.merged }
+func (m *File) MergedDocument() *document.Node { return m.merged }
 
 func (m *File) SourceContents() map[string][]byte {
 	sources := make(map[string][]byte, len(m.snapshots))

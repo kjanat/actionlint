@@ -171,11 +171,14 @@ func workflowExpressionOptionsWithFacts(scope *rulebinding.Scope, host repositor
 		config = scope.Composite()
 	}
 	facts := configuration.RepositoryFacts(config, host)
-	level := func(name string) ruleconfig.Level {
-		selected := config
+	ruleConfiguration := func(name string) *configuration.Config {
 		if scope != nil {
-			selected = scope.Rule(name).Config()
+			return scope.Rule(name).Config()
 		}
+		return config
+	}
+	level := func(name string) ruleconfig.Level {
+		selected := ruleConfiguration(name)
 		return selected.RuleSet().DiagnosticLevel(selected, name)
 	}
 	return Options{
@@ -191,5 +194,17 @@ func workflowExpressionOptionsWithFacts(scope *rulebinding.Scope, host repositor
 		UnsoundTernary:                     level("unsound-ternary") != "off",
 		ScriptInjectionDisabled:            level("script-injection") == "off",
 		StepLocalEnvReference:              level("step-local-env-reference") != "off",
+		ScriptInterpolation:                configuredScriptInterpolationOptions(ruleConfiguration("script-interpolation")),
 	}
+}
+
+func configuredScriptInterpolationOptions(selected *configuration.Config) *ruleconfig.ScriptInterpolationOptions {
+	options := new(ruleconfig.ScriptInterpolationOptions)
+	if selected == nil {
+		return options
+	}
+	if err := selected.Lint.Rules.LoadRuleOptions("script-interpolation", options); err != nil {
+		return new(ruleconfig.ScriptInterpolationOptions)
+	}
+	return options
 }

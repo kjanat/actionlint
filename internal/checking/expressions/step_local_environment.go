@@ -6,22 +6,58 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/checking/rules/suspicious"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
+	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
+	"actionlint.kjanat.dev/v2/internal/model/runners/runnerapi"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/mappings"
 )
 
 type stepEnvironmentScope struct {
-	shared         map[string]bool
-	earlier        map[string]suspicious.StepEnvironmentDeclaration
-	actionInputs   map[string]bool
+	shared         []string
+	earlier        []suspicious.StepEnvironmentDeclaration
+	actionInputs   []string
 	exportsUnknown bool
+	names          environmentNameComparison
 }
 
-func newStepEnvironmentScope(workflow *definition.Workflow, job *definition.Job) *stepEnvironmentScope {
-	scope := &stepEnvironmentScope{
-		shared: map[string]bool{}, earlier: map[string]suspicious.StepEnvironmentDeclaration{}, actionInputs: map[string]bool{},
+// Runners build env with OrdinalIgnoreCase on Windows and Ordinal elsewhere: https://github.com/actions/runner/blob/a3df03d35a925d4e832af530442be1eea7412df4/src/Runner.Worker/StepsRunner.cs#L101-L105
+type environmentNameComparison struct {
+	windowsPossible, caseSensitivePossible bool
+}
+
+func environmentNameComparisonFor(systems []runnerapi.OS) environmentNameComparison {
+	comparison := environmentNameComparison{}
+	for _, system := range systems {
+		switch system {
+		case runnerapi.Windows:
+			comparison.windowsPossible = true
+		case runnerapi.Linux, runnerapi.MacOS:
+			comparison.caseSensitivePossible = true
+		case runnerapi.UnknownOS:
+			comparison.windowsPossible, comparison.caseSensitivePossible = true, true
+		}
 	}
+	if !comparison.windowsPossible && !comparison.caseSensitivePossible {
+		return environmentNameComparison{windowsPossible: true, caseSensitivePossible: true}
+	}
+	return comparison
+}
+
+func (c environmentNameComparison) mayName(declared, reference string) bool {
+	return declared == reference || c.windowsPossible && sameEnvironmentName(declared, reference)
+}
+
+func (c environmentNameComparison) alwaysNames(declared, reference string) bool {
+	return declared == reference || !c.caseSensitivePossible && sameEnvironmentName(declared, reference)
+}
+
+func sameEnvironmentName(left, right string) bool {
+	return runnerjson.OrdinalIgnoreCaseKey(left) == runnerjson.OrdinalIgnoreCaseKey(right)
+}
+
+func newStepEnvironmentScope(workflow *definition.Workflow, job *definition.Job, systems []runnerapi.OS) *stepEnvironmentScope {
+	scope := &stepEnvironmentScope{names: environmentNameComparisonFor(systems)}
 	var environments []*definition.Env
 	var defaults []*definition.Defaults
 	if workflow != nil {
@@ -33,9 +69,7 @@ func newStepEnvironmentScope(workflow *definition.Workflow, job *definition.Job)
 		if !complete || environmentMentionsExport(env) {
 			return nil
 		}
-		for key := range names {
-			scope.shared[key] = true
-		}
+		scope.shared = append(scope.shared, names...)
 	}
 	for _, d := range defaults {
 		if d != nil && d.Run != nil && (mentionsExport(d.Run.Shell) || mentionsExport(d.Run.Expression)) {
@@ -45,27 +79,40 @@ func newStepEnvironmentScope(workflow *definition.Workflow, job *definition.Job)
 	return scope
 }
 
-func (scope *stepEnvironmentScope) candidates(step workflows.BoundStep) (fields, env map[string]suspicious.StepEnvironmentDeclaration) {
+func (scope *stepEnvironmentScope) candidates(step workflows.BoundStep) (fields, env suspicious.EarlierStepEnvironment) {
 	if scope == nil || scope.exportsUnknown || len(scope.earlier) == 0 {
 		return nil, nil
 	}
-	env = map[string]suspicious.StepEnvironmentDeclaration{}
-	for key, declaration := range scope.earlier {
-		if !scope.shared[key] && !scope.actionInputs[key] {
-			env[key] = declaration
+	env = func(reference string) (suspicious.StepEnvironmentDeclaration, bool) {
+		if scope.declares(scope.shared, reference) || slices.ContainsFunc(scope.actionInputs, func(input string) bool { return sameEnvironmentName(input, reference) }) {
+			return suspicious.StepEnvironmentDeclaration{}, false
 		}
+		return scope.earlierDeclaration(reference)
 	}
 	own, complete := environmentNames(step.Env)
 	if !complete {
 		return nil, env
 	}
-	fields = map[string]suspicious.StepEnvironmentDeclaration{}
-	for key, declaration := range env {
-		if !own[key] {
-			fields[key] = declaration
+	fields = func(reference string) (suspicious.StepEnvironmentDeclaration, bool) {
+		if scope.declares(own, reference) {
+			return suspicious.StepEnvironmentDeclaration{}, false
 		}
+		return env(reference)
 	}
 	return fields, env
+}
+
+func (scope *stepEnvironmentScope) declares(names []string, reference string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return scope.names.alwaysNames(name, reference) })
+}
+
+func (scope *stepEnvironmentScope) earlierDeclaration(reference string) (suspicious.StepEnvironmentDeclaration, bool) {
+	for _, matches := range []func(string, string) bool{func(declared, reference string) bool { return declared == reference }, scope.names.mayName} {
+		if index := slices.IndexFunc(scope.earlier, func(d suspicious.StepEnvironmentDeclaration) bool { return matches(d.Name, reference) }); index >= 0 {
+			return scope.earlier[index], true
+		}
+	}
+	return suspicious.StepEnvironmentDeclaration{}, false
 }
 
 func (scope *stepEnvironmentScope) record(step workflows.BoundStep) {
@@ -81,26 +128,25 @@ func (scope *stepEnvironmentScope) record(step workflows.BoundStep) {
 		}
 		for _, input := range action.Inputs {
 			if input != nil && input.Name != nil {
-				scope.actionInputs[suspicious.StepEnvironmentKey(input.Name.Value)] = true
+				scope.actionInputs = append(scope.actionInputs, input.Name.Value)
 			}
 		}
 	}
 	for declaration := range workflows.Environment(step.Env).Declarations() {
-		key := suspicious.StepEnvironmentKey(declaration.Name)
-		if _, seen := scope.earlier[key]; !seen {
-			scope.earlier[key] = suspicious.StepEnvironmentDeclaration{Name: declaration.Name, Line: declaration.Origin.Span.Start.Line}
+		if !slices.ContainsFunc(scope.earlier, func(d suspicious.StepEnvironmentDeclaration) bool { return d.Name == declaration.Name }) {
+			scope.earlier = append(scope.earlier, suspicious.StepEnvironmentDeclaration{Name: declaration.Name, Line: declaration.Origin.Span.Start.Line})
 		}
 	}
 }
 
-func environmentNames(env *definition.Env) (map[string]bool, bool) {
+func environmentNames(env *definition.Env) ([]string, bool) {
 	mapping := workflows.Environment(env)
-	names := map[string]bool{}
+	var names []string
 	for declaration := range mapping.Declarations() {
 		if declaration.State != mappings.KnownKey {
 			return nil, false
 		}
-		names[suspicious.StepEnvironmentKey(declaration.Name)] = true
+		names = append(names, declaration.Name)
 	}
 	return names, mapping.Complete()
 }

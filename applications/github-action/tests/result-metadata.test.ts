@@ -51,6 +51,70 @@ test('persisted incomplete checks identify calls and reject incomplete invocatio
 	}
 });
 
+test('persisted providers keep plugin identity and inactive reasons and reject malformed records', () => {
+	const plugin = {
+		kind: 'plugin',
+		name: 'github.com/kjanat/actionlint-plugin-shellcheck',
+		version: 'v0.3.1',
+		digest: 'a'.repeat(64),
+		on_demand: true,
+	};
+	const tool = {
+		kind: 'tool',
+		name: 'ruff',
+		inactive: 'disabled by --no-tool or disable-tools',
+		incomplete: ['tool unavailable'],
+	};
+	const value = { ...base, providers: [plugin, tool] };
+	assert.deepEqual(parseResult(value), value);
+	for (
+		const invalid of [
+			null,
+			{ ...tool, kind: 'linter' },
+			{ ...tool, name: '' },
+			{ ...plugin, version: '' },
+			{ ...plugin, digest: 'A'.repeat(64) },
+			{ ...plugin, on_demand: false },
+			{ ...tool, inactive: '' },
+			{ ...tool, incomplete: [''] },
+			{ ...tool, incomplete: 'tool unavailable' },
+		]
+	) {
+		assert.throws(() => parseResult({ ...base, providers: [invalid] }));
+	}
+});
+
+test('persisted rule outcomes keep counts and reject malformed records', () => {
+	const record = { rule: 'missing-permissions', collected: 2, completed: 1 };
+	const suppression = { rule: 'unused-suppression', collected: 0, added_during_suppression_evaluation: 1 };
+	const value = {
+		...base,
+		rules: [
+			record,
+			{ rule: 'shellcheck', collected: 0, completed: 0 },
+			{ rule: 'inline-suppression', collected: 0, completed: 1, added_during_suppression_evaluation: 2 },
+			suppression,
+		],
+	};
+	assert.deepEqual(parseResult(value), value);
+	for (
+		const invalid of [
+			null,
+			{ ...record, rule: '' },
+			{ ...record, collected: -1 },
+			{ ...record, completed: 1.5 },
+			{ rule: record.rule, collected: 2 },
+			{ ...suppression, added_during_suppression_evaluation: 0 },
+			{ ...suppression, added_during_suppression_evaluation: '1' },
+			{ ...suppression, added_during_suppression_evaluation: 1.5 },
+			{ ...record, completed: null },
+			{ rule: suppression.rule, added_during_suppression_evaluation: 1 },
+		]
+	) {
+		assert.throws(() => parseResult({ ...base, rules: [invalid] }));
+	}
+});
+
 const selection = {
 	host: 'github.com',
 	repository: 'owner/repository',

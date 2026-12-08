@@ -34,8 +34,11 @@ type Analysis struct {
 	FindingsAddedDuringSuppressionEvaluationByRule []RuleFindingCount `merge:"append"`
 	// InlineSuppressions lists the rules that inline directives in analyzed
 	// sources name, whether or not a finding matched them.
-	InlineSuppressions []InlineSuppression `merge:"append"`
-	Providers          []ProviderStatus    `merge:"append"`
+	InlineSuppressions   []InlineSuppression        `merge:"append"`
+	configuredIgnores    []ConfiguredIgnoreEvidence `merge:"append"`
+	Providers            []ProviderStatus           `merge:"append"`
+	RuleSelections       []RuleSelection            `merge:"append"`
+	ExperimentalSettings []ExperimentalSetting      `merge:"append"`
 }
 
 // LintedFile identifies one entry document by its selected path and the
@@ -74,13 +77,13 @@ const (
 // analysis. Version and Digest identify a registry release or artifact when
 // known. OnDemand marks a plugin loaded only when a script needs it.
 type ProviderStatus struct {
-	Kind       ProviderKind
-	Name       string
-	Version    string
-	Digest     string
-	OnDemand   bool
-	Inactive   string
-	Incomplete []string
+	Kind       ProviderKind `json:"kind"`
+	Name       string       `json:"name"`
+	Version    string       `json:"version,omitempty"`
+	Digest     string       `json:"digest,omitempty"`
+	OnDemand   bool         `json:"on_demand,omitempty"`
+	Inactive   string       `json:"inactive,omitempty"`
+	Incomplete []string     `json:"incomplete,omitempty"`
 }
 
 // IncompleteCheck identifies work that could not finish for a captured source.
@@ -104,4 +107,30 @@ type CapturedSource struct {
 	Coordinates          sourcetext.Coordinates
 	CoordinatesAvailable bool
 	Content              []byte
+}
+
+type RuleSelection struct {
+	Rule     string
+	Maturity string
+	Level    string
+	Source   string
+}
+
+type ExperimentalSetting struct {
+	Value      bool
+	Configured bool
+}
+
+func CompareExperimentalSettings(a, b ExperimentalSetting) int {
+	rank := func(setting ExperimentalSetting) int {
+		switch {
+		case !setting.Configured:
+			return 0
+		case !setting.Value:
+			return 1
+		default:
+			return 2
+		}
+	}
+	return rank(a) - rank(b)
 }

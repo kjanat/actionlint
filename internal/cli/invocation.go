@@ -69,6 +69,7 @@ type checkInvocation struct {
 	NamedTools          []string
 	Deprecations        []string
 	Plugins             []string
+	NewFromRevision     string
 
 	Verbose              bool
 	Debug                bool
@@ -266,7 +267,7 @@ func (inv invocation) request() (commandRequest, error) {
 	case operationPluginTest:
 		return newStreamRequest(plugincommand.TestOptions{Paths: inv.Check.Paths, JSON: inv.JSON}), nil
 	case operationPluginSearch, operationPluginVersions, operationPluginInstall, operationPluginList, operationPluginUpdate, operationPluginRemove, operationPluginSync:
-		return newStreamRequest(plugincommand.RegistryRequest{Operation: plugincommand.Operation(inv.Operation), Options: inv.Plugin, Paths: inv.Check.Paths, Config: inv.Check.Config, JSON: inv.JSON}), nil
+		return newStreamRequest(plugincommand.RegistryRequest{Operation: plugincommand.Operation(inv.Operation), Options: inv.Plugin, Paths: inv.Check.Paths, Config: inv.Check.Config, JSON: inv.JSON, Verbose: inv.Check.Verbose && !inv.Render.Quiet}), nil
 	case "lsp":
 		return lspRequest{inv.Check}, nil
 	case operationVersion:

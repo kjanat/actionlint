@@ -13,6 +13,7 @@ const (
 	CodeFormatPlaceholder                  ProblemCode = "format-placeholder"
 	CodeMissingField                       ProblemCode = "missing-field"
 	CodeUnexpectedField                    ProblemCode = "unexpected-field"
+	CodeMisspelledActionMetadataKey        ProblemCode = "misspelled-action-metadata-key"
 	CodeInvalidFieldType                   ProblemCode = "invalid-field-type"
 	CodeDuplicateField                     ProblemCode = "duplicate-field"
 	CodeNestingDepth                       ProblemCode = "nesting-depth"

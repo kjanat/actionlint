@@ -212,6 +212,11 @@ sources = ["internal/development/generators/event-triggers/**", "internal/model/
 outputs = ["internal/model/contexts/events/webhooks.gen.go"]
 run     = "go run ./internal/development/generators/event-triggers --registry ./internal/model/contexts/events/webhooks.gen.go"
 
+["generate:permission-scopes"]
+sources = ["internal/development/generators/token-permission-scopes/**", "internal/development/generators/event-triggers/sources/**"]
+outputs = ["internal/model/workflows/permissions/scopes.gen.go"]
+run     = "go run ./internal/development/generators/token-permission-scopes ./internal/model/workflows/permissions/scopes.gen.go"
+
 ["generate:actions"]
 sources = ["internal/development/generators/action-metadata/**"]
 outputs = ["internal/model/actionmeta/*.gen.go"]
@@ -232,6 +237,7 @@ depends = [
   "generate:rules",
   "generate:contexts",
   "generate:events",
+  "generate:permission-scopes",
   "generate:actions",
   "generate:deep-copies",
   "generate:analysis-merge"

@@ -281,6 +281,20 @@ func mapYAMLType(t reflect.Type, lookupComment func(reflect.Type, string) string
 		mapping.Version = ""
 		mapping.ID = ""
 		return mapping
+	case reflect.TypeFor[ruleconfig.ScriptInterpolationOptions]():
+		mapping := reflectMapping(struct {
+			AllowExpressions []string `yaml:"allow-expressions" jsonschema:"nullable"`
+		}{})
+		allowExpressions, _ := mapping.Properties.Get("allow-expressions")
+		visitSchemaType(allowExpressions, "array", func(array *jsonschema.Schema) {
+			array.Items = &jsonschema.Schema{Type: "string", Pattern: ruleconfig.ExpressionReferencePathPattern}
+			array.UniqueItems = true
+		})
+		allowExpressions.Description = "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case, except for variable names after env., which must match exactly. The rule still checks child properties of a listed path and larger expressions that contain it."
+		mapping.Description = "Interpolated expressions exempt from script-interpolation."
+		mapping.Version = ""
+		mapping.ID = ""
+		return mapping
 	case reflect.TypeFor[tools.BackendSelection]():
 		return definitionRef("backend")
 	case reflect.TypeFor[configuration.PermissionLocationList]():

@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"iter"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
@@ -45,6 +47,32 @@ type CompositeStep struct {
 	ID               *ExprString `yaml:"-" json:"-"`
 	Node             *codec.Node `yaml:"-" json:"-"`
 	Uses             *string     `json:"uses"`
+}
+
+// HasKey includes declarations whose values failed to decode.
+func (s *CompositeStep) HasKey(name string) bool {
+	return slices.ContainsFunc(s.Keys, func(key string) bool { return strings.EqualFold(key, name) })
+}
+
+// declaredKeys pairs each name with its physical YAML position. Metadata
+// decoded without source nodes can supply names but cannot support edits.
+func (s *CompositeStep) declaredKeys() iter.Seq2[string, sourcetext.Position] {
+	return func(yield func(string, sourcetext.Position) bool) {
+		if s.Node == nil {
+			for _, name := range s.Keys {
+				if !yield(name, sourcetext.Position{}) {
+					return
+				}
+			}
+			return
+		}
+		for i := 0; i+1 < len(s.Node.Content); i += 2 {
+			key := s.Node.Content[i]
+			if !yield(Key(Node(key)), sourcetext.Position{Line: key.Line, Column: key.Column}) {
+				return
+			}
+		}
+	}
 }
 
 func yamlActionExprString(n *codec.Node) *ExprString {
@@ -106,6 +134,18 @@ func Key(n *codec.Node) string {
 		return *key
 	}
 	return n.Value
+}
+
+func FirstMappingEntryNamed(mapping *codec.Node, name string) (key, value *codec.Node) {
+	if mapping == nil || mapping.Kind != codec.MappingNode {
+		return nil, nil
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if strings.EqualFold(Key(mapping.Content[i]), name) {
+			return mapping.Content[i], Node(mapping.Content[i+1])
+		}
+	}
+	return nil, nil
 }
 
 func Fields(node *codec.Node) *codec.Node {

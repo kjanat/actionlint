@@ -51,7 +51,7 @@ func (ruleSet RuleSet) DisallowSuppressions(report string, rules ...string) (*Su
 	p := &SuppressionsPolicy{report: mode, names: ruleSet.Names()}
 	for _, rule := range rules {
 		if !ruleSet.Suppressible(rule) {
-			return nil, fmt.Errorf("unknown suppressible rule %q", rule)
+			return nil, unknownSuppressibleRuleError(rule)
 		}
 		if !slices.Contains(p.rules, rule) {
 			p.rules = append(p.rules, rule)

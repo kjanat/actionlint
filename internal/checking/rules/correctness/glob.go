@@ -1,16 +1,13 @@
 package correctness
 
 import (
-	"strings"
-
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/define"
-	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/glob"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
-	"actionlint.kjanat.dev/v2/internal/model/workflows/names"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/filterpattern"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/schema"
 )
 
@@ -61,24 +58,21 @@ func (rule *globCheck) checkWorkflowNameGlobs(workflowNames []*definition.String
 			allValid = false
 			continue
 		}
-		if names.ValidPattern(value) {
-			positive = positive || !strings.HasPrefix(value, "!")
+		matcher, problems := filterpattern.ParseFilterPattern(value, filterpattern.WorkflowNameFilterPattern)
+		if len(problems) == 0 {
+			positive = positive || !matcher.Negated()
 			continue
 		}
 		allValid = false
 		if value == "" && !evaluated {
 			continue
 		}
-		errs := glob.Validate(value, false)
-		if len(errs) == 0 {
-			errs = []glob.InvalidGlobPatternError{{Message: "invalid workflow-name filter pattern"}}
-		}
 		if evaluated {
-			for i := range errs {
-				errs[i].Column = 0
+			for i := range problems {
+				problems[i].Column = 0
 			}
 		}
-		rule.globErrors(errs, name.Pos, name.Quoted && !evaluated)
+		rule.globErrors(problems, name.Pos, name.Quoted && !evaluated)
 	}
 	if allValid && !positive {
 		rule.Error(workflowNames[0].Pos, "workflow_run.workflows requires at least one positive workflow-name pattern")
@@ -111,7 +105,7 @@ func (rule *globCheck) checkKnownRefGlob(value any, pos *sourcetext.Position) {
 	if !known || pattern == "" {
 		return
 	}
-	errs := glob.ValidateRefGlob(pattern)
+	_, errs := filterpattern.ParseFilterPattern(pattern, filterpattern.GitReferenceNameFilterPattern)
 	for i := range errs {
 		errs[i].Column = 0 // Evaluated offsets refer to the result; report the source expression.
 	}
@@ -123,7 +117,8 @@ func (rule *globCheck) checkRefGlob(s *definition.String) {
 	if s == nil || s.Value == "" {
 		return
 	}
-	rule.globErrors(glob.ValidateRefGlob(s.Value), s.Pos, s.Quoted)
+	_, problems := filterpattern.ParseFilterPattern(s.Value, filterpattern.GitReferenceNameFilterPattern)
+	rule.globErrors(problems, s.Pos, s.Quoted)
 }
 
 func (rule *globCheck) checkGitRefGlobs(filter *definition.WebhookEventFilter) {
@@ -142,12 +137,13 @@ func (rule *globCheck) checkFilePathGlobs(filter *definition.WebhookEventFilter)
 	for _, v := range filter.Values {
 		// The parser reports empty values.
 		if v.Value != "" {
-			rule.globErrors(glob.ValidatePathGlob(v.Value), v.Pos, v.Quoted)
+			_, problems := filterpattern.ParseFilterPattern(v.Value, filterpattern.RepositoryFilePathFilterPattern)
+			rule.globErrors(problems, v.Pos, v.Quoted)
 		}
 	}
 }
 
-func (rule *globCheck) globErrors(errs []glob.InvalidGlobPatternError, pos *sourcetext.Position, quoted bool) {
+func (rule *globCheck) globErrors(errs []filterpattern.FilterPatternProblem, pos *sourcetext.Position, quoted bool) {
 	for i := range errs {
 		err := &errs[i]
 		p := *pos

@@ -286,8 +286,11 @@ func (r documentRunner) Analyze(ctx context.Context, batch scriptanalysis.Batch)
 		input.Options = negotiated.Options
 		files, fileErr := r.sourceFiles(ctx, script, negotiated.Resources)
 		if fileErr != nil {
-			failure = errors.Join(failure, fileErr)
+			failure = errors.Join(failure, fmt.Errorf("%s: %s skipped the script: %w", scriptSourceAccessSite(r.context.Document.Path, batch.CallGraph, script), r.name, fileErr))
 			continue
+		}
+		if files.sourceAccessWithheld != "" && r.context.Debug != nil {
+			r.context.Debug("%s: %s; %s analyzes only the embedded script", scriptSourceAccessSite(r.context.Document.Path, batch.CallGraph, script), files.sourceAccessWithheld, r.name)
 		}
 		files.configure(&input)
 		result, err := executor.Run(ctx, input, []results.AnalyzerRegistration{{Analyzer: r.guest, Options: input.Options}})
