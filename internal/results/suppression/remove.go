@@ -70,6 +70,11 @@ func Remove(content []byte, position sourcetext.Position, rules, allowed []strin
 			selectorEnd = strings.LastIndex(declarationText, "]")
 		} else {
 			boundary := strings.IndexAny(comment[start:], " \t")
+			if plainIgnore := comment[start:start+max(boundary, 0)] == "ignore"; plainIgnore && !KnownRulePredicate(allowed, names)(ParseSelector(remaining[0], KnownRulePredicate(allowed, names)).RuleName) {
+				edit.Replacement = comment[:start] + "ignore[" + strings.Join(remaining, ", ") + "]" + comment[selectorEnd:]
+				_, _, err := byteoffset.Range(content, sourcetext.YAML, edit.Start, edit.End)
+				return edit, err == nil
+			}
 			selectorStart += boundary
 			for selectorStart < selectorEnd && (comment[selectorStart] == ' ' || comment[selectorStart] == '\t') {
 				selectorStart++

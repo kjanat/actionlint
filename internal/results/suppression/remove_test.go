@@ -25,6 +25,8 @@ func TestRemoveSuppressionSelectors(t *testing.T) {
 		{"duplicate selectors", "run: echo ok # actionlint-ignore expression expression,shellcheck\n", "run: echo ok # actionlint-ignore shellcheck\n", []string{"expression"}},
 		{"bracket whitespace", "run: echo ok # ignore[ expression, shellcheck  ] -- café\n", "run: echo ok # ignore[ shellcheck  ] -- café\n", []string{"expression"}},
 		{"tabs", "run: echo ok # ignore\texpression\tshellcheck\n", "run: echo ok # ignore\tshellcheck\n", []string{"expression"}},
+		{"plain ignore keeps diagnostic codes active after its leading rule is removed", "run: echo ok # ignore expression SC2086 SC2016 -- keep\n", "run: echo ok # ignore[SC2086, SC2016] -- keep\n", []string{"expression"}},
+		{"plain ignore without a reason keeps diagnostic codes active after its leading rule is removed", "run: echo ok # ignore expression SC2086\n", "run: echo ok # ignore[SC2086]\n", []string{"expression"}},
 		{"next line", "# actionlint-ignore-next-line expression\nrun: echo ok\n", "run: echo ok\n", []string{"expression"}},
 		{"partial next line", "# ignore-next-line expression shellcheck -- keep\nrun: echo ok\n", "# ignore-next-line shellcheck -- keep\nrun: echo ok\n", []string{"expression"}},
 		{"do not activate preceding directive", "# ignore-next-line expression\n# ignore-next-line shellcheck\nrun: echo ok\n", "# ignore-next-line expression\n\nrun: echo ok\n", []string{"shellcheck"}},

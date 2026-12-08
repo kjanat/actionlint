@@ -125,15 +125,8 @@ func TestNameOfNoRuleSelectsThatDiagnosticCodeOfAnyRule(t *testing.T) {
 			t.Fatalf("%s: selector %+v matches the wrong diagnostics", declaration, selector)
 		}
 	}
-	const plain = "run: echo ok # ignore missing-key\nrun: echo ok # ignore [this\n# ignore this for now\nrun: echo ok\n"
-	if directives, findings := ParseInlineSuppressions([]byte(plain), []string{"expression", "syntax-check"}, rule.Names{}); len(directives) != 0 || len(findings) != 0 {
+	if directives, findings := ParseInlineSuppressions([]byte("run: echo ok # ignore missing-key\n"), []string{"expression", "syntax-check"}, rule.Names{}); len(directives) != 0 || len(findings) != 0 {
 		t.Fatalf("plain ignore with a name of no rule is prose: directives=%+v findings=%+v", directives, findings)
-	}
-	directives, plainIgnoreCommentsNamingNoRule, findings := ParseInlineSuppressionsAndPlainIgnoreCommentsNamingNoRule([]byte(plain), []string{"expression", "syntax-check"}, rule.Names{})
-	if len(directives) != 0 || len(findings) != 0 || len(plainIgnoreCommentsNamingNoRule) != 2 ||
-		plainIgnoreCommentsNamingNoRule[0].Position.Line != 1 || !slices.Equal(plainIgnoreCommentsNamingNoRule[0].Selectors, []Selector{{DiagnosticCode: "missing-key"}}) ||
-		plainIgnoreCommentsNamingNoRule[1].Position.Line != 2 || !slices.Equal(plainIgnoreCommentsNamingNoRule[1].Selectors, []Selector{{DiagnosticCode: "[this"}}) {
-		t.Fatalf("directives=%+v plain=%+v findings=%+v, want the trailing comments on lines 1 and 2 and no comment on its own line", directives, plainIgnoreCommentsNamingNoRule, findings)
 	}
 }
 

@@ -632,10 +632,9 @@ A diagnostic code alone suppresses that code from every rule, as `--ignore` does
 `unused-suppression` reports a selector that matches no finding. When a check of the file failed or was skipped, actionlint
 leaves that rule's selectors and every code selector unreported. The suppression policy of the finding's rule also applies to a code selector.
 
-The bare `# ignore RULE` form accepts a first name that is no rule when every name in the comment is the code of a
-finding on its lines, as in `# ignore SC2086`. It reads any other comment with an unknown first name as prose. Comments
-such as `# ignore unknown files` stay ordinary comments. A misspelled first name in this form suppresses nothing and
-reports nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms read every
+The bare `# ignore RULE` form reads the comment as prose when its first name is no rule. Comments such as
+`# ignore unknown files` stay ordinary comments, and so does `# ignore SC2086`. A misspelled first name in this form
+suppresses nothing and reports nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms read every
 name as a selector, and `unused-suppression` reports a name that matches no finding and suggests the closest rule.
 
 ```yaml

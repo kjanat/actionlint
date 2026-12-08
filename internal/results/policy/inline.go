@@ -30,14 +30,7 @@ type inlineAudit struct {
 
 func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []*finding.Finding, policy *configuration.SuppressionsPolicy, scope string, audit *inlineAudit, additional ...string) []*finding.Finding {
 	allowedRules := processor.SuppressionRules(additional...)
-	directives, plainIgnoreCommentsNamingNoRule, invalid := suppression.ParseInlineSuppressionsAndPlainIgnoreCommentsNamingNoRule(source, allowedRules, processor.RuleSet.Names())
-	for _, comment := range plainIgnoreCommentsNamingNoRule {
-		if !slices.ContainsFunc(comment.Selectors, func(selected suppression.Selector) bool {
-			return selected.SelectsDiagnosticCodeOfAnyRule() && !processor.someFindingHasTheSelectedDiagnosticCode(selected, comment, findings, scope)
-		}) {
-			directives = append(directives, comment)
-		}
-	}
+	directives, invalid := suppression.ParseInlineSuppressions(source, allowedRules, processor.RuleSet.Names())
 	if audit != nil && audit.declared != nil {
 		for _, directive := range directives {
 			for _, name := range directive.SelectorTexts() {
@@ -130,14 +123,6 @@ func linesAnInlineSuppressionCovers(finding *finding.Finding, scope string) (lin
 		return origin.Lines, origin.Path == scope, origin.Path
 	}
 	return sourcetext.LineRange{First: finding.Start.Line, Last: finding.Start.Line}, finding.Source.Content == nil, scope
-}
-
-func (processor Processor) someFindingHasTheSelectedDiagnosticCode(selected suppression.Selector, directive suppression.Directive, findings []*finding.Finding, scope string) bool {
-	names := processor.RuleSet.Names()
-	return slices.ContainsFunc(findings, func(finding *finding.Finding) bool {
-		lines, applies, _ := linesAnInlineSuppressionCovers(finding, scope)
-		return applies && lines.Overlaps(directive.Lines) && selected.MatchesDiagnostic(names, finding.Rule, finding.Code)
-	})
 }
 
 func findingAddedDuringSuppressionEvaluation(diagnostic results.Diagnostic) *finding.Finding {

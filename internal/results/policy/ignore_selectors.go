@@ -32,6 +32,9 @@ func (selectors IgnoreSelectors) matches(rules configuration.RuleSet, diagnostic
 	names := rules.Names()
 	isRuleOfDiagnostic := suppression.KnownRulePredicate([]string{diagnostic.Rule}, names)
 	for _, selector := range selectors.selectors {
+		if diagnostic.Code != "" && selector == diagnostic.Code {
+			return true
+		}
 		if suppression.ParseSelector(selector, isRuleOfDiagnostic).MatchesDiagnostic(names, diagnostic.Rule, diagnostic.Code) {
 			return true
 		}
