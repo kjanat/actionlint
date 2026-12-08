@@ -269,6 +269,27 @@ func TestEditorSetListPreservesMultilineLayoutAndComments(t *testing.T) {
 			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\",\n    \"" + ruff + "\", /* about ruff */\n    \"" + python + "\"]\n}\n",
 		},
 		{
+			name:    "jsonc object entry without a registry keeps its comments when it is written as a string",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    // shellcheck first\n    {\"name\": \"" + shellcheckUnversioned + "\", \"version\": \"v0.3.1\"}, // keep shellcheck\n    \"" + ruff + "\"\n  ]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    // shellcheck first\n    \"" + shellcheck + "\" // keep shellcheck\n  ]\n}\n",
+		},
+		{
+			name:    "toml inline table entry without a registry keeps its comments when it is written as a string",
+			path:    "actionlint.toml",
+			source:  "plugins = [\n  # shellcheck first\n  { name = \"" + shellcheckUnversioned + "\", version = \"v0.3.1\" }, # keep shellcheck\n  \"" + ruff + "\",\n]\n",
+			entries: []any{shellcheck},
+			want:    "plugins = [\n  # shellcheck first\n  \"" + shellcheck + "\", # keep shellcheck\n]\n",
+		},
+		{
+			name:    "toml inline table entry with a registry keeps its comment when another field changes",
+			path:    "actionlint.toml",
+			source:  "plugins = [\n  # private plugin\n  { name = \"" + shellcheckUnversioned + "\", version = \"v0.3.1\", registry = \"https://registry.example/\" },\n  \"" + ruff + "\",\n]\n",
+			entries: []any{map[string]any{"name": shellcheckUnversioned, "registry": "https://registry.example/"}, ruff},
+			want:    "plugins = [\n  # private plugin\n  { name = \"" + shellcheckUnversioned + "\", registry = \"https://registry.example/\" },\n  \"" + ruff + "\",\n]\n",
+		},
+		{
 			name:    "toml pinning an unversioned entry keeps its comment",
 			path:    "actionlint.toml",
 			source:  "plugins = [\n  # shellcheck first\n  \"" + shellcheckUnversioned + "\",\n  \"" + ruff + "\",\n]\n",

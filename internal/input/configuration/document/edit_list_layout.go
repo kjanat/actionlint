@@ -568,6 +568,9 @@ func listEntryIdentity(entry any) string {
 			return ""
 		}
 		registry, _ := value["registry"].(string)
+		if registry == "" {
+			return "str:" + name
+		}
 		return "obj:" + registry + "\x00" + name
 	default:
 		return ""
