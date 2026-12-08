@@ -31,6 +31,7 @@ type inlineAudit struct {
 func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []*finding.Finding, policy *configuration.SuppressionsPolicy, scope string, audit *inlineAudit, additional ...string) []*finding.Finding {
 	allowedRules := processor.SuppressionRules(additional...)
 	directives, invalid := suppression.ParseInlineSuppressions(source, allowedRules, processor.RuleSet.Names())
+	directives, withoutMatch := processor.rejectDirectivesWithUnmatchedDiagnosticCode(directives, findings, scope, allowedRules)
 	if audit != nil && audit.declared != nil {
 		for _, directive := range directives {
 			for _, name := range directive.SelectorTexts() {
@@ -48,6 +49,7 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 	for _, d := range invalid {
 		findings = append(findings, findingAddedDuringSuppressionEvaluation(d))
 	}
+	findings = append(findings, withoutMatch...)
 	filtered := make([]*finding.Finding, 0, len(findings)+len(reports))
 	type selector struct {
 		directive int
@@ -55,12 +57,7 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 	}
 	used := make(map[selector]bool)
 	for _, finding := range findings {
-		lines, applies := sourcetext.LineRange{First: finding.Start.Line, Last: finding.Start.Line}, finding.Source.Content == nil
-		targetPath := scope
-		if origin := finding.SuppressionOrigin; origin != nil {
-			lines, applies = origin.Lines, origin.Path == scope
-			targetPath = origin.Path
-		}
+		lines, applies, targetPath := linesAnInlineSuppressionCovers(finding, scope)
 		if audit != nil && applies && audit.level(finding.Rule) != "off" && finding.Rule != "unused-suppression" {
 			for index, directive := range directives {
 				for _, selected := range directive.Selectors {
@@ -82,6 +79,15 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 			finding.Source.Suppression = &results.SuppressionOrigin{Path: targetPath, Lines: lines}
 		} else {
 			finding.Source.Suppression = nil
+		}
+		if applies && finding.Rule != "inline-suppression" && processor.RuleSet.ResolveAlias(finding.Rule) != "forbidden-suppression" {
+			for _, report := range evaluation.ReportsForDiagnostic(finding.Rule, finding.Code, lines) {
+				if !slices.ContainsFunc(reports, func(existing results.Diagnostic) bool {
+					return existing.Start == report.Start && existing.Message == report.Message
+				}) {
+					reports = append(reports, report)
+				}
+			}
 		}
 		if applies && evaluation.SuppressesDiagnostic(finding.Rule, finding.Code, lines) {
 			continue
@@ -106,6 +112,36 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 		}
 	}
 	return filtered
+}
+
+func linesAnInlineSuppressionCovers(finding *finding.Finding, scope string) (lines sourcetext.LineRange, applies bool, targetPath string) {
+	if origin := finding.SuppressionOrigin; origin != nil {
+		return origin.Lines, origin.Path == scope, origin.Path
+	}
+	return sourcetext.LineRange{First: finding.Start.Line, Last: finding.Start.Line}, finding.Source.Content == nil, scope
+}
+
+func (processor Processor) rejectDirectivesWithUnmatchedDiagnosticCode(directives []suppression.Directive, findings []*finding.Finding, scope string, allowedRules []string) ([]suppression.Directive, []*finding.Finding) {
+	names := processor.RuleSet.Names()
+	var withoutMatch []*finding.Finding
+	matched := slices.DeleteFunc(directives, func(directive suppression.Directive) bool {
+		for _, selected := range directive.Selectors {
+			if !selected.SelectsDiagnosticCodeOfAnyRule() {
+				continue
+			}
+			if !slices.ContainsFunc(findings, func(finding *finding.Finding) bool {
+				lines, applies, _ := linesAnInlineSuppressionCovers(finding, scope)
+				return applies && lines.Overlaps(directive.Lines) && selected.MatchesDiagnostic(names, finding.Rule, finding.Code)
+			}) {
+				unknown := findingAddedDuringSuppressionEvaluation(results.Diagnostic{Start: directive.Position, Rule: "inline-suppression", Message: suppression.UnknownRuleMessage(selected.DiagnosticCode, allowedRules)})
+				unknown.DiagnosticCodeSelectorWithoutMatchInThisInvocation = selected.String()
+				withoutMatch = append(withoutMatch, unknown)
+				return true
+			}
+		}
+		return false
+	})
+	return matched, withoutMatch
 }
 
 func findingAddedDuringSuppressionEvaluation(diagnostic results.Diagnostic) *finding.Finding {

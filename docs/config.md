@@ -626,6 +626,15 @@ after the rule, as in `error[script-interpolation] unknown-script-value`:
 The rule part must name a rule from `actionlint rules`. `unused-suppression` reports a selector whose code matches no
 finding.
 
+A diagnostic code alone suppresses that code from every rule, as `--ignore` does:
+
+```yaml
+- run: echo $TARGET # ignore[SC2086] -- reviewed value
+```
+
+actionlint reports `inline-suppression` for a name that matches no rule and no code of a finding on the covered lines.
+The suppression policy of the finding's rule also applies to a code selector.
+
 The bare `# ignore RULE` form reads the comment as prose when its first rule ID is unknown. Comments such as
 `# ignore unknown files` stay ordinary comments. A misspelled first rule ID in this form suppresses nothing and reports
 nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms report an unknown rule

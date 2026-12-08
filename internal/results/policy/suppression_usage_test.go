@@ -37,6 +37,29 @@ func TestSuppressionUseAcrossInvocations(t *testing.T) {
 	}
 }
 
+func TestDiagnosticCodeSelectorMatchedByAnotherInvocationIsKnown(t *testing.T) {
+	t.Parallel()
+	ref := sourcetext.Reference{Document: "shared-action", Revision: "revision-one"}
+	position := sourcetext.Position{Line: 4, Column: 15}
+	var usage suppressionUses
+	usage.observe(ref, position, "SC2086")
+	withoutMatch := func(document, selector string) *finding.Finding {
+		return &finding.Finding{
+			Rule: "inline-suppression", Start: position,
+			Reference: &sourcetext.Reference{Document: document, Revision: "revision-one"}, DiagnosticCodeSelectorWithoutMatchInThisInvocation: selector,
+		}
+	}
+	files := []evaluatedBatch{{Findings: []*finding.Finding{
+		withoutMatch("shared-action", "SC2086"),
+		withoutMatch("shared-action", "SC2016"),
+		withoutMatch("other-action", "SC2086"),
+	}}}
+	usage.discardUnproven(files, []report.IncompleteCheck{{Source: ref}})
+	if len(files[0].Findings) != 2 || files[0].Findings[0].DiagnosticCodeSelectorWithoutMatchInThisInvocation != "SC2016" || files[0].Findings[1].Reference.Document != "other-action" {
+		t.Fatalf("want the selector matched elsewhere dropped and the other two kept: %+v", files[0].Findings)
+	}
+}
+
 func TestUnusedFixKeepsSelectorsUsedByOtherInvocations(t *testing.T) {
 	t.Parallel()
 	const content = "run: echo ok # ignore shellcheck expression-reference -- keep reason\n"

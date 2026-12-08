@@ -53,7 +53,7 @@ func TestSuppressionEdit(t *testing.T) {
 	}
 	for _, content := range []string{
 		"run: echo ok # ignore[expression]",
-		"# actionlint-ignore-next-line unknown\nrun: echo ok",
+		"# actionlint-ignore-next-line expression/\nrun: echo ok",
 	} {
 		if edit, ok := Edit([]byte(content), strings.Count(content, "\n")+1, "expression", []string{"expression", "shellcheck"}, rule.Names{}); ok {
 			t.Fatalf("edit hides an existing directive: %+v", edit)

@@ -98,6 +98,9 @@ func (u *suppressionUses) discardUnproven(files []evaluatedBatch, checks []repor
 		isKnownRule := suppression.KnownRulePredicate(file.Processor.SuppressionRules(file.Policy.AdditionalRules...), file.Processor.RuleSet.Names())
 		file.Findings = slices.DeleteFunc(file.Findings, func(finding *finding.Finding) bool {
 			ref := finding.Reference
+			if selector := finding.DiagnosticCodeSelectorWithoutMatchInThisInvocation; selector != "" && ref != nil {
+				return u.seen[suppressionUse{ref.Document, ref.Revision, selector, finding.Start}]
+			}
 			if finding.UnusedSuppressionRule == "" || ref == nil {
 				return false
 			}
