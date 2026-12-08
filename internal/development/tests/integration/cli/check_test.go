@@ -219,9 +219,10 @@ func TestCommandNativeJSON(t *testing.T) {
 					t.Fatalf("missing diagnostic context: %+v", actual)
 				}
 				expected[i].Reference = actual.Reference
-				if actual.Rule == "expression-reference" {
+				switch actual.Rule {
+				case "expression-reference":
 					expected[i].Code = "unknown-variable"
-				} else if actual.Rule == "syntax-check" {
+				case "syntax-check":
 					expected[i].Code = "empty-value"
 				}
 				descriptor, ok := checking.FindRule(actual.Rule)
