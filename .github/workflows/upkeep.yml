@@ -119,12 +119,17 @@ jobs:
             --jq '.[] | select(.user.login == "renovate[bot]" and .head.repo.full_name == .base.repo.full_name) | [.number, .head.sha] | @tsv')"
           if [[ -z "${pull}" ]]; then exit 0; fi
           IFS=$'\t' read -r number sha <<< "${pull}"
-          [[ "${number}" =~ ^[0-9]+$ && "${sha}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${pull}" == "${number}"$'\t'"${sha}" ]]
+          if ! [[ "${number}" =~ ^[0-9]+$ && "${sha}" =~ ^[0-9a-f]{40}$ && "${pull}" == "${number}"$'\t'"${sha}" ]]; then
+            echo '::error::The Renovate PR lookup must return exactly one PR number and head SHA.' >&2
+            exit 1
+          fi
           # Retry the original read-only pull_request run. Upkeep needs no checkout.
           run_id="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/autofix.yml/runs" \
             -f event=pull_request -f "branch=${GO_TOOLCHAIN_BRANCH}" -f "head_sha=${sha}" -F per_page=1 \
             --jq ".workflow_runs[] | select(.status == \"completed\" and any(.pull_requests[]; .number == ${number})) | .id")"
           if [[ -z "${run_id}" ]]; then exit 0; fi
-          [[ "${run_id}" =~ ^[0-9]+$ ]]
+          if ! [[ "${run_id}" =~ ^[0-9]+$ ]]; then
+            echo '::error::The Autofix lookup returned an invalid run ID.' >&2
+            exit 1
+          fi
           gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/rerun"

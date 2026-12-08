@@ -51,6 +51,8 @@ func TestUpkeepGoToolchain(t *testing.T) {
 
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	const pull = "679\t" + sha
+	const invalidPull = "::error::The Renovate PR lookup must return exactly one PR number and head SHA.\n"
+	const invalidRun = "::error::The Autofix lookup returned an invalid run ID.\n"
 	const stubs = `gh() {
   case "$1 $2 $3 $4" in
     "api --method GET repos/kjanat/actionlint/pulls")
@@ -79,10 +81,11 @@ func TestUpkeepGoToolchain(t *testing.T) {
 		wantError bool
 	}{
 		{name: "no open Renovate PR"},
-		{name: "multiple PR records", pull: pull + "\n" + pull, wantError: true},
-		{name: "invalid head SHA", pull: "679\tinvalid", wantError: true},
+		{name: "multiple PR records", pull: pull + "\n" + pull, output: invalidPull, wantError: true},
+		{name: "invalid PR number", pull: "invalid\t" + sha, output: invalidPull, wantError: true},
+		{name: "invalid head SHA", pull: "679\tinvalid", output: invalidPull, wantError: true},
 		{name: "no completed Autofix run", pull: pull, output: "lookup\n"},
-		{name: "invalid run ID", pull: pull, run: "invalid", output: "lookup\n", wantError: true},
+		{name: "invalid run ID", pull: pull, run: "invalid", output: "lookup\n" + invalidRun, wantError: true},
 		{name: "rerun current Autofix", pull: pull, run: "12345", output: "lookup\nrerun\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
