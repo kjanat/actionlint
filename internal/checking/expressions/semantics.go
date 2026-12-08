@@ -189,7 +189,7 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	if rule.options.CollectionComparison {
 		errs = append(errs, suspicious.CollectionComparison(expr, result.Types, evaluation)...)
 	}
-	if len(rule.stepLocalEnv) != 0 {
+	if rule.stepLocalEnv != nil {
 		errs = append(errs, suspicious.StepLocalEnvReference(expr, evaluation, rule.stepLocalEnv)...)
 	}
 	if strings.HasSuffix(workflowKey, ".if") {
@@ -220,7 +220,6 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 			position = correctness.ShellArgumentInsertion
 		}
 		findings := correctness.ScriptInterpolation(expr, ty, result.Types, position, func(node syntax.Node) bool {
-			path := syntax.StaticReference(node)
 			if correctness.IsScalarInterpolation(node, result.Types) {
 				return scalarArgument
 			}
@@ -230,7 +229,7 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 			if safeMatrixScriptReference(node, rule.matrixScriptSafe, scalarArgument) {
 				return true
 			}
-			if name, ok := strings.CutPrefix(path, "env."); ok {
+			if name, ok := environmentVariableReference(node); ok {
 				return rule.safeScriptEnv(name, scalarArgument)
 			}
 			return false
@@ -262,8 +261,8 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 }
 
 func (rule *Visitor) allowedScriptInterpolationExpression(expr syntax.Node) bool {
-	path, static := syntax.ReferencePath(expr)
-	return static && rule.options.ScriptInterpolation.AllowsExpressionReferencePath(path)
+	path, static := syntax.SpelledReferencePath(expr)
+	return static && rule.options.ScriptInterpolation.AllowsSpelledExpressionReferencePath(path)
 }
 
 func (rule *Visitor) safeScriptStatusSelector(node syntax.Node) bool {

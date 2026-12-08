@@ -529,6 +529,9 @@ With this configuration, the rule accepts `${{ github.sha }}` and `${{ github['S
 such as `${{ format('{0}', github.sha) }}`. Each entry applies to every script that the configuration covers. List only
 values that trusted users set.
 
+The rule compares variable names after `env.` exactly. Linux and macOS runners treat those names as case-sensitive. An
+entry for `env.SAFE_VALUE` accepts `${{ env.SAFE_VALUE }}` and reports `${{ env.safe_value }}`.
+
 ### forbidden-suppression
 
 `conventions.forbidden-suppression: on` prohibits inline and configured exceptions for every rule. `options.rules`

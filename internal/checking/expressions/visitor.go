@@ -64,7 +64,7 @@ type Visitor struct {
 	compositeScript   bool
 	jobReferences     *ReferenceNames
 	stepEnvironment   *stepEnvironmentScope
-	stepLocalEnv      map[string]suspicious.StepEnvironmentDeclaration
+	stepLocalEnv      suspicious.EarlierStepEnvironment
 }
 
 // ReferenceNames contains complete name sets; nil leaves membership unknown.

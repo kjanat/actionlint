@@ -2,6 +2,8 @@ package expressions
 
 import (
 	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/model/runners/runnerapi"
 )
 
 func TestStepLocalEnvReferenceOption(t *testing.T) {
@@ -37,6 +39,36 @@ func TestStepLocalEnvReferenceOption(t *testing.T) {
 			}
 			if count != tc.want {
 				t.Fatalf("findings=%d, want %d", count, tc.want)
+			}
+		})
+	}
+}
+
+func TestEnvironmentNameComparisonFollowsRunnerSystems(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                   string
+		systems                []runnerapi.OS
+		windows, caseSensitive bool
+	}{
+		{"Windows", []runnerapi.OS{runnerapi.Windows}, true, false},
+		{"Linux and macOS", []runnerapi.OS{runnerapi.Linux, runnerapi.MacOS}, false, true},
+		{"Linux or Windows", []runnerapi.OS{runnerapi.Linux, runnerapi.Windows}, true, true},
+		{"unknown system", []runnerapi.OS{runnerapi.UnknownOS}, true, true},
+		{"empty system", []runnerapi.OS{""}, true, true},
+		{"no systems", nil, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := environmentNameComparisonFor(tc.systems)
+			if got.windowsPossible != tc.windows || got.caseSensitivePossible != tc.caseSensitive {
+				t.Fatalf("comparison=%+v, want Windows=%t case-sensitive=%t", got, tc.windows, tc.caseSensitive)
+			}
+			if got.mayName("FILE", "file") != tc.windows || got.alwaysNames("FILE", "file") != !tc.caseSensitive {
+				t.Fatalf("FILE and file: mayName=%t alwaysNames=%t", got.mayName("FILE", "file"), got.alwaysNames("FILE", "file"))
+			}
+			if !got.mayName("FILE", "FILE") || !got.alwaysNames("FILE", "FILE") || got.mayName("FILE", "OTHER") {
+				t.Fatal("exact or unrelated names compared wrongly")
 			}
 		})
 	}
