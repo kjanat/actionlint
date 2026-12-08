@@ -10,6 +10,15 @@
   "gitIgnoredAuthors": [
     "114827586+autofix-ci[bot]@users.noreply.github.com"
   ],
+  "customDatasources": {
+    "github-actions-feather": {
+      "defaultRegistryUrlTemplate": "https://docs.github.com/api/article/body?pathname=/en/actions/reference/workflows-and-actions/metadata-syntax",
+      "format": "plain",
+      "transformTemplates": [
+        "($matches := $match($join(releases.version, \"\\n\"), /^### `branding\\.icon`\\n\\s*The name of the v([0-9]+\\.[0-9]+\\.[0-9]+) \\[Feather\\]\\(https:\\/\\/feathericons\\.com\\/\\) icon to use\\.$/m); {\"releases\": $count($matches) = 1 ? [{\"version\": $matches[0].groups[0]}] : []})"
+      ]
+    }
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -35,6 +44,20 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "Follow the Feather version supported by GitHub Actions branding.",
+      "matchManagers": [
+        "bun",
+        "npm"
+      ],
+      "matchFileNames": [
+        "/^package\\.json$/"
+      ],
+      "matchPackageNames": [
+        "feather-icons"
+      ],
+      "overrideDatasource": "custom.github-actions-feather"
+    },
     {
       "groupName": "Go module updates",
       "matchManagers": [
