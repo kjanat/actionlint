@@ -158,6 +158,24 @@
       "separateMajorMinor": false
     },
     {
+      "description": "Update the Docker Go builder with the Go toolchain.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDepTypes": [
+        "stage"
+      ],
+      "matchPackageNames": [
+        "golang"
+      ],
+      "matchFileNames": [
+        "distribution/docker/Dockerfile"
+      ],
+      "groupName": "Go toolchain",
+      "groupSlug": "go-toolchain",
+      "separateMajorMinor": false
+    },
+    {
       "groupName": "mise runtime and action",
       "matchPackageNames": [
         "jdx/mise",
