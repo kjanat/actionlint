@@ -114,7 +114,7 @@ FUZZ_FUNC=FuzzParse mise run fuzz
 
 [`Dockerfile`] selects its base images with the `GOLANG_VER` and `ALPINE_VER` build arguments.
 
-Renovate groups the Go toolchain directives, Docker builder and mise Go lock in the `renovate/go-toolchain` pull request. Upkeep synchronizes the module directives, refreshes the mise lock, and rebuilds the Go plugin fixture on that branch. It updates the Nix compiler pin once the new compiler evaluates on all supported systems and both Linux builds are cached. While waiting, Nix uses its existing compiler with `GOTOOLCHAIN=local` as long as that compiler meets the module's `go` minimum.
+Renovate groups the Go toolchain directives, Docker builder and mise Go lock in the `renovate/go-toolchain` pull request. Autofix synchronizes the module directives, refreshes the mise lock, and rebuilds the Go plugin fixture on that branch. Upkeep retries the same sync on the open PR. The sync updates the Nix compiler pin once the new compiler evaluates on all supported systems and both Linux builds are cached. While waiting, Nix uses its existing compiler with `GOTOOLCHAIN=local` as long as that compiler meets the module's `go` minimum.
 
 To bump Alpine, update the `ARG` from [alpine], then verify with `droast distribution/docker/Dockerfile` and `docker build -f distribution/docker/Dockerfile -t actionlint .`.
 
