@@ -17,7 +17,8 @@ func TestPathsMatchedByGitIgnoreRules(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	root := t.TempDir()
 	git := gitFixture(t, root)
-	writeFixture(t, root, ".gitignore", "dist/\nbuild/\n")
+	writeFixture(t, root, ".gitignore", "dist/\nbuild/\n*.log\n!important.log\n")
+	writeFixture(t, root, ".git/info/exclude", "private/\n")
 	writeFixture(t, root, "action/.gitignore", "*.gen.js\n")
 	writeFixture(t, root, "action/action.yml", "name: fixture\n")
 	writeFixture(t, root, "dist/tracked.mjs", "")
@@ -31,11 +32,14 @@ func TestPathsMatchedByGitIgnoreRules(t *testing.T) {
 	}
 	recorded := map[string]bool{}
 	reader := files.New(t.Context(), nil, func(path string) { recorded[path] = true })
-	got, err := PathsMatchedByGitIgnoreRules(t.Context(), filepath.Join(root, "action"), []string{"../dist/main.mjs", "../build/", "./out.gen.js", "lib/typo.mjs", "../dist/tracked.mjs", "../../outside.mjs"}, reader, nil)
+	got, err := PathsMatchedByGitIgnoreRules(t.Context(), filepath.Join(root, "action"), []string{
+		"../dist/main.mjs", "../build/", "./out.gen.js", "lib/typo.mjs", "../dist/tracked.mjs", "../../outside.mjs",
+		"../global/main.mjs", "../private/main.mjs", "../debug.log", "../important.log",
+	}, reader, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"../dist/main.mjs": true, "../build/": true, "./out.gen.js": true}; !maps.Equal(got, want) {
+	if want := map[string]bool{"../dist/main.mjs": true, "../build/": true, "./out.gen.js": true, "../debug.log": true}; !maps.Equal(got, want) {
 		t.Fatalf("PathsMatchedByGitIgnoreRules = %v, want %v", got, want)
 	}
 	for _, path := range []string{filepath.Join(physical, ".gitignore"), filepath.Join(physical, "action", ".gitignore"), filepath.Join(physical, ".git", "config"), filepath.Join(filepath.Dir(os.Getenv("GIT_CONFIG_GLOBAL")), "gitconfig"), filepath.Join(filepath.Dir(os.Getenv("GIT_CONFIG_GLOBAL")), "excludes")} {
@@ -112,13 +116,16 @@ func TestGitCheckIgnoreExitStatus(t *testing.T) {
 		name    string
 		output  gitcommand.Output
 		err     error
-		ignored bool
+		pattern gitIgnorePattern
+		found   bool
 		fails   bool
 	}{
-		{"ignored", gitcommand.Output{}, nil, true, false},
-		{"not ignored", gitcommand.Output{}, gitExitStatusError(1), false, false},
-		{"fatal", gitcommand.Output{Stderr: []byte("fatal: bad path\n")}, gitExitStatusError(128), false, true},
-		{"exit 1 with a message", gitcommand.Output{Stderr: []byte("warning: unreadable\n")}, gitExitStatusError(1), false, true},
+		{"ignored", gitcommand.Output{Stdout: []byte(".gitignore:1:dist/\tdist/main.mjs\n")}, nil, gitIgnorePattern{sourceFile: ".gitignore", pattern: "dist/"}, true, false},
+		{"pattern with colons from a drive path", gitcommand.Output{Stdout: []byte("C:/Users/me/excludes:12:a:b\tdist/main.mjs\n")}, nil, gitIgnorePattern{sourceFile: "C:/Users/me/excludes", pattern: "a:b"}, true, false},
+		{"output without a pattern source", gitcommand.Output{}, nil, gitIgnorePattern{}, false, true},
+		{"not ignored", gitcommand.Output{}, gitExitStatusError(1), gitIgnorePattern{}, false, false},
+		{"fatal", gitcommand.Output{Stderr: []byte("fatal: bad path\n")}, gitExitStatusError(128), gitIgnorePattern{}, false, true},
+		{"exit 1 with a message", gitcommand.Output{Stderr: []byte("warning: unreadable\n")}, gitExitStatusError(1), gitIgnorePattern{}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -127,11 +134,11 @@ func TestGitCheckIgnoreExitStatus(t *testing.T) {
 				args = arguments
 				return tc.output, tc.err
 			}}
-			ignored, err := git.checkIgnore("dist/main.mjs")
-			if ignored != tc.ignored || (err != nil) != tc.fails {
-				t.Fatalf("checkIgnore = %t, %v; want %t, failure %t", ignored, err, tc.ignored, tc.fails)
+			pattern, found, err := git.checkIgnore("dist/main.mjs")
+			if pattern != tc.pattern || found != tc.found || (err != nil) != tc.fails {
+				t.Fatalf("checkIgnore = %+v, %t, %v; want %+v, %t, failure %t", pattern, found, err, tc.pattern, tc.found, tc.fails)
 			}
-			if want := []string{"check-ignore", "-q", "--", "dist/main.mjs"}; !slices.Equal(args, want) {
+			if want := []string{"check-ignore", "-v", "--", "dist/main.mjs"}; !slices.Equal(args, want) {
 				t.Fatalf("git arguments = %q, want %q", args, want)
 			}
 		})
@@ -142,3 +149,29 @@ type gitExitStatusError int
 
 func (e gitExitStatusError) Error() string { return "git exited" }
 func (e gitExitStatusError) ExitCode() int { return int(e) }
+
+func TestGitIgnorePatternSource(t *testing.T) {
+	t.Parallel()
+	top := filepath.Join(t.TempDir(), "repository")
+	for _, tc := range []struct {
+		name         string
+		pattern      gitIgnorePattern
+		ignores      bool
+		fromWorkTree bool
+	}{
+		{"top-level .gitignore", gitIgnorePattern{sourceFile: ".gitignore", pattern: "dist/"}, true, true},
+		{"nested .gitignore", gitIgnorePattern{sourceFile: "action/.gitignore", pattern: "*.gen.js"}, true, true},
+		{"absolute .gitignore in the work tree", gitIgnorePattern{sourceFile: filepath.ToSlash(filepath.Join(top, ".gitignore")), pattern: "dist/"}, true, true},
+		{"negated pattern", gitIgnorePattern{sourceFile: ".gitignore", pattern: "!important.log"}, false, true},
+		{"info/exclude", gitIgnorePattern{sourceFile: ".git/info/exclude", pattern: "private/"}, true, false},
+		{"core.excludesFile", gitIgnorePattern{sourceFile: filepath.ToSlash(filepath.Join(filepath.Dir(top), "excludes")), pattern: "global/"}, true, false},
+		{".gitignore outside the work tree", gitIgnorePattern{sourceFile: filepath.ToSlash(filepath.Join(filepath.Dir(top), ".gitignore")), pattern: "global/"}, true, false},
+	} {
+		if got := tc.pattern.ignoresPath(); got != tc.ignores {
+			t.Errorf("%s: ignoresPath = %t, want %t", tc.name, got, tc.ignores)
+		}
+		if got := tc.pattern.comesFromGitignoreFileInWorkTree(top); got != tc.fromWorkTree {
+			t.Errorf("%s: comesFromGitignoreFileInWorkTree = %t, want %t", tc.name, got, tc.fromWorkTree)
+		}
+	}
+}
