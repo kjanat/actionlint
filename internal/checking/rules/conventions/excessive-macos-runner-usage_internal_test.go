@@ -40,6 +40,7 @@ func TestMayCancelInProgress(t *testing.T) {
 		{"group of the head ref with a run id fallback", &definition.Concurrency{Group: expression("${{ github.head_ref || github.run_id }}"), CancelInProgress: &definition.Bool{Value: true}}, true},
 		{"group with an unparsable expression", &definition.Concurrency{Group: expression("${{ ( }}"), CancelInProgress: &definition.Bool{Value: true}}, true},
 		{"mapping with the run id as group", &definition.Concurrency{Expression: expression(`${{ fromJSON(format('{{"group":"{0}","cancel-in-progress":true}}', github.run_id)) }}`)}, false},
+		{"mapping with a non-unique group", &definition.Concurrency{Expression: expression(`${{ fromJSON(format('{{"group":"{0}","cancel-in-progress":true}}', github.run_number > 1 && 'ci' || 'initial')) }}`)}, true},
 		{"unknown expression", &definition.Concurrency{Expression: expression("${{ vars.CONCURRENCY }}")}, true},
 		{"unparsable expression", &definition.Concurrency{Expression: expression("${{ ( }}")}, true},
 	} {

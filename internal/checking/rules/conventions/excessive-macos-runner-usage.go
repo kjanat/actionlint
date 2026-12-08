@@ -237,20 +237,14 @@ func mayCancelInProgress(concurrency *definition.Concurrency, event string) bool
 			mapping, object := resolved.(map[string]any)
 			return object && mapping["cancel-in-progress"] == true
 		}
-		// Use sample runs to compare groups only. Cancellation can depend on the actual run.
-		first, firstKnown := evaluateForRun(expression, event, firstRunIdentifier)
-		second, secondKnown := evaluateForRun(expression, event, secondRunIdentifier)
-		firstMapping, firstObject := first.(map[string]any)
-		secondMapping, secondObject := second.(map[string]any)
-		return !firstKnown || !secondKnown || !firstObject || !secondObject ||
-			fmt.Sprint(firstMapping["group"]) == fmt.Sprint(secondMapping["group"])
+		return !mappingHasPerRunGroup(expression, event)
 	}
 	cancel := concurrency.CancelInProgress
 	if cancel == nil {
 		return false
 	}
 	if cancel.Expression == nil {
-		return cancel.Value && !groupDiffersBetweenRuns(concurrency.Group, event)
+		return cancel.Value && !groupIsPerRun(concurrency.Group, event)
 	}
 	expression := syntax.ParseAssignedExpression(cancel.Expression.Value)
 	if expression == nil {
@@ -260,15 +254,10 @@ func mayCancelInProgress(concurrency *definition.Concurrency, event string) bool
 	if !known {
 		return true
 	}
-	return resolved == true && !groupDiffersBetweenRuns(concurrency.Group, event)
+	return resolved == true && !groupIsPerRun(concurrency.Group, event)
 }
 
-const (
-	firstRunIdentifier  = "1"
-	secondRunIdentifier = "2"
-)
-
-func groupDiffersBetweenRuns(group *definition.String, event string) bool {
+func groupIsPerRun(group *definition.String, event string) bool {
 	if group == nil {
 		return false
 	}
@@ -276,14 +265,51 @@ func groupDiffersBetweenRuns(group *definition.String, event string) bool {
 	if !parsed {
 		return false
 	}
+	found := false
 	for _, expression := range expressions {
-		first, firstKnown := evaluateForRun(expression, event, firstRunIdentifier)
-		second, secondKnown := evaluateForRun(expression, event, secondRunIdentifier)
-		if firstKnown && secondKnown && fmt.Sprint(first) != fmt.Sprint(second) {
-			return true
+		if isRunIdentifier(expression) {
+			if found {
+				return false
+			}
+			found = true
+			continue
+		}
+		if _, known := evaluateForRun(expression, event, ""); !known && syntax.StaticReference(expression) != "github.workflow" {
+			return false
 		}
 	}
-	return false
+	return found
+}
+
+func isRunIdentifier(expression syntax.Node) bool {
+	path, _ := syntax.ReferencePath(expression)
+	return len(path) == 2 && path[0] == "github" && (path[1] == "run_id" || path[1] == "run_number")
+}
+
+func mappingHasPerRunGroup(expression syntax.Node, event string) bool {
+	decode, ok := expression.(*syntax.FuncCallNode)
+	if !ok || !strings.EqualFold(decode.Callee, "fromJSON") || len(decode.Args) != 1 {
+		return false
+	}
+	format, ok := decode.Args[0].(*syntax.FuncCallNode)
+	if !ok || !strings.EqualFold(format.Callee, "format") || len(format.Args) != 2 || !isRunIdentifier(format.Args[1]) {
+		return false
+	}
+	if _, ok := format.Args[0].(*syntax.StringNode); !ok {
+		return false
+	}
+	// The identifier is the only substitution. Check that it survives JSON decoding in the group.
+	const marker = "ACTIONLINT_RUN_IDENTIFIER"
+	resolved, _ := evaluateForRun(expression, event, marker)
+	mapping, _ := resolved.(map[string]any)
+	group, _ := mapping["group"].(string)
+	if !strings.Contains(group, marker) {
+		return false
+	}
+	resolvedWithNumber, _ := evaluateForRun(expression, event, "1")
+	mappingWithNumber, _ := resolvedWithNumber.(map[string]any)
+	groupWithNumber, ok := mappingWithNumber["group"].(string)
+	return ok && group != groupWithNumber
 }
 
 func evaluateForRun(expression syntax.Node, event, runIdentifier string) (any, bool) {
