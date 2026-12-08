@@ -11,6 +11,6 @@
   },
   "devDependencies": {
     "@bytecodealliance/jco": "1.43.0",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   }
 }
