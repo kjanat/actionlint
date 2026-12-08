@@ -1,5 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
   "forkProcessing": "enabled",
   "postUpdateOptions": [
     "gomodTidy"
@@ -18,6 +21,17 @@
       ],
       "datasourceTemplate": "go",
       "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/(?:workflows|actions)/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "uses: &[\\w-]+ (?<depName>[\\w.-]+/[\\w.-]+)(?:/[^\\s@]+)?@(?<currentDigest>[a-f0-9]{40}) # (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "github-actions"
     }
   ],
   "packageRules": [
@@ -119,9 +133,32 @@
       "enabled": true,
       "groupName": "github.com/pb33f/go-yaml",
       "minimumGroupSize": 2
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepNames": [
+        "/^&/"
+      ],
+      "enabled": false
+    },
+    {
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "actionlint.kjanat.dev/v2/plugins/sdk/go"
+      ],
+      "enabled": false
     }
   ],
   "dependencyDashboard": {
     "enabled": true
-  }
+  },
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/testdata/**"
+  ]
 }
