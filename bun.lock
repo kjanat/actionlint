@@ -14,7 +14,7 @@
         "@types/node": "^26",
         "@typescript/native": "npm:typescript@^7",
         "biome": "npm:@biomejs/biome@2.6.10",
-        "pkg-pr-new": "0.0.93",
+        "pkg-pr-new": "0.0.95",
         "runner-run": "^0.28",
         "tsrs": "catalog:",
         "typescript": "npm:@typescript/typescript6@^6",
@@ -1101,7 +1101,7 @@
 
     "picomatch": ["picomatch@4.0.7", "", {}, "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA=="],
 
-    "pkg-pr-new": ["pkg-pr-new@0.0.93", "", { "bin": { "pkg-pr-new": "bin/cli.js" } }, "sha512-JH3HEO+m8sNFpalNAeGrNKjdwxNcXT3yuEuGMU/65dvLojPo+Ofnmc8la2v2ceisjXTOKQw/738Pj4KNFY7F+w=="],
+    "pkg-pr-new": ["pkg-pr-new@0.0.95", "", { "bin": { "pkg-pr-new": "bin/cli.js" } }, "sha512-rpuo5k4FIEHW7A84KBGE4iNTbBxX1+ehtKSKOeRXWuxdIEQCOhSg1X8Wop0Hpn+/YYH1AoKTkHg7RZqsdsZ2zQ=="],
 
     "playwright": ["playwright@1.65.1", "", { "dependencies": { "playwright-core": "1.65.1" }, "bin": { "playwright": "cli.js" } }, "sha512-vJ1FuoOrNwOKHUIVEvSt3jT1L+wjjDpwhwIstKtfvTh8XIG4FG4bIFuvNdMxi81LGfAhUgUZleVFaOLY4RIUUw=="],
 
