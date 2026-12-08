@@ -416,6 +416,15 @@ func oneTOMLLineBreak(trivia []byte) bool {
 	return bytes.Count(trivia, []byte{'\n'}) == 1
 }
 
+func decodeScannedTOMLListItem(raw string) (value any, decoded bool) {
+	var document map[string]any
+	if toml.Unmarshal([]byte("v = "+raw), &document) != nil {
+		return nil, false
+	}
+	value, err := normalize(document["v"])
+	return value, err == nil
+}
+
 func preserveTOMLListLayout(kvBytes []byte, _ string, sequence []any, fields TableFields) (int, []byte, bool, error) {
 	eqIdx := bytes.IndexByte(kvBytes, '=')
 	if eqIdx < 0 {
@@ -433,15 +442,11 @@ func preserveTOMLListLayout(kvBytes []byte, _ string, sequence []any, fields Tab
 	}
 	oldValues := make([]any, len(parsed.items))
 	for i, item := range parsed.items {
-		var doc map[string]any
-		if err := toml.Unmarshal([]byte("v = "+item.raw), &doc); err != nil {
+		value, decoded := decodeScannedTOMLListItem(item.raw)
+		if !decoded {
 			return 0, nil, false, nil
 		}
-		norm, err := normalize(doc["v"])
-		if err != nil {
-			return 0, nil, false, nil
-		}
-		oldValues[i] = norm
+		oldValues[i] = value
 	}
 	rebuilt, ok, err := rebuildFormattedList(parsed, oldValues, sequence, func(entry any) (string, error) {
 		switch value := entry.(type) {

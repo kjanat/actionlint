@@ -107,9 +107,10 @@ func scanJSONValueEnd(src []byte, start, end int) (elemEnd, next int, hadComma, 
 				escaped = false
 				continue
 			}
-			if b == '\\' {
+			switch b {
+			case '\\':
 				escaped = true
-			} else if b == '"' {
+			case '"':
 				inString = false
 			}
 			continue
@@ -243,16 +244,18 @@ func scanTOMLValueEnd(src []byte, start, end int) (elemEnd, next int, hadComma, 
 			i++
 			escaped := false
 			closed := false
-			for i < end {
-				if escaped {
+			for i < end && !closed {
+				switch {
+				case escaped:
 					escaped = false
-				} else if src[i] == '\\' {
+				case src[i] == '\\':
 					escaped = true
-				} else if src[i] == '"' {
+				case src[i] == '"':
 					closed = true
-					break
 				}
-				i++
+				if !closed {
+					i++
+				}
 			}
 			if !closed {
 				return 0, 0, false, false
@@ -353,7 +356,7 @@ func rebuildFormattedList(
 	for i, val := range oldValues {
 		encoded, err := json.Marshal(val)
 		if err != nil {
-			return nil, false, nil
+			return nil, false, err
 		}
 		oldKeys[i] = string(encoded)
 		oldIDs[i] = listEntryIdentity(val)

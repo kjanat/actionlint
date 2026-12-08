@@ -66,6 +66,13 @@ func setJSONList(original []byte, member string, sequence []any) ([]byte, error)
 	return splice(original, end, end, replacement), nil
 }
 
+func decodeScannedJSONListItem(raw string) (value any, decoded bool) {
+	decoder := json.NewDecoder(bytes.NewReader(jsonc.ToJSON([]byte(raw))))
+	decoder.UseNumber()
+	decoded = decoder.Decode(&value) == nil
+	return value, decoded
+}
+
 func preserveJSONListLayout(arraySrc []byte, sequence []any) ([]byte, bool, error) {
 	parsed, ok := scanJSONArrayLayout(arraySrc)
 	if !ok || !parsed.hasLayout || len(parsed.items) == 0 || len(sequence) == 0 {
@@ -73,11 +80,11 @@ func preserveJSONListLayout(arraySrc []byte, sequence []any) ([]byte, bool, erro
 	}
 	oldValues := make([]any, len(parsed.items))
 	for i, item := range parsed.items {
-		decoder := json.NewDecoder(bytes.NewReader(jsonc.ToJSON([]byte(item.raw))))
-		decoder.UseNumber()
-		if err := decoder.Decode(&oldValues[i]); err != nil {
+		value, decoded := decodeScannedJSONListItem(item.raw)
+		if !decoded {
 			return nil, false, nil
 		}
+		oldValues[i] = value
 	}
 	return rebuildFormattedList(parsed, oldValues, sequence, func(entry any) (string, error) {
 		encoded, err := json.Marshal(entry)
