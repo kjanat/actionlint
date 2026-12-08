@@ -205,7 +205,6 @@
       ],
       "enabled": true,
       "groupName": "github.com/kjanat/go-modules",
-      "minimumGroupSize": 2,
       "separateMajorMinor": false
     },
     {
