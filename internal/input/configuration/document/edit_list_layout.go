@@ -60,7 +60,7 @@ func endOfJSONCommentsOnTheSameLine(src []byte, start, end int) int {
 			return start
 		}
 	}
-	return start
+	return endOfAcceptedComments
 }
 
 func endOfTOMLCommentsOnTheSameLine(src []byte, start, end int) int {
@@ -469,7 +469,7 @@ func rebuildFormattedList(
 			continue
 		}
 		for i, oldID := range oldIDs {
-			if !used[i] && oldID == newIDs[j] {
+			if !used[i] && listEntryIdentitiesNameTheSameEntry(oldID, newIDs[j]) {
 				used[i] = true
 				matched[j] = i
 				break
@@ -540,6 +540,19 @@ func detectListItemIndent(items []formattedListItem) string {
 		}
 	}
 	return "  "
+}
+
+func listEntryIdentitiesNameTheSameEntry(oldIdentity, newIdentity string) bool {
+	if oldIdentity == newIdentity {
+		return true
+	}
+	oldName, oldIsString := strings.CutPrefix(oldIdentity, "str:")
+	newName, newIsString := strings.CutPrefix(newIdentity, "str:")
+	if !oldIsString || !newIsString {
+		return false
+	}
+	oldName, newName = strings.ToLower(oldName), strings.ToLower(newName)
+	return oldName == newName || strings.HasSuffix(newName, "/"+oldName) || strings.HasSuffix(oldName, "/"+newName)
 }
 
 func listEntryIdentity(entry any) string {

@@ -895,6 +895,10 @@ version to the config's `plugins` list. Commit that file. `plugin sync` restores
 `plugin update` refreshes declared versions. See
 [plugin installation](plugins.md#install-from-the-registry).
 
+`plugin install`, `plugin update` and `plugin remove` keep the line layout of a multiline `plugins`
+list in a JSON, JSONC or TOML config. An entry that stays keeps the comments above it and beside it.
+A comment beside a removed entry leaves with that entry.
+
 `plugin versions owner/repo` marks each published tag `compatible` or `incompatible` with this
 actionlint. An incompatible tag shows the reason, such as an unsupported interface or metadata
 that declares an interface the component does not export. A tag is `unknown` when the registry

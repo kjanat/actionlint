@@ -248,6 +248,27 @@ func TestEditorSetListPreservesMultilineLayoutAndComments(t *testing.T) {
 			want:    "{\r\n  \"plugins\": [\r\n    \"" + shellcheck + "\", // keep shellcheck\r\n    \"" + python + "\"\r\n  ]\r\n}\r\n",
 		},
 		{
+			name:    "toml entry written as owner/repo keeps its comment when the forge is added",
+			path:    "actionlint.toml",
+			source:  "plugins = [\n  # shellcheck first\n  \"KJanat/actionlint-plugin-shellcheck@v0.3.1\",\n  \"" + ruff + "\",\n]\n",
+			entries: []any{shellcheck, ruff},
+			want:    "plugins = [\n  # shellcheck first\n  \"" + shellcheck + "\",\n  \"" + ruff + "\",\n]\n",
+		},
+		{
+			name:    "jsonc remove takes the block comment before the closing bracket with the removed last entry",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\",\n    \"" + ruff + "\" /* about ruff */]\n}\n",
+			entries: []any{shellcheck},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\"]\n}\n",
+		},
+		{
+			name:    "jsonc append keeps the block comment before the closing bracket with the former last entry",
+			path:    "actionlint.jsonc",
+			source:  "{\n  \"plugins\": [\n    \"" + shellcheck + "\",\n    \"" + ruff + "\" /* about ruff */]\n}\n",
+			entries: []any{shellcheck, ruff, python},
+			want:    "{\n  \"plugins\": [\n    \"" + shellcheck + "\",\n    \"" + ruff + "\", /* about ruff */\n    \"" + python + "\"]\n}\n",
+		},
+		{
 			name:    "toml pinning an unversioned entry keeps its comment",
 			path:    "actionlint.toml",
 			source:  "plugins = [\n  # shellcheck first\n  \"" + shellcheckUnversioned + "\",\n  \"" + ruff + "\",\n]\n",
