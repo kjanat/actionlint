@@ -58,7 +58,7 @@ wasi-sdk                  = {
     windows-arm64 = { filter_bins = ["wasm32-wasip2-clang.exe", "wasm32-wasip2-clang++.exe"] }
   }
 }
-goreleaser                = "2.20.0"
+goreleaser                = "2.20.5"
 
 [tool_alias]
 golangci-lint = "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint"
