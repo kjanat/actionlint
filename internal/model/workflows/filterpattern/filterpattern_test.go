@@ -148,7 +148,7 @@ func TestFilterPatternSyntaxProblems(t *testing.T) {
 		{"empty", "", []string{"glob pattern cannot be empty"}},
 		{"nothing after negate", "!", []string{"at least one character must follow !"}},
 		{"? following ?", "a??", []string{"the preceding character must not be special character"}},
-		// On github.com, a push `paths` entry of only `+`, and `!+` after `**`, matched no changed file.
+		// On github.com, a push `paths`, `branches` or `tags` entry of only `+`, and `!+` after `**`, matched no changed file, branch or tag, including the branch and the tag named `+`.
 		{"only +", "+", []string{"a pattern of only + matches nothing"}},
 		{"negated only +", "!+", []string{"a pattern of only + matches nothing"}},
 
