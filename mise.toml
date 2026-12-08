@@ -33,7 +33,7 @@ zizmor                    = "1.33.1"
 grant                     = "0.8.0"
 poutine                   = { version = "1.1.6", os = ["linux", "macos"] }
 runner-guard              = "3.1.5"
-tombi                     = "1.11.1"
+tombi                     = "1.11.4"
 markscribe                = "0.8.1"
 pandoc                    = {
   version                               = "3.14",
