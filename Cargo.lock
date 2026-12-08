@@ -292,6 +292,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "script-engine-consumer-test"
+version = "0.1.0"
+dependencies = [
+ "actionlint-extension-api",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -479,6 +486,14 @@ dependencies = [
  "wasm-metadata",
  "wasmparser",
  "wit-parser",
+]
+
+[[package]]
+name = "wit-consumer-test"
+version = "0.1.0"
+dependencies = [
+ "actionlint-extension-api",
+ "wit-bindgen",
 ]
 
 [[package]]

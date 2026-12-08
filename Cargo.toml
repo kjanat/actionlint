@@ -7,7 +7,9 @@ members  = [
   "plugins/examples/pinned-actions",
   "plugins/examples/pipe-to-shell",
   "plugins/examples/source-annotations",
-  "plugins/sdk/rust"
+  "plugins/sdk/rust",
+  "plugins/sdk/rust/tests/script-engine-consumer",
+  "plugins/sdk/rust/tests/wit-consumer"
 ]
 
 [workspace.package]

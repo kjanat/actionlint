@@ -1,3 +1,5 @@
+#![cfg(target_arch = "wasm32")]
+
 #[cfg(not(feature = "v03"))]
 use actionlint_extension_api::script_engine::v0_2 as bindings;
 #[cfg(feature = "v03")]
@@ -46,7 +48,7 @@ impl effects::Guest for Plugin {
     }
 }
 
-#[cfg(all(target_arch = "wasm32", not(feature = "v03")))]
+#[cfg(not(feature = "v03"))]
 bindings::export_template_script_engine_v0_2!(Plugin with_types_in bindings);
-#[cfg(all(target_arch = "wasm32", feature = "v03"))]
+#[cfg(feature = "v03")]
 bindings::export_template_script_engine_v0_3!(Plugin with_types_in bindings);
