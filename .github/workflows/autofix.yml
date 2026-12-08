@@ -10,6 +10,8 @@ on:
       - "**/*.yaml"
       - "**/*.yml"
       - "**/*.toml"
+      - Cargo.lock
+      - mise.lock
       - "**/*.md"
       - "**/*.ts"
       - "**/*.mts"
@@ -31,6 +33,8 @@ on:
       - "tasks.toml"
       - "!testdata/**"
       - "!**/testdata/**"
+      - "internal/plugins/pluginexecution/*/testdata/sources/**"
+      - "internal/plugins/pluginexecution/*/testdata/wat/*.wat"
       - "!docs/releases/**"
       - "!man/actionlint.1.md"
       - "!.github/**"
@@ -89,7 +93,7 @@ jobs:
           add_shims_to_path: false
           cache_save_post: true
         env:
-          MISE_ENABLE_TOOLS: ${{ (steps.inputs.outputs.tables == 'true' || steps.inputs.outputs.readme == 'true') && 'kprint,node,npm,bun' || 'kprint,bun' }}
+          MISE_ENABLE_TOOLS: ${{ steps.inputs.outputs.fixtures == 'true' && 'kprint,node,npm,bun,tinygo,wasi-sdk,wasm-tools,wit-bindgen' || (steps.inputs.outputs.tables == 'true' || steps.inputs.outputs.readme == 'true') && 'kprint,node,npm,bun' || 'kprint,bun' }}
       - name: Regenerate the configuration schema
         id: schema
         timeout-minutes: 5
@@ -119,6 +123,11 @@ jobs:
       # rust-toolchain.toml channel at once and the rustup installs collide.
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+      - name: Regenerate affected plugin fixtures
+        id: fixtures
+        if: steps.inputs.outputs.fixtures == 'true'
+        timeout-minutes: 10
+        run: bash tools/ci/autofix-step.bash mise run --force plugins
       - name: format the code
         id: format
         timeout-minutes: 10
@@ -133,6 +142,7 @@ jobs:
           FORKS_CHANGED: ${{ steps.forks.outputs.changed }}
           TABLES_CHANGED: ${{ steps.tables.outputs.changed }}
           README_CHANGED: ${{ steps.readme.outputs.changed }}
+          FIXTURES_CHANGED: ${{ steps.fixtures.outputs.changed }}
           FORMAT_CHANGED: ${{ steps.format.outputs.changed }}
         run: |
           changes=()
@@ -142,6 +152,7 @@ jobs:
           if [[ "${FORKS_CHANGED}" == true ]]; then changes+=('update Go fork version labels'); fi
           if [[ "${TABLES_CHANGED}" == true ]]; then changes+=('regenerate Go tables'); fi
           if [[ "${README_CHANGED}" == true ]]; then changes+=('refresh README demo'); fi
+          if [[ "${FIXTURES_CHANGED}" == true ]]; then changes+=('regenerate plugin fixtures'); fi
           if [[ "${FORMAT_CHANGED}" == true ]]; then changes+=('format code'); fi
           if (( ${#changes[@]} )); then
             printf -v description '%s, ' "${changes[@]}"
