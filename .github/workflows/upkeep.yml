@@ -124,7 +124,7 @@ jobs:
           # Retry the original read-only pull_request run. Upkeep needs no checkout.
           run_id="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/autofix.yml/runs" \
             -f event=pull_request -f "branch=${GO_TOOLCHAIN_BRANCH}" -f "head_sha=${sha}" -F per_page=1 \
-            | jq -r --argjson pr "${number}" '.workflow_runs[0] | select(.status == "completed" and any(.pull_requests[]; .number == $pr)) | .id')"
+            --jq ".workflow_runs[] | select(.status == \"completed\" and any(.pull_requests[]; .number == ${number})) | .id")"
           if [[ -z "${run_id}" ]]; then exit 0; fi
           [[ "${run_id}" =~ ^[0-9]+$ ]]
           gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/rerun"
