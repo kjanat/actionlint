@@ -48,7 +48,6 @@ jobs:
   autofix:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env: { MISE_ENABLE_TOOLS: "kprint,node,npm,bun" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { fetch-depth: 0 }
@@ -80,6 +79,10 @@ jobs:
       - name: x/tools/go/analysis modernize
         id: modernize
         run: bash tools/ci/autofix-step.bash go run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@latest -fix ./...
+      - name: Select mise tools for the remaining steps
+        run: printf 'MISE_ENABLE_TOOLS=%s\n' "${MISE_ENABLE_TOOLS}" >> "${GITHUB_ENV}"
+        env:
+          MISE_ENABLE_TOOLS: ${{ steps.inputs.outputs.fixtures == 'true' && 'kprint,node,npm,bun,tinygo,wasi-sdk,wasm-tools,wit-bindgen' || (steps.inputs.outputs.tables == 'true' || steps.inputs.outputs.readme == 'true') && 'kprint,node,npm,bun' || 'kprint,bun' }}
       - name: Set up mise for formatting and affected generators
         uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
@@ -92,8 +95,6 @@ jobs:
           monorepo: false
           add_shims_to_path: false
           cache_save_post: true
-        env:
-          MISE_ENABLE_TOOLS: ${{ steps.inputs.outputs.fixtures == 'true' && 'kprint,node,npm,bun,tinygo,wasi-sdk,wasm-tools,wit-bindgen' || (steps.inputs.outputs.tables == 'true' || steps.inputs.outputs.readme == 'true') && 'kprint,node,npm,bun' || 'kprint,bun' }}
       - name: Regenerate the configuration schema
         id: schema
         timeout-minutes: 5
