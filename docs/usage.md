@@ -453,7 +453,7 @@ actionlint completion powershell | Out-String | Invoke-Expression
 ### Ignore some errors
 
 Every rule supports [inline suppression comments](config.md#inline-diagnostic-suppressions) with a
-rule name or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
+rule name, a diagnostic code or a `rule/code` pair and an optional reason. Put the comment on the reported line, or use
 `actionlint:ignore-next-line` on the line before. A directive on a YAML block scalar header covers
 its body.
 
@@ -483,6 +483,7 @@ rule. Ignored findings do not affect the exit status.
 ```sh
 actionlint check --ignore missing-permissions --ignore SC2086 workflow.yml
 actionlint check --ignore shellcheck/SC2086 workflow.yml
+actionlint check --ignore syntax-check/unknown-key workflow.yml
 ```
 
 A selector that names `action` stops the run with exit status 2. Use the rule IDs in

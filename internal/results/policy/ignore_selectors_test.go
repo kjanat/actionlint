@@ -33,6 +33,7 @@ func TestIgnoreSelectors(t *testing.T) {
 		{"vendor/check/detail", "vendor/check", "detail", true},
 		{"vendor/check/detail", "vendor/check", "other", false},
 		{"vendor/check/detail", "vendor", "check/detail", true},
+		{"vendor/check/detail", "vendor/check", "vendor/check/detail", true},
 		{"SC208", "shellcheck", "SC2086", false},
 		{"SC2086", "shellcheck", "", false},
 		{"shell.*", "shellcheck", "SC2086", false},

@@ -12,7 +12,7 @@ import (
 func TestInlineSuppressionCompactScalarBoundary(t *testing.T) {
 	t.Parallel()
 	const header = " # actionlint:ignore inline-suppression,expression-reference -- reviewed\n"
-	const outside = "# actionlint:ignore-next-line unknown-rule -- malformed\n"
+	const outside = "# actionlint:ignore-next-line expression-reference/ -- malformed\n"
 	for _, tc := range []struct{ name, source string }{
 		{"compact literal", "- run: |" + header + "    body_marker\n  " + outside + "  uses: sibling\n"},
 		{"compact folded", "- run: >-" + header + "    body_marker\n  " + outside + "  uses: sibling\n"},
@@ -48,7 +48,7 @@ func TestInlineSuppressionCompactScalarBoundary(t *testing.T) {
 						bodyLine = i + 1
 					case strings.Contains(line, "actual scalar text"):
 						bodyCommentLine = i + 1
-					case strings.Contains(line, "unknown-rule"):
+					case strings.Contains(line, "-- malformed"):
 						outsideLine = i + 1
 					case strings.Contains(line, "uses:"):
 						siblingLine = i + 1

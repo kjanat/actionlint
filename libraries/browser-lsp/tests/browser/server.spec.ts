@@ -208,7 +208,9 @@ test('real WebAssembly server publishes versioned diagnostics and clears them af
 		page,
 		'on: push\njobs:\n  test:\n    steps:\n      - run: echo hi\n\npermissions: {}\n',
 	);
-	expect(missingRunner.some(d => d.code === 'syntax-check' && String(d.message).includes('runs-on'))).toBe(true);
+	expect(missingRunner.some(d => d.code === 'syntax-check/missing-key' && String(d.message).includes('runs-on'))).toBe(
+		true,
+	);
 	const events = await check(
 		page,
 		'on: foo\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n\npermissions: {}\n',
