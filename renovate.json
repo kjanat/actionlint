@@ -158,6 +158,23 @@
       "separateMajorMinor": false
     },
     {
+      "description": "Update the Node.js version file and the mise Node.js lock together.",
+      "matchManagers": [
+        "nodenv",
+        "mise"
+      ],
+      "matchFileNames": [
+        "/^\\.node-version$/",
+        "/^mise\\.toml$/"
+      ],
+      "matchDepNames": [
+        "node"
+      ],
+      "groupName": "Node.js",
+      "groupSlug": "nodejs",
+      "separateMajorMinor": false
+    },
+    {
       "groupName": "mise runtime and action",
       "matchPackageNames": [
         "jdx/mise",
