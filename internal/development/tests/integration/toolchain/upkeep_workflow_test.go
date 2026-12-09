@@ -21,12 +21,11 @@ func TestUpkeepGoToolchain(t *testing.T) {
 	}
 	var workflow struct {
 		Jobs map[string]struct {
-			Steps []struct {
-				Name string
+			Permissions map[string]string
+			Steps       []struct {
+				Env  map[string]string
 				Run  string
-				With struct {
-					AddPaths string `yaml:"add-paths"`
-				}
+				Uses string
 			}
 		}
 	}
@@ -42,65 +41,70 @@ func TestUpkeepGoToolchain(t *testing.T) {
 	if err := cursor.Decode(&workflow); err != nil {
 		t.Fatal(err)
 	}
-	var script string
-	var paths []string
-	for _, step := range workflow.Jobs["go-toolchain"].Steps {
-		if step.Name == "Check the latest stable Go toolchain" {
-			script = step.Run
-		}
-		if step.With.AddPaths != "" {
-			paths = strings.Fields(step.With.AddPaths)
-		}
+	job := workflow.Jobs["go-toolchain"]
+	if len(job.Steps) != 1 || job.Steps[0].Uses != "" || job.Steps[0].Run == "" {
+		t.Fatal("toolchain retries must use a single run step without a checkout")
 	}
-	if script == "" {
-		t.Fatal("missing update step")
+	if len(job.Permissions) != 2 || job.Permissions["actions"] != "write" || job.Permissions["pull-requests"] != "read" {
+		t.Fatalf("unexpected toolchain retry permissions: %v", job.Permissions)
 	}
-	original := make(map[string]string, len(paths))
-	for _, name := range paths {
-		data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		original[name] = string(data)
-	}
-	for _, version := range []string{"go1.27.2", "go1.27.3", "go1.28.0", "go1.28rc1", "invalid"} {
-		t.Run(version, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			for name, data := range original {
-				target := filepath.Join(dir, name)
-				if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(target, []byte(data), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			stubs := `curl() { printf '%s\n' "$UPKEEP_TEST_VERSION"; }
-node() {
-  [[ "$1" == tools/toolchain/update-go-toolchain.mjs && "$2" == "$UPKEEP_TEST_VERSION" ]] || return 1
-  printf 'updater:%s\n' "$2"
+
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	const pull = "679\t" + sha
+	const invalidPull = "::error::The Renovate PR lookup must return exactly one PR number and head SHA.\n"
+	const invalidRun = "::error::The Autofix lookup returned an invalid run ID.\n"
+	const stubs = `gh() {
+  case "$1 $2 $3 $4" in
+    "api --method GET repos/kjanat/actionlint/pulls")
+      [[ "$6" == state=open && "$8" == head=kjanat:renovate/go-toolchain ]] || return 1
+      printf '%s\n' "$TEST_PULL"
+      ;;
+    "api --method GET repos/kjanat/actionlint/actions/workflows/autofix.yml/runs")
+      [[ "$6" == event=pull_request && "$8" == branch=renovate/go-toolchain &&
+         "${10}" == head_sha=` + sha + ` && "${12}" == per_page=1 ]] || return 1
+      printf 'lookup\n' >&2
+      printf '%s\n' "$TEST_RUN"
+      ;;
+    "api --method POST repos/kjanat/actionlint/actions/runs/12345/rerun")
+      printf 'rerun\n'
+      ;;
+    *) printf 'unexpected GitHub API call: %s\n' "$*" >&2; return 1 ;;
+  esac
 }
 `
-			cmd := exec.CommandContext(t.Context(), "bash", "-c", stubs+script)
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "UPKEEP_TEST_VERSION="+version, "GITHUB_OUTPUT="+filepath.Join(dir, "output"))
+	step := job.Steps[0]
+	for _, test := range []struct {
+		name      string
+		pull      string
+		run       string
+		output    string
+		wantError bool
+	}{
+		{name: "no open Renovate PR"},
+		{name: "multiple PR records", pull: pull + "\n" + pull, output: invalidPull, wantError: true},
+		{name: "invalid PR number", pull: "invalid\t" + sha, output: invalidPull, wantError: true},
+		{name: "invalid head SHA", pull: "679\tinvalid", output: invalidPull, wantError: true},
+		{name: "no completed Autofix run", pull: pull, output: "lookup\n"},
+		{name: "invalid run ID", pull: pull, run: "invalid", output: "lookup\n" + invalidRun, wantError: true},
+		{name: "rerun current Autofix", pull: pull, run: "12345", output: "lookup\nrerun\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail", "-c", stubs+step.Run)
+			cmd.Dir = t.TempDir()
+			cmd.Env = append(cmd.Environ(),
+				"GITHUB_REPOSITORY=kjanat/actionlint",
+				"GITHUB_REPOSITORY_OWNER=kjanat",
+				"GO_TOOLCHAIN_BRANCH="+step.Env["GO_TOOLCHAIN_BRANCH"],
+				"TEST_PULL="+test.pull,
+				"TEST_RUN="+test.run,
+			)
 			output, err := cmd.CombinedOutput()
-			invalid := version == "go1.28rc1" || version == "invalid"
-			if (err != nil) != invalid {
-				t.Fatalf("update failed: %v\n%s", err, output)
+			if (err != nil) != test.wantError {
+				t.Fatalf("unexpected workflow exit: %v\n%s", err, output)
 			}
-			if strings.Contains(string(output), "updater:"+version) == invalid {
-				t.Fatalf("unexpected updater invocation: %s", output)
-			}
-			for _, name := range paths {
-				data, err := os.ReadFile(filepath.Join(dir, name))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if string(data) != original[name] {
-					t.Errorf("workflow changed %s outside the verified updater", name)
-				}
+			if got := strings.ReplaceAll(string(output), "\r\n", "\n"); got != test.output {
+				t.Fatalf("workflow output = %q, want %q", got, test.output)
 			}
 		})
 	}

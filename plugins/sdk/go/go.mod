@@ -2,7 +2,7 @@ module actionlint.kjanat.dev/v2/plugins/sdk/go
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require github.com/kjanat/go-modules/cm v0.6.0
 

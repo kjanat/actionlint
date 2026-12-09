@@ -24,18 +24,13 @@ jobs:
     permissions: { contents: read, id-token: write }
     env: { MISE_ENABLE_TOOLS: "kprint,bun" }
     steps:
-      - &Beepboop
-        uses: kjanat/beepboop/actions/token@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
-        id: beepboop
-        with: { permission-contents: write, permission-pull-requests: write }
       - &Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
       - &SetupGo
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
-      - &SetupNode
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, package-manager-cache: false }
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
@@ -53,13 +48,9 @@ jobs:
         run: |
           mise run --force generate:rules ::: generate:contexts ::: generate:events ::: generate:permission-scopes ::: generate:actions
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+      - uses: &PullRequest kjanat/beepboop/actions/pull-request@8cebba667c69f024e16e13f2e9a37430f9775b7b # v1.15.1
         with:
-          token: &BeepboopToken ${{ steps.beepboop.outputs.token }}
-          committer: &BeepboopCommitter "${{ steps.beepboop.outputs.bot-login }} <${{ steps.beepboop.outputs.bot-email }}>"
-          author: *BeepboopCommitter
           branch: ci/go-generate
-          delete-branch: true
           add-paths: |
             internal/model/contexts/events/payload_catalogue.json
             :(glob)internal/**/*.gen.go
@@ -81,7 +72,6 @@ jobs:
     permissions: { contents: read, id-token: write }
     env: { MISE_ENABLE_TOOLS: "node" }
     steps:
-      - *Beepboop
       - *Checkout
       - *SetupGo
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
@@ -97,13 +87,9 @@ jobs:
           MISE_ENABLE_TOOLS: node
       - run: node tools/docs/readme-demo.mjs --fix ./README.md
         env: { GITHUB_TOKEN: "${{ github.token }}" }
-      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+      - uses: *PullRequest
         with:
-          token: *BeepboopToken
-          committer: *BeepboopCommitter
-          author: *BeepboopCommitter
           branch: ci/readme-demo
-          delete-branch: true
           add-paths: README.md
           commit-message: "Refresh the README example"
           title: "Refresh the README example"
@@ -117,60 +103,33 @@ jobs:
           assignees: ${{ github.repository_owner }}
 
   go-toolchain:
-    name: Bump Go toolchain
+    name: Retry Renovate's Go toolchain sync
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository_owner == 'kjanat'
     runs-on: ubuntu-latest
-    env: { MISE_ENABLE_TOOLS: "bun,runner-run" }
-    permissions: { contents: read, id-token: write }
+    permissions: { actions: write, pull-requests: read }
     steps:
-      - *Beepboop
-      - *Checkout
-      - *SetupGo
-      - *SetupNode
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
-        with: {
-          version: 2026.12.5,
-          mise_dir: "${{ github.workspace }}-mise",
-          cache: true,
-          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
-          monorepo: false,
-          add_shims_to_path: false,
-        }
-      - name: Test synchronized toolchain updates
-        env: { MISE_TASK_RUN_AUTO_INSTALL: "false" }
-        run: run //tools/toolchain:test
-      - name: Check the latest stable Go toolchain
-        id: version
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - name: Rerun Autofix for the open Renovate Go toolchain PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GO_TOOLCHAIN_BRANCH: renovate/go-toolchain
         shell: bash -euo pipefail {0}
         run: |
-          version="$(curl --fail --silent --show-error --location 'https://go.dev/VERSION?m=text' | sed -n '1p')"
-          if [[ ! "${version}" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error title=Invalid Go version::go.dev returned '${version}'"
+          pull="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/pulls" \
+            -f state=open -f "head=${GITHUB_REPOSITORY_OWNER}:${GO_TOOLCHAIN_BRANCH}" \
+            --jq '.[] | select(.user.login == "renovate[bot]" and .head.repo.full_name == .base.repo.full_name) | [.number, .head.sha] | @tsv')"
+          if [[ -z "${pull}" ]]; then exit 0; fi
+          IFS=$'\t' read -r number sha <<< "${pull}"
+          if ! [[ "${number}" =~ ^[0-9]+$ && "${sha}" =~ ^[0-9a-f]{40}$ && "${pull}" == "${number}"$'\t'"${sha}" ]]; then
+            echo '::error::The Renovate PR lookup must return exactly one PR number and head SHA.' >&2
             exit 1
           fi
-          node tools/toolchain/update-go-toolchain.mjs "${version}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
-        with:
-          token: *BeepboopToken
-          committer: *BeepboopCommitter
-          author: *BeepboopCommitter
-          branch: ci/go-toolchain-version
-          delete-branch: true
-          add-paths: |
-            go.mod
-            distribution/docker/Dockerfile
-            flake.nix
-            flake.lock
-          commit-message: "Bump Go toolchain to ${{ steps.version.outputs.version }}"
-          title: "Bump Go toolchain to ${{ steps.version.outputs.version }}"
-          body: |
-            Updates the preferred Go toolchain and Docker builder to `${{ steps.version.outputs.version }}`. The Nix compiler pin provides cached builds for both Linux architectures.
-
-            Created by [this Upkeep run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
-          labels: |
-            area:toolchain
-            type:maintenance
-          assignees: ${{ github.repository_owner }}
+          # Retry the original read-only pull_request run. Upkeep needs no checkout.
+          run_id="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/autofix.yml/runs" \
+            -f event=pull_request -f "branch=${GO_TOOLCHAIN_BRANCH}" -f "head_sha=${sha}" -F per_page=1 \
+            --jq ".workflow_runs[] | select(.status == \"completed\" and any(.pull_requests[]; .number == ${number})) | .id")"
+          if [[ -z "${run_id}" ]]; then exit 0; fi
+          if ! [[ "${run_id}" =~ ^[0-9]+$ ]]; then
+            echo '::error::The Autofix lookup returned an invalid run ID.' >&2
+            exit 1
+          fi
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/rerun"
