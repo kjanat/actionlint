@@ -6,7 +6,7 @@ on:
   pull_request: null
   workflow_dispatch: null
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ case(github.event_name == 'pull_request', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions: { contents: read }
 defaults: { run: { shell: "bash --noprofile --norc -exo pipefail {0}" } }
