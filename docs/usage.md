@@ -508,8 +508,9 @@ actionlint --tool shellcheck='shellcheck -e SC2086'
 ShellCheck and Ruff run as registry Wasm plugins by default. The first online check downloads them.
 
 Downloads honor `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. A proxy receives the hostname of each
-download and resolves it. Downloads outside a proxy require hostnames that resolve to public
-addresses. If `plugins.actionlint.kjanat.dev` resolves to a private address on your network, use
+download and resolves it. Outside a proxy, repository configuration can select only downloads whose
+hostnames resolve to public addresses. A plugin or registry URL on the command line can resolve to
+any address. If `plugins.actionlint.kjanat.dev` resolves to a private address on your network, use
 this command.
 
 ```sh
