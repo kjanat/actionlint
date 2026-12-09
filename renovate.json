@@ -176,6 +176,67 @@
       "separateMajorMinor": false
     },
     {
+      "description": "Update the Node.js version file and the mise Node.js lock together.",
+      "matchManagers": [
+        "nodenv",
+        "mise"
+      ],
+      "matchFileNames": [
+        "/^\\.node-version$/",
+        "/^mise\\.toml$/"
+      ],
+      "matchDepNames": [
+        "node"
+      ],
+      "groupName": "Node.js",
+      "groupSlug": "nodejs",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Update the Bun package-manager pins and the mise Bun tool together.",
+      "matchManagers": [
+        "bun",
+        "npm",
+        "mise"
+      ],
+      "matchDepTypes": [
+        "packageManager",
+        "tools"
+      ],
+      "matchDepNames": [
+        "bun"
+      ],
+      "groupName": "Bun",
+      "groupSlug": "bun",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Update the Biome npm package and the mise Biome tool together.",
+      "matchManagers": [
+        "bun",
+        "npm",
+        "mise"
+      ],
+      "matchPackageNames": [
+        "@biomejs/biome",
+        "biomejs/biome"
+      ],
+      "groupName": "Biome",
+      "groupSlug": "biome",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Read Biome's GitHub tags with their release prefix.",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchPackageNames": [
+        "biomejs/biome"
+      ],
+      "extractVersion": "^@biomejs/biome@(?<version>.+)$",
+      "versioning": "semver"
+    },
+    {
       "groupName": "mise runtime and action",
       "matchPackageNames": [
         "jdx/mise",
