@@ -4,6 +4,8 @@
 
 *See the [v2 release and migration notes](docs/releases/v2.0.0.md) before upgrading.*
 
+- Send the hostname of a plugin, registry or configuration download to the proxy from `HTTP_PROXY` or `HTTPS_PROXY`. actionlint sent the resolved IP address before, and proxies that allow destinations by hostname dropped the connection. HTTPS and SOCKS proxies now work, and plain HTTP downloads pass through a proxy. A download whose URL holds a private IP address still fails. `--trust-default-plugin-registry` remains for a built-in registry hostname that resolves to a private address.
+
 - Reject unknown keys in the `network` configuration section, such as `network.unexpected`. A file with such a key stops the run with exit status 3. (kjanat/actionlint#579)
 
 - Add `actionlint check --new-from-rev REV` to report only the findings that the commit `REV` lacks. Findings match by rule, file, job, step `id` or `name`, message subject, line text and column. A finding that moves with its line stays hidden. Files renamed since `REV` keep their matches. `--log-level info` prints how many findings `REV` already has. See [Report only new findings](docs/usage.md#report-only-new-findings). (kjanat/actionlint#453)

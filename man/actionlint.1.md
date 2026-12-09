@@ -127,9 +127,8 @@ check with a warning and exit status 0. Native tools can still reach the network
 : Allow network requests. Requests use `GH_TOKEN` or `GITHUB_TOKEN`.
 
 **--trust-default-plugin-registry**
-: Use the HTTP client's proxy and DNS settings for the built-in registry when actionlint
-selects its default plugins. Enable this when a trusted proxy can resolve the registry hostname
-and local DNS cannot.
+: Use the HTTP client's DNS settings for the built-in registry when actionlint selects its
+default plugins. Enable this when the registry hostname resolves to a private address.
 
 **--output-format**, **--output**, **-o** *MODE*
 : Select `text`, `pretty`, `oneline`, `gcc`, `json`, `jsonl`, `sarif` or `github`. The default

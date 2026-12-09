@@ -348,7 +348,7 @@ func (s PluginSelection) selectedPlugins(ctx context.Context, project *installat
 				continue
 			}
 			if project.DefaultPlugins && !s.TrustDefaultRegistry && errors.Is(err, acquisitionhttp.ErrDNSFailed) {
-				err = fmt.Errorf("%w. If a trusted proxy resolves the default plugin registry hostname, rerun with `actionlint check --trust-default-plugin-registry .`", err)
+				err = fmt.Errorf("%w. If a proxy resolves the default plugin registry hostname, set HTTPS_PROXY to its address", err)
 			}
 			return pluginregistry.ResolvedPlugins{}, nil, err
 		}

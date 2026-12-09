@@ -24,7 +24,7 @@ func (f PolicyError) Error() string {
 	case ErrUnsupportedTransport:
 		return "HTTP acquisition pinning requires a standard transport without custom TLS dialing or protocol handlers"
 	case ErrUnsupportedProxy:
-		return "HTTP acquisition pinning does not support HTTPS/SOCKS proxies or HTTP forward proxies"
+		return "HTTP acquisition could not select a proxy"
 	case ErrDNSFailed:
 		return "HTTP acquisition DNS lookup failed"
 	case ErrConnectionFailed:
