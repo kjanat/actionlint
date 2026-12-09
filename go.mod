@@ -29,11 +29,11 @@ require (
 	github.com/spf13/pflag v1.1.0
 	github.com/tidwall/jsonc v0.3.4
 	github.com/yuin/goldmark/v2 v2.1.17
-	golang.org/x/mod v0.43.0
-	golang.org/x/net v0.64.0
+	golang.org/x/mod v0.44.0
+	golang.org/x/net v0.65.0
 	golang.org/x/sync v0.25.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 	golang.org/x/tools v0.53.0
 	mvdan.cc/gofumpt v0.12.0
 	mvdan.cc/sh/v3 v3.15.0
