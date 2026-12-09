@@ -74,10 +74,6 @@ jobs:
       - name: Install Nix for the Go vendor hash
         if: steps.inputs.outputs.nix == 'true'
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - name: Update the Nix Go vendor hash
-        id: nix
-        if: steps.inputs.outputs.nix == 'true'
-        run: bash tools/ci/autofix-step.bash bash tools/ci/update-nix-vendor-hash.bash
       - { uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5, with: { go-version-file: go.mod } } # v7.1.0
       - name: x/tools/go/analysis modernize
         id: modernize
@@ -101,6 +97,20 @@ jobs:
           monorepo: false
           add_shims_to_path: false
           cache_save_post: true
+      - name: Complete Renovate's Go toolchain pins
+        id: toolchain
+        if: >-
+          steps.inputs.outputs.nix == 'true' &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'renovate/go-toolchain' &&
+          github.event.pull_request.user.login == 'renovate[bot]'
+        env: { GH_TOKEN: "${{ github.token }}", BASE_SHA: "${{ github.event.pull_request.base.sha }}", GOTOOLCHAIN: local }
+        run: bash tools/ci/autofix-step.bash bash tools/toolchain/sync-renovate-go.bash "${BASE_SHA}"
+      - name: Update the Nix Go vendor hash
+        id: nix
+        if: steps.inputs.outputs.nix == 'true'
+        run: bash tools/ci/autofix-step.bash bash tools/ci/update-nix-vendor-hash.bash
       - name: Regenerate the configuration schema
         id: schema
         timeout-minutes: 5
@@ -143,6 +153,7 @@ jobs:
       - name: Describe applied fixes
         id: fixes
         env:
+          TOOLCHAIN_CHANGED: ${{ steps.toolchain.outputs.changed }}
           NIX_CHANGED: ${{ steps.nix.outputs.changed }}
           MODERNIZE_CHANGED: ${{ steps.modernize.outputs.changed }}
           SCHEMA_CHANGED: ${{ steps.schema.outputs.changed }}
@@ -153,6 +164,7 @@ jobs:
           FORMAT_CHANGED: ${{ steps.format.outputs.changed }}
         run: |
           changes=()
+          if [[ "${TOOLCHAIN_CHANGED}" == true ]]; then changes+=('sync Go toolchain pins'); fi
           if [[ "${NIX_CHANGED}" == true ]]; then changes+=('update Nix vendor hash'); fi
           if [[ "${MODERNIZE_CHANGED}" == true ]]; then changes+=('modernize Go'); fi
           if [[ "${SCHEMA_CHANGED}" == true ]]; then changes+=('regenerate configuration schema'); fi

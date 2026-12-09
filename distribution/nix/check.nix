@@ -5,6 +5,7 @@
   jq,
   bash,
   actionlint,
+  goVersion,
 }:
 
 let
@@ -28,9 +29,7 @@ runCommand "actionlint-nix-integration"
   ''
     bash ${../../tools/release/check-packaged-cli.bash} ${actionlint}/bin/actionlint
     ${actionlint}/bin/actionlint -version | grep -Fx 'actionlint.kjanat.dev/v2 ${actionlint.version}'
-    expectedToolchain="$(sed -n 's/^toolchain //p' ${actionlint.src}/go.mod)"
-    test -n "$expectedToolchain"
-    ${actionlint}/bin/actionlint -version | grep -F "built with $expectedToolchain compiler for "
+    ${actionlint}/bin/actionlint -version | grep -F 'built with go${goVersion} compiler for '
     ${actionlint}/bin/actionlint -help > help.txt 2>&1
     grep -Fx 'Usage:' help.txt
     grep -F 'actionlint [flags] [files...]' help.txt
