@@ -188,12 +188,20 @@ func TestExplicitGrantNeverAuthorizesOtherInitialOrRedirectAuthority(t *testing.
 }
 
 type scriptedConnection struct {
-	mu     sync.Mutex
-	input  *bytes.Reader
-	output bytes.Buffer
+	mu                       sync.Mutex
+	input                    *bytes.Reader
+	output                   bytes.Buffer
+	releaseScriptedResponse  sync.Once
+	scriptedResponseReleased chan struct{}
 }
 
+func newScriptedConnectionAnsweringAfterFirstWrite(scriptedResponse string) *scriptedConnection {
+	return &scriptedConnection{input: bytes.NewReader([]byte(scriptedResponse)), scriptedResponseReleased: make(chan struct{})}
+}
+
+// net/http closes a connection whose peer sends bytes before the client wrote a request.
 func (c *scriptedConnection) Read(p []byte) (int, error) {
+	<-c.scriptedResponseReleased
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.input.Read(p)
@@ -202,10 +210,16 @@ func (c *scriptedConnection) Read(p []byte) (int, error) {
 func (c *scriptedConnection) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.output.Write(p)
+	written, err := c.output.Write(p)
+	c.releaseScriptedResponse.Do(func() { close(c.scriptedResponseReleased) })
+	return written, err
 }
 
-func (*scriptedConnection) Close() error { return nil }
+func (c *scriptedConnection) Close() error {
+	c.releaseScriptedResponse.Do(func() { close(c.scriptedResponseReleased) })
+	return nil
+}
+
 func (*scriptedConnection) LocalAddr() net.Addr {
 	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}
 }
@@ -281,7 +295,7 @@ func refusingLookup(t *testing.T) resolver {
 
 func TestHTTPProxyReceivesHostnameWithoutLocalLookup(t *testing.T) {
 	t.Parallel()
-	connection := &scriptedConnection{input: bytes.NewReader([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))}
+	connection := newScriptedConnectionAnsweringAfterFirstWrite("HTTP/1.1 200 Connection Established\r\n\r\n")
 	proxyURL, err := url.Parse("http://operator:credential@proxy.example:8080")
 	if err != nil {
 		t.Fatal(err)
@@ -372,7 +386,7 @@ func TestEveryProxySchemeKeepsTheHostname(t *testing.T) {
 
 func TestHTTPForwardProxyReceivesHostname(t *testing.T) {
 	t.Parallel()
-	connection := &scriptedConnection{input: bytes.NewReader([]byte("HTTP/1.1 204 No Content\r\n\r\n"))}
+	connection := newScriptedConnectionAnsweringAfterFirstWrite("HTTP/1.1 204 No Content\r\n\r\n")
 	proxyURL, err := url.Parse("http://proxy.example:8080")
 	if err != nil {
 		t.Fatal(err)
