@@ -271,7 +271,15 @@ func TestAutomaticPinsDialAndRechecksSameAuthority(t *testing.T) {
 	}
 }
 
-func TestHTTPProxyPinsCONNECTAndTLSIdentity(t *testing.T) {
+func refusingLookup(t *testing.T) resolver {
+	t.Helper()
+	return func(context.Context, string, string) ([]netip.Addr, error) {
+		t.Error("proxied request reached the local resolver")
+		return nil, ErrDNSFailed
+	}
+}
+
+func TestHTTPProxyReceivesHostnameWithoutLocalLookup(t *testing.T) {
 	t.Parallel()
 	connection := &scriptedConnection{input: bytes.NewReader([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))}
 	proxyURL, err := url.Parse("http://operator:credential@proxy.example:8080")
@@ -293,14 +301,14 @@ func TestHTTPProxyPinsCONNECTAndTLSIdentity(t *testing.T) {
 			return connection, nil
 		},
 	}
-	checked := transportFor(t, "https://cdn.example/plugin", Grant{}, base, fixedLookup("8.8.8.8"))
+	checked := transportFor(t, "https://cdn.example/plugin", Grant{}, base, refusingLookup(t))
 	request := requestFor(t, "https://cdn.example/plugin")
 	if err := roundTripError(t, checked, request); err == nil {
 		t.Fatal("scripted peer unexpectedly completed TLS")
 	}
 	written := connection.written()
-	if !strings.Contains(written, "CONNECT 8.8.8.8:443 HTTP/1.1\r\n") || !strings.Contains(written, "cdn.example") {
-		t.Fatalf("CONNECT target or TLS SNI changed: %q", written)
+	if !strings.Contains(written, "CONNECT cdn.example:443 HTTP/1.1\r\nHost: cdn.example:443\r\n") {
+		t.Fatalf("CONNECT target changed: %q", written)
 	}
 	if base.TLSClientConfig.ServerName != "caller-config" || proxyURL.User.String() != "operator:credential" || request.URL.Host != "cdn.example" {
 		t.Fatal("caller TLS/proxy/request mutated")
@@ -326,18 +334,82 @@ func TestProxyPolicyAndOriginalURLSelection(t *testing.T) {
 	if err != nil || proxy != nil || prepared.URL.Host != "8.8.8.8:443" || prepared.Host != "cdn.example" || pinned.TLSClientConfig.ServerName != "cdn.example" {
 		t.Fatalf("NO_PROXY or pinned identity lost: %v %v", proxy, err)
 	}
+	failing := &http.Transport{Proxy: func(*http.Request) (*url.URL, error) { return nil, errors.New("proxy selection failed") }}
+	checked = transportFor(t, request.URL.String(), Grant{}, failing, refusingLookup(t))
+	if err := roundTripError(t, checked, request); !errors.Is(err, ErrUnsupportedProxy) {
+		t.Fatalf("failed proxy selection accepted: %v", err)
+	}
+}
+
+func TestEveryProxySchemeKeepsTheHostname(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ target, proxy string }{
-		{"http://cdn.example/plugin", "http://proxy.example"},
-		{"https://cdn.example/plugin", "https://proxy.example"},
-		{"https://cdn.example/plugin", "socks5://proxy.example"},
+		{"http://cdn.example/plugin", "http://proxy.example:8080"},
+		{"https://cdn.example/plugin", "https://proxy.example:8080"},
+		{"https://cdn.example/plugin", "socks5://proxy.example:8080"},
 	} {
 		proxyURL, err := url.Parse(test.proxy)
 		if err != nil {
 			t.Fatal(err)
 		}
-		checked := transportFor(t, test.target, Grant{}, &http.Transport{Proxy: http.ProxyURL(proxyURL)}, fixedLookup("8.8.8.8"))
-		if err := roundTripError(t, checked, requestFor(t, test.target)); !errors.Is(err, ErrUnsupportedProxy) {
-			t.Fatalf("unsupported proxy accepted: %v", err)
+		request := requestFor(t, test.target)
+		base := &http.Transport{Proxy: http.ProxyURL(proxyURL)}
+		checked := transportFor(t, test.target, Grant{}, base, refusingLookup(t))
+		selected, err := authorityOf(request.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared, proxied, err := checked.prepare(request, selected, base)
+		if err != nil {
+			t.Fatalf("%s through %s: %v", test.target, test.proxy, err)
+		}
+		chosen, err := proxied.Proxy(prepared)
+		if err != nil || chosen == nil || chosen.String() != test.proxy || prepared.URL.Host != "cdn.example" {
+			t.Fatalf("%s through %s: proxy=%v host=%s err=%v", test.target, test.proxy, chosen, prepared.URL.Host, err)
+		}
+	}
+}
+
+func TestHTTPForwardProxyReceivesHostname(t *testing.T) {
+	t.Parallel()
+	connection := &scriptedConnection{input: bytes.NewReader([]byte("HTTP/1.1 204 No Content\r\n\r\n"))}
+	proxyURL, err := url.Parse("http://proxy.example:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := &http.Transport{
+		Proxy:       http.ProxyURL(proxyURL),
+		DialContext: func(context.Context, string, string) (net.Conn, error) { return connection, nil },
+	}
+	checked := transportFor(t, "http://cdn.example/plugin", Grant{}, base, refusingLookup(t))
+	request := requestFor(t, "http://cdn.example/plugin")
+	response, err := checked.RoundTrip(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if written := connection.written(); response.StatusCode != http.StatusNoContent || response.Request != request || !strings.HasPrefix(written, "GET http://cdn.example/plugin HTTP/1.1\r\nHost: cdn.example\r\n") {
+		t.Fatalf("forward proxy request changed: status=%d %q", response.StatusCode, written)
+	}
+}
+
+func TestProxyNeverReceivesPrivateLiteralAddress(t *testing.T) {
+	t.Parallel()
+	proxyURL, err := url.Parse("http://proxy.example:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := &http.Transport{
+		Proxy: http.ProxyURL(proxyURL),
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			t.Error("private literal address reached the proxy")
+			return nil, errors.New("unexpected dial")
+		},
+	}
+	for _, target := range []string{"https://10.0.0.1/plugin", "https://169.254.169.254/plugin", "https://[::1]/plugin", "http://127.0.0.1/plugin"} {
+		checked := transportFor(t, target, Grant{}, base, refusingLookup(t))
+		if err := roundTripError(t, checked, requestFor(t, target)); !errors.Is(err, ErrPrivateDestination) {
+			t.Fatalf("private literal %s sent to proxy: %v", target, err)
 		}
 	}
 }

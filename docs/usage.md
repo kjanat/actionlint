@@ -506,17 +506,20 @@ actionlint --tool shellcheck='shellcheck -e SC2086'
 ```
 
 ShellCheck and Ruff run as registry Wasm plugins by default. The first online check downloads them.
-If local DNS cannot resolve `plugins.actionlint.kjanat.dev`, use this command with a trusted proxy.
+
+Downloads honor `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. A proxy receives the hostname of each
+download and resolves it. Outside a proxy, repository configuration can select only downloads whose
+hostnames resolve to public addresses. A plugin or registry URL on the command line can resolve to
+any address. If `plugins.actionlint.kjanat.dev` resolves to a private address on your network, use
+this command.
 
 ```sh
 actionlint check --trust-default-plugin-registry .
 ```
 
-Set `HTTPS_PROXY` to the proxy address and keep the registry hostname outside `NO_PROXY`.
-The flag lets the HTTP client use its normal DNS, proxy and TLS settings for the built-in registry
-when actionlint selects its default plugins. Use it only when you trust the proxy and the
-addresses it can reach. HTTPS registries declared in repository configuration still require public
-addresses.
+The flag lets the HTTP client use its normal DNS and TLS settings for the built-in registry when
+actionlint selects its default plugins. HTTPS registries declared in repository configuration still
+require public addresses outside a proxy.
 
 When no published release of a default plugin loads in this actionlint, the check skips that plugin
 and prints a warning. A default plugin's download is checked when the check first needs it. When the
