@@ -33,7 +33,7 @@ zizmor                    = "1.33.1"
 grant                     = "0.8.0"
 poutine                   = { version = "1.1.6", os = ["linux", "macos"] }
 runner-guard              = "3.1.5"
-tombi                     = "1.11.4"
+tombi                     = "1.12.0"
 markscribe                = "0.8.1"
 pandoc                    = {
   version                               = "3.14",
@@ -46,7 +46,7 @@ biome                     = {
   version        = "2.6.10",
   version_prefix = "@biomejs/biome@",
 }
-golangci-lint             = { version = "2.15.0", depends = ["go"] }
+golangci-lint             = { version = "2.16.0", depends = ["go"] }
 gopls                     = { version = "0.24.0", depends = ["go"] }
 "github:rhysd/actionlint" = { version = "1.7.12", depends = ["cargo:rshellcheck"] }
 wasi-sdk                  = {
