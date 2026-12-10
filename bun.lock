@@ -159,6 +159,16 @@
         "@types/bun": "latest",
       },
     },
+    "plugins/examples/external-linters/actup": {
+      "name": "@kjanat-actionlint/plugin-actup",
+      "version": "0.1.0-plugins.1",
+      "bin": {
+        "actionlint-plugin-actup": "./actionlint.js",
+      },
+      "devDependencies": {
+        "@kjanat-actionlint/plugin-sdk": "workspace:*",
+      },
+    },
     "plugins/examples/external-linters/grant": {
       "name": "@kjanat-actionlint/plugin-grant",
       "version": "0.1.0-plugins.1",
@@ -416,6 +426,8 @@
     "@kjanat-actionlint/external-linter-examples": ["@kjanat-actionlint/external-linter-examples@workspace:plugins/examples/external-linters"],
 
     "@kjanat-actionlint/language-server": ["@kjanat-actionlint/language-server@workspace:libraries/browser-lsp"],
+
+    "@kjanat-actionlint/plugin-actup": ["@kjanat-actionlint/plugin-actup@workspace:plugins/examples/external-linters/actup"],
 
     "@kjanat-actionlint/plugin-grant": ["@kjanat-actionlint/plugin-grant@workspace:plugins/examples/external-linters/grant"],
 
