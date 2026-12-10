@@ -299,7 +299,10 @@ Repository discovery looks for `.github/actionlint.yaml`, `.github/actionlint.ym
 `.github/actionlint.json`, `.github/actionlint.jsonc`, then `.github/actionlint.toml`.
 [Configuration file discovery](config.md#configuration-file-discovery) defines the search, errors,
 symbolic links and file name case. `--no-config` skips project configuration but still loads
-[shared network policies](config.md#shared-defaults-and-restrictions).
+[shared network policies](config.md#shared-defaults-and-restrictions). A symlinked `.github`
+directory or configuration file is accepted during discovery for plugin-free checks when it stays
+outside other repositories; plugin activation and discovered-path configuration edits still refuse
+symlinked paths.
 
 `config show --origin` adds the source of each value. `config validate` runs the same validation as
 analysis and skips the stricter JSON Schema checks. `config schema` includes tool providers from

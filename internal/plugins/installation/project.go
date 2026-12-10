@@ -32,6 +32,9 @@ type Project struct {
 	// for configuration that omits plugins. Their releases resolve through the
 	// cached selection for each name and version selector.
 	DefaultPlugins bool
+	// RequestedPath keeps the logical configuration path before symlink
+	// resolution so plugin activation can still refuse symlinked directories.
+	RequestedPath string
 }
 
 func (p *Project) DirectSources() []string {
@@ -57,6 +60,34 @@ func (p *Project) SyncDirect(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func selectionConfigPath(directory, selected string) (string, error) {
+	if selected != "" {
+		return selected, nil
+	}
+	repository := discovery.RepositoryRoot(directory)
+	if repository == "" {
+		return "", errors.New("no repository found; select configuration with --config")
+	}
+	selfRepo := discovery.PhysicalRepositoryRoot(repository)
+	githubDir := filepath.Join(selfRepo, ".github")
+	if resolved, err := filepath.EvalSymlinks(githubDir); err == nil && resolved != githubDir {
+		targetRepo := discovery.PhysicalRepositoryRoot(resolved)
+		if targetRepo != "" && targetRepo != selfRepo {
+			return "", fmt.Errorf("plugin config symlink refused: %s", filepath.Join(repository, ".github"))
+		}
+	}
+	path, err := plugins.FindOrDefaultPath(filepath.Join(repository, ".github"))
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		if targetRepo := discovery.PhysicalRepositoryRoot(filepath.Dir(resolved)); targetRepo != "" && targetRepo != selfRepo {
+			return "", fmt.Errorf("plugin config symlink refused: %s", path)
+		}
+	}
+	return path, nil
 }
 
 func projectConfigPath(directory, selected string) (string, error) {
