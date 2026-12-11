@@ -22,12 +22,12 @@ node                      = "26"
 shellcheck                = "0.12.0"
 rshellcheck               = "1.2.0"
 grype                     = "0.122.1"
-ruff                      = "0.17.6"
+ruff                      = "0.17.7"
 syft                      = "1.57.2"
 tinygo                    = "0.45.0"
 wasm-tools                = "1.264.0"
 wit-bindgen               = "0.63.0"
-uv                        = "0.13.13"
+uv                        = "0.13.14"
 yamllint                  = { version = "1.38.0", depends = ["uv"] }
 zizmor                    = "1.33.1"
 grant                     = "0.8.0"
@@ -58,7 +58,7 @@ wasi-sdk                  = {
     windows-arm64 = { filter_bins = ["wasm32-wasip2-clang.exe", "wasm32-wasip2-clang++.exe"] }
   }
 }
-goreleaser                = "2.20.5"
+goreleaser                = "2.20.6"
 
 [tool_alias]
 golangci-lint = "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint"
