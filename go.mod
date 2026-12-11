@@ -14,7 +14,7 @@ require (
 	github.com/kjanat/go-modules v0.13.1
 	github.com/kjanat/go-yaml/v4 v4.0.0-rc.7
 	github.com/kjanat/wacogo v0.3.9
-	github.com/kjanat/wazero v1.12.2
+	github.com/kjanat/wazero v1.12.3
 	github.com/mattn/go-colorable v0.1.16
 	github.com/mattn/go-isatty v0.0.24
 	github.com/mattn/go-runewidth v0.0.32
