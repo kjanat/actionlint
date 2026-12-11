@@ -21,7 +21,8 @@
   "devDependencies": {
     "@kjanat/actionlint": "workspace:*",
     "@types/node": ">=24",
-    "tsdown": "0.23.9"
+    "supports-color": "^8.1.1",
+    "tsdown": "0.23.10"
   },
   "engines": {
     "node": ">=24"
