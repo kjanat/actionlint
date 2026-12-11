@@ -28,7 +28,7 @@ jobs:
     concurrency: { group: release-notes, cancel-in-progress: false, queue: max }
     permissions: { contents: read, id-token: write }
     steps:
-      - uses: &BeepboopToken kjanat/beepboop/actions/token@b1b124d9e8bd778e2add713cf654aaf65ec49fd7 # v1.15.2
+      - uses: &BeepboopToken kjanat/beepboop/actions/token@252822b2588f837251f71824114610384abdb57c # v1.17.1
         id: beepboop
         with: { permission-contents: write }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
