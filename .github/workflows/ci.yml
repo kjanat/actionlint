@@ -410,7 +410,11 @@ jobs:
           git diff --exit-code -- internal/plugins/pluginexecution/component/testdata/plugins/no-sudo.wasm
       - name: Install PSScriptAnalyzer for the PowerShell example
         shell: pwsh
-        run: Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+        run: |
+          if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+            Register-PSRepository -Default
+          }
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
       - name: Load the Rust, C and TinyGo examples
         run: go run ./cmd/actionlint --no-config --no-tool shellcheck --no-tool ruff
           --plugin internal/plugins/pluginexecution/component/testdata/plugins/pipe-to-shell.wasm
@@ -450,7 +454,11 @@ jobs:
         env: { MISE_ENABLE_TOOLS: "node,bun,uv,yamllint,zizmor,grype,syft,grant,poutine,runner-guard,runner-run" }
       - name: Install PSScriptAnalyzer
         shell: pwsh
-        run: Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+        run: |
+          if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+            Register-PSRepository -Default
+          }
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
       - name: Build actionlint
         run: go build -o "${RUNNER_TEMP}/actionlint" ./cmd/actionlint;
           printf 'ACTIONLINT=%s\n' "${RUNNER_TEMP}/actionlint" >> "${GITHUB_ENV}"
