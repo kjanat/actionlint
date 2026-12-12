@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: kjanat/beepboop/actions/token@b1b124d9e8bd778e2add713cf654aaf65ec49fd7 # v1.15.2
+      - uses: kjanat/beepboop/actions/token@v1
         id: beepboop
         with: { permission-contents: write }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
