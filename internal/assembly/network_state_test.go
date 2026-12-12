@@ -19,11 +19,13 @@ func TestNetworkStateListsFailedRequestsByCause(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := accounting.TrackHTTPAttempt(request, func(*http.Request) (*http.Response, error) {
+		response, err := accounting.TrackHTTPAttempt(request, func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(""))}, nil
-		}); err != nil {
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
+		response.Body.Close()
 	}
 	state := networkState(ctx, nil, nil)
 	want := []FailedRequestCount{

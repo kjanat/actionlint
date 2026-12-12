@@ -70,20 +70,40 @@ func TrackHTTPAttempt(request *http.Request, send func(*http.Request) (*http.Res
 	defer current.active.Store(false)
 	response, err := send(request.Clone(context.WithValue(request.Context(), attemptKey{}, current)))
 	session.mu.Lock()
-	stats := session.groups[group]
 	if cause := failureCauseOf(response, err); cause != "" {
-		stats.Failures++
-		if session.failureCauses[group] == nil {
-			session.failureCauses[group] = map[string]uint64{}
-		}
-		session.failureCauses[group][cause]++
+		session.countFailure(group, cause)
 	}
-	session.groups[group] = stats
 	if response != nil {
 		session.observe(key, response)
 	}
 	session.mu.Unlock()
 	return response, err
+}
+
+// TrackResponseBodyFailure counts a body read error against an attempt whose status line arrived.
+func TrackResponseBodyFailure(request *http.Request, err error) {
+	if err == nil || request == nil || request.URL == nil {
+		return
+	}
+	session := RequestTrackerFromContext(request.Context())
+	if session == nil {
+		return
+	}
+	group, _, _ := requestKeys(request)
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	session.countFailure(group, failureCauseOf(nil, err))
+}
+
+// countFailure runs under the session lock.
+func (s *RequestTracker) countFailure(group groupKey, cause string) {
+	stats := s.groups[group]
+	stats.Failures++
+	s.groups[group] = stats
+	if s.failureCauses[group] == nil {
+		s.failureCauses[group] = map[string]uint64{}
+	}
+	s.failureCauses[group][cause]++
 }
 
 const (
@@ -120,6 +140,10 @@ func failureCauseOf(response *http.Response, err error) string {
 		return TLSCause
 	}
 	if _, ok := errors.AsType[tls.AlertError](err); ok {
+		return TLSCause
+	}
+	// crypto/tls reports a TLS alert as a net.OpError with one of these two operations.
+	if alert, ok := errors.AsType[*net.OpError](err); ok && (alert.Op == "remote error" || alert.Op == "local error") {
 		return TLSCause
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {

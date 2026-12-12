@@ -105,7 +105,7 @@ func (g *GitHub) exchangeRESTRetryingOneTransientFailure(ctx context.Context, re
 	defer pause.Stop()
 	select {
 	case <-ctx.Done():
-		return result, err
+		return exchanged{}, ctx.Err()
 	case <-pause.C:
 	}
 	return g.exchange(ctx, request, limit)
@@ -140,6 +140,7 @@ func (g *GitHub) readResponse(request *http.Request, limit int) (exchanged, erro
 		return result, nil
 	}
 	result.body, err = io.ReadAll(io.LimitReader(response.Body, int64(limit)+1))
+	accounting.TrackResponseBodyFailure(request, err)
 	return result, err
 }
 

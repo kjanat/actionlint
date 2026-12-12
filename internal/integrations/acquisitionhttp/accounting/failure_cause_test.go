@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"testing"
@@ -51,11 +53,56 @@ func TestFailureCausesNameStatusOrTransportLabel(t *testing.T) {
 			var answer *http.Response
 			if tc.err == nil {
 				answer = response(tc.status, nil, "")
+				defer answer.Body.Close()
 			}
 			if got := failureCauseOf(answer, tc.err); got != tc.want {
 				t.Errorf("failure cause = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestFatalAlertFromTLSPeerIsATLSFailure(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13}
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	server.StartTLS()
+	defer server.Close()
+	trusted := x509.NewCertPool()
+	trusted.AddCert(server.Certificate())
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trusted, MaxVersion: tls.VersionTLS12}}}
+	defer client.CloseIdleConnections()
+	handshake, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := client.Do(handshake)
+	if err == nil {
+		answer.Body.Close()
+		t.Fatal("a TLS 1.2 client completed a handshake with a TLS 1.3 server")
+	}
+	if got := failureCauseOf(nil, err); got != TLSCause {
+		t.Errorf("failure cause of %v = %q, want %q", err, got, TLSCause)
+	}
+}
+
+func TestResponseBodyFailureCountsAgainstItsAttempt(t *testing.T) {
+	t.Parallel()
+	ctx, tracker := TrackRequests(t.Context())
+	ctx = WithRequestOptions(ctx, RequestOptions{Purpose: "resolver", Priority: Enrichment, RequestKind: REST, QuotaPool: "core"})
+	read := request(t, ctx, "/repos/example/action", "")
+	got, err := TrackHTTPAttempt(read, func(*http.Request) (*http.Response, error) { return response(http.StatusOK, nil, ""), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.Body.Close()
+	TrackResponseBodyFailure(read, nil)
+	TrackResponseBodyFailure(read, io.ErrUnexpectedEOF)
+	groups := tracker.Statistics().Requests
+	want := []FailureCause{{Cause: ConnectionClosedCause, Count: 1}}
+	if len(groups) != 1 || groups[0].Attempts != 1 || groups[0].Failures != 1 || !slices.Equal(groups[0].FailureCauses, want) {
+		t.Errorf("request groups = %+v, want one attempt with one %q failure", groups, ConnectionClosedCause)
 	}
 }
 
@@ -76,7 +123,7 @@ func TestStatisticsCountFailureCausesPerRequestGroup(t *testing.T) {
 		{ctx: metadata, status: http.StatusNotFound},
 	}
 	for index, answer := range answers {
-		_, err := TrackHTTPAttempt(request(t, answer.ctx, fmt.Sprintf("/repos/example/action/%d", index), ""), func(*http.Request) (*http.Response, error) {
+		got, err := TrackHTTPAttempt(request(t, answer.ctx, fmt.Sprintf("/repos/example/action/%d", index), ""), func(*http.Request) (*http.Response, error) {
 			if answer.err != nil {
 				return nil, answer.err
 			}
@@ -84,6 +131,9 @@ func TestStatisticsCountFailureCausesPerRequestGroup(t *testing.T) {
 		})
 		if !errors.Is(err, answer.err) {
 			t.Fatalf("attempt %d error = %v, want %v", index, err, answer.err)
+		}
+		if got != nil {
+			got.Body.Close()
 		}
 	}
 	causes := map[string][]FailureCause{}

@@ -3,7 +3,9 @@ package github
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"slices"
 	"testing"
 	"testing/synctest"
 
@@ -91,15 +93,55 @@ func TestRESTReadStopsRetryingWhenLookupIsCanceled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-			cancel()
 			return respond(r, http.StatusBadGateway, "", ""), nil
 		}}
 		client, err := New(Options{Transport: hosts})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := client.get(ctx, "https://api.github.com/repos/example/action", false); len(hosts.recorded()) != 1 {
-			t.Errorf("requests = %v, error = %v, want one request", hosts.recorded(), err)
+		finished := make(chan error, 1)
+		go func() {
+			_, _, err := client.get(ctx, "https://api.github.com/repos/example/action", false)
+			finished <- err
+		}()
+		synctest.Wait()
+		cancel()
+		if err := <-finished; len(hosts.recorded()) != 1 || !errors.Is(err, context.Canceled) {
+			t.Errorf("requests = %v, error = %v, want one request and a canceled lookup", hosts.recorded(), err)
+		}
+	})
+}
+
+type truncatedBody struct{}
+
+func (truncatedBody) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+func (truncatedBody) Close() error             { return nil }
+
+func TestRESTReadRetriesAndCountsTruncatedBody(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		reads := 0
+		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+			reads++
+			answer := respond(r, http.StatusOK, "", "ok")
+			if reads == 1 {
+				answer.Body = truncatedBody{}
+			}
+			return answer, nil
+		}}
+		client, err := New(Options{Transport: hosts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, tracker := accounting.TrackRequests(t.Context())
+		body, missing, err := client.get(ctx, "https://api.github.com/repos/example/action", false)
+		if err != nil || missing != nil || string(body) != "ok" {
+			t.Fatalf("read = %q, %v, %v, want the second body", body, missing, err)
+		}
+		groups := tracker.Statistics().Requests
+		want := []accounting.FailureCause{{Cause: accounting.ConnectionClosedCause, Count: 1}}
+		if len(groups) != 1 || groups[0].Attempts != 2 || groups[0].Failures != 1 || !slices.Equal(groups[0].FailureCauses, want) {
+			t.Errorf("request groups = %+v, want two attempts and one %q failure", groups, accounting.ConnectionClosedCause)
 		}
 	})
 }
