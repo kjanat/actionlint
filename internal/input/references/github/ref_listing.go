@@ -136,7 +136,12 @@ func newRefListing(listed *gitremoterefs.RefList) (*refListing, error) {
 	var canonical strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(listed.Refs)) {
 		ref := listed.Refs[name]
-		canonical.WriteString(ref.OID + " " + name + " " + ref.Peeled + "\n")
+		canonical.WriteString(ref.OID)
+		canonical.WriteByte(' ')
+		canonical.WriteString(name)
+		canonical.WriteByte(' ')
+		canonical.WriteString(ref.Peeled)
+		canonical.WriteByte('\n')
 		if ref.Peeled != "" {
 			if prior, exists := peeled[ref.OID]; exists && prior != ref.Peeled {
 				return nil, fmt.Errorf("%w: one tag peels to two objects", errInvalidRefListing)
