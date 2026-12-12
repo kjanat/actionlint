@@ -48,7 +48,7 @@ jobs:
         run: |
           mise run --force generate:rules ::: generate:contexts ::: generate:events ::: generate:permission-scopes ::: generate:actions
         env: { GH_TOKEN: "${{ github.token }}" }
-      - uses: &PullRequest kjanat/beepboop/actions/pull-request@252822b2588f837251f71824114610384abdb57c # v1.17.1
+      - uses: &PullRequest kjanat/beepboop/actions/pull-request@v1
         with:
           branch: ci/go-generate
           add-paths: |
