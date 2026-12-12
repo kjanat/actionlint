@@ -1,0 +1,30 @@
+---
+name: Probe Windows Go test crash
+on:
+  push:
+    branches: [diagnose/windows-go-reusableworkflows]
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod, cache: false }
+      - name: Run the affected tests with names visible
+        id: parallel
+        shell: pwsh
+        run: |
+          go version
+          Get-Volume -DriveLetter ([IO.Path]::GetPathRoot($env:TEMP).TrimEnd('\', ':')) |
+            Select-Object DriveLetter, FileSystem
+          go test -trimpath -count=8 -timeout=2m -v ./internal/input/references/reusableworkflows
+          exit $LASTEXITCODE
+      - name: Compare with serial tests if the parallel run failed
+        if: ${{ failure() && steps.parallel.outcome == 'failure' }}
+        shell: pwsh
+        run: |
+          go test -trimpath -count=8 -timeout=2m -v -parallel=1 ./internal/input/references/reusableworkflows
+          exit $LASTEXITCODE
