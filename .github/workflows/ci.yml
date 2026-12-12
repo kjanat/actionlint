@@ -47,7 +47,7 @@ jobs:
         uses: &SetupMise jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         env: &MiseTemp { TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" }
         with: &TestTools
-          version: 2026.12.6
+          version: 2026.12.7
           mise_dir: "${{ github.workspace }}-mise"
           cache: true
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
@@ -133,7 +133,7 @@ jobs:
       - name: Install project tools
         uses: *SetupMise
         with:
-          version: 2026.12.6
+          version: 2026.12.7
           mise_dir: "${{ github.workspace }}-mise"
           cache: true
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
@@ -176,7 +176,7 @@ jobs:
       - name: Install project tools
         uses: *SetupMise
         with:
-          version: 2026.12.6
+          version: 2026.12.7
           mise_dir: "${{ github.workspace }}-mise"
           cache: true
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
@@ -210,7 +210,7 @@ jobs:
           - name: Install Node.js, npm, Bun, Pandoc and GoReleaser
             uses: *SetupMise
             with: {
-              version: 2026.12.6,
+              version: 2026.12.7,
               mise_dir: "${{ github.workspace }}-mise",
               cache: true,
               cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
@@ -282,7 +282,7 @@ jobs:
       - *Uv
       - uses: *SetupMise
         with: {
-          version: 2026.12.6,
+          version: 2026.12.7,
           mise_dir: "${{ github.workspace }}-mise",
           cache: true,
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
@@ -320,7 +320,7 @@ jobs:
       - *ActCheckNocred
       - uses: *SetupMise
         with: {
-          version: 2026.12.6,
+          version: 2026.12.7,
           mise_dir: "${{ github.workspace }}-mise",
           cache: true,
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
@@ -370,7 +370,7 @@ jobs:
           - name: Install the WebAssembly build tools and formatter
             uses: *SetupMise
             with:
-              version: 2026.12.6
+              version: 2026.12.7
               mise_dir: "${{ github.workspace }}-mise"
               cache: true
               cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
@@ -444,7 +444,7 @@ jobs:
       - name: Install Bun and the scanners
         uses: *SetupMise
         with: {
-          version: 2026.12.6,
+          version: 2026.12.7,
           mise_dir: "${{ github.workspace }}-mise",
           cache: true,
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
