@@ -170,8 +170,8 @@ names a step that uses the action, with the step's position and its `uses:` valu
 groups the rules that ran by maturity, effective level and the setting that chose the level.
 `default` marks the built-in selection. It keeps recommended stable rules at their declared level
 and sets nursery rules and stable rules outside the recommended set to `off`. Without
-`--experimental`, the `flags` line shows the effective nursery selection, such as
-`experimental=unset (effective true from lint.experimental)`. Compare these lines when two runs
+`--experimental`, the `experimental` line shows the effective nursery selection, such as
+`experimental: unset (effective true from lint.experimental)`. Compare these lines when two runs
 disagree:
 
 ```text
@@ -186,10 +186,19 @@ verbose: ignore: config rule=shellcheck file=.github/workflows/ci.yml (.github/a
 verbose: ignore: inline script-injection (.github/workflows/ci.yml:9)
 verbose: plugin: github.com/kjanat/actionlint-plugin-shellcheck v0.3.1 sha256:6c5ec0746a00 active
 verbose: tool: ruff inactive (disabled in configuration)
-verbose: network: online, GitHub token from GH_TOKEN, cache /home/me/.cache/actionlint
-verbose: network requests: 2 attempts, 0 failed; metadata cache: 37 hits, 2 misses; resolver cache hits: 0
+verbose: network: online
+verbose: GitHub token: from GH_TOKEN
+verbose: cache: /home/me/.cache/actionlint
+verbose: network requests: 2
+verbose: failed network requests: 0
+verbose: metadata cache hits: 37
+verbose: metadata cache misses: 2
+verbose: resolver cache hits: 0
 verbose: remote metadata: 39 available
-verbose: flags: strict=true experimental=true no-ignore=false; rules run: 41
+verbose: strict: true
+verbose: experimental: true
+verbose: no-ignore: false
+verbose: rules run: 41
 verbose: rules at on from --strict (stable): expression, id, script-injection
 verbose: rules at error from lint.rules.security.unpinned-reference (stable): unpinned-reference
 verbose: rules at warn from --experimental=true (nursery): errexit-status
@@ -252,17 +261,6 @@ errors and HTTP error responses. `failure_causes` splits `failures` by cause: an
 `HTTP 502`, or `timeout`, `canceled`, `DNS lookup failed`, `TLS handshake failed`,
 `connection closed` or `transport error`. `quota_rejections` counts rejections before transport
 for observed limits or reservations.
-
-`--verbose` prints one `failed network requests` line for each cause in a group:
-
-```text
-verbose: network requests: 85 attempts, 1 failed; metadata cache: 5 hits, 35 misses; resolver cache hits: 4
-verbose:   failed network requests: 1 HTTP 502 from api.github.com (rest, action-metadata)
-```
-
-actionlint repeats a GitHub REST API read of repository or metadata data once after 250
-milliseconds when it fails with HTTP 500, 502, 503 or 504, or with a transport error other than a
-timeout. Both attempts count.
 
 External resolvers can add a `network` request report to their response:
 

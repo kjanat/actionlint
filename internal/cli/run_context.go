@@ -93,12 +93,17 @@ func writeRunContext(w io.Writer, run assembly.RunContext) error {
 	if cache == "" {
 		cache = "none"
 	}
-	add("network: %s, GitHub token %s, cache %s", access, token, cache)
-	add("network requests: %d attempts, %d failed; metadata cache: %d hits, %d misses; resolver cache hits: %d",
-		network.Requests, network.Failures, network.MetadataCacheHits, network.MetadataCacheMisses, network.ResolverCacheHits)
+	add("network: %s", access)
+	add("GitHub token: %s", token)
+	add("cache: %s", cache)
+	add("network requests: %d", network.Requests)
+	add("failed network requests: %d", network.Failures)
 	for _, failed := range network.FailedRequests {
-		add("  failed network requests: %d %s from %s (%s, %s)", failed.Count, failed.Cause, failed.Host, failed.RequestKind, failed.Purpose)
+		add("  %d %s from %s (%s, %s)", failed.Count, failed.Cause, failed.Host, failed.RequestKind, failed.Purpose)
 	}
+	add("metadata cache hits: %d", network.MetadataCacheHits)
+	add("metadata cache misses: %d", network.MetadataCacheMisses)
+	add("resolver cache hits: %d", network.ResolverCacheHits)
 	unavailable := 0
 	reasons := make([]string, 0, len(network.MetadataUnavailable))
 	for _, reason := range network.MetadataUnavailable {
@@ -125,7 +130,10 @@ func writeRunContext(w io.Writer, run assembly.RunContext) error {
 		}
 		experimental += " (effective " + strings.Join(effective, ", ") + ")"
 	}
-	add("flags: strict=%t experimental=%s no-ignore=%t; rules run: %d", run.Flags.Strict, experimental, run.Flags.NoIgnore, run.RulesRun)
+	add("strict: %t", run.Flags.Strict)
+	add("experimental: %s", experimental)
+	add("no-ignore: %t", run.Flags.NoIgnore)
+	add("rules run: %d", run.RulesRun)
 	for _, group := range run.RuleSelections {
 		add("rules at %s from %s (%s): %s", group.Level, group.Source, group.Maturity, strings.Join(group.Rules, ", "))
 	}

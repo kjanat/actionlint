@@ -47,7 +47,7 @@ func TestWriteRunContextRendersEveryFact(t *testing.T) {
 		},
 		Network: assembly.NetworkState{
 			GitHubToken: "GH_TOKEN", CacheDirectory: "/cache/actionlint", Requests: 3, Failures: 1,
-			FailedRequests:    []assembly.FailedRequestCount{{Host: "api.github.com", RequestKind: "rest", Purpose: "resolver", Cause: "HTTP 502", Count: 1}},
+			FailedRequests:    []assembly.FailedRequestCount{{Host: "api.github.com", RequestKind: "rest", Purpose: "action-metadata", Cause: "HTTP 502", Count: 1}},
 			MetadataCacheHits: 12, MetadataCacheMisses: 2, ResolverCacheHits: 4, MetadataAvailable: 12,
 			MetadataUnavailable: []assembly.ReasonCount{{Reason: "cache-miss", Count: 2}},
 		},
@@ -77,11 +77,20 @@ verbose: ignore: inline script-injection (.github/workflows/ci.yml:9)
 verbose: plugin: github.com/kjanat/actionlint-plugin-shellcheck v0.3.1 sha256:dddddddddddd on demand active
 verbose: tool: ruff inactive (disabled in configuration)
 verbose: tool: shellcheck active
-verbose: network: online, GitHub token from GH_TOKEN, cache /cache/actionlint
-verbose: network requests: 3 attempts, 1 failed; metadata cache: 12 hits, 2 misses; resolver cache hits: 4
-verbose:   failed network requests: 1 HTTP 502 from api.github.com (rest, resolver)
+verbose: network: online
+verbose: GitHub token: from GH_TOKEN
+verbose: cache: /cache/actionlint
+verbose: network requests: 3
+verbose: failed network requests: 1
+verbose:   1 HTTP 502 from api.github.com (rest, action-metadata)
+verbose: metadata cache hits: 12
+verbose: metadata cache misses: 2
+verbose: resolver cache hits: 4
 verbose: remote metadata: 12 available, 2 unavailable (cache-miss 2)
-verbose: flags: strict=true experimental=true no-ignore=false; rules run: 41
+verbose: strict: true
+verbose: experimental: true
+verbose: no-ignore: false
+verbose: rules run: 41
 verbose: rule inline-suppression: 0 collected, 1 added during suppression evaluation, 1 reported
 verbose: rule script-injection: 1 collected, 1 reported
 verbose: rule unpinned-reference: 2 collected, 0 reported
@@ -99,10 +108,19 @@ func TestWriteRunContextDescribesEmptyRun(t *testing.T) {
 	}
 	want := `verbose: config: none, defaults
 verbose: ignore: none
-verbose: network: offline, GitHub token none, cache none
-verbose: network requests: 0 attempts, 0 failed; metadata cache: 0 hits, 0 misses; resolver cache hits: 0
+verbose: network: offline
+verbose: GitHub token: none
+verbose: cache: none
+verbose: network requests: 0
+verbose: failed network requests: 0
+verbose: metadata cache hits: 0
+verbose: metadata cache misses: 0
+verbose: resolver cache hits: 0
 verbose: remote metadata: 0 available
-verbose: flags: strict=false experimental=unset no-ignore=false; rules run: 0
+verbose: strict: false
+verbose: experimental: unset
+verbose: no-ignore: false
+verbose: rules run: 0
 `
 	if got := out.String(); got != want {
 		t.Fatalf("run context:\n%s\nwant:\n%s", got, want)
@@ -203,9 +221,9 @@ jobs:
 		"verbose: ignore: inline script-injection (" + path + ":9)\n",
 		"verbose: tool: ruff inactive (disabled by --no-tool or disable-tools)\n",
 		"verbose: tool: shellcheck inactive (disabled by --no-tool or disable-tools)\n",
-		"verbose: network: offline, GitHub token none, cache ",
+		"verbose: network: offline\nverbose: GitHub token: none\nverbose: cache: ",
 		"verbose: remote metadata: 0 available, 1 unavailable (offline 1)\n",
-		"verbose: flags: strict=false experimental=unset (effective false) no-ignore=false; rules run: ",
+		"verbose: strict: false\nverbose: experimental: unset (effective false)\nverbose: no-ignore: false\nverbose: rules run: ",
 		"verbose: rules at error from lint.rules.security.unpinned-reference (stable): unpinned-reference\n",
 		"verbose: rule script-injection: 1 collected, 0 reported\n",
 		"verbose: rule unpinned-reference: 1 collected, 0 reported\n",
@@ -232,7 +250,10 @@ func TestWriteRunContextGroupsRuleSelections(t *testing.T) {
 	if err := writeRunContext(&out, run); err != nil {
 		t.Fatal(err)
 	}
-	want := `verbose: flags: strict=false experimental=true no-ignore=false; rules run: 4
+	want := `verbose: strict: false
+verbose: experimental: true
+verbose: no-ignore: false
+verbose: rules run: 4
 verbose: rules at on from --strict (stable): expression, script-injection
 verbose: rules at error from lint.rules.security.unpinned-reference (stable): unpinned-reference
 verbose: rules at warn from --experimental=true (nursery): errexit-status
@@ -250,7 +271,7 @@ func TestWriteRunContextShowsEffectiveExperimental(t *testing.T) {
 	if err := writeRunContext(&out, run); err != nil {
 		t.Fatal(err)
 	}
-	want := "verbose: flags: strict=false experimental=unset (effective false, false from lint.experimental, true from lint.experimental) no-ignore=false; rules run: 0\n"
+	want := "verbose: strict: false\nverbose: experimental: unset (effective false, false from lint.experimental, true from lint.experimental)\nverbose: no-ignore: false\nverbose: rules run: 0\n"
 	if !strings.Contains(out.String(), want) {
 		t.Fatalf("run context lacks %q:\n%s", want, &out)
 	}
@@ -276,11 +297,11 @@ runs:
 		want   []string
 	}{
 		{nil, "default", []string{
-			"verbose: flags: strict=false experimental=unset (effective false) no-ignore=false; rules run: ",
+			"verbose: strict: false\nverbose: experimental: unset (effective false)\nverbose: no-ignore: false\nverbose: rules run: ",
 			"verbose: rules at off from default (nursery): errexit-status, workflow-command-syntax\n",
 		}},
 		{[]string{"--strict", "--experimental"}, "--strict", []string{
-			"verbose: flags: strict=true experimental=true no-ignore=false; rules run: ",
+			"verbose: strict: true\nverbose: experimental: true\nverbose: no-ignore: false\nverbose: rules run: ",
 			"verbose: rules at error from --strict (stable): invalid-output-file, local-action-pre-hook, runtime-lifecycle\n",
 			"verbose: rules at warn from --experimental=true (nursery): errexit-status, workflow-command-syntax\n",
 		}},
@@ -322,7 +343,7 @@ func TestCheckVerboseReadsExperimentalFromOverrides(t *testing.T) {
 		t.Fatalf("status=%d stdout=%s stderr=%s", status, &out, &stderr)
 	}
 	for _, want := range []string{
-		"verbose: flags: strict=false experimental=unset (effective true from lint.experimental) no-ignore=false; rules run: ",
+		"verbose: strict: false\nverbose: experimental: unset (effective true from lint.experimental)\nverbose: no-ignore: false\nverbose: rules run: ",
 		"verbose: rules at warn from lint.experimental=true (nursery): errexit-status",
 	} {
 		if !strings.Contains(stderr.String(), want) {
