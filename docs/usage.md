@@ -257,10 +257,10 @@ for observed limits or reservations.
 
 ```text
 verbose: network requests: 85 attempts, 1 failed; metadata cache: 5 hits, 35 misses; resolver cache hits: 4
-verbose:   failed network requests: 1 HTTP 502 from api.github.com (rest, resolver)
+verbose:   failed network requests: 1 HTTP 502 from api.github.com (rest, action-metadata)
 ```
 
-actionlint repeats a GitHub REST API read of repository, reference or metadata data once after 250
+actionlint repeats a GitHub REST API read of repository or metadata data once after 250
 milliseconds when it fails with HTTP 500, 502, 503 or 504, or with a transport error other than a
 timeout. Both attempts count.
 

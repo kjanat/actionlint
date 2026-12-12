@@ -185,9 +185,7 @@ func TestPinnedCommitStillVerifiedWhenQuotaUnknownAndListingTimesOut(t *testing.
 				<-r.Context().Done()
 				return nil, r.Context().Err()
 			case repo:
-				return respond(r, 200, "", `{"id":42,"full_name":"example/action","default_branch":"main"}`), nil
-			case repo + "/contents?ref=main":
-				return respond(r, 200, "", `[]`), nil
+				return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
 			case repo + "/contents/action.yml?ref=" + sha, repo + "/contents/action.yaml?ref=" + sha:
 				return respond(r, 404, "", ""), nil
 			case commit:
@@ -206,7 +204,7 @@ func TestPinnedCommitStillVerifiedWhenQuotaUnknownAndListingTimesOut(t *testing.
 			t.Errorf("verified commit after listing timeout = %+v, %v, elapsed %v", result, err, time.Since(start))
 		}
 		before := []string{raw + "action.yml", raw + "action.yaml"}
-		rest := []string{rateLimit, repo, repo, repo + "/contents?ref=main", commit, repo, commit}
+		rest := []string{rateLimit, repo, commit}
 		after := []string{repo + "/contents/action.yml?ref=" + sha, repo + "/contents/action.yaml?ref=" + sha, tree, repo}
 		if !matchesPinnedProbeRequests(hosts.recorded(), before, rest, after, true, false) {
 			t.Errorf("unexpected requests: %v", hosts.recorded())

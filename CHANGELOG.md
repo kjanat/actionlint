@@ -4,7 +4,9 @@
 
 *See the [v2 release and migration notes](docs/releases/v2.0.0.md) before upgrading.*
 
-- Repeat a GitHub REST API request once after HTTP 500, 502, 503 or 504, or after a transport error other than a timeout. One such failure made `missing-action-metadata` report `could not inspect metadata for actions/setup-go@v7 (failed)` before. `--verbose` prints the cause of every failed request, such as `failed network requests: 1 HTTP 502 from api.github.com (rest, resolver)`, and `--network-stats` lists the same causes under `failure_causes`. (kjanat/actionlint#709)
+- Read Git references and objects from `github.com` over the Git protocol with [git-remote-refs](https://github.com/kjanat/git-remote-refs). A tag that points to a commit outside every branch, such as `actions/setup-go@v7`, cost at least four GitHub REST API requests before and costs none now. An unauthenticated run keeps its 60 REST requests an hour for other reads. When `github.com` serves no reference list, a named ref is unavailable and a full commit SHA still falls back to the REST API. (kjanat/actionlint#709)
+
+- Repeat a GitHub REST API request once after HTTP 500, 502, 503 or 504, or after a transport error other than a timeout. One such failure made `missing-action-metadata` report `could not inspect metadata for actions/setup-go@v7 (failed)` before. `--verbose` prints the cause of every failed request, such as `failed network requests: 1 HTTP 502 from api.github.com (rest, action-metadata)`, and `--network-stats` lists the same causes under `failure_causes`. (kjanat/actionlint#709)
 
 - Send the hostname of a plugin, registry or configuration download to the proxy from `HTTP_PROXY` or `HTTPS_PROXY`. actionlint sent the resolved IP address before, and proxies that allow destinations by hostname dropped the connection. HTTPS and SOCKS proxies now work, and plain HTTP downloads pass through a proxy. A download whose URL holds a private IP address still fails. `--trust-default-plugin-registry` remains for a built-in registry hostname that resolves to a private address.
 

@@ -95,7 +95,7 @@ func waitForTransferResult(ctx context.Context, transferReady, ready <-chan stru
 	return ctx.Err()
 }
 
-// The raw file host and the reference listing fall back to another host, and only the REST API has no fallback.
+// The raw file host falls back to another host, and the REST API is the last host a lookup tries.
 func (g *GitHub) exchangeRESTRetryingOneTransientFailure(ctx context.Context, request *http.Request, limit int, transferReady chan<- struct{}) (exchanged, error) {
 	result, err := g.exchangeWithTransferReady(ctx, request, limit, transferReady)
 	if !transientRequestFailure(ctx, result, err) {

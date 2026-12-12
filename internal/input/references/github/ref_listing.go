@@ -2,13 +2,12 @@ package github
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"mime"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -16,33 +15,29 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/base/sha256hex"
 	"actionlint.kjanat.dev/v2/internal/input/references"
-	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
+	gitremoterefs "github.com/kjanat/git-remote-refs/go"
 )
 
 const (
-	maxListing                   = 16 << 20
 	maxCachedDecodedListingBytes = 16 << 20
 	maxCachedRefListings         = 64
-	advertisementType            = "application/x-git-upload-pack-advertisement"
-	serviceAnnouncement          = "# service=git-upload-pack\n"
-	emptyRepositoryRef           = "0000000000000000000000000000000000000000 capabilities^{}"
 )
 
 var (
-	errEnvironment             = errors.New("GitHub Git or raw file host is unavailable")
-	errUnsupportedObjectIDs    = errors.New("repository does not use SHA-1 object IDs")
-	errInvalidRefAdvertisement = errors.New("invalid Git reference advertisement")
+	errEnvironment          = errors.New("GitHub Git or raw file host is unavailable")
+	errUnsupportedObjectIDs = errors.New("repository does not use SHA-1 object IDs")
+	errInvalidRefListing    = errors.New("invalid Git reference listing")
 )
 
 type refListing struct {
-	repository         string
-	observedAt         string
-	digest             string
-	advertisementBytes int
-	refs               map[string]string
-	objects            map[string]references.RepositoryObject
-	peeled             map[string]string
+	repository   string
+	observedAt   string
+	digest       string
+	listingBytes int
+	refs         map[string]string
+	objects      map[string]references.RepositoryObject
+	peeled       map[string]string
 }
 
 func splitRepository(name string) (string, string, bool) {
@@ -63,35 +58,36 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 		reason := availability.Failed()
 		return nil, &reason, nil
 	}
-	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "resolver", Priority: accounting.Enrichment, RequestKind: accounting.Git})
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://github.com/"+url.PathEscape(owner)+"/"+url.PathEscape(repo)+".git/info/refs?service=git-upload-pack", nil)
+	client, err := sharedGitRemoteRefsClient(ctx)
 	if err != nil {
-		return nil, nil, errors.New("invalid GitHub reference listing request")
+		return nil, nil, fmt.Errorf("%w: %w", errEnvironment, err)
 	}
-	request.Header.Set("User-Agent", "actionlint")
-	if g.token != "" {
-		request.SetBasicAuth("x-access-token", g.token)
-	}
+	ctx = g.withGitSmartHTTPRequestOptions(ctx)
 	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	if err := g.acquireTransfer(ctx, transferReady); err != nil {
 		return nil, nil, err
 	}
 	// Keep the slot while both the downloaded body and decoded maps are live.
 	defer g.requests.Release(1)
-	response, err := g.readResponse(request, maxListing)
+	listed, err := client.ListRefs(ctx, gitSmartHTTPRepositoryURL(owner, repo))
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
-		return nil, nil, fmt.Errorf("%w: reference listing request failed: %w", errEnvironment, err)
+		failure, answered := errors.AsType[*gitremoterefs.Error](err)
+		if !answered {
+			return nil, nil, fmt.Errorf("%w: reference listing request failed: %w", errEnvironment, err)
+		}
+		if failure.Status != 0 {
+			return nil, unavailableStatus(failure.Status), environmentStatus(failure.Status)
+		}
+		if failure.Code == gitremoterefs.CodeUnsupportedObjectFormat {
+			reason := availability.UnsupportedObjectFormat()
+			return nil, &reason, nil
+		}
+		return nil, nil, fmt.Errorf("%w: unexpected reference listing response: %w", errEnvironment, err)
 	}
-	if response.status != http.StatusOK {
-		return nil, unavailableStatus(response.status), environmentStatus(response.status)
-	}
-	if mediaType(response.header) != advertisementType || len(response.body) > maxListing {
-		return nil, nil, fmt.Errorf("%w: unexpected reference listing response", errEnvironment)
-	}
-	listing, err := parseRefAdvertisement(response.body)
+	listing, err := newRefListing(listed)
 	if errors.Is(err, errUnsupportedObjectIDs) {
 		reason := availability.UnsupportedObjectFormat()
 		return nil, &reason, nil
@@ -131,107 +127,25 @@ func unavailableStatus(status int) *availability.Unavailability {
 	return &reason
 }
 
-type pktLines struct{ data []byte }
-
-// Packet format: https://git-scm.com/docs/protocol-common#_pkt_line_format
-func (p *pktLines) next() ([]byte, bool, error) {
-	if len(p.data) < 4 {
-		return nil, false, fmt.Errorf("%w: truncated packet", errInvalidRefAdvertisement)
-	}
-	header, err := hex.DecodeString(string(p.data[:4]))
-	if err != nil {
-		return nil, false, fmt.Errorf("%w: invalid packet length", errInvalidRefAdvertisement)
-	}
-	length := int(header[0])<<8 | int(header[1])
-	if length == 0 {
-		p.data = p.data[4:]
-		return nil, true, nil
-	}
-	if length < 4 || length > 65520 || length > len(p.data) {
-		return nil, false, fmt.Errorf("%w: invalid packet length", errInvalidRefAdvertisement)
-	}
-	payload := p.data[4:length]
-	p.data = p.data[length:]
-	return payload, false, nil
-}
-
-func lowerSHA1(id string) bool {
-	return validSHA(id) && id == strings.ToLower(id)
-}
-
-// Protocol v0 advertisement: https://git-scm.com/docs/http-protocol#_smart_clients
-func parseRefAdvertisement(body []byte) (*refListing, error) {
-	lines := pktLines{data: body}
-	announcement, flush, err := lines.next()
-	if err != nil {
-		return nil, err
-	}
-	if flush || string(announcement) != serviceAnnouncement {
-		return nil, fmt.Errorf("%w: missing service announcement", errInvalidRefAdvertisement)
-	}
-	if _, flush, err = lines.next(); err != nil || !flush {
-		return nil, fmt.Errorf("%w: missing flush after service announcement", errInvalidRefAdvertisement)
+func newRefListing(listed *gitremoterefs.RefList) (*refListing, error) {
+	if listed.ObjectFormat != gitremoterefs.SHA1 {
+		return nil, errUnsupportedObjectIDs
 	}
 	refs := make(map[string]string)
 	peeled := make(map[string]string)
-	seen := make(map[string]bool)
-	first, empty := true, false
-	previousName, previousID := "", ""
-	for {
-		payload, flush, err := lines.next()
-		if err != nil {
-			return nil, err
-		}
-		if flush {
-			break
-		}
-		line := strings.TrimSuffix(string(payload), "\n")
-		if first {
-			first = false
-			advertised, capabilities, found := strings.Cut(line, "\x00")
-			if !found {
-				return nil, fmt.Errorf("%w: missing capabilities", errInvalidRefAdvertisement)
+	var canonical strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(listed.Refs)) {
+		ref := listed.Refs[name]
+		canonical.WriteString(ref.OID + " " + name + " " + ref.Peeled + "\n")
+		if ref.Peeled != "" {
+			if prior, exists := peeled[ref.OID]; exists && prior != ref.Peeled {
+				return nil, fmt.Errorf("%w: one tag peels to two objects", errInvalidRefListing)
 			}
-			for capability := range strings.FieldsSeq(capabilities) {
-				if format, ok := strings.CutPrefix(capability, "object-format="); ok && format != "sha1" {
-					return nil, errUnsupportedObjectIDs
-				}
-			}
-			if advertised == emptyRepositoryRef {
-				empty = true
-				continue
-			}
-			line = advertised
+			peeled[ref.OID] = ref.Peeled
 		}
-		if empty || strings.Contains(line, "\x00") {
-			return nil, fmt.Errorf("%w: unexpected reference line", errInvalidRefAdvertisement)
-		}
-		id, name, found := strings.Cut(line, " ")
-		if !found || !lowerSHA1(id) || name == "" {
-			return nil, fmt.Errorf("%w: invalid reference line", errInvalidRefAdvertisement)
-		}
-		if base, isPeeled := strings.CutSuffix(name, "^{}"); isPeeled {
-			if base != previousName || previousName == "" {
-				return nil, fmt.Errorf("%w: peeled reference without its tag", errInvalidRefAdvertisement)
-			}
-			if prior, exists := peeled[previousID]; exists && prior != id {
-				return nil, fmt.Errorf("%w: one tag peels to two objects", errInvalidRefAdvertisement)
-			}
-			peeled[previousID] = id
-			previousName = ""
-			continue
-		}
-		if seen[name] {
-			return nil, fmt.Errorf("%w: duplicate reference", errInvalidRefAdvertisement)
-		}
-		seen[name] = true
-		previousName, previousID = name, id
 		if name == "HEAD" || validRef(name) {
-			refs[name] = id
+			refs[name] = ref.OID
 		}
-	}
-	if len(lines.data) != 0 {
-		return nil, fmt.Errorf("%w: data after the final flush", errInvalidRefAdvertisement)
 	}
 	objects := make(map[string]references.RepositoryObject, len(refs)+len(peeled))
 	for name, id := range refs {
@@ -241,13 +155,13 @@ func parseRefAdvertisement(body []byte) (*refListing, error) {
 	}
 	for tag, commit := range peeled {
 		if _, isTag := peeled[commit]; isTag {
-			return nil, fmt.Errorf("%w: peeled object is a tag", errInvalidRefAdvertisement)
+			return nil, fmt.Errorf("%w: peeled object is a tag", errInvalidRefListing)
 		}
 		if _, known := objects[commit]; known {
 			objects[tag] = references.RepositoryPeeledTag{Commit: commit}
 		}
 	}
-	return &refListing{refs: refs, objects: objects, peeled: peeled, digest: sha256hex.Digest(body), advertisementBytes: len(body)}, nil
+	return &refListing{refs: refs, objects: objects, peeled: peeled, digest: sha256hex.Digest([]byte(canonical.String())), listingBytes: canonical.Len()}, nil
 }
 
 type refListingPurpose uint8
@@ -405,11 +319,11 @@ func (e *refListingEntry) decodedSize() int {
 		return 0
 	}
 	listing := e.listing
-	// Packet bytes cover retained strings. The object map reserves room for
+	// Listing bytes cover retained strings. The object map reserves room for
 	// every ref and peeled tag.
 	const listingOverhead, mapEntryOverhead = 512, 128
 	mapCapacity := 2 * (len(listing.refs) + len(listing.peeled))
-	return listing.advertisementBytes + listingOverhead + mapEntryOverhead*mapCapacity
+	return listing.listingBytes + listingOverhead + mapEntryOverhead*mapCapacity
 }
 
 func (l *refListings) release(flight refListingFlight, entry *refListingEntry) {
@@ -443,12 +357,11 @@ type listingSession struct {
 	log      []string
 	finished bool
 	github   *GitHub
-	request  references.Request
-	verified references.RepositorySession
+	fetched  map[string]references.RepositoryObject
 }
 
 func newListingSession(github *GitHub, listing *refListing, request references.Request) *listingSession {
-	return &listingSession{github: github, request: request, listing: listing, name: request.Repository, log: []string{"listing sha256:" + listing.digest}}
+	return &listingSession{github: github, listing: listing, name: request.Repository, log: []string{"listing sha256:" + listing.digest}}
 }
 
 func (s *listingSession) Repository() references.RepositoryIdentity {
@@ -489,27 +402,25 @@ func (s *listingSession) Object(ctx context.Context, id string) (references.Repo
 	if found {
 		return object, true, nil
 	}
-	if s.verified == nil {
-		ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "resolver", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
-		request, err := s.github.request(ctx, "https://api.github.com/repos/"+s.name, false)
-		if err != nil {
-			return nil, false, err
-		}
-		if tracker := accounting.RequestTrackerFromContext(ctx); tracker != nil {
-			if err := tracker.LoadGitHubRateLimits(ctx, s.github.client, request); err != nil {
-				return nil, false, err
-			}
-			if err := tracker.CheckBatchQuota(request, 1); err != nil {
-				return nil, false, err
-			}
-		}
-		session, err := s.github.Open(withRefListing(ctx, nil), s.request)
-		if err != nil {
-			return nil, false, err
-		}
-		s.verified = session
+	if object, found = s.fetched[id]; found {
+		return object, true, nil
 	}
-	return s.verified.Object(ctx, id)
+	peeled, found, err := s.github.peelRepositoryObject(ctx, s.name, id)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	objects, err := repositoryObjectsOfPeeledChain(peeled)
+	if err != nil {
+		return nil, false, err
+	}
+	if s.fetched == nil {
+		s.fetched = make(map[string]references.RepositoryObject, len(objects))
+	}
+	for _, link := range peeled.Chain {
+		s.fetched[link.ObjectID()] = objects[link.ObjectID()]
+		s.log = append(s.log, "git "+string(link.Kind())+" "+link.ObjectID())
+	}
+	return s.fetched[id], true, nil
 }
 
 func (s *listingSession) Finish(ctx context.Context) (json.RawMessage, error) {
@@ -520,13 +431,6 @@ func (s *listingSession) Finish(ctx context.Context) (json.RawMessage, error) {
 		return nil, err
 	}
 	s.finished = true
-	if s.verified != nil {
-		log, err := s.verified.Finish(ctx)
-		if err != nil {
-			return nil, err
-		}
-		s.log = append(s.log, string(log))
-	}
 	return json.Marshal(struct {
 		Host         string   `json:"host"`
 		Observations []string `json:"observations"`

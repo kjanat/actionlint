@@ -156,3 +156,25 @@ func matchesPinnedProbeRequests(requests, before, rest, after []string, requireL
 	}
 	return listingCalls <= 1 && (!requireListing || listingCalls == 1) && (mayCancelREST || restCalls == len(rest))
 }
+
+func refListingOfAdvertisement(t *testing.T, advertisement string) (*refListing, error) {
+	t.Helper()
+	client, err := sharedGitRemoteRefsClient(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := client.ParseAdvertisement(t.Context(), []byte(advertisement))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newRefListing(listed)
+}
+
+func respondGitRepository(t *testing.T, r *http.Request, repository gitwire.Repository) *http.Response {
+	t.Helper()
+	contentType, body, err := repository.Respond(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return respond(r, http.StatusOK, contentType, string(body))
+}
