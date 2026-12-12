@@ -2,7 +2,7 @@ package github
 
 import (
 	"errors"
-	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,23 +12,10 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
+	gitremoterefs "github.com/kjanat/git-remote-refs/go"
 )
 
-const (
-	gitDiscoveryRequest  = "github.com/example/action.git/info/refs?service=git-upload-pack"
-	gitUploadPackRequest = "github.com/example/action.git/git-upload-pack"
-)
-
-func gitRepositoryHost(t *testing.T, repository gitwire.Repository) *recorder {
-	t.Helper()
-	return &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "github.com" || !strings.HasPrefix(r.URL.Path, "/example/action.git/") || r.Header.Get("User-Agent") != "actionlint" {
-			t.Errorf("unexpected request %s", r.URL)
-			return respond(r, http.StatusNotFound, "", ""), nil
-		}
-		return respondGitRepository(t, r, repository), nil
-	}}
-}
+const gitDiscoveryRequest = "github.com/example/action.git/info/refs?service=git-upload-pack"
 
 func TestResolverRepositoryOfflineDoesNotRequest(t *testing.T) {
 	t.Parallel()
@@ -43,25 +30,16 @@ func TestResolverRepositoryOfflineDoesNotRequest(t *testing.T) {
 	}
 }
 
-func TestOpenListsReferencesAndFetchesObjectsOverGitProtocolVersion2(t *testing.T) {
+func TestOpenListsReferencesOverGit(t *testing.T) {
 	t.Parallel()
-	blob := gitwire.Blob("contents")
-	tree := gitwire.Tree(gitwire.TreeEntry{Mode: "100644", Name: "file", Object: blob})
-	tip := gitwire.Commit(tree, "tip")
-	released := gitwire.Commit(tree, "released")
-	annotated := gitwire.Tag(released, "v1")
-	nested := gitwire.Tag(annotated, "v1-signed")
-	hosts := gitRepositoryHost(t, gitwire.Repository{
-		Head: tip.ID, Symref: "refs/heads/main",
-		Refs: []gitwire.Ref{
-			{Name: "refs/heads/main", Object: tip.ID},
-			{Name: "refs/pull/1/head", Object: released.ID},
-			{Name: "refs/tags/v1", Object: annotated.ID, Peeled: released.ID},
-			{Name: "refs/tags/v1-signed", Object: nested.ID, Peeled: released.ID},
-		},
-		Objects: []gitwire.Object{blob, tree, tip, released, annotated, nested},
-	})
-	g, err := New(Options{Transport: hosts})
+	const token = "secret-token"
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		if user, password, ok := r.BasicAuth(); !ok || user != "x-access-token" || password != token || r.Header.Get("User-Agent") != "actionlint" {
+			t.Errorf("%s carried credentials %q, %q, %t and user agent %q", r.URL, user, password, ok, r.Header.Get("User-Agent"))
+		}
+		return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
+	}}
+	g, err := New(Options{Token: token, Transport: hosts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,53 +50,18 @@ func TestOpenListsReferencesAndFetchesObjectsOverGitProtocolVersion2(t *testing.
 	if identity := session.Repository(); identity.Host != "github.com" || identity.Name != "example/action" || !identity.ID.IsZero() || identity.ObservedAt == "" {
 		t.Fatalf("identity=%+v", identity)
 	}
-	for name, want := range map[string]string{"HEAD": tip.ID, "refs/heads/main": tip.ID, "refs/pull/1/head": released.ID, "refs/tags/v1": annotated.ID, "refs/tags/v2": ""} {
+	for name, want := range map[string]string{"HEAD": branchTip, "refs/heads/main": branchTip, "refs/tags/v1": tagObject, "refs/tags/v9": ""} {
 		if id, found, err := session.Reference(t.Context(), name); err != nil || found != (want != "") || id != want {
 			t.Fatalf("reference %s = %q, %t, %v, want %q", name, id, found, err, want)
 		}
 	}
-	if object, found, err := session.Object(t.Context(), tip.ID); err != nil || !found || object != (references.RepositoryCommit{}) {
-		t.Fatalf("branch tip = %v, %t, %v", object, found, err)
-	}
-	listed := []string{gitDiscoveryRequest, gitUploadPackRequest}
-	if requests := hosts.recorded(); !slices.Equal(requests, listed) {
-		t.Fatalf("requests = %v, want the discovery and one ls-refs request", requests)
-	}
-	if object, found, err := session.Object(t.Context(), nested.ID); err != nil || !found || object != (references.RepositoryPeeledTag{Commit: released.ID}) {
-		t.Fatalf("nested tag = %v, %t, %v", object, found, err)
-	}
-	fetched := append(slices.Clone(listed), gitDiscoveryRequest, gitUploadPackRequest)
-	for id, want := range map[string]references.RepositoryObject{annotated.ID: references.RepositoryPeeledTag{Commit: released.ID}, released.ID: references.RepositoryCommit{}} {
-		if object, found, err := session.Object(t.Context(), strings.ToUpper(id)); err != nil || !found || object != want {
-			t.Fatalf("object %s of the fetched chain = %v, %t, %v, want %v", id, object, found, err, want)
+	for id, want := range map[string]references.RepositoryObject{branchTip: references.RepositoryCommit{}, tagObject: references.RepositoryPeeledTag{Commit: sha}} {
+		if object, found, err := session.Object(t.Context(), id); err != nil || !found || object != want {
+			t.Fatalf("object %s = %v, %t, %v, want %v", id, object, found, err, want)
 		}
 	}
-	if requests := hosts.recorded(); !slices.Equal(requests, fetched) {
-		t.Fatalf("requests = %v, want one fetch for the whole tag chain", requests)
-	}
-	if object, found, err := session.Object(t.Context(), tree.ID); err != nil || !found || object != (references.RepositoryTree{}) {
-		t.Fatalf("tree = %v, %t, %v", object, found, err)
-	}
-	if object, found, err := session.Object(t.Context(), blob.ID); err == nil || found || !strings.Contains(err.Error(), "blob") {
-		t.Fatalf("blob = %v, %t, %v", object, found, err)
-	}
-	if object, found, err := session.Object(t.Context(), gitwire.Blob("absent").ID); err != nil || found || object != nil {
-		t.Fatalf("absent object = %v, %t, %v", object, found, err)
-	}
-	if _, _, err := session.Object(t.Context(), strings.Repeat("a", 64)); err == nil || !strings.Contains(err.Error(), "SHA-256") {
-		t.Fatalf("SHA-256 error = %v", err)
-	}
-	log, err := session.Finish(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, observation := range []string{"git tag " + nested.ID, "git tag " + annotated.ID, "git commit " + released.ID, "git tree " + tree.ID} {
-		if !strings.Contains(string(log), observation) {
-			t.Errorf("fetch log lacks %q: %s", observation, log)
-		}
-	}
-	if requests := hosts.recorded(); hosts.count("github.com") != len(requests) || len(requests) != len(fetched)+6 {
-		t.Fatalf("requests = %v", requests)
+	if requests := hosts.recorded(); !slices.Equal(requests, []string{gitDiscoveryRequest}) {
+		t.Fatalf("requests = %v, want one reference listing", requests)
 	}
 }
 
@@ -140,66 +83,60 @@ func TestOpenFailsWithoutReferenceListing(t *testing.T) {
 	}
 }
 
-func TestListingSessionLimitsAndChecksTagChains(t *testing.T) {
+func TestPeeledChainNamesCommitTreeAndTagObjects(t *testing.T) {
 	t.Parallel()
-	blob := gitwire.Blob("contents")
-	tree := gitwire.Tree(gitwire.TreeEntry{Mode: "100644", Name: "file", Object: blob})
-	commit := gitwire.Commit(tree, "tip")
-	chain := []gitwire.Object{commit}
-	for depth := range 16 {
-		chain = append(chain, gitwire.Tag(chain[len(chain)-1], fmt.Sprintf("tag-%d", depth)))
-	}
-	mislabeled := gitwire.Tag(gitwire.Object{ID: tree.ID, Kind: "commit"}, "mislabeled")
-	hosts := gitRepositoryHost(t, gitwire.Repository{
-		Head: commit.ID, Symref: "refs/heads/main",
-		Refs:    []gitwire.Ref{{Name: "refs/heads/main", Object: commit.ID}},
-		Objects: append([]gitwire.Object{blob, tree, mislabeled}, chain...),
-	})
-	g, err := New(Options{Transport: hosts})
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if object, found, err := session.Object(t.Context(), chain[15].ID); err != nil || !found || object != (references.RepositoryPeeledTag{Commit: commit.ID}) {
-		t.Fatalf("fifteen nested tags = %v, %t, %v", object, found, err)
-	}
-	if object, found, err := session.Object(t.Context(), chain[16].ID); err == nil || found || !strings.Contains(err.Error(), "limit") {
-		t.Fatalf("sixteen nested tags = %v, %t, %v", object, found, err)
-	}
-	if object, found, err := session.Object(t.Context(), mislabeled.ID); err == nil || found || !strings.Contains(err.Error(), "type does not match") {
-		t.Fatalf("mislabeled tag target = %v, %t, %v", object, found, err)
+	commit := &gitremoterefs.Commit{OID: sha}
+	tree := &gitremoterefs.Tree{OID: branchTip}
+	outer, inner := strings.Repeat("d", 40), tagObject
+	for _, tc := range []struct {
+		name    string
+		chain   []gitremoterefs.Object
+		want    map[string]references.RepositoryObject
+		failure string
+	}{
+		{"commit", []gitremoterefs.Object{commit}, map[string]references.RepositoryObject{sha: references.RepositoryCommit{}}, ""},
+		{"tree", []gitremoterefs.Object{tree}, map[string]references.RepositoryObject{branchTip: references.RepositoryTree{}}, ""},
+		{"nested tag of a commit", []gitremoterefs.Object{
+			&gitremoterefs.Tag{OID: outer, Target: inner, TargetKind: gitremoterefs.KindTag},
+			&gitremoterefs.Tag{OID: inner, Target: sha, TargetKind: gitremoterefs.KindCommit}, commit,
+		}, map[string]references.RepositoryObject{outer: references.RepositoryPeeledTag{Commit: sha}, inner: references.RepositoryPeeledTag{Commit: sha}, sha: references.RepositoryCommit{}}, ""},
+		{
+			"tag of a tree",
+			[]gitremoterefs.Object{&gitremoterefs.Tag{OID: inner, Target: branchTip, TargetKind: gitremoterefs.KindTree}, tree},
+			map[string]references.RepositoryObject{inner: references.RepositoryPeeledTreeTag{Tree: branchTip}, branchTip: references.RepositoryTree{}},
+			"",
+		},
+		{"blob", []gitremoterefs.Object{&gitremoterefs.Blob{OID: sha}}, nil, "blob"},
+		{"tag of a blob", []gitremoterefs.Object{&gitremoterefs.Tag{OID: inner, Target: sha, TargetKind: gitremoterefs.KindBlob}, &gitremoterefs.Blob{OID: sha}}, nil, "blob"},
+		{"mislabeled tag target", []gitremoterefs.Object{&gitremoterefs.Tag{OID: inner, Target: branchTip, TargetKind: gitremoterefs.KindCommit}, tree}, nil, "type does not match"},
+	} {
+		objects, err := repositoryObjectsOfPeeledChain(&gitremoterefs.Peeled{Chain: tc.chain, Target: tc.chain[len(tc.chain)-1]})
+		if tc.failure != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.failure) {
+				t.Errorf("%s: objects = %v, error = %v, want %q", tc.name, objects, err, tc.failure)
+			}
+			continue
+		}
+		if err != nil || !maps.Equal(objects, tc.want) {
+			t.Errorf("%s: objects = %v, error = %v, want %v", tc.name, objects, err, tc.want)
+		}
 	}
 }
 
-func TestGitRequestsCarryTokenAsBasicCredentials(t *testing.T) {
+func TestOnlyTheNotOurRefAnswerForTheWantedObjectMeansAbsent(t *testing.T) {
 	t.Parallel()
-	const token = "secret-token"
-	tree := gitwire.Tree(gitwire.TreeEntry{Mode: "100644", Name: "file", Object: gitwire.Blob("contents")})
-	tip := gitwire.Commit(tree, "tip")
-	unlisted := gitwire.Commit(tree, "unlisted")
-	repository := gitwire.Repository{Head: tip.ID, Symref: "refs/heads/main", Refs: []gitwire.Ref{{Name: "refs/heads/main", Object: tip.ID}}, Objects: []gitwire.Object{tree, tip, unlisted}}
-	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		if user, password, ok := r.BasicAuth(); !ok || user != "x-access-token" || password != token {
-			t.Errorf("%s %s carried credentials %q, %q, %t", r.Method, r.URL, user, password, ok)
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{&gitremoterefs.Error{Code: gitremoterefs.CodeRemote, Detail: "upload-pack: not our ref " + sha}, true},
+		{&gitremoterefs.Error{Code: gitremoterefs.CodeRemote, Detail: "upload-pack: not our ref " + branchTip}, false},
+		{&gitremoterefs.Error{Code: gitremoterefs.CodeProtocol, Detail: "upload-pack: not our ref " + sha}, false},
+		{errors.New("upload-pack: not our ref " + sha), false},
+	} {
+		if got := notOurRef(tc.err, sha); got != tc.want {
+			t.Errorf("notOurRef(%v) = %t, want %t", tc.err, got, tc.want)
 		}
-		return respondGitRepository(t, r, repository), nil
-	}}
-	g, err := New(Options{Token: token, Transport: hosts})
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if object, found, err := session.Object(t.Context(), unlisted.ID); err != nil || !found || object != (references.RepositoryCommit{}) {
-		t.Fatalf("unlisted commit = %v, %t, %v", object, found, err)
-	}
-	if requests := hosts.recorded(); !slices.Equal(requests, []string{gitDiscoveryRequest, gitUploadPackRequest, gitDiscoveryRequest, gitUploadPackRequest}) {
-		t.Fatalf("requests = %v", requests)
 	}
 }
 

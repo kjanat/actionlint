@@ -169,12 +169,3 @@ func refListingOfAdvertisement(t *testing.T, advertisement string) (*refListing,
 	}
 	return newRefListing(listed)
 }
-
-func respondGitRepository(t *testing.T, r *http.Request, repository gitwire.Repository) *http.Response {
-	t.Helper()
-	contentType, body, err := repository.Respond(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return respond(r, http.StatusOK, contentType, string(body))
-}
