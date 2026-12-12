@@ -532,7 +532,7 @@ jobs:
               --require-label org.opencontainers.image.licenses:spdx
               - < distribution/docker/Dockerfile
           - name: Lint Dockerfile with droast
-            uses: immanuwell/dockerfile-roast@aa73c7a170beb780292b63a1d52025ce57092645 # 1.8.0
+            uses: immanuwell/dockerfile-roast@08a71c7dfff654840e1abfac46cd7ef47415f179 # 1.9.0
             with: { files: distribution/docker/Dockerfile }
   action:
     needs: [changes, checks]
