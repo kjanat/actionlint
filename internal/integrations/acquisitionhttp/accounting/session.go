@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -50,6 +51,7 @@ type (
 type RequestTracker struct {
 	mu             sync.Mutex
 	groups         map[groupKey]RequestCounts
+	failureCauses  map[groupKey]map[string]uint64
 	budgets        map[quotaKey]budget
 	rateLimitLoads map[credentialKey]*rateLimitLoad
 	backoffs       map[credentialKey]time.Time
@@ -57,7 +59,7 @@ type RequestTracker struct {
 }
 
 func NewRequestTracker() *RequestTracker {
-	return &RequestTracker{groups: map[groupKey]RequestCounts{}, budgets: map[quotaKey]budget{}, rateLimitLoads: map[credentialKey]*rateLimitLoad{}, backoffs: map[credentialKey]time.Time{}, now: time.Now}
+	return &RequestTracker{groups: map[groupKey]RequestCounts{}, failureCauses: map[groupKey]map[string]uint64{}, budgets: map[quotaKey]budget{}, rateLimitLoads: map[credentialKey]*rateLimitLoad{}, backoffs: map[credentialKey]time.Time{}, now: time.Now}
 }
 
 func WithRequestTracker(ctx context.Context, session *RequestTracker) context.Context {
@@ -252,6 +254,9 @@ func (s *RequestTracker) Statistics() Statistics {
 	report := Statistics{Requests: []RequestCounts{}, Quotas: []QuotaStatus{}}
 	for key, value := range s.groups {
 		value.Host, value.Credentials, value.RequestKind, value.Purpose, value.Priority = key.host, key.auth, key.kind, key.purpose, key.priority
+		for _, cause := range slices.Sorted(maps.Keys(s.failureCauses[key])) {
+			value.FailureCauses = append(value.FailureCauses, FailureCause{Cause: cause, Count: s.failureCauses[key][cause]})
+		}
 		report.Requests = append(report.Requests, value)
 	}
 	for key, value := range s.budgets {

@@ -191,12 +191,16 @@ func TestConcurrentDockerfileLookupsShareTreeReadFailure(t *testing.T) {
 				synctest.Wait()
 				close(finishRead)
 				lookups.Wait()
-				if reads := treeReads.Load(); reads != 1 {
-					t.Errorf("concurrent tree requests = %d, want 1", reads)
+				sharedTreeReads := int32(1)
+				if tc.want == availability.FailedReason {
+					sharedTreeReads = 2
+				}
+				if reads := treeReads.Load(); reads != sharedTreeReads {
+					t.Errorf("concurrent tree requests = %d, want %d", reads, sharedTreeReads)
 				}
 				failRead = false
 				result, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha))
-				if err != nil || !result.IsDockerfileOnly() || treeReads.Load() != 2 {
+				if err != nil || !result.IsDockerfileOnly() || treeReads.Load() != sharedTreeReads+1 {
 					t.Errorf("later lookup = %+v, %v, tree requests = %d", result, err, treeReads.Load())
 				}
 			})

@@ -186,8 +186,12 @@ func testGitListedSelectionAfterObservedRepositoryID(t *testing.T, later laterRe
 	}
 	identity, readsBefore, requestsBefore := later, repositoryReads, len(hosts.recorded())
 	listed, err := client.Lookup(t.Context(), ref(t, repo+"/other@v2"))
-	if repositoryReads != readsBefore+1 {
-		t.Errorf("Git-listed selection made %d repository identity reads, want 1", repositoryReads-readsBefore)
+	identityReads := 1
+	if later.status == http.StatusServiceUnavailable {
+		identityReads = 2
+	}
+	if repositoryReads != readsBefore+identityReads {
+		t.Errorf("Git-listed selection made %d repository identity reads, want %d", repositoryReads-readsBefore, identityReads)
 	}
 	switch {
 	case later.status == http.StatusOK && later.id != 42:
@@ -233,8 +237,10 @@ func TestNamedRESTRepositoryReplacementBlocksConcurrentAndLaterPublication(t *te
 						if repoReads == 1 {
 							return respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`), nil
 						}
-						close(closing)
-						<-releaseClose
+						if repoReads == 2 {
+							close(closing)
+							<-releaseClose
+						}
 						if tc.replacement {
 							return respond(r, http.StatusOK, "", `{"id":43,"full_name":"example/action"}`), nil
 						}

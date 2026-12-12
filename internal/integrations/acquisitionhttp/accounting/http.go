@@ -2,7 +2,10 @@ package accounting
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -68,8 +71,12 @@ func TrackHTTPAttempt(request *http.Request, send func(*http.Request) (*http.Res
 	response, err := send(request.Clone(context.WithValue(request.Context(), attemptKey{}, current)))
 	session.mu.Lock()
 	stats := session.groups[group]
-	if err != nil || response != nil && response.StatusCode >= 400 {
+	if cause := failureCauseOf(response, err); cause != "" {
 		stats.Failures++
+		if session.failureCauses[group] == nil {
+			session.failureCauses[group] = map[string]uint64{}
+		}
+		session.failureCauses[group][cause]++
 	}
 	session.groups[group] = stats
 	if response != nil {
@@ -77,6 +84,48 @@ func TrackHTTPAttempt(request *http.Request, send func(*http.Request) (*http.Res
 	}
 	session.mu.Unlock()
 	return response, err
+}
+
+const (
+	CanceledCause         = "canceled"
+	TimeoutCause          = "timeout"
+	DNSLookupCause        = "DNS lookup failed"
+	TLSCause              = "TLS handshake failed"
+	ConnectionClosedCause = "connection closed"
+	TransportCause        = "transport error"
+)
+
+func HTTPStatusCause(status int) string { return "HTTP " + strconv.Itoa(status) }
+
+func failureCauseOf(response *http.Response, err error) string {
+	if err == nil {
+		if response != nil && response.StatusCode >= 400 {
+			return HTTPStatusCause(response.StatusCode)
+		}
+		return ""
+	}
+	if errors.Is(err, context.Canceled) {
+		return CanceledCause
+	}
+	if timeout, ok := errors.AsType[net.Error](err); errors.Is(err, context.DeadlineExceeded) || ok && timeout.Timeout() {
+		return TimeoutCause
+	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return DNSLookupCause
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return TLSCause
+	}
+	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
+		return TLSCause
+	}
+	if _, ok := errors.AsType[tls.AlertError](err); ok {
+		return TLSCause
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return ConnectionClosedCause
+	}
+	return TransportCause
 }
 
 func quotaResource(text string) bool {

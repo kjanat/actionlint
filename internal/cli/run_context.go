@@ -96,6 +96,9 @@ func writeRunContext(w io.Writer, run assembly.RunContext) error {
 	add("network: %s, GitHub token %s, cache %s", access, token, cache)
 	add("network requests: %d attempts, %d failed; metadata cache: %d hits, %d misses; resolver cache hits: %d",
 		network.Requests, network.Failures, network.MetadataCacheHits, network.MetadataCacheMisses, network.ResolverCacheHits)
+	for _, failed := range network.FailedRequests {
+		add("  failed network requests: %d %s from %s (%s, %s)", failed.Count, failed.Cause, failed.Host, failed.RequestKind, failed.Purpose)
+	}
 	unavailable := 0
 	reasons := make([]string, 0, len(network.MetadataUnavailable))
 	for _, reason := range network.MetadataUnavailable {

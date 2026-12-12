@@ -47,6 +47,7 @@ func TestWriteRunContextRendersEveryFact(t *testing.T) {
 		},
 		Network: assembly.NetworkState{
 			GitHubToken: "GH_TOKEN", CacheDirectory: "/cache/actionlint", Requests: 3, Failures: 1,
+			FailedRequests:    []assembly.FailedRequestCount{{Host: "api.github.com", RequestKind: "rest", Purpose: "resolver", Cause: "HTTP 502", Count: 1}},
 			MetadataCacheHits: 12, MetadataCacheMisses: 2, ResolverCacheHits: 4, MetadataAvailable: 12,
 			MetadataUnavailable: []assembly.ReasonCount{{Reason: "cache-miss", Count: 2}},
 		},
@@ -78,6 +79,7 @@ verbose: tool: ruff inactive (disabled in configuration)
 verbose: tool: shellcheck active
 verbose: network: online, GitHub token from GH_TOKEN, cache /cache/actionlint
 verbose: network requests: 3 attempts, 1 failed; metadata cache: 12 hits, 2 misses; resolver cache hits: 4
+verbose:   failed network requests: 1 HTTP 502 from api.github.com (rest, resolver)
 verbose: remote metadata: 12 available, 2 unavailable (cache-miss 2)
 verbose: flags: strict=true experimental=true no-ignore=false; rules run: 41
 verbose: rule inline-suppression: 0 collected, 1 added during suppression evaluation, 1 reported

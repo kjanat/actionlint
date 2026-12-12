@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
@@ -91,6 +93,40 @@ func waitForTransferResult(ctx context.Context, transferReady, ready <-chan stru
 	case <-ready:
 	}
 	return ctx.Err()
+}
+
+// The raw file host and the reference listing fall back to another host, and only the REST API has no fallback.
+func (g *GitHub) exchangeRESTRetryingOneTransientFailure(ctx context.Context, request *http.Request, limit int, transferReady chan<- struct{}) (exchanged, error) {
+	result, err := g.exchangeWithTransferReady(ctx, request, limit, transferReady)
+	if !transientRequestFailure(ctx, result, err) {
+		return result, err
+	}
+	pause := time.NewTimer(g.pauseBeforeRetryingTransientFailure)
+	defer pause.Stop()
+	select {
+	case <-ctx.Done():
+		return result, err
+	case <-pause.C:
+	}
+	return g.exchange(ctx, request, limit)
+}
+
+func transientRequestFailure(ctx context.Context, result exchanged, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if err == nil {
+		switch result.status {
+		case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		}
+		return false
+	}
+	if isQuotaRejection(err) || errors.Is(err, network.ErrOffline) || errors.Is(err, accounting.ErrInvalidRequest) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	timeout, ok := errors.AsType[net.Error](err)
+	return !ok || !timeout.Timeout()
 }
 
 func (g *GitHub) readResponse(request *http.Request, limit int) (exchanged, error) {

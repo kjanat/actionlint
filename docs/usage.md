@@ -248,8 +248,21 @@ Each group names the host, request kind, purpose and priority. `credentials` is 
 credential values, request paths and query strings.
 
 `attempts` counts transport attempts, including retries and redirects. `failures` counts transport
-errors and HTTP error responses. `quota_rejections` counts rejections before transport for
-observed limits or reservations.
+errors and HTTP error responses. `failure_causes` splits `failures` by cause: an HTTP status such as
+`HTTP 502`, or `timeout`, `canceled`, `DNS lookup failed`, `TLS handshake failed`,
+`connection closed` or `transport error`. `quota_rejections` counts rejections before transport
+for observed limits or reservations.
+
+`--verbose` prints one `failed network requests` line for each cause in a group:
+
+```text
+verbose: network requests: 85 attempts, 1 failed; metadata cache: 5 hits, 35 misses; resolver cache hits: 4
+verbose:   failed network requests: 1 HTTP 502 from api.github.com (rest, resolver)
+```
+
+actionlint repeats a GitHub REST API read of repository, reference or metadata data once after 250
+milliseconds when it fails with HTTP 500, 502, 503 or 504, or with a transport error other than a
+timeout. Both attempts count.
 
 External resolvers can add a `network` request report to their response:
 

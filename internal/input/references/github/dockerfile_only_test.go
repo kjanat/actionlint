@@ -518,6 +518,7 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 				ctx, _ = accounting.TrackRequests(ctx)
 			}
 			restProbeStarted := make(chan struct{})
+			commitReads := 0
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Host + r.URL.RequestURI() {
 				case tagRaw + "action.yml", tagRaw + "action.yaml":
@@ -532,7 +533,10 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 					}
 					return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
 				case commit:
-					close(restProbeStarted)
+					commitReads++
+					if commitReads == 1 {
+						close(restProbeStarted)
+					}
 					return respond(r, tc.rest, "", ""), nil
 				case git:
 					// Observe the REST endpoint under test before letting Git win.
@@ -562,6 +566,9 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 			} else {
 				rest = append(rest, repo)
 				if tc.repositoryStatus == 0 {
+					rest = append(rest, commit)
+				}
+				if tc.rest == http.StatusServiceUnavailable && tc.want == availability.FailedReason {
 					rest = append(rest, commit)
 				}
 			}

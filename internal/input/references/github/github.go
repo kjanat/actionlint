@@ -56,6 +56,8 @@ type GitHub struct {
 	requests                   *semaphore.Weighted
 	mirrors                    references.MirrorAccess
 	excludedMirrorRepositories []string
+
+	pauseBeforeRetryingTransientFailure time.Duration
 }
 
 const (
@@ -81,7 +83,7 @@ func New(options Options) (*GitHub, error) {
 	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: &http.Client{
 		Transport: accounting.TrackHTTPRequests(options.Transport), Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors}, nil
+	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
 func fullSHA1(value string) bool {
@@ -561,7 +563,7 @@ func (g *GitHub) getWithTransferReady(ctx context.Context, address string, raw b
 	if err != nil {
 		return nil, nil, err
 	}
-	response, err := g.exchangeWithTransferReady(ctx, request, maxBody, transferReady)
+	response, err := g.exchangeRESTRetryingOneTransientFailure(ctx, request, maxBody, transferReady)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
