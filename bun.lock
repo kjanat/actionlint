@@ -58,7 +58,7 @@
       },
       "devDependencies": {
         "@eslint/js": "^10.0.1",
-        "@kjanat/rshellcheck-wasm": "1.2.0",
+        "@kjanat/rshellcheck-wasm": "2.0.0",
         "@playwright/test": "^1.64.1",
         "@types/node": "^26.6.6",
         "dreamcli": "npm:@kjanat/dreamcli@^5",
@@ -448,7 +448,7 @@
 
     "@kjanat/dreamcli": ["@kjanat/dreamcli@5.6.0", "", { "dependencies": { "ansispeck": "^0.4.3" } }, "sha512-6YaEjBHDMQdVqSXdlqydrn72Fr1xwFv92WQ93D7wmzwvKGfFPupl8vvRn2MdRr/QW2K/6haXas4pDsUb24Ut5g=="],
 
-    "@kjanat/rshellcheck-wasm": ["@kjanat/rshellcheck-wasm@1.2.0", "", {}, "sha512-iy1FRQugMaGjGITf2bV2IH1tNb+dvtHeogSX4mHP2aTrNpJ+9L61EDPTT00JttEhbcmHtGV2/ASZA46rcx2wPQ=="],
+    "@kjanat/rshellcheck-wasm": ["@kjanat/rshellcheck-wasm@2.0.0", "", {}, "sha512-ZMQtzVdX0wZ81ANVcHq8OKhPp3od+Uj5hvqR50irQQKJ2p2+uHDorOiyXDPamMeISLFIrWDJ13BF/X1LpmyQAQ=="],
 
     "@kjlint/changelog-rss": ["@kjlint/changelog-rss@workspace:libraries/github-changelog"],
 
