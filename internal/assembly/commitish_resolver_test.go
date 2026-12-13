@@ -118,6 +118,7 @@ func TestBundledCommitishResolvesMetadataWithoutExternalExecutable(t *testing.T)
 					"api.github.com/rate_limit",
 					"api.github.com/repos/example/action",
 					"api.github.com/repos/example/action/git/commits/" + transport.tag,
+					"api.github.com/repos/example/action",
 				}
 				requests := transport.requests
 				if !found || len(requests) < len(before)+2 || !slices.Equal(requests[:len(before)], before) ||

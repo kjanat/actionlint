@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
+	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	gitremoterefs "github.com/kjanat/git-remote-refs/go"
@@ -183,9 +185,146 @@ func TestRESTFallbackKeepsPinnedCommitWhenResolverHasNoReferenceListing(t *testi
 			if !tc.available && manifest.Reason() != availability.FailedReason {
 				t.Fatalf("reason = %v, want %v", manifest.Reason(), availability.FailedReason)
 			}
-			if hosts.count("github.com") != 1 {
-				t.Fatalf("requests = %v, want one reference listing attempt", hosts.recorded())
+			if hosts.count("github.com") != 2 {
+				t.Fatalf("requests = %v, want two reference listing attempts", hosts.recorded())
 			}
 		})
+	}
+}
+
+func TestOpenVerifiesExpectedRepository(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"same", `{"id":42,"full_name":"example/action"}`, true},
+		{"replacement", `{"id":43,"full_name":"example/action"}`, false},
+		{"unknown", `{"full_name":"example/action"}`, false},
+	} {
+		for _, attached := range []bool{false, true} {
+			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "github.com" {
+					return respond(r, 200, gitwire.ContentType, actionListing()), nil
+				}
+				return respond(r, 200, "application/json", tc.body), nil
+			}}
+			g, err := New(Options{Transport: hosts})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			if attached {
+				listing, err := refListingOfAdvertisement(t, actionListing())
+				if err != nil {
+					t.Fatal(err)
+				}
+				listing.repository = "example/action"
+				ctx = withRefListing(ctx, listing)
+			}
+			id := knownRepositoryID(t, 42)
+			session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Kind: "action", Ref: "v1", ExpectedRepositoryID: id})
+			if (err == nil) != tc.valid || (session != nil) != tc.valid || session != nil && session.Repository().ID != id || hosts.count("api.github.com") != 1 || attached && hosts.count("github.com") != 0 {
+				t.Fatalf("%s attached=%v session=%v err=%v requests=%v", tc.name, attached, session, err, hosts.recorded())
+			}
+		}
+	}
+}
+
+func TestListingRecoversAndVerifiesLegacyTag(t *testing.T) {
+	t.Parallel()
+	attempts := 0
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.RequestURI() {
+		case gitDiscoveryRequest:
+			attempts++
+			if attempts == 1 {
+				return respond(r, 503, "", ""), nil
+			}
+			return respond(r, 200, gitwire.ContentType, listing(branchTip, gitwire.Ref{Name: "refs/tags/v1", Object: tagObject, Peeled: sha})), nil
+		case "api.github.com/repos/example/action/git/commits/" + sha:
+			return respond(r, 200, "application/json", `{"sha":"`+sha+`"}`), nil
+		default:
+			return nil, errors.New("unexpected request")
+		}
+	}}
+	g, err := New(Options{Transport: hosts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.pauseBeforeRetryingTransientFailure = 0
+	ctx := t.Context()
+	session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "v1", Kind: "action"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{tagObject, sha} {
+		object, found, err := session.Object(ctx, id)
+		if !found || err != nil || id == tagObject && object != (references.RepositoryPeeledTag{Commit: sha}) || id == sha && object != (references.RepositoryCommit{}) {
+			t.Fatalf("%s: %v %v", id, object, err)
+		}
+	}
+	if hosts.count("github.com") != 2 || hosts.count("api.github.com") != 1 {
+		t.Fatal(hosts.recorded())
+	}
+}
+
+func TestTagCachePublishedDuringRESTFallback(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	request := ref(t, "example/action@"+tagObject)
+	id := knownRepositoryID(t, 42)
+	cache := t.TempDir()
+	writer, err := New(Options{CacheDir: cache})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "raw.githubusercontent.com" {
+			return respond(r, 503, "", ""), nil
+		}
+		return restFallback(t, r)
+	}}
+	resolver := resolveFunc(func(ctx context.Context, _ references.Request) (references.ResolutionRecord, error) {
+		file, ok := selectedFile(request, request.Repository(), "action", id, sha, tagObject, actions.ObjectRoute(), "2026-11-12T00:00:00Z")
+		if !ok {
+			t.Fatal("invalid tag selection")
+		}
+		file.filename, file.content = "action.yml", actionSource
+		if err := writer.store(ctx, file); err != nil {
+			t.Fatal(err)
+		}
+		fallback := ctx.Value(refListingOfRESTFallbackKey{}).(*refListingOfRESTFallback)
+		fallback.unavailableToResolver.Store(true)
+		return references.ResolutionRecord{}, errors.New("listing unavailable")
+	})
+	g, err := New(Options{CacheDir: cache, Transport: hosts, Resolver: func() references.Resolver { return resolver }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := g.Lookup(ctx, request)
+	if err != nil || !manifest.Available() || manifest.Identity().Commit() != sha || manifest.Selection().Object() != tagObject || manifest.Content() != actionSource || hosts.count("api.github.com") != 1 {
+		t.Fatalf("manifest=%v err=%v requests=%v", manifest, err, hosts.recorded())
+	}
+}
+
+func TestOversizedGitResponseCountsOneFailure(t *testing.T) {
+	t.Parallel()
+	ctx, tracker := accounting.TrackRequests(t.Context())
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		return respond(r, http.StatusOK, gitwire.ContentType, strings.Repeat("x", maxGitSmartHTTPResponseBytes+1)), nil
+	}}
+	g, err := New(Options{Transport: hosts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = g.peelRepositoryObject(ctx, "example/action", sha)
+	failure, ok := errors.AsType[*gitremoterefs.Error](err)
+	if !ok || failure.Code != gitremoterefs.CodeLimitExceeded {
+		t.Fatalf("expected size limit, got %v", err)
+	}
+	groups := tracker.Statistics().Requests
+	if len(groups) != 1 || groups[0].Attempts != 1 || groups[0].Failures != 1 || !slices.Equal(groups[0].FailureCauses, []accounting.FailureCause{{Cause: accounting.ResponseTooLargeCause, Count: 1}}) {
+		t.Fatalf("groups=%v", groups)
 	}
 }

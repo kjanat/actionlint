@@ -113,11 +113,17 @@ const (
 	TLSCause              = "TLS handshake failed"
 	ConnectionClosedCause = "connection closed"
 	TransportCause        = "transport error"
+	ResponseTooLargeCause = "response too large"
 )
 
 func HTTPStatusCause(status int) string { return "HTTP " + strconv.Itoa(status) }
 
+var ErrResponseTooLarge = errors.New("response body exceeds size limit")
+
 func failureCauseOf(response *http.Response, err error) string {
+	if errors.Is(err, ErrResponseTooLarge) {
+		return ResponseTooLargeCause
+	}
 	if err == nil {
 		if response != nil && response.StatusCode >= 400 {
 			return HTTPStatusCause(response.StatusCode)

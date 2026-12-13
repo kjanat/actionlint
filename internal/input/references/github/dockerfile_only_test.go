@@ -199,7 +199,7 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			case tagObject:
 				before := []string{tagRawDir + "action.yml", tagRawDir + "action.yaml"}
 				after := slices.Concat(commitRaw, exactProbe, directoryRequests)
-				requestsMatch = matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL + "/git/commits/" + tagObject}, after, true, true)
+				requestsMatch = matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL + "/git/commits/" + tagObject, repoURL}, after, true, true)
 			default:
 				requestsMatch = matchesPinnedProbeRequests(requests, commitRaw, exactProbe, directoryRequests, false, false)
 			}
@@ -573,6 +573,9 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 				}
 			}
 			if tc.want == "" {
+				if !result.Identity().RepositoryID().IsZero() {
+					rest = append(rest, repo)
+				}
 				after = []string{manifest}
 				if !result.Available() || result.Identity().Commit() != sha || result.Selection().Object() != tagObject || result.Content() != actionSource {
 					t.Fatalf("tag selection = %+v, requests = %v", result, hosts.recorded())

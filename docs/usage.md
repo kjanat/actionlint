@@ -259,7 +259,7 @@ credential values, request paths and query strings.
 `attempts` counts transport attempts, including retries and redirects. `failures` counts transport
 errors and HTTP error responses. `failure_causes` splits `failures` by cause: an HTTP status such as
 `HTTP 502`, or `timeout`, `canceled`, `DNS lookup failed`, `TLS handshake failed`,
-`connection closed` or `transport error`. `quota_rejections` counts rejections before transport
+`connection closed`, `response too large` or `transport error`. `quota_rejections` counts rejections before transport
 for observed limits or reservations.
 
 External resolvers can add a `network` request report to their response:

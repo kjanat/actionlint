@@ -557,13 +557,13 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 	client := newListingClient(t, Options{CacheDir: cache, Transport: hosts}, resolver)
 	for _, spec := range []string{"example/action@" + tagObject, "example/action@" + strings.ToUpper(tagObject)} {
 		manifest, err := client.Lookup(t.Context(), ref(t, spec))
-		if err != nil || !manifest.Available() || manifest.Content() != actionSource || manifest.Identity().Commit() != sha || manifest.Selection().Object() != tagObject || !manifest.Selection().Route().Object() || !manifest.Identity().RepositoryID().IsZero() {
+		if err != nil || !manifest.Available() || manifest.Content() != actionSource || manifest.Identity().Commit() != sha || manifest.Selection().Object() != tagObject || !manifest.Selection().Route().Object() || manifest.Identity().RepositoryID().Conflicts(knownRepositoryID(t, 42)) {
 			t.Fatalf("%s=%v,%v requests=%v", spec, manifest, err, hosts.recorded())
 		}
 	}
 	tagManifest := "raw.githubusercontent.com/example/action/" + tagObject
 	before := []string{tagManifest + "/action.yml", tagManifest + "/action.yaml"}
-	rest := []string{"api.github.com/repos/example/action", "api.github.com/repos/example/action/git/commits/" + tagObject}
+	rest := []string{"api.github.com/repos/example/action", "api.github.com/repos/example/action/git/commits/" + tagObject, "api.github.com/repos/example/action"}
 	after := []string{"raw.githubusercontent.com/example/action/" + sha + "/action.yml"}
 	requests := hosts.recorded()
 	if !matchesPinnedProbeRequests(requests, before, rest, after, true, true) || resolver.resolutions() != 1 {
@@ -1022,8 +1022,8 @@ func TestEnvironmentListingFailureIsSharedPerAnalysis(t *testing.T) {
 			t.Fatalf("%s=%v,%v", spec, manifest, err)
 		}
 	}
-	if hosts.count("github.com") != 1 {
-		t.Fatalf("listing retried within one analysis: %v", hosts.recorded())
+	if hosts.count("github.com") != 2 {
+		t.Fatalf("want one shared listing with one retry: %v", hosts.recorded())
 	}
 }
 
@@ -1242,7 +1242,7 @@ func testRequiredListingRetry(t *testing.T, competingStatus int) {
 		<-firstStarted
 		joined := make(chan *refListingEntry, 1)
 		go func() {
-			entry, err := l.wait(required, client, repo, requiredRefListing, true)
+			entry, err := l.wait(required, client, repo, requiredRefListing, true, "")
 			if err != nil {
 				t.Errorf("joining first optional transfer: %v", err)
 			}
@@ -1273,7 +1273,7 @@ func testRequiredListingRetry(t *testing.T, competingStatus int) {
 		for range 2 {
 			go func() {
 				defer func() { requiredDone <- struct{}{} }()
-				got, missing, err := l.listingResult(required, client, repo, requiredRefListing, failed)
+				got, missing, err := l.listingResult(required, client, repo, requiredRefListing, failed, "")
 				if got == nil || got.refs["refs/tags/v1"] != tagObject || missing != nil || err != nil {
 					t.Errorf("required retry = %v, %v, %v", got, missing, err)
 				}

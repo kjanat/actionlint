@@ -190,7 +190,7 @@ func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kin
 	if pinned, ok := g.selections.lookup(ref, kind); ok {
 		return g.fetchResolvedFile(ctx, ref, kind, filenames, pinned)
 	}
-	listing, missing, err := g.listings.get(ctx, g, ref.Repository(), requiredRefListing)
+	listing, missing, err := g.listings.getForRef(ctx, g, ref.Repository(), requiredRefListing, ref.Ref())
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
@@ -241,6 +241,9 @@ func (g *GitHub) fetchResolvedFile(ctx context.Context, ref actions.Reference, k
 		return repositoryFile{}, ctx.Err()
 	}
 	if exists {
+		if !strings.EqualFold(record.Commit, selection.commit) {
+			return unavailableFile(availability.Failed()), nil
+		}
 		if id.IsZero() {
 			id = record.RepositoryID
 		}
@@ -298,7 +301,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
 			}
 		} else if tagEligible {
-			listing, unavailableListing, listingErr := g.listings.get(ctx, g, ref.Repository(), optionalRefListing)
+			listing, unavailableListing, listingErr := g.listings.getForRef(ctx, g, ref.Repository(), optionalRefListing, commit)
 			if listingErr != nil || unavailableListing != nil {
 				return unavailable(unavailableListing, listingErr)
 			}
@@ -382,11 +385,19 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		return unavailableFile(availability.Failed()), nil
 	}
 	commit := selection.commit
+	cached, exists, cacheErr := g.cached(ctx, ref, repoID, commit, filenames)
+	if cacheErr == nil && exists && !strings.EqualFold(cached.Commit, commit) {
+		// A concurrent writer may have resolved a pinned tag object after our first miss.
+		if !strings.EqualFold(ref.Ref(), commit) || !strings.EqualFold(cached.TagObject, selection.object) {
+			return unavailableFile(availability.Failed()), nil
+		}
+		commit = cached.Commit
+	}
 	file, valid := selectedFile(ref, repoName, kind, repoID, commit, selection.object, selection.route, selection.observedAt)
 	if !valid {
 		return unavailableFile(availability.Failed()), nil
 	}
-	if cached, exists, cacheErr := g.cached(ctx, ref, repoID, commit, filenames); cacheErr == nil && exists {
+	if cacheErr == nil && exists {
 		if !fallback.repository.id.IsZero() {
 			if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
 				return unavailable(missing, err)

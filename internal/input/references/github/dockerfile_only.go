@@ -108,7 +108,7 @@ func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, c
 		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, true, objects)
 	}
 	list := func(ctx context.Context) tagListingResult {
-		listing, missing, err := g.listings.get(ctx, g, ref.Repository(), optionalRefListing)
+		listing, missing, err := g.listings.getForRef(ctx, g, ref.Repository(), optionalRefListing, commit)
 		return tagListingResult{listing, missing, err}
 	}
 	rest, git := probeCommitAndTag(ctx, commit, verify, list)

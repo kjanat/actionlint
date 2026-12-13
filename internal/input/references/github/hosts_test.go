@@ -159,7 +159,11 @@ func matchesPinnedProbeRequests(requests, before, rest, after []string, requireL
 
 func refListingOfAdvertisement(t *testing.T, advertisement string) (*refListing, error) {
 	t.Helper()
-	client, err := sharedGitRemoteRefsClient(t.Context())
+	provider, err := New(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := provider.gitClient()
 	if err != nil {
 		t.Fatal(err)
 	}

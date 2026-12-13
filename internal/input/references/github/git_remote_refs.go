@@ -16,58 +16,62 @@ import (
 
 const maxGitSmartHTTPResponseBytes = 16 << 20
 
-type gitSmartHTTPRequestOwnerKey struct{}
+// Compilation is process-wide. The HTTP client and credentials belong to one provider.
+var sharedGitRuntime = sync.OnceValues(func() (*gitremoterefs.Runtime, error) {
+	return gitremoterefs.NewRuntime(context.Background())
+})
 
-var processWideGitRemoteRefs struct {
-	once   sync.Once
-	client *gitremoterefs.Client
-	err    error
-}
-
-// Loading the embedded WebAssembly component takes about 130 ms, and every GitHub client in the process shares one load.
-func sharedGitRemoteRefsClient(ctx context.Context) (*gitremoterefs.Client, error) {
-	shared := &processWideGitRemoteRefs
-	shared.once.Do(func() {
-		sender := &http.Client{
-			Transport:     gitSmartHTTPRequestsOfOwningClient{},
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}
-		shared.client, shared.err = gitremoterefs.NewWithOptions(context.WithoutCancel(ctx), sender, gitremoterefs.ClientOptions{MaxResponseBytes: maxGitSmartHTTPResponseBytes})
-	})
-	return shared.client, shared.err
-}
-
-type gitSmartHTTPRequestsOfOwningClient struct{}
-
-func (gitSmartHTTPRequestsOfOwningClient) RoundTrip(request *http.Request) (*http.Response, error) {
-	owner, _ := request.Context().Value(gitSmartHTTPRequestOwnerKey{}).(*GitHub)
-	if owner == nil {
-		return nil, errors.New("git smart HTTP request has no owning GitHub client")
-	}
-	outgoing := request.Clone(request.Context())
-	outgoing.Header.Set("User-Agent", "actionlint")
-	if owner.token != "" {
-		outgoing.SetBasicAuth("x-access-token", owner.token)
-	}
-	response, err := owner.client.Do(outgoing)
+func (g *GitHub) gitClient() (*gitremoterefs.Client, error) {
+	runtime, err := sharedGitRuntime()
 	if err != nil {
 		return nil, err
 	}
-	response.Body = &responseBodyCountingReadFailure{body: response.Body, request: outgoing}
+	sender := *g.client
+	sender.Transport = gitSmartHTTPTransport{base: sender.Transport, token: g.token}
+	return runtime.NewClient(&sender, gitremoterefs.ClientOptions{MaxResponseBytes: maxGitSmartHTTPResponseBytes})
+}
+
+type gitSmartHTTPTransport struct {
+	base  http.RoundTripper
+	token string
+}
+
+func (t gitSmartHTTPTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	outgoing := request.Clone(request.Context())
+	outgoing.Header.Set("User-Agent", "actionlint")
+	if t.token != "" && outgoing.URL.Scheme == "https" && outgoing.URL.Host == "github.com" {
+		outgoing.SetBasicAuth("x-access-token", t.token)
+	}
+	response, err := t.base.RoundTrip(outgoing)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode >= 200 && response.StatusCode < 300 {
+		response.Body = &responseBodyCountingReadFailure{body: response.Body, request: outgoing, remaining: maxGitSmartHTTPResponseBytes}
+	}
 	return response, nil
 }
 
 type responseBodyCountingReadFailure struct {
-	body    io.ReadCloser
-	request *http.Request
+	body      io.ReadCloser
+	request   *http.Request
+	remaining int
 }
 
 func (b *responseBodyCountingReadFailure) Read(buffer []byte) (int, error) {
-	read, err := b.body.Read(buffer)
-	if err != nil && !errors.Is(err, io.EOF) {
-		accounting.TrackResponseBodyFailure(b.request, err)
+	n, err := b.body.Read(buffer)
+	b.remaining -= n
+	if b.request != nil {
+		switch {
+		case err != nil && !errors.Is(err, io.EOF):
+			accounting.TrackResponseBodyFailure(b.request, err)
+			b.request = nil
+		case b.remaining < 0:
+			accounting.TrackResponseBodyFailure(b.request, accounting.ErrResponseTooLarge)
+			b.request = nil
+		}
 	}
-	return read, err
+	return n, err
 }
 
 func (b *responseBodyCountingReadFailure) Close() error { return b.body.Close() }
@@ -77,8 +81,7 @@ func gitSmartHTTPRepositoryURL(owner, repository string) string {
 }
 
 func (g *GitHub) withGitSmartHTTPRequestOptions(ctx context.Context) context.Context {
-	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "resolver", Priority: accounting.Enrichment, RequestKind: accounting.Git})
-	return context.WithValue(ctx, gitSmartHTTPRequestOwnerKey{}, g)
+	return accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "resolver", Priority: accounting.Enrichment, RequestKind: accounting.Git})
 }
 
 func notOurRef(err error, id string) bool {
@@ -92,7 +95,7 @@ func (g *GitHub) peelRepositoryObject(ctx context.Context, repositoryName, id st
 	if !ok {
 		return nil, false, errors.New("invalid GitHub repository request")
 	}
-	client, err := sharedGitRemoteRefsClient(ctx)
+	client, err := g.gitClient()
 	if err != nil {
 		return nil, false, err
 	}

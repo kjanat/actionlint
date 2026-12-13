@@ -101,14 +101,21 @@ func (g *GitHub) exchangeRESTRetryingOneTransientFailure(ctx context.Context, re
 	if !transientRequestFailure(ctx, result, err) {
 		return result, err
 	}
+	if err := g.waitBeforeRetry(ctx); err != nil {
+		return exchanged{}, err
+	}
+	return g.exchange(ctx, request, limit)
+}
+
+func (g *GitHub) waitBeforeRetry(ctx context.Context) error {
 	pause := time.NewTimer(g.pauseBeforeRetryingTransientFailure)
 	defer pause.Stop()
 	select {
 	case <-ctx.Done():
-		return exchanged{}, ctx.Err()
+		return ctx.Err()
 	case <-pause.C:
+		return nil
 	}
-	return g.exchange(ctx, request, limit)
 }
 
 func transientRequestFailure(ctx context.Context, result exchanged, err error) bool {
@@ -122,7 +129,7 @@ func transientRequestFailure(ctx context.Context, result exchanged, err error) b
 		}
 		return false
 	}
-	if isQuotaRejection(err) || errors.Is(err, network.ErrOffline) || errors.Is(err, accounting.ErrInvalidRequest) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.Canceled) || isQuotaRejection(err) || errors.Is(err, network.ErrOffline) || errors.Is(err, accounting.ErrInvalidRequest) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
 	timeout, ok := errors.AsType[net.Error](err)

@@ -2,11 +2,14 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
+	"actionlint.kjanat.dev/v2/internal/input/references/actions"
+	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 )
 
 type repositoryResponse struct {
@@ -31,20 +34,33 @@ func (g *GitHub) Open(ctx context.Context, request references.Request) (referenc
 	listing := refListingFromContext(ctx)
 	if listing == nil || !strings.EqualFold(listing.repository, request.Repository) {
 		var err error
-		if listing, err = g.refListingForOpenedRepository(ctx, request.Repository); err != nil {
+		if listing, err = g.refListingForOpenedRepository(ctx, request.Repository, request.Ref); err != nil {
 			return nil, err
+		}
+	}
+	if !request.ExpectedRepositoryID.IsZero() {
+		ref, err := actions.ParseReference("github.com", request.Repository+"@HEAD")
+		if err != nil {
+			return nil, err
+		}
+		verified, missing, err := g.admittedRESTRepositoryIdentity(withRESTMetadataRequestOptions(ctx, request.Kind), ref)
+		if err != nil {
+			return nil, err
+		}
+		if missing != nil || verified.id != request.ExpectedRepositoryID {
+			return nil, errors.New("GitHub repository identity does not match the expected ID")
 		}
 	}
 	return newListingSession(g, listing, request), nil
 }
 
-func (g *GitHub) refListingForOpenedRepository(ctx context.Context, repositoryName string) (*refListing, error) {
+func (g *GitHub) refListingForOpenedRepository(ctx context.Context, repositoryName, ref string) (*refListing, error) {
 	fallback, _ := ctx.Value(refListingOfRESTFallbackKey{}).(*refListingOfRESTFallback)
 	if fallback != nil && fallback.knownUnavailable {
 		fallback.unavailableToResolver.Store(true)
 		return nil, errors.New("GitHub reference listing is unavailable")
 	}
-	listing, missing, err := g.listings.get(ctx, g, repositoryName, requiredRefListing)
+	listing, missing, err := g.listings.getForRef(ctx, g, repositoryName, requiredRefListing, ref)
 	if err == nil && missing == nil {
 		return listing, nil
 	}
@@ -87,4 +103,66 @@ func validSHA(id string) bool {
 		}
 	}
 	return true
+}
+
+// Protocol v0 advertises peeled IDs without their types and cannot serve
+// the library's v2 object requests. Check the target, never the tag's ID.
+func (s *listingSession) legacyObject(ctx context.Context, id string) (references.RepositoryObject, bool, error) {
+	target, tag := s.listing.peeled[id]
+	if !tag {
+		target = id
+	}
+	ref, err := actions.ParseReference("github.com", s.name+"@"+target)
+	if err != nil {
+		return nil, false, err
+	}
+	ctx = withRESTMetadataRequestOptions(ctx, s.kind)
+	g := s.github
+	if tracker := accounting.RequestTrackerFromContext(ctx); tracker != nil {
+		request, err := g.request(ctx, repositoryURL(ref), false)
+		if err != nil {
+			return nil, false, err
+		}
+		if err := tracker.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
+			return nil, false, err
+		}
+	}
+	if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil || missing != nil {
+		return nil, false, err
+	}
+	_, outcome, _, err := g.verifiedCommitTree(ctx, ref, target, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	var object, peeled references.RepositoryObject
+	switch outcome {
+	case commitVerified:
+		object = references.RepositoryCommit{}
+		peeled = references.RepositoryPeeledTag{Commit: target}
+	case commitObjectNotFound:
+		if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil || missing != nil {
+			return nil, false, err
+		}
+		data, missing, err := g.get(ctx, repositoryURL(ref)+"/git/trees/"+target, false)
+		if err != nil || missing != nil {
+			return nil, false, err
+		}
+		var tree struct{ SHA string }
+		if json.Unmarshal(data, &tree) != nil || !strings.EqualFold(tree.SHA, target) {
+			return nil, false, errors.New("invalid GitHub tree response")
+		}
+		object = references.RepositoryTree{}
+		peeled = references.RepositoryPeeledTreeTag{Tree: target}
+	default:
+		return nil, false, errors.New("could not verify GitHub object")
+	}
+	if s.fetched == nil {
+		s.fetched = make(map[string]references.RepositoryObject)
+	}
+	s.fetched[target] = object
+	if tag {
+		s.fetched[id] = peeled
+	}
+	s.log = append(s.log, "REST object "+target)
+	return s.fetched[id], true, nil
 }
