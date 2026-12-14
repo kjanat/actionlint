@@ -35,9 +35,10 @@ func generateBindings(ctx context.Context) error {
 		// Preserve the host interface's canonical analyzer.wit source header.
 		{"plugin", "analyzer.wit"},
 	} {
-		cmd := exec.CommandContext(ctx, "go", "-C", "../../../../plugins/protocol/wit", "tool", "wacogo-witgen", "generate", "--format", "gofumpt",
+		cmd := exec.CommandContext(ctx, "wacogo-witgen", "generate", "--format", "gofumpt",
 			"-w", "kjanat:actionlint/"+world.name, "-o", temporary,
 			"-p", "actionlint.kjanat.dev/v2/internal/plugins/protocol/component", world.source)
+		cmd.Dir = "../../../../plugins/protocol/wit"
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return err

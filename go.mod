@@ -11,10 +11,10 @@ require (
 	github.com/google/go-cmp v0.7.0
 	github.com/invopop/jsonschema v0.14.0
 	github.com/itchyny/gojq v0.12.20
-	github.com/kjanat/git-remote-refs/go v0.2.1-0.20261214204219-00e378157f9d
+	github.com/kjanat/git-remote-refs/go v0.2.1-0.20261214210731-4937986ee762
 	github.com/kjanat/go-modules v0.13.1
 	github.com/kjanat/go-yaml/v4 v4.0.0-rc.7
-	github.com/kjanat/wacogo v0.6.1
+	github.com/kjanat/wacogo v0.7.0
 	github.com/kjanat/wazero v1.12.3
 	github.com/mattn/go-colorable v0.1.16
 	github.com/mattn/go-isatty v0.0.24
@@ -55,13 +55,9 @@ require (
 	github.com/ulikunitz/xz v0.5.18 // indirect
 	github.com/urfave/cli/v3 v3.14.0 // indirect
 	go.bytecodealliance.org/cm v0.3.0 // indirect
-	mvdan.cc/gofumpt v0.12.0 // indirect
 )
 
-tool (
-	github.com/kjanat/go-modules/cmd/wit-bindgen-go
-	github.com/kjanat/wacogo/cmd/wacogo-witgen
-)
+tool github.com/kjanat/go-modules/cmd/wit-bindgen-go
 
 ignore (
 	node_modules

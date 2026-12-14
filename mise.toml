@@ -48,6 +48,7 @@ biome                     = {
 }
 golangci-lint             = { version = "2.16.0", depends = ["go"] }
 gopls                     = { version = "0.24.0", depends = ["go"] }
+"github:kjanat/wacogo"    = { version = "0.7.0", bin = "wacogo-witgen" }
 "github:rhysd/actionlint" = { version = "1.7.12", depends = ["cargo:rshellcheck"] }
 wasi-sdk                  = {
   version        = "34",

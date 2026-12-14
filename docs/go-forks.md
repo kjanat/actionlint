@@ -7,7 +7,7 @@ flowchart LR
     %% renovate: depName=github.com/kjanat/go-yaml/v4
     A[actionlint] --> Y["kjanat/go-yaml/v4<br/>v4.0.0-rc.7"]
     %% renovate: depName=github.com/kjanat/wacogo
-    A --> W["kjanat/wacogo<br/>v0.6.1"]
+    A --> W["kjanat/wacogo<br/>v0.7.0"]
     %% renovate: depName=github.com/kjanat/wazero
     A --> Z["kjanat/wazero<br/>v1.12.3"]
     %% renovate: depName=github.com/kjanat/go-modules

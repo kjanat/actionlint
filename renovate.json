@@ -294,15 +294,15 @@
       "minimumGroupSize": 2
     },
     {
-      "matchDatasources": [
-        "go"
-      ],
       "matchPackageNames": [
-        "github.com/kjanat/wacogo"
+        "github.com/kjanat/wacogo",
+        "kjanat/wacogo"
       ],
       "enabled": true,
-      "groupName": "github.com/kjanat/wacogo",
-      "minimumGroupSize": 2
+      "groupName": "wacogo runtime and WIT generator",
+      "groupSlug": "wacogo",
+      "separateMajorMinor": false,
+      "minimumGroupSize": 3
     },
     {
       "matchDatasources": [
