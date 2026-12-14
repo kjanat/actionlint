@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 
-	"actionlint.kjanat.dev/v2/internal/plugins/protocol/canonical"
 	"github.com/kjanat/wacogo"
 	"github.com/kjanat/wacogo/host"
 )
@@ -67,152 +66,56 @@ func (f *Factory) NewInstance(ctx context.Context, impl SourceFiles, deps *Deps,
 // remain callable until each is closed individually.
 func (f *Factory) Close(ctx context.Context) error { return f.comp.Close(ctx) }
 
-func toGoFlatListSourceRoot(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) ([]SourceRoot, error) {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.
-		ReadFlat(stack, 16,
-			func(
-				offset uint32) (SourceRoot,
-				error,
-			) {
-				return toGoMemSourceRoot(ctx,
-
-					cc, h, lstT_.Elem, offset)
-			})
-}
-
-func toGoMemListSourceRoot(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32) ([]SourceRoot, error) {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.
-		ReadMemory(cc.Memory(),
-			ptr,
-			16, "toGoMemListSourceRoot",
-			func(offset uint32) (SourceRoot, error) {
-				return toGoMemSourceRoot(ctx, cc, h, lstT_.Elem, offset)
-			})
-}
-
-func fromGoFlatListSourceRoot(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64, v []SourceRoot) error {
-	return canonical.WriteFlat(ctx, cc, stack, v,
-
-		4, 16, "fromGoFlatListSourceRoot",
-
-		func(offset uint32,
-			value SourceRoot,
-		) error {
-			return fromGoMemSourceRoot(ctx, cc, h, offset, value)
-		})
-}
-
 func fromGoMemListSourceRoot(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v []SourceRoot) error {
-	return canonical.WriteMemory(ctx, cc, ptr, v,
-
-		4, 16, "fromGoMemListSourceRoot",
-
-		func(offset uint32, value SourceRoot) error {
-			return fromGoMemSourceRoot(ctx, cc, h, offset, value)
-		})
-}
-
-func liftFlatListSourceRoot(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceFilesWrapper, ty wacogo.Type, stack []uint64) ([]SourceRoot, error) {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.
-		ReadFlat(stack, 16,
-			func(
-				offset uint32) (SourceRoot,
-				error,
-			) {
-				return liftMemSourceRoot(ctx,
-
-					caller, callee, h, w_, lstT_.Elem, offset)
-			})
+	if err_ := host.CheckListSize(uint64(len(v)), 16); err_ != nil {
+		return err_
+	}
+	ln_ := uint32(len(v))
+	lptr_, err_ := cc.Realloc(ctx, 0, 0, 4, ln_*16)
+	if err_ != nil {
+		return fmt.Errorf("wacogo/witgen: fromGoMemListSourceRoot: realloc failed: %w", err_)
+	}
+	for i_ := uint32(0); i_ < ln_; i_++ {
+		if err_ := fromGoMemSourceRoot(ctx, cc, h, lptr_+i_*16, v[i_]); err_ != nil {
+			return err_
+		}
+	}
+	if ok_ := cc.Memory().WriteUint32Le(ptr, lptr_); !ok_ {
+		return fmt.Errorf("wacogo/witgen: fromGoMemListSourceRoot: list ptr: bad memory write")
+	}
+	if ok_ := cc.Memory().WriteUint32Le(ptr+4, ln_); !ok_ {
+		return fmt.Errorf("wacogo/witgen: fromGoMemListSourceRoot: list len: bad memory write")
+	}
+	return nil
 }
 
 func liftMemListSourceRoot(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceFilesWrapper, ty wacogo.Type, ptr uint32) ([]SourceRoot, error) {
 	lstT_ := ty.(wacogo.TypeList)
-	return canonical.
-		ReadMemory(callee.
-			Memory(), ptr, 16, "liftMemListSourceRoot",
-			func(offset uint32) (SourceRoot, error) {
-				return liftMemSourceRoot(ctx, caller, callee, h, w_,
-					lstT_.Elem, offset)
-			})
-}
-
-func lowerFlatListSourceRoot(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64, v []SourceRoot) error {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.
-		WriteFlat(ctx, callee,
-			stack,
-
-			v, 4, 16, "lowerFlatListSourceRoot",
-			func(offset uint32,
-				value SourceRoot,
-			) error {
-				return lowerMemSourceRoot(ctx, caller, callee,
-					h, lstT_.Elem, offset, value,
-				)
-			})
-}
-
-func lowerMemListSourceRoot(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32, v []SourceRoot) error {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.
-		WriteMemory(ctx,
-			callee,
-
-			ptr, v, 4, 16, "lowerMemListSourceRoot",
-			func(offset uint32,
-				value SourceRoot,
-			) error {
-				return lowerMemSourceRoot(ctx, caller, callee,
-					h, lstT_.Elem, offset, value,
-				)
-			})
-}
-
-func toGoFlatSourceRoot(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) (SourceRoot, error) {
-	var v_ SourceRoot
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, err_ := toGoFlatString(ctx, cc, h, recT_.Fields[0].Type, stack[0:2]); err_ != nil {
-		return SourceRoot{}, err_
+	_ = lstT_
+	var lptr_ uint32
+	if tmp_, ok_ := callee.Memory().ReadUint32Le(ptr); !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemListSourceRoot: list ptr: bad memory read")
 	} else {
-		v_.Host = tmp_
+		lptr_ = tmp_
 	}
-	if tmp_, err_ := toGoFlatString(ctx, cc, h, recT_.Fields[1].Type, stack[2:4]); err_ != nil {
-		return SourceRoot{}, err_
+	var ln_ uint32
+	if tmp_, ok_ := callee.Memory().ReadUint32Le(ptr + 4); !ok_ {
+		return nil, fmt.Errorf("wacogo/witgen: liftMemListSourceRoot: list len: bad memory read")
 	} else {
-		v_.Guest = tmp_
+		ln_ = tmp_
 	}
-	return v_, nil
-}
-
-func toGoMemSourceRoot(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32) (SourceRoot, error) {
-	var v_ SourceRoot
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, err_ := toGoMemString(ctx, cc, h, recT_.Fields[0].Type, ptr); err_ != nil {
-		return SourceRoot{}, err_
-	} else {
-		v_.Host = tmp_
+	if err_ := host.CheckListRange(callee.Memory(), lptr_, ln_, 16, 4); err_ != nil {
+		return nil, err_
 	}
-	if tmp_, err_ := toGoMemString(ctx, cc, h, recT_.Fields[1].Type, ptr+8); err_ != nil {
-		return SourceRoot{}, err_
-	} else {
-		v_.Guest = tmp_
+	out_ := make([]SourceRoot, ln_)
+	for i_ := uint32(0); i_ < ln_; i_++ {
+		if tmp_, err_ := liftMemSourceRoot(ctx, caller, callee, h, w_, lstT_.Elem, lptr_+i_*16); err_ != nil {
+			return nil, err_
+		} else {
+			out_[i_] = tmp_
+		}
 	}
-	return v_, nil
-}
-
-func fromGoFlatSourceRoot(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64, v SourceRoot) error {
-	if err_ := fromGoFlatString(ctx, cc, h, stack[0:2], v.Host); err_ != nil {
-		return err_
-	}
-	if err_ := fromGoFlatString(ctx, cc, h, stack[2:4], v.Guest); err_ != nil {
-		return err_
-	}
-	return nil
+	return out_, nil
 }
 
 func fromGoMemSourceRoot(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v SourceRoot) error {
@@ -223,23 +126,6 @@ func fromGoMemSourceRoot(ctx context.Context, cc *host.CallContext, h *host.Comp
 		return err_
 	}
 	return nil
-}
-
-func liftFlatSourceRoot(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceFilesWrapper, ty wacogo.Type, stack []uint64) (SourceRoot, error) {
-	var v_ SourceRoot
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, err_ := liftFlatString(ctx, caller, callee, h, w_, recT_.Fields[0].Type, stack[0:2]); err_ != nil {
-		return SourceRoot{}, err_
-	} else {
-		v_.Host = tmp_
-	}
-	if tmp_, err_ := liftFlatString(ctx, caller, callee, h, w_, recT_.Fields[1].Type, stack[2:4]); err_ != nil {
-		return SourceRoot{}, err_
-	} else {
-		v_.Guest = tmp_
-	}
-	return v_, nil
 }
 
 func liftMemSourceRoot(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceFilesWrapper, ty wacogo.Type, ptr uint32) (SourceRoot, error) {
@@ -259,154 +145,12 @@ func liftMemSourceRoot(ctx context.Context, caller, callee *host.CallContext, h 
 	return v_, nil
 }
 
-func lowerFlatSourceRoot(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64, v SourceRoot) error {
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if err_ := lowerFlatString(ctx, caller, callee, h, recT_.Fields[0].Type, stack[0:2], v.Host); err_ != nil {
-		return err_
-	}
-	if err_ := lowerFlatString(ctx, caller, callee, h, recT_.Fields[1].Type, stack[2:4], v.Guest); err_ != nil {
-		return err_
-	}
-	return nil
-}
-
-func lowerMemSourceRoot(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32, v SourceRoot) error {
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if err_ := lowerMemString(ctx, caller, callee, h, recT_.Fields[0].Type, ptr, v.Host); err_ != nil {
-		return err_
-	}
-	if err_ := lowerMemString(ctx, caller, callee, h, recT_.Fields[1].Type, ptr+8, v.Guest); err_ != nil {
-		return err_
-	}
-	return nil
-}
-
-func toGoFlatString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) (string, error) {
-	_ = ty
-	ptr_ := uint32(stack[0])
-	ln_ := uint32(stack[1])
-	bs_, ok_ := cc.Memory().Read(ptr_, ln_)
-	if !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: toGoFlatString: bad memory read")
-	}
-	return string(bs_), nil
-}
-
-func toGoMemString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32) (string, error) {
-	_ = ty
-	var sptr_ uint32
-	if tmp_, ok_ := cc.Memory().ReadUint32Le(ptr); !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: toGoMemString: string ptr: bad memory read")
-	} else {
-		sptr_ = tmp_
-	}
-	var ln_ uint32
-	if tmp_, ok_ := cc.Memory().ReadUint32Le(ptr + 4); !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: toGoMemString: string len: bad memory read")
-	} else {
-		ln_ = tmp_
-	}
-	bs_, ok_ := cc.Memory().Read(sptr_, ln_)
-	if !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: toGoMemString: bad memory read")
-	}
-	return string(bs_), nil
-}
-
-func fromGoFlatString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64, v string) error {
-	bs_ := []byte(v)
-	ptr_, err_ := cc.Realloc(ctx, 0, 0, 1, uint32(len(bs_)))
-	if err_ != nil {
-		return fmt.Errorf("wacogo/witgen: fromGoFlatString: realloc failed: %w", err_)
-	}
-	if ok_ := cc.Memory().Write(ptr_, bs_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: fromGoFlatString: bad memory write")
-	}
-	stack[0] = uint64(ptr_)
-	stack[1] = uint64(len(bs_))
-	return nil
-}
-
 func fromGoMemString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v string) error {
-	bs_ := []byte(v)
-	sptr_, err_ := cc.Realloc(ctx, 0, 0, 1, uint32(len(bs_)))
-	if err_ != nil {
-		return fmt.Errorf("wacogo/witgen: fromGoMemString: realloc failed: %w", err_)
-	}
-	if ok_ := cc.Memory().Write(sptr_, bs_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: fromGoMemString: bad memory write")
-	}
-	if ok_ := cc.Memory().WriteUint32Le(ptr, sptr_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: fromGoMemString: string ptr: bad memory write")
-	}
-	if ok_ := cc.Memory().WriteUint32Le(ptr+4, uint32(len(bs_))); !ok_ {
-		return fmt.Errorf("wacogo/witgen: fromGoMemString: string len: bad memory write")
-	}
-	return nil
-}
-
-func liftFlatString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceFilesWrapper, ty wacogo.Type, stack []uint64) (string, error) {
-	ptr_ := uint32(stack[0])
-	ln_ := uint32(stack[1])
-	bs_, ok_ := callee.Memory().Read(ptr_, ln_)
-	if !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: liftFlatString: bad memory read")
-	}
-	return string(bs_), nil
+	return host.LowerBytesAt(ctx, cc, ptr, []byte(v))
 }
 
 func liftMemString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceFilesWrapper, ty wacogo.Type, ptr uint32) (string, error) {
-	var sptr_ uint32
-	if tmp_, ok_ := callee.Memory().ReadUint32Le(ptr); !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: liftMemString: string ptr: bad memory read")
-	} else {
-		sptr_ = tmp_
-	}
-	var ln_ uint32
-	if tmp_, ok_ := callee.Memory().ReadUint32Le(ptr + 4); !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: liftMemString: string len: bad memory read")
-	} else {
-		ln_ = tmp_
-	}
-	bs_, ok_ := callee.Memory().Read(sptr_, ln_)
-	if !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: liftMemString: bad memory read")
-	}
-	return string(bs_), nil
-}
-
-func lowerFlatString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64, v string) error {
-	bs_ := []byte(v)
-	ptr_, err_ := callee.Realloc(ctx, 0, 0, 1, uint32(len(bs_)))
-	if err_ != nil {
-		return fmt.Errorf("wacogo/witgen: lowerFlatString: realloc failed: %w", err_)
-	}
-	if ok_ := callee.Memory().Write(ptr_, bs_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerFlatString: bad memory write")
-	}
-	stack[0] = uint64(ptr_)
-	stack[1] = uint64(len(bs_))
-	return nil
-}
-
-func lowerMemString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32, v string) error {
-	bs_ := []byte(v)
-	sptr_, err_ := callee.Realloc(ctx, 0, 0, 1, uint32(len(bs_)))
-	if err_ != nil {
-		return fmt.Errorf("wacogo/witgen: lowerMemString: realloc failed: %w", err_)
-	}
-	if ok_ := callee.Memory().Write(sptr_, bs_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerMemString: bad memory write")
-	}
-	if ok_ := callee.Memory().WriteUint32Le(ptr, sptr_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerMemString: string ptr: bad memory write")
-	}
-	if ok_ := callee.Memory().WriteUint32Le(ptr+4, uint32(len(bs_))); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerMemString: string len: bad memory write")
-	}
-	return nil
+	return host.LiftBytesAt[string](callee.Memory(), ptr)
 }
 
 func wrapRoots(f *Factory) host.Func {
@@ -414,13 +158,13 @@ func wrapRoots(f *Factory) host.Func {
 		state_ := h.UserState().(*instanceState)
 		fnType_ := cc.Instance().ExportedFunc("roots").Type()
 		_ = fnType_
-		result_, implErr_ := state_.impl.Roots(ctx)
-		if implErr_ != nil {
-			return fmt.Errorf("wacogo/witgen: roots: impl returned error: %w", implErr_)
-		}
 		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 8)
 		if rerr_ != nil {
 			return fmt.Errorf("wacogo/witgen: roots: realloc failed: %w", rerr_)
+		}
+		result_, implErr_ := state_.impl.Roots(ctx)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: roots: impl returned error: %w", implErr_)
 		}
 		if err_ := fromGoMemListSourceRoot(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
