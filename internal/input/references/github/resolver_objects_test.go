@@ -328,3 +328,42 @@ func TestOversizedGitResponseCountsOneFailure(t *testing.T) {
 		t.Fatalf("groups=%v", groups)
 	}
 }
+
+func TestLegacyTreeLookupDistinguishesAbsenceFromFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status int
+		want   availability.Reason
+	}{
+		{"not found", http.StatusNotFound, ""},
+		{"denied", http.StatusForbidden, availability.DeniedReason},
+		{"rate limited", http.StatusTooManyRequests, availability.LimitReason},
+		{"service unavailable", http.StatusServiceUnavailable, availability.FailedReason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const repo = "api.github.com/repos/example/action"
+			g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Host + r.URL.RequestURI() {
+				case repo + "/git/commits/" + sha:
+					return respond(r, http.StatusNotFound, "", ""), nil
+				case repo + "/git/trees/" + sha:
+					return respond(r, tc.status, "", ""), nil
+				default:
+					t.Fatalf("unexpected request %s", r.URL)
+					return nil, nil
+				}
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			session := newListingSession(g, &refListing{}, references.Request{Repository: "example/action", Kind: "action"})
+			object, found, err := session.legacyObject(t.Context(), sha)
+			if object != nil || found || (tc.want == "") != (err == nil) ||
+				err != nil && !strings.Contains(err.Error(), string(tc.want)) {
+				t.Fatalf("object = %v, found = %t, err = %v, want %q", object, found, err, tc.want)
+			}
+		})
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
+	"actionlint.kjanat.dev/v2/internal/model/availability"
 )
 
 type repositoryResponse struct {
@@ -127,8 +128,10 @@ func (s *listingSession) legacyObject(ctx context.Context, id string) (reference
 			return nil, false, err
 		}
 	}
-	if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil || missing != nil {
+	if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil {
 		return nil, false, err
+	} else if missing != nil {
+		return nil, false, fmt.Errorf("GitHub commit lookup unavailable: %s", missing.Reason())
 	}
 	_, outcome, _, err := g.verifiedCommitTree(ctx, ref, target, nil)
 	if err != nil {
@@ -140,12 +143,20 @@ func (s *listingSession) legacyObject(ctx context.Context, id string) (reference
 		object = references.RepositoryCommit{}
 		peeled = references.RepositoryPeeledTag{Commit: target}
 	case commitObjectNotFound:
-		if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil || missing != nil {
+		if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil {
 			return nil, false, err
+		} else if missing != nil {
+			return nil, false, fmt.Errorf("GitHub tree lookup unavailable: %s", missing.Reason())
 		}
 		data, missing, err := g.get(ctx, repositoryURL(ref)+"/git/trees/"+target, false)
-		if err != nil || missing != nil {
+		if err != nil {
 			return nil, false, err
+		}
+		if missing != nil {
+			if missing.Reason() == availability.InaccessibleReason {
+				return nil, false, nil
+			}
+			return nil, false, fmt.Errorf("GitHub tree lookup unavailable: %s", missing.Reason())
 		}
 		var tree struct{ SHA string }
 		if json.Unmarshal(data, &tree) != nil || !strings.EqualFold(tree.SHA, target) {

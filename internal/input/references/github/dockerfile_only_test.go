@@ -500,15 +500,16 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 	tagRaw := "raw.githubusercontent.com/example/action/" + tagObject + "/sub/"
 	manifest := "raw.githubusercontent.com/example/action/" + sha + "/sub/action.yml"
 	for _, tc := range []struct {
-		name             string
-		rest, git        int
-		repositoryStatus int
-		quota            bool
-		want             availability.Reason
+		name                string
+		rest, git           int
+		repositoryStatus    int
+		quota, waitForRetry bool
+		want                availability.Reason
 	}{
 		{name: "repository 404", repositoryStatus: http.StatusNotFound, git: http.StatusOK},
 		{name: "denied", rest: http.StatusForbidden, git: http.StatusOK},
 		{name: "REST unavailable", rest: http.StatusServiceUnavailable, git: http.StatusOK},
+		{name: "REST retry before Git listing", rest: http.StatusServiceUnavailable, git: http.StatusOK, waitForRetry: true},
 		{name: "insufficient initial quota", quota: true, git: http.StatusOK},
 		{name: "denial survives missing listing", rest: http.StatusForbidden, git: http.StatusNotFound, want: availability.DeniedReason},
 		{name: "quota failure survives listing outage", quota: true, git: http.StatusServiceUnavailable, want: availability.LimitReason},
@@ -537,7 +538,7 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 					return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
 				case commit:
 					commitReads++
-					if commitReads == 1 {
+					if commitReads == 1 && !tc.waitForRetry || commitReads == 2 && tc.waitForRetry {
 						close(restProbeStarted)
 					}
 					return respond(r, tc.rest, "", ""), nil
@@ -571,7 +572,8 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 				if tc.repositoryStatus == 0 {
 					rest = append(rest, commit)
 				}
-				if tc.rest == http.StatusServiceUnavailable && tc.want == availability.FailedReason {
+				// When the Git listing wins, cancellation may land before or after the REST retry.
+				if tc.rest == http.StatusServiceUnavailable && (tc.want == availability.FailedReason || commitReads == 2) {
 					rest = append(rest, commit)
 				}
 			}
