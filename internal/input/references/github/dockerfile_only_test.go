@@ -199,7 +199,10 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			case tagObject:
 				before := []string{tagRawDir + "action.yml", tagRawDir + "action.yaml"}
 				after := slices.Concat(commitRaw, exactProbe, directoryRequests)
-				requestsMatch = matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL + "/git/commits/" + tagObject, repoURL}, after, true, true)
+				// The listing can win after REST learns the repository ID but before it
+				// reads the tag object. The resolver still rechecks that known ID.
+				requestsMatch = matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL + "/git/commits/" + tagObject, repoURL}, after, true, true) ||
+					matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL}, after, true, false)
 			default:
 				requestsMatch = matchesPinnedProbeRequests(requests, commitRaw, exactProbe, directoryRequests, false, false)
 			}
