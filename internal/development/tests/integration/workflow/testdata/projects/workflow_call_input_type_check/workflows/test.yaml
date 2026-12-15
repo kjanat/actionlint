@@ -4,7 +4,7 @@ jobs:
   caller1:
     uses: ./workflows/reusable.yaml
     with:
-      # Note: any value can be converted into bool
+      # A string input takes null. A number input and a boolean input take only their own type.
       str_input: null
       num_input: false
       bool_input: 'foo!'

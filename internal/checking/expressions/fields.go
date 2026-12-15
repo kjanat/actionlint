@@ -235,6 +235,26 @@ func (rule *Visitor) checkDefaults(d *definition.Defaults, workflowKey string) {
 	rule.checkString(d.Run.WorkingDirectory, workflowKey)
 }
 
+// callInputTakes reports whether a reusable workflow input of the declared type takes a value.
+// A number input takes a number and a boolean input takes a boolean. A string converts to neither.
+// A string input takes a string, a number, a boolean or null.
+func callInputTakes(declared definition.WorkflowCallEventInputType, value exprtypes.Type) bool {
+	kind := value.Kind()
+	if kind == exprtypes.KindAny {
+		return true
+	}
+	switch declared {
+	case definition.WorkflowCallEventInputTypeBoolean:
+		return kind == exprtypes.KindBool
+	case definition.WorkflowCallEventInputTypeNumber:
+		return kind == exprtypes.KindNumber
+	case definition.WorkflowCallEventInputTypeString:
+		return kind == exprtypes.KindString || kind == exprtypes.KindNumber || kind == exprtypes.KindBool || kind == exprtypes.KindNull
+	case definition.WorkflowCallEventInputTypeInvalid:
+	}
+	return true
+}
+
 func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
 	if c == nil || c.Uses == nil {
 		return
@@ -265,8 +285,11 @@ func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
 		ty := exprtypes.StringType()
 		switch len(ts) {
 		case 0:
+			if i.Value.Quoted {
+				break
+			}
 			switch v {
-			case "null":
+			case "null", "~", "":
 				ty = exprtypes.NullType()
 			case "true", "false":
 				ty = exprtypes.BoolType()
@@ -281,7 +304,7 @@ func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
 			}
 		}
 
-		if !mi.Type.ExprType().Assignable(ty) {
+		if !callInputTakes(mi.Type, ty) {
 			rule.Errorf(
 				scalarPosition(i.Value),
 				"input %q is typed as %s by reusable workflow %q. %s value cannot be assigned",
