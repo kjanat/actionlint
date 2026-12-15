@@ -1,5 +1,5 @@
 test.yaml:2:13: "schedule" section should not be empty [syntax-check]
-test.yaml:16:16: "workflows" section should not be empty [syntax-check]
+test.yaml:16:5: "workflows" filter is not available for push event. GitHub loads the workflow and the filter belongs to workflow_run event [events]
 test.yaml:22:14: "matrix values" section should not be empty [syntax-check]
 test.yaml:26:14: string should not be empty [syntax-check]
 test.yaml:28:11: string should not be empty [syntax-check]

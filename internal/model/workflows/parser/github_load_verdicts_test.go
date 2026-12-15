@@ -97,3 +97,11 @@ jobs:
       - run: echo
 `)
 }
+
+func TestEmptyWorkflowsFilterLoads(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on:
+  push:
+    workflows: []
+`+jobThatEchoes)
+}

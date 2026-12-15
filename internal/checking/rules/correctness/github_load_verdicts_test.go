@@ -43,7 +43,7 @@ func requireRuleFindings(t *testing.T, rule *define.Rule, source string, want ..
 	}
 	got := make([]string, 0, len(findings))
 	for _, finding := range findings {
-		got = append(got, fmt.Sprintf("%d:%d: %s", finding.Start.Line, finding.Start.Column, finding.Message))
+		got = append(got, fmt.Sprintf("%d:%d: %s: %s", finding.Start.Line, finding.Start.Column, finding.Severity.Effective(), finding.Message))
 	}
 	slices.Sort(got)
 	slices.Sort(want)
@@ -63,6 +63,29 @@ func TestChoiceInputWithEmptyOptionsLoads(t *testing.T) {
       absent:
         type: choice
 `+jobThatEchoes,
-		`7:7: input type of "absent" is "choice" but "options" is not set`,
+		`7:7: error: input type of "absent" is "choice" but "options" is not set`,
+	)
+}
+
+func TestWorkflowsFilterOnAnotherEventIsAWarningAtItsKey(t *testing.T) {
+	t.Parallel()
+	requireRuleFindings(t, correctness.EventsRule, `on:
+  push:
+    workflows: []
+  pull_request:
+    workflows: [CI]
+`+jobThatEchoes,
+		`3:5: warning: "workflows" filter is not available for push event. GitHub loads the workflow and the filter belongs to workflow_run event`,
+		`5:5: warning: "workflows" filter is not available for pull_request event. GitHub loads the workflow and the filter belongs to workflow_run event`,
+	)
+}
+
+func TestWorkflowRunRejectsAnEmptyWorkflowsFilter(t *testing.T) {
+	t.Parallel()
+	requireRuleFindings(t, correctness.EventsRule, `on:
+  workflow_run:
+    workflows: []
+`+jobThatEchoes,
+		`2:3: error: no workflow is configured for "workflow_run" event`,
 	)
 }

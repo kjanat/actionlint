@@ -140,10 +140,8 @@ func (rule *eventsCheck) checkWebhookEvent(event *definition.WebhookEvent) {
 		if len(event.Workflows) == 0 {
 			rule.Error(event.Pos, "no workflow is configured for \"workflow_run\" event")
 		}
-	} else {
-		if len(event.Workflows) != 0 {
-			rule.Errorf(event.Pos, "\"workflows\" cannot be configured for %q event. it is only for workflow_run event", hook)
-		}
+	} else if event.WorkflowsName != nil {
+		rule.Findings = append(rule.Findings, reporting.Warning("events", "", event.WorkflowsName.Pos, "\"workflows\" filter is not available for %s event. GitHub loads the workflow and the filter belongs to workflow_run event", hook))
 	}
 
 	rule.checkExclusiveFilters(
