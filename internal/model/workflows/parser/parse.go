@@ -741,7 +741,7 @@ func (p *Parser) parseWorkflowCallEventOutput(name *definition.String, n *codec.
 		case "description":
 			output.Description = p.parseString(e.val, true)
 		case "value":
-			output.Value = p.parseString(e.val, false)
+			output.Value = p.parseString(e.val, true)
 		default:
 			p.unexpectedKey(e.key, "outputs at workflow_call event", []string{"description", "value"})
 		}

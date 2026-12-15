@@ -164,3 +164,13 @@ jobs:
         timeout-minutes: -3.5
 `)
 }
+
+func TestWorkflowCallOutputAcceptsANullValue(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on:
+  workflow_call:
+    outputs:
+      result:
+        value:
+`+jobThatEchoes)
+}
