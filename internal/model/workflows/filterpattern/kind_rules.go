@@ -72,23 +72,7 @@ func reportEmptySegments(segments []filterPatternSegment, messages emptySegmentM
 	}
 }
 
-func (parser *filterPatternParser) reportSingleCharacterClasses(pattern parsedFilterPattern) {
-	for _, element := range pattern.elements {
-		if class, ok := element.atom.(characterClass); ok && class.singleCharacterClosingColumn != 0 {
-			parser.reportUnexpected(class.singleCharacterClosingColumn, ']', "character match []", "character match with single character is useless. simply use x instead of [x]")
-		}
-	}
-}
-
 func (parser *filterPatternParser) reportRepositoryFilePathProblems(pattern parsedFilterPattern) {
-	if len(pattern.elements) != 0 {
-		for _, element := range []filterPatternElement{pattern.elements[0], pattern.elements[len(pattern.elements)-1]} {
-			if literal, ok := element.atom.(literalCharacter); ok && !literal.escaped && unicode.IsSpace(literal.character) {
-				parser.reportAt(element.column, 0, "leading and trailing spaces are not allowed in glob path")
-				break
-			}
-		}
-	}
 	segments := pattern.segments()
 	reportEmptySegments(segments, emptySegmentMessages{
 		leading: func(column int) {

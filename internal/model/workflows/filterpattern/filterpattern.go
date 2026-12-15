@@ -37,14 +37,12 @@ func ParseFilterPattern(text string, kind FilterPatternKind) (*MatchableFilterPa
 	if text == "" {
 		return nil, []FilterPatternProblem{{"glob pattern cannot be empty", 0}}
 	}
-	parser := filterPatternParser{characters: []rune(text)}
+	parser := filterPatternParser{characters: []rune(text), acceptsLineBreaks: kind == RepositoryFilePathFilterPattern}
 	parsed := parser.parse()
 	switch kind {
 	case GitReferenceNameFilterPattern:
-		parser.reportSingleCharacterClasses(parsed)
 		parser.reportGitReferenceNameProblems(parsed)
 	case RepositoryFilePathFilterPattern:
-		parser.reportSingleCharacterClasses(parsed)
 		parser.reportRepositoryFilePathProblems(parsed)
 	case WorkflowNameFilterPattern:
 	}
@@ -88,9 +86,8 @@ type literalCharacter struct {
 }
 
 type characterClass struct {
-	negated                      bool
-	members                      []characterRange
-	singleCharacterClosingColumn int
+	negated bool
+	members []characterRange
 }
 
 type characterRange struct{ first, last rune }
@@ -166,6 +163,8 @@ type filterPatternParser struct {
 	position                 int
 	patternBodyStartPosition int
 	problems                 []locatedFilterPatternProblem
+	// GitHub loads a line break in a path pattern, and Git allows one in a file name.
+	acceptsLineBreaks bool
 }
 
 func (parser *filterPatternParser) report(column int, message string) {
@@ -237,6 +236,10 @@ func (parser *filterPatternParser) parse() parsedFilterPattern {
 		case '[':
 			pattern.elements = append(pattern.elements, filterPatternElement{atom: parser.parseCharacterClass(), column: column})
 		case '\r', '\n':
+			if parser.acceptsLineBreaks {
+				pattern.elements = append(pattern.elements, filterPatternElement{atom: literalCharacter{character, false}, column: column})
+				continue
+			}
 			if following, ok := parser.peek(); character == '\r' && ok && following == '\n' {
 				character, _ = parser.next()
 			}
@@ -311,9 +314,6 @@ func (parser *filterPatternParser) parseCharacterClass() characterClass {
 		}
 		_, firstColumn := parser.next()
 		if first == ']' {
-			if !class.negated && len(class.members) == 1 && class.members[0].first == class.members[0].last {
-				class.singleCharacterClosingColumn = firstColumn
-			}
 			return class
 		}
 		if dash, ok := parser.peek(); !ok || dash != '-' {
