@@ -194,15 +194,6 @@ func TestCompositeExecutableBit(t *testing.T) {
 		{"background false", `- uses: actions/checkout@v6
 - uses: ./local
   background: false`, true},
-		{"background expression false", `- uses: actions/checkout@v6
-- uses: ./local
-  background: ${{ false }}`, true},
-		{"background expression true", `- uses: actions/checkout@v6
-- uses: ./local
-  background: ${{ true }}`, false},
-		{"background expression unknown", `- uses: actions/checkout@v6
-- uses: ./local
-  background: ${{ inputs.background }}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -487,7 +478,7 @@ func TestCompositeExecutionState(t *testing.T) {
   run: ./bad.sh`, true},
 		{"false background preserves caller", "- shell: bash\n  run: echo ok", `- uses: actions/checkout@v6
 - uses: ./local
-  background: ${{ false }}
+  background: false
 - shell: bash
   working-directory: ''
   run: ./bad.sh`, true},

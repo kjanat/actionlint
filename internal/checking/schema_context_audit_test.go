@@ -33,9 +33,6 @@ func TestSchemaAuditExpressionVisitorCoverage(t *testing.T) {
 		{"snapshot condition secret", `snapshot:
       image-name: image
       if: secrets.READY != ''`, "run: echo test", `context "secrets" is not allowed`},
-		{"background bool", "", "run: echo test\n        background: ${{ github.event_name == 'push' }}", ""},
-		{"background wrong type", "", "run: echo test\n        background: ${{ 1 }}", "type of expression must be bool"},
-		{"background malformed expression", "", "run: echo test\n        background: ${{ broken( }}", "unexpected"},
 		{"job status arguments", "if: success('prepare')", "run: echo test", ""},
 		{"step status arguments", "", "run: echo test\n        if: success('prepare')", "number of arguments is wrong"},
 		{"static shell literal expression", "", "run: echo test\n        shell: ${{ 'bash' }}", ""},

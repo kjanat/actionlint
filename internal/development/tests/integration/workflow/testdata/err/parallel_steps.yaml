@@ -40,4 +40,9 @@ jobs:
       # 'wait' and 'wait-all' cannot be combined in one step
       - wait: build
         wait-all:
+      # 'background' takes no expression, and a reference to that step finds no background step
+      - id: maybe
+        run: echo 'maybe'
+        background: ${{ github.event_name == 'push' }}
+      - cancel: maybe
 permissions: {}

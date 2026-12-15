@@ -314,6 +314,15 @@ func (p *Parser) parseBool(n *codec.Node) *definition.Bool {
 	}
 }
 
+// GitHub rejects an expression in "background" when it loads the workflow.
+func (p *Parser) parseBackground(n *codec.Node) *definition.Bool {
+	if n.Kind == codec.ScalarNode && n.Tag == definition.YamlTagStr && strings.Contains(n.Value, "${{") {
+		p.error(n, CodeExpressionForm, "\"background\" takes true or false and no ${{...}} expression")
+		return nil
+	}
+	return p.parseLiteralBool(n)
+}
+
 func (p *Parser) parseInt(n *codec.Node) *definition.Int {
 	if n.Kind != codec.ScalarNode || (n.Tag != definition.YamlTagInt && n.Tag != definition.YamlTagFloat && n.Tag != definition.YamlTagStr) {
 		p.typeErrorf(n, "expected scalar node for integer value but found %s node with %q tag", NodeKindName(n.Kind), n.Tag)
@@ -1710,7 +1719,7 @@ func (p *Parser) ParseStep(n *codec.Node) *definition.Step {
 		case "timeout-minutes":
 			ret.TimeoutMinutes = p.parseFloat(e.val)
 		case "background":
-			ret.Background = p.parseBool(e.val)
+			ret.Background = p.parseBackground(e.val)
 		case "uses":
 			uses := e.val.Value
 			if literal := syntax.LiteralExpressionValue(uses); literal != nil {

@@ -97,7 +97,6 @@ func (rule *parallelCheck) checkRef(ref *definition.String) {
 	}
 }
 
-// isBackgroundStep treats an expression-valued 'background' as a possible background step.
 func isBackgroundStep(s workflows.BoundStep) bool {
-	return s.Background != nil && (s.Background.Expression != nil || s.Background.Value)
+	return s.Background != nil && s.Background.Value
 }

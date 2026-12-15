@@ -261,7 +261,6 @@ func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 	rule.checkEnv(n.Env, "jobs.<job_id>.steps.env")
 	rule.stepLocalEnv = fieldCandidates
 	rule.checkBool(n.ContinueOnError, "jobs.<job_id>.steps.continue-on-error")
-	rule.checkBool(n.Background, "jobs.<job_id>.steps.continue-on-error")
 	rule.checkFloat(n.TimeoutMinutes, "jobs.<job_id>.steps.timeout-minutes")
 	if n.ID != nil {
 		steps := *rule.stepsTy

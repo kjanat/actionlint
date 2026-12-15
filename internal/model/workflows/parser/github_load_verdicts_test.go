@@ -388,3 +388,19 @@ func TestWorkflowDispatchAcceptsNullInputs(t *testing.T) {
     inputs:
 `+jobThatEchoes)
 }
+
+func TestBackgroundRejectsAnExpression(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+        background: ${{ github.event_name == 'push' }}
+      - run: echo
+        background: true
+`,
+		`7:21: "background" takes true or false and no ${{...}} expression`,
+	)
+}
