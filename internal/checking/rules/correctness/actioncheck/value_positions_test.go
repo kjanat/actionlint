@@ -19,7 +19,7 @@ func TestActionManifestFindingsPointAtTheDefectiveValue(t *testing.T) {
 	}{
 		{"unknown runtime", "name: example\ndescription: example\nruns:\n  using: python3\n", []string{"4:10 action-runtime/runtime-unsupported"}},
 		{"unknown branding icon", "name: example\ndescription: example\nbranding:\n  icon: bad-icon\nruns: {using: composite, steps: []}\n", []string{"4:9 action-branding/invalid-branding-icon"}},
-		{"unknown branding color", "name: example\ndescription: example\nbranding:\n  color: pink\nruns: {using: composite, steps: []}\n", []string{"4:10 action-branding/invalid-branding-color"}},
+		{"unknown branding color", "name: example\ndescription: example\nbranding:\n  color: pink\nruns: {using: composite, steps: []}\n", []string{"4:10 action-branding/invalid-branding-color warning"}},
 		{"empty uses", compositeSteps + "    - uses: ''\n", []string{"6:13 invalid-action-reference/invalid-reference"}},
 		{"uses with a workflow file", compositeSteps + "    - uses: octo/repo/.github/workflows/reuse.yml@v1\n", []string{"6:13 workflow-call/reusable-workflow"}},
 		{"uses with a sequence", compositeSteps + "    - uses: [octo/repo@v1]\n", []string{"6:13 syntax-check/invalid-field-type"}},

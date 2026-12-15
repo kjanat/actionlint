@@ -507,6 +507,7 @@ func (rule *validator) checkLocalActionMetadata(meta *actionmeta.Metadata, calle
 	}
 	if meta.Branding.Color != "" {
 		if _, ok := brandingColors[strings.ToLower(meta.Branding.Color)]; !ok {
+			// GitHub loads and runs an action with an unknown branding color.
 			rule.metadataValueErrorf(
 				caller,
 				[]string{"branding", "color"},
@@ -515,7 +516,7 @@ func (rule *validator) checkLocalActionMetadata(meta *actionmeta.Metadata, calle
 				meta.Branding.Color,
 				meta.Name,
 				meta.Path(),
-			)
+			).Severity = severity.Warning
 		}
 	}
 	rule.checkLocalActionInputs(meta, caller)
