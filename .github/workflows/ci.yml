@@ -23,7 +23,8 @@ jobs:
     if: ${{ !cancelled() && needs.checks.result == 'success' }}
     name: Unit tests (${{ matrix.os }})
     strategy:
-      fail-fast: true
+      # Each platform reports independently, including when a runner crashes.
+      fail-fast: false
       matrix: { os: [ubuntu-26.04, ubuntu-26.04-arm, macos-latest, macos-26-intel, windows-2025-vs2026, windows-11-vs2026-arm] }
     # Keep every required platform check present without allocating its native runner when unselected.
     runs-on: ${{ (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['unit']) && matrix.os || 'ubuntu-slim' }}
