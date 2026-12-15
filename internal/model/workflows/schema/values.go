@@ -4,7 +4,6 @@ package schema
 import (
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"strings"
 
@@ -202,13 +201,6 @@ func LiteralErrors(shape Shape, value any, path string) []string {
 	var errors []string
 	switch shape := shape.(type) {
 	case workflowExpressionScalar:
-		if number, ok := value.(float64); shape == Positive && ok {
-			if number <= 0 {
-				errors = append(errors, path+" must be greater than zero")
-			} else if math.Trunc(number) != number {
-				errors = append(errors, path+" must be an integer")
-			}
-		}
 		if shape == NonEmpty && (value == nil || value == "") {
 			errors = append(errors, path+" must be a non-empty string")
 		}

@@ -475,14 +475,8 @@ func (rule *Visitor) checkMaxParallel(i *definition.Int, workflowKey string) {
 	if i == nil || i.Expression == nil {
 		return
 	}
-	ty, ok := rule.checkOneExpression(i.Expression, "integer value", workflowKey)
-	if !ok || !rule.checkNumberTy(ty, scalarPosition(i.Expression), "integer value") {
-		return
-	}
-	if value, known := expressionLiteral(i.Expression.Text()); known {
-		for _, message := range schema.LiteralErrors(schema.Positive, value, "max-parallel") {
-			rule.Error(scalarPosition(i.Expression), message)
-		}
+	if ty, ok := rule.checkOneExpression(i.Expression, "integer value", workflowKey); ok {
+		rule.checkNumberTy(ty, scalarPosition(i.Expression), "integer value")
 	}
 }
 

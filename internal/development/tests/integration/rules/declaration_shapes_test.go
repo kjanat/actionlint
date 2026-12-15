@@ -55,7 +55,10 @@ func TestShapeChecks(t *testing.T) {
 		{"truncated", "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 1.5\n" + steps, []string{"numeric-values/truncated"}},
 		{"truncated to zero", "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: .5\n" + steps, []string{"numeric-values/truncated", "numeric-values/non-positive"}},
 		{"zero", "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 0\n" + steps, []string{"numeric-values/non-positive"}},
-		{"expression", "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: ${{ 0 }}\n" + steps, nil},
+		{"constant expression", "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: ${{ 0 }}\n" + steps, []string{"numeric-values/non-positive"}},
+		{"constant fraction expression", "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: ${{ 1.5 }}\n" + steps, []string{"numeric-values/truncated"}},
+		{"expression of unknown value", "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: ${{ vars.PARALLEL }}\n" + steps, nil},
+		{"expression of another type", "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: ${{ 'two' }}\n" + steps, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
