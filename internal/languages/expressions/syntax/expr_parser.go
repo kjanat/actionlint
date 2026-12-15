@@ -1,6 +1,7 @@
 package syntax
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -135,6 +136,17 @@ func (p *Parser) parseNestedExpr() parsedExprNode {
 func (p *Parser) parseInt() parsedExprNode {
 	t := p.peek()
 	i, err := strconv.ParseInt(t.Value, 0, 32)
+	if errors.Is(err, strconv.ErrRange) {
+		// GitHub reads every number as a double, so an integer above the 32-bit range keeps its value.
+		if wide, wideErr := strconv.ParseInt(t.Value, 0, 64); wideErr == nil {
+			p.next()
+			return p.node(&FloatNode{First: *t, Value: float64(wide)}, t)
+		}
+		if f, floatErr := strconv.ParseFloat(t.Value, 64); floatErr == nil {
+			p.next()
+			return p.node(&FloatNode{First: *t, Value: f}, t)
+		}
+	}
 	if err != nil {
 		p.errorf("parsing invalid integer literal %q: %s", t.Value, err)
 		return nil

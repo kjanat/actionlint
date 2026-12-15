@@ -35,6 +35,22 @@ func TestParseExpressionSyntaxOK(t *testing.T) {
 			input:    "711",
 			expected: &IntNode{Value: 711},
 		},
+		// On github.com, `${{ 99999999999 }}` printed 99999999999.
+		{
+			what:     "integer literal above the 32-bit range",
+			input:    "99999999999",
+			expected: &FloatNode{Value: 99999999999},
+		},
+		{
+			what:     "integer literal above the 64-bit range",
+			input:    "99999999999999999999",
+			expected: &FloatNode{Value: 99999999999999999999},
+		},
+		{
+			what:     "hex integer literal above the 32-bit range",
+			input:    "0xFFFFFFFFF",
+			expected: &FloatNode{Value: 0xFFFFFFFFF},
+		},
 		{
 			what:     "negative integer literal",
 			input:    "-10",
@@ -987,5 +1003,14 @@ func TestParseReturnFirstErrorOnMultipleErrors(t *testing.T) {
 	have := p.Err()
 	if *want != *have {
 		t.Fatalf("first error %q was expected but got %q", want, have)
+	}
+}
+
+// On github.com, `${{ 1e999 }}` failed the workflow file with "Unexpected symbol: '1e999'".
+func TestParseExpressionRejectsAFloatLiteralAboveTheDoubleRange(t *testing.T) {
+	t.Parallel()
+	_, err := NewParser().ParseExpression(NewLexer("1e999 }}"))
+	if err == nil || !strings.Contains(err.Message, `parsing invalid float literal "1e999"`) {
+		t.Fatalf("error: %v", err)
 	}
 }
