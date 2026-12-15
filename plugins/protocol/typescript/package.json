@@ -6,8 +6,8 @@
     "test": "node test.mjs"
   },
   "overrides": {
-    "minimatch": "11.0.12",
-    "tar": "8.1.7"
+    "minimatch": "11.0.13",
+    "tar": "8.1.8"
   },
   "devDependencies": {
     "@bytecodealliance/jco": "1.43.0",
