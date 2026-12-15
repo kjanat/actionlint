@@ -113,3 +113,24 @@ func TestActivityTypeOnAnEventWithoutTypesIsReportedAtTheType(t *testing.T) {
 		`3:22: error: activity type "deleted" cannot be specified for "push" Webhook event, which has no activity types`,
 	)
 }
+
+func TestOptionsOnAnInputOfAnotherTypeAreReportedAtTheOptions(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.EventsRule, `on:
+  workflow_dispatch:
+    inputs:
+      filled:
+        type: string
+        options: [a, b]
+      empty:
+        options: []
+      block:
+        type: boolean
+        options:
+          - a
+`+rulefixture.JobThatEchoes,
+		`6:18: error: "options" can not be set to "filled" input because its input type is not "choice"`,
+		`8:18: error: "options" can not be set to "empty" input because its input type is not "choice"`,
+		`12:11: error: "options" can not be set to "block" input because its input type is not "choice"`,
+	)
+}

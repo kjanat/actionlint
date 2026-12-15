@@ -637,6 +637,7 @@ func (p *Parser) parseWorkflowDispatchEventInput(name *definition.String, n *cod
 		case "options":
 			if p.checkSequence("options", e.val, true) {
 				ret.Options = []*definition.String{}
+				ret.OptionsPos = PosAt(e.val)
 				for _, option := range e.val.Content {
 					ret.Options = append(ret.Options, p.parseString(option, true))
 				}

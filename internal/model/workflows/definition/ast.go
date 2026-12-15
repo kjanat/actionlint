@@ -254,6 +254,7 @@ type DispatchInput struct {
 	Default     *String
 	Type        WorkflowDispatchEventInputType
 	Options     []*String
+	OptionsPos  *sourcetext.Position
 }
 
 type WorkflowDispatchEvent struct {

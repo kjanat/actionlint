@@ -247,8 +247,8 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 				}
 			}
 		} else {
-			if len(i.Options) > 0 {
-				rule.Errorf(sourcetext.NilUnlessPresent(i.Name.Position()), "\"options\" can not be set to %q input because its input type is not \"choice\"", n)
+			if i.Options != nil {
+				rule.Errorf(i.OptionsPos, "\"options\" can not be set to %q input because its input type is not \"choice\"", n)
 			}
 			if i.Default != nil {
 				switch i.Type {
