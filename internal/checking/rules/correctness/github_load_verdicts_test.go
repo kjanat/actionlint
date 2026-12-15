@@ -134,3 +134,12 @@ func TestOptionsOnAnInputOfAnotherTypeAreReportedAtTheOptions(t *testing.T) {
 		`12:11: error: "options" can not be set to "block" input because its input type is not "choice"`,
 	)
 }
+
+func TestImageVersionVersionsAreNotCheckedAsFilterPatterns(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.GlobRule, `on:
+  image_version:
+    names: [x]
+    versions: ['v[0-', '!']
+`+rulefixture.JobThatEchoes)
+}

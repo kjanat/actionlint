@@ -35,10 +35,6 @@ func GlobWorkflow(n workflows.BoundWorkflow) []reporting.StepFinding {
 			rule.checkFilePathGlobs(webhook.Paths)
 			rule.checkFilePathGlobs(webhook.PathsIgnore)
 			rule.checkWorkflowNameGlobs(webhook.Workflows)
-		} else if image, ok := e.(*definition.ImageVersionEvent); ok {
-			for _, v := range image.Versions {
-				rule.checkRefGlob(v)
-			}
 		}
 	}
 	return rule.Findings
