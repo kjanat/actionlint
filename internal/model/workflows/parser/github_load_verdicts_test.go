@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/model/severity"
 )
 
 func workflowSyntaxFindings(t *testing.T, source string) []string {
@@ -491,4 +493,34 @@ func TestEmptyKeyFromAnInsertedExpressionIsLeftToTheExpressionRule(t *testing.T)
 env:
   ${{ insert }}: ${{ fromJSON('{"":"x"}') }}
 `+jobThatEchoes)
+}
+
+func TestRedefinedAnchorIsAWarningAtTheLaterDefinition(t *testing.T) {
+	t.Parallel()
+	_, findings := ParseWorkflow([]byte(`on: push
+jobs:
+  first:
+    runs-on: &runner ubuntu-latest
+    steps:
+      - run: echo
+  second:
+    runs-on: &runner macos-latest
+    steps:
+      - run: echo
+  third:
+    runs-on: *runner
+    steps:
+      - run: echo
+`))
+	if len(findings) != 2 {
+		t.Fatalf("findings: %v", findings)
+	}
+	redefined, unused := findings[0], findings[1]
+	if redefined.Position.Line != 8 || redefined.Position.Column != 14 || redefined.Severity != severity.Warning || !redefined.Complete ||
+		redefined.Message != `anchor "runner" is defined again, and a later alias refers to this definition. it was defined at line:4, column:14` {
+		t.Fatalf("redefined anchor finding: %+v", redefined)
+	}
+	if unused.Position.Line != 4 || unused.Message != `anchor "runner" is defined but not used` {
+		t.Fatalf("unused anchor finding: %+v", unused)
+	}
 }

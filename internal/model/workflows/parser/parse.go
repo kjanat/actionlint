@@ -16,6 +16,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/keycheck"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
+	"actionlint.kjanat.dev/v2/internal/model/severity"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 
 	"actionlint.kjanat.dev/v2/internal/languages/messages"
@@ -2140,10 +2141,14 @@ func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *
 	p := NewSourceParser(source)
 	p.IndexScalarSources(root)
 	uses := inspectYAMLAliases(root, func(node *codec.Node, kind YamlAliasDiagnostic, message string) {
-		p.errs = append(p.errs, &SyntaxError{
+		issue := &SyntaxError{
 			Message: message, Position: sourcetext.Position{Line: node.Line, Column: node.Column}, Kind: "syntax-check", Code: CodeAlias,
-			Complete: kind == YamlAliasDiagnosticUnusedAnchor,
-		})
+			Complete: kind == YamlAliasDiagnosticUnusedAnchor || kind == YamlAliasDiagnosticRedefinedAnchor,
+		}
+		if kind == YamlAliasDiagnosticRedefinedAnchor {
+			issue.Severity = severity.Warning
+		}
+		p.errs = append(p.errs, issue)
 	})
 	if err := admitYAMLAliasUses(root, uses); err != nil {
 		p.errs = append(p.errs, HandleYAMLUnmarshalError(err)...)

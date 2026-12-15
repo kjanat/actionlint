@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/model/severity"
 )
 
 type SyntaxError struct {
@@ -13,6 +14,7 @@ type SyntaxError struct {
 	// Code is empty outside the workflow parser.
 	Code        Code
 	Complete    bool
+	Severity    severity.Severity
 	Replacement *sourcetext.Replacement
 }
 

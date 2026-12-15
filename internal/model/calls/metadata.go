@@ -58,7 +58,7 @@ func findingError(finding *parser.SyntaxError) error {
 func checkMetadataAliases(doc *codec.Node) error {
 	var aliasErr error
 	parser.ValidateYAMLAliases(doc, func(n *codec.Node, kind parser.YamlAliasDiagnostic, message string) {
-		if kind != parser.YamlAliasDiagnosticUnusedAnchor && aliasErr == nil {
+		if kind != parser.YamlAliasDiagnosticUnusedAnchor && kind != parser.YamlAliasDiagnosticRedefinedAnchor && aliasErr == nil {
 			aliasErr = fmt.Errorf("line:%d, column:%d: %s", n.Line, n.Column, message)
 		}
 	})

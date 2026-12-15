@@ -2905,6 +2905,10 @@ permissions: {}
 Output:
 
 ```console
+test.yaml:18:14: alias: anchor "credentials" is defined again, and a later alias refers to this definition. it was defined at line:8, column:22 [syntax-check]
+   |
+18 |         env: &credentials
+   |              ^~~~~~~~~~~~
 test.yaml:18:14: alias: anchor "credentials" is defined but not used [syntax-check]
    |
 18 |         env: &credentials

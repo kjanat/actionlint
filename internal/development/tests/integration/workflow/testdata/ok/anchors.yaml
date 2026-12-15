@@ -45,7 +45,7 @@ jobs:
         env: *cred_env
         if: *cond
   test2: &job
-    runs-on: &runner windows-latest
+    runs-on: &windows_runner windows-latest
     env: *job_env
     defaults:
       run:
@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: *runner
+          ref: *windows_runner
       - run: echo "$env:FOO1"
         env: *default_env
       - run: echo "$env:USER@$env:PASS"
