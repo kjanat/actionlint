@@ -27,5 +27,5 @@ func EmptyTriggers(w workflows.BoundWorkflow) []reporting.StepFinding {
 	if !w.Present() || w.OnPos == nil || w.On == nil || len(w.On) > 0 {
 		return nil
 	}
-	return []reporting.StepFinding{reporting.Warning("empty-triggers", "", w.OnPos, "workflow declares no triggers in \"on\", so no event ever starts it")}
+	return []reporting.StepFinding{reporting.Warning("empty-triggers", "", w.OnValuePos, "\"on\" defines no event trigger, so no event ever starts this workflow")}
 }

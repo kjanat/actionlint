@@ -918,6 +918,7 @@ type Workflow struct {
 	RunName           *String
 	On                []Event
 	OnPos             *sourcetext.Position
+	OnValuePos        *sourcetext.Position
 	Permissions       *Permissions
 	// CacheMode sets default cache access. Nil leaves the trigger-dependent default in effect.
 	CacheMode   *CacheMode

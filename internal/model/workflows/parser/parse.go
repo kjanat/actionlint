@@ -2051,6 +2051,7 @@ func (p *Parser) parse(n *codec.Node) *definition.Workflow {
 		case "on":
 			w.On = p.parseEvents(v)
 			w.OnPos = k.Pos
+			w.OnValuePos = PosAt(v)
 		case "permissions":
 			w.Permissions = p.parsePermissions(k.Pos, v)
 		case "cache-mode":
