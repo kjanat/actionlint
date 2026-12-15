@@ -73,7 +73,7 @@ jobs:
           bash tools/ci/autofix-inputs.bash "${base}" "${HEAD_SHA}"
       - name: Install Nix for the Go vendor hash
         if: steps.inputs.outputs.nix == 'true'
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - { uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5, with: { go-version-file: go.mod } } # v7.1.0
       - name: x/tools/go/analysis modernize
         id: modernize
