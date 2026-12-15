@@ -199,10 +199,10 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			case tagObject:
 				before := []string{tagRawDir + "action.yml", tagRawDir + "action.yaml"}
 				after := slices.Concat(commitRaw, exactProbe, directoryRequests)
-				// The listing can win after REST learns the repository ID but before it
-				// reads the tag object. The resolver still rechecks that known ID.
-				requestsMatch = matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL + "/git/commits/" + tagObject, repoURL}, after, true, true) ||
-					matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL}, after, true, false)
+				// Bind the fresh lookup to the known ID when the commit probe has learned it.
+				verifiedAfter := slices.Concat([]string{repoURL, gitRefs, repoURL, repoURL}, after)
+				requestsMatch = matchesPinnedProbeRequests(requests, before, nil, after, true, false) ||
+					matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL + "/git/commits/" + tagObject}, verifiedAfter, true, true)
 			default:
 				requestsMatch = matchesPinnedProbeRequests(requests, commitRaw, exactProbe, directoryRequests, false, false)
 			}
@@ -578,10 +578,10 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 				}
 			}
 			if tc.want == "" {
-				if !result.Identity().RepositoryID().IsZero() {
-					rest = append(rest, repo)
-				}
 				after = []string{manifest}
+				if !result.Identity().RepositoryID().IsZero() {
+					after = append([]string{repo, gitDiscoveryRequest, repo, repo}, after...)
+				}
 				if !result.Available() || result.Identity().Commit() != sha || result.Selection().Object() != tagObject || result.Content() != actionSource {
 					t.Fatalf("tag selection = %+v, requests = %v", result, hosts.recorded())
 				}

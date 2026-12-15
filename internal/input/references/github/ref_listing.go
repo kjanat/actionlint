@@ -340,27 +340,29 @@ func (l *refListings) getForRef(ctx context.Context, g *GitHub, name string, pur
 		if err != nil {
 			return nil, nil, err
 		}
-		listing, missing, err := l.listingResult(ctx, g, name, purpose, entry, ref)
-		// A caller can join after another flight has already sent its prefixes.
-		if listing.covers(ref) {
-			return listing, missing, err
-		}
-	}
-}
-
-func (l *refListing) covers(ref string) bool {
-	return l == nil || l.covered == nil || l.covered[ref]
-}
-
-func (l *refListings) listingResult(ctx context.Context, g *GitHub, name string, purpose refListingPurpose, entry *refListingEntry, ref string) (*refListing, *availability.Unavailability, error) {
-	if purpose == requiredRefListing && entry.purpose == optionalRefListing && entry.listing == nil {
-		var err error
-		entry, err = l.wait(ctx, g, name, purpose, false, ref)
+		entry, err = l.requiredResult(ctx, g, name, purpose, entry, ref)
 		if err != nil {
 			return nil, nil, err
 		}
+		// A caller can join after another flight has already sent its prefixes.
+		if entry.covers(ref) {
+			return entry.listing, entry.missing, entry.err
+		}
 	}
-	return entry.listing, entry.missing, entry.err
+}
+
+func (e *refListingEntry) covers(ref string) bool {
+	if e.listing == nil {
+		return !e.started || e.wanted == nil || e.wanted[ref]
+	}
+	return e.listing.covered == nil || e.listing.covered[ref]
+}
+
+func (l *refListings) requiredResult(ctx context.Context, g *GitHub, name string, purpose refListingPurpose, entry *refListingEntry, ref string) (*refListingEntry, error) {
+	if purpose == requiredRefListing && entry.purpose == optionalRefListing && entry.listing == nil {
+		return l.wait(ctx, g, name, purpose, false, ref)
+	}
+	return entry, nil
 }
 
 func (l *refListings) wait(ctx context.Context, g *GitHub, name string, purpose refListingPurpose, joinOptional bool, ref string) (*refListingEntry, error) {
@@ -369,7 +371,7 @@ func (l *refListings) wait(ctx context.Context, g *GitHub, name string, purpose 
 	}
 	key := strings.ToLower(name)
 	l.mu.Lock()
-	if entry := l.cached[key]; entry != nil && entry.listing.covers(ref) {
+	if entry := l.cached[key]; entry != nil && entry.covers(ref) {
 		l.mu.Unlock()
 		return entry, ctx.Err()
 	}
@@ -418,9 +420,9 @@ func (l *refListings) load(ctx context.Context, g *GitHub, flight refListingFlig
 	if canceled := ctx.Err(); canceled != nil {
 		listing, missing, err = nil, nil, canceled
 	}
-	// An optional probe only caches usable listings. Required lookups keep
-	// their existing failure policy within the same cache limits.
-	discard := listing == nil && (entry.purpose == optionalRefListing || err != nil && !errors.Is(err, errEnvironment))
+	// A failed scoped query says nothing about the rest of the repository.
+	// Discovery failures and full required listings share the repository cache.
+	discard := listing == nil && (entry.started && entry.wanted != nil || entry.purpose == optionalRefListing || err != nil && !errors.Is(err, errEnvironment))
 	entry.listing, entry.missing, entry.err = listing, missing, err
 	entry.complete = true
 	entry.cancel = nil
@@ -514,10 +516,6 @@ type listingSession struct {
 	observed map[string]string
 }
 
-func newListingSession(github *GitHub, listing *refListing, request references.Request) *listingSession {
-	return &listingSession{id: request.ExpectedRepositoryID, kind: request.Kind, github: github, listing: listing, name: request.Repository, log: []string{"listing sha256:" + listing.digest}}
-}
-
 func (s *listingSession) Repository() references.RepositoryIdentity {
 	return references.RepositoryIdentity{Host: "github.com", Name: s.name, ID: s.id, ObservedAt: s.listing.observedAt}
 }
@@ -534,12 +532,9 @@ func (s *listingSession) Reference(ctx context.Context, name string) (string, bo
 	}
 	listing := s.listing
 	if listing.exact != nil && !listing.exact[name] {
-		extra, missing, err := s.github.listings.getForRef(ctx, s.github, s.name, requiredRefListing, name)
+		extra, err := s.openRefListing(ctx, name)
 		if err != nil {
 			return "", false, err
-		}
-		if missing != nil {
-			return "", false, errors.New("GitHub reference listing is unavailable")
 		}
 		listing = extra
 		s.log = append(s.log, "listing sha256:"+extra.digest)
@@ -624,6 +619,9 @@ func (s *listingSession) recheckObservations(ctx context.Context) error {
 			wanted[name] = true
 		}
 		// Recheck at the server without using the cache that supplied the observations.
+		if err := s.verifyRepository(ctx); err != nil {
+			return err
+		}
 		fresh, missing, err := s.github.readRefListing(ctx, s.name, nil,
 			&refListingEntry{purpose: requiredRefListing, wanted: wanted, refsOnly: true})
 		if err != nil {

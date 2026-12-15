@@ -515,8 +515,7 @@ func TestMalformedRESTCommitDoesNotOverridePinnedTag(t *testing.T) {
 				var after []string
 				rest := []string{repo, commit}
 				if tc.gitStatus == http.StatusOK && !tc.identityConflict {
-					rest = append(rest, repo)
-					after = []string{manifest}
+					after = []string{repo, gitDiscoveryRequest, repo, repo, manifest}
 					if err != nil || !result.Available() || result.identity.Commit() != sha || result.selection.Object() != tagObject || result.content != actionSource {
 						t.Errorf("tagged manifest = %+v, %v", result, err)
 					}

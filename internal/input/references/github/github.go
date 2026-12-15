@@ -191,6 +191,9 @@ func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kin
 		return g.fetchResolvedFile(ctx, ref, kind, filenames, pinned)
 	}
 	listing, missing, err := g.listings.getForRef(ctx, g, ref.Repository(), requiredRefListing, ref.Ref())
+	if errors.Is(err, errEnvironment) {
+		err = restFallbackAfterListingError{cause: err}
+	}
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}

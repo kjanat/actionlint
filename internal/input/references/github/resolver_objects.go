@@ -33,20 +33,18 @@ func (g *GitHub) Open(ctx context.Context, request references.Request) (referenc
 		return nil, errors.New("GitHub repository identity is invalid")
 	}
 	listing := refListingFromContext(ctx)
-	standalone := listing == nil || !strings.EqualFold(listing.repository, request.Repository)
-	if standalone {
+	session := &listingSession{id: request.ExpectedRepositoryID, kind: request.Kind, github: g, name: request.Repository}
+	// A listing cached by name cannot establish which repository ID it describes.
+	if !session.id.IsZero() || listing == nil || !strings.EqualFold(listing.repository, request.Repository) {
 		var err error
-		if listing, err = g.refListingForOpenedRepository(ctx, request.Repository, request.Ref); err != nil {
+		listing, err = session.openRefListing(ctx, request.Ref)
+		if err != nil {
 			return nil, err
 		}
-	}
-	session := newListingSession(g, listing, request)
-	if err := session.verifyRepository(ctx); err != nil {
-		return nil, err
-	}
-	if standalone {
 		session.observed = make(map[string]string)
 	}
+	session.listing = listing
+	session.log = append(session.log, "listing sha256:"+listing.digest)
 	return session, nil
 }
 
@@ -71,15 +69,30 @@ func (s *listingSession) verifyRepository(ctx context.Context) error {
 	return nil
 }
 
-func (g *GitHub) refListingForOpenedRepository(ctx context.Context, repositoryName, ref string) (*refListing, error) {
+func (s *listingSession) openRefListing(ctx context.Context, ref string) (*refListing, error) {
 	fallback, _ := ctx.Value(refListingOfRESTFallbackKey{}).(*refListingOfRESTFallback)
 	if fallback != nil && fallback.knownUnavailable {
 		fallback.unavailableToResolver.Store(true)
 		return nil, errors.New("GitHub reference listing is unavailable")
 	}
-	listing, missing, err := g.listings.getForRef(ctx, g, repositoryName, requiredRefListing, ref)
+	g := s.github
+	var listing *refListing
+	var missing *availability.Unavailability
+	var err error
+	if s.id.IsZero() {
+		listing, missing, err = g.listings.getForRef(ctx, g, s.name, requiredRefListing, ref)
+	} else {
+		if err := s.verifyRepository(ctx); err != nil {
+			return nil, err
+		}
+		entry := &refListingEntry{purpose: requiredRefListing}
+		if ref != "" {
+			entry.wanted = map[string]bool{ref: true}
+		}
+		listing, missing, err = g.readRefListing(ctx, s.name, nil, entry)
+	}
 	if err == nil && missing == nil {
-		return listing, nil
+		return listing, s.verifyRepository(ctx)
 	}
 	if fallback != nil && ctx.Err() == nil {
 		fallback.unavailableToResolver.Store(true)
@@ -169,23 +182,15 @@ func (s *listingSession) readLegacyObject(ctx context.Context, ref actions.Refer
 		object = references.RepositoryCommit{}
 		peeled = references.RepositoryPeeledTag{Commit: target}
 	case commitObjectNotFound:
-		if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil {
-			return nil, false, err
-		} else if missing != nil {
-			return nil, false, fmt.Errorf("GitHub tree lookup unavailable: %s", missing.Reason())
-		}
-		data, missing, err := g.get(ctx, repositoryURL(ref)+"/git/trees/"+target, false)
+		data, found, err := s.readLegacyRESTObject(ctx, ref, "tree", target)
 		if err != nil {
 			return nil, false, err
 		}
-		if missing != nil {
-			if missing.Reason() == availability.InaccessibleReason {
-				if !tag {
-					return s.readLegacyTag(ctx, ref, id, tags)
-				}
-				return nil, false, nil
+		if !found {
+			if !tag {
+				return s.readLegacyTag(ctx, ref, id, tags)
 			}
-			return nil, false, fmt.Errorf("GitHub tree lookup unavailable: %s", missing.Reason())
+			return nil, false, errors.New("annotated Git tag target is inaccessible")
 		}
 		var tree struct{ SHA string }
 		if json.Unmarshal(data, &tree) != nil || !strings.EqualFold(tree.SHA, target) {
@@ -207,21 +212,20 @@ func (s *listingSession) readLegacyObject(ctx context.Context, ref actions.Refer
 }
 
 func (s *listingSession) readLegacyTag(ctx context.Context, ref actions.Reference, id string, tags map[string]bool) (references.RepositoryObject, bool, error) {
-	g := s.github
-	if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil {
-		return nil, false, err
-	} else if missing != nil {
-		return nil, false, fmt.Errorf("GitHub tag lookup unavailable: %s", missing.Reason())
-	}
-	data, missing, err := g.get(ctx, repositoryURL(ref)+"/git/tags/"+id, false)
+	data, found, err := s.readLegacyRESTObject(ctx, ref, "tag", id)
 	if err != nil {
 		return nil, false, err
 	}
-	if missing != nil {
-		if missing.Reason() == availability.InaccessibleReason {
-			return nil, false, nil
+	if !found {
+		data, found, err := s.readLegacyRESTObject(ctx, ref, "blob", id)
+		if err != nil || !found {
+			return nil, false, err
 		}
-		return nil, false, fmt.Errorf("GitHub tag lookup unavailable: %s", missing.Reason())
+		var blob struct{ SHA string }
+		if json.Unmarshal(data, &blob) != nil || !strings.EqualFold(blob.SHA, id) {
+			return nil, false, errors.New("invalid GitHub blob response")
+		}
+		return nil, false, errors.New("blob objects are unsupported")
 	}
 	var tag struct {
 		SHA    string
@@ -264,6 +268,26 @@ func (s *listingSession) readLegacyTag(ctx context.Context, ref actions.Referenc
 	}
 	s.cacheLegacyObject(id, peeled)
 	return peeled, true, nil
+}
+
+func (s *listingSession) readLegacyRESTObject(ctx context.Context, ref actions.Reference, kind, id string) ([]byte, bool, error) {
+	g := s.github
+	if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil {
+		return nil, false, err
+	} else if missing != nil {
+		return nil, false, fmt.Errorf("GitHub %s lookup unavailable: %s", kind, missing.Reason())
+	}
+	data, missing, err := g.get(ctx, repositoryURL(ref)+"/git/"+kind+"s/"+id, false)
+	if err != nil {
+		return nil, false, err
+	}
+	if missing == nil {
+		return data, true, nil
+	}
+	if missing.Reason() == availability.InaccessibleReason {
+		return nil, false, nil
+	}
+	return nil, false, fmt.Errorf("GitHub %s lookup unavailable: %s", kind, missing.Reason())
 }
 
 func (s *listingSession) cacheLegacyObject(id string, object references.RepositoryObject) {

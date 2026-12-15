@@ -564,13 +564,12 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 	tagManifest := "raw.githubusercontent.com/example/action/" + tagObject
 	before := []string{tagManifest + "/action.yml", tagManifest + "/action.yaml"}
 	repo := "api.github.com/repos/example/action"
-	rest := []string{repo, repo + "/git/commits/" + tagObject, repo}
 	after := []string{"raw.githubusercontent.com/example/action/" + sha + "/action.yml"}
+	verifiedAfter := append([]string{repo, gitDiscoveryRequest, repo, repo}, after...)
 	requests := hosts.recorded()
-	// The listing can cancel the commit probe after REST reads the repository ID.
-	// The resolver then verifies that ID before reading the peeled manifest.
-	requestsMatch := matchesPinnedProbeRequests(requests, before, rest, after, true, true) ||
-		matchesPinnedProbeRequests(requests, before, []string{repo, repo}, after, true, false)
+	// The initial listing can cancel the commit probe before it learns an ID.
+	requestsMatch := matchesPinnedProbeRequests(requests, before, nil, after, true, false) ||
+		matchesPinnedProbeRequests(requests, before, []string{repo, repo + "/git/commits/" + tagObject}, verifiedAfter, true, true)
 	if !requestsMatch || resolver.resolutions() != 1 {
 		t.Fatalf("requests=%v resolutions=%d", requests, resolver.resolutions())
 	}
@@ -1278,9 +1277,11 @@ func testRequiredListingRetry(t *testing.T, competingStatus int) {
 		for range 2 {
 			go func() {
 				defer func() { requiredDone <- struct{}{} }()
-				got, missing, err := l.listingResult(required, client, repo, requiredRefListing, failed, "")
-				if got == nil || got.refs["refs/tags/v1"] != tagObject || missing != nil || err != nil {
-					t.Errorf("required retry = %v, %v, %v", got, missing, err)
+				entry, err := l.requiredResult(required, client, repo, requiredRefListing, failed, "")
+				if err != nil {
+					t.Errorf("required retry: %v", err)
+				} else if entry.listing == nil || entry.listing.refs["refs/tags/v1"] != tagObject || entry.missing != nil || entry.err != nil {
+					t.Errorf("required retry = %v, %v, %v", entry.listing, entry.missing, entry.err)
 				}
 			}()
 		}
