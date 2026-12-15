@@ -318,7 +318,7 @@ func TestProjectWorkflowFixtures(t *testing.T) {
 			}
 
 			proj := workspace.Identity(repo)
-			selection, err := session.Directory(filepath.Join(repo, "workflows"), proj)
+			selection, err := session.Directory(projectWorkflowsDirectory(repo), proj)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -334,6 +334,14 @@ func TestProjectWorkflowFixtures(t *testing.T) {
 			checkErrors(t, repo+".out", errs)
 		})
 	}
+}
+
+func projectWorkflowsDirectory(repo string) string {
+	directory := filepath.Join(repo, "workflows")
+	if _, err := os.Stat(directory); err == nil {
+		return directory
+	}
+	return filepath.Join(repo, ".github", "workflows")
 }
 
 func formatDiagnostic(d results.Diagnostic) string {

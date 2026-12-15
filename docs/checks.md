@@ -2123,7 +2123,7 @@ Example input:
 on: push
 jobs:
   job1:
-    uses: owner/repo/path/to/workflow.yml@v1
+    uses: owner/repo/.github/workflows/workflow.yml@v1
     runs-on: ubuntu-latest
   job2:
     # ERROR: Local file path with ref is not available
@@ -2161,7 +2161,7 @@ test.yaml:17:11: could not read reusable workflow file for "./.github/workflows/
    |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqEzkFORCEMBuD9O0UvwCOjrlh5FZh0ho68ltAiGuPdDUM0rnQFi///+gsHqF3zdpOkYQO4STrNF6AragAZjM03rOJrtOxN/JD2ciky9vejPL+e7uHWWd3Eeups3ZVoqLa8h9/e7vcrWe7ph1F/pjt1ROLVeFyNQZbXD+AiEiDF9vc1ADWs+l1yMxkAz1kgYymy+Kf/BrGYwzdSI77OaVvFdpAqCWuAj8+vAQBshmLg)
+[Playground](https://kjanat.github.io/actionlint/#eNqEjkFOxDAMRfc9hS+QVgOssuIqzcjTuKR2FDsEhLg7SiMQC8Ss/Bd+739hD7lqnHYJ6ieAXcKlX4CqqB6kMZalYJZl3shiDUuT8nJL0vQnze9Hen69nFiprK5ra6hs1aXVUG2YH36b5z+EVzpVx0o8iMdBNLI4EsBNxENYy/9tAGqY9Rty/dMDXqNAxJRk6J/uDWIxh2+kRrz1aVPGcpAqCauHj8+vAQBAsmbv)
 
 ### Check types of `inputs.*` and `secrets.*` in reusable workflow
 

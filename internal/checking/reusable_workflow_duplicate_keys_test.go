@@ -21,40 +21,41 @@ func TestReusableWorkflowDuplicateKeyMetadataOrder(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, jobs string }{
 		{"cache-mode", `  call:
-    uses: ./leaf.yaml
+    uses: ./.github/workflows/leaf.yaml
     cache-mode: read
     cache-mode: write
 `},
 		{"uses", `  call:
-    uses: ./leaf.yaml
-    uses: ./missing.yaml
+    uses: ./.github/workflows/leaf.yaml
+    uses: ./.github/workflows/missing.yaml
 `},
 		{"permissions", `  call:
-    uses: ./leaf.yaml
+    uses: ./.github/workflows/leaf.yaml
     permissions: {contents: read}
     permissions: {contents: write}
 `},
 		{"job", `  call:
-    uses: ./leaf.yaml
+    uses: ./.github/workflows/leaf.yaml
   call:
-    uses: ./missing.yaml
+    uses: ./.github/workflows/missing.yaml
 `},
 		{"job casing", `  call:
-    uses: ./leaf.yaml
+    uses: ./.github/workflows/leaf.yaml
   CALL:
-    uses: ./missing.yaml
+    uses: ./.github/workflows/missing.yaml
 `},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
+			workflows := createWorkflowsDirectory(t, root)
 			project := workspace.Identity(root)
 			caller := []byte(`on: push
 cache-mode: read
 permissions: {contents: read}
 jobs:
   call:
-    uses: ./callee.yaml
+    uses: ./.github/workflows/callee.yaml
 `)
 			callee := []byte(`on: workflow_call
 cache-mode: read
@@ -67,7 +68,7 @@ jobs:
     steps: [{run: echo ok}]
 `)
 			for name, source := range map[string][]byte{"caller.yaml": caller, "callee.yaml": callee, "leaf.yaml": leaf} {
-				if err := os.WriteFile(filepath.Join(root, name), source, 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(workflows, name), source, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -80,8 +81,8 @@ jobs:
 				t.Fatal("workflow_call event missing")
 			}
 			astCache := newCapturedWorkflowCache(t, project.RootDir(), root, nil)
-			seedCapturedWorkflow(t, astCache, "callee.yaml", callee)
-			fromAST, _, _ := astCache.Lookup("./callee.yaml")
+			seedCapturedWorkflow(t, astCache, filepath.Join(workflowsDirectory, "callee.yaml"), callee)
+			fromAST, _, _ := astCache.Lookup("./.github/workflows/callee.yaml")
 			fromFile, err := calls.ParseMetadata(callee)
 			if err != nil {
 				t.Fatal(err)
@@ -112,16 +113,16 @@ jobs:
 					if name == "callee.yaml" {
 						source, want = callee, 1
 					}
-					errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: name, Content: source, Project: project, Config: project.Config()}, nil, nil, cache)
+					errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, name), Content: source, Project: project, Config: project.Config()}, nil, nil, cache)
 					if err != nil {
 						t.Fatal(err)
 					}
 					check(errs, want)
 				}
-				if _, _, found := cache.Lookup("./missing.yaml"); found {
+				if _, _, found := cache.Lookup("./.github/workflows/missing.yaml"); found {
 					t.Fatal("discarded duplicate populated missing workflow cache")
 				}
-				request.Sources = readFixtureSources(t, []string{filepath.Join(root, order[0]), filepath.Join(root, order[1])}, project, nil)
+				request.Sources = readFixtureSources(t, []string{filepath.Join(workflows, order[0]), filepath.Join(workflows, order[1])}, project, nil)
 				errs, err := testFindings(runTestAnalysis(t.Context(), request))
 				if err != nil {
 					t.Fatal(err)

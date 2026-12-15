@@ -48,11 +48,22 @@ jobs:
 
 func TestRuleWorkflowCallPermissionsCachePathParity(t *testing.T) {
 	t.Parallel()
-	root := filepath.Join("..", "..", "..", "..", "input", "references", "reusableworkflows", "testdata", "reusable-workflows")
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "input", "references", "reusableworkflows", "testdata", "reusable-workflows", "permissions.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, ".github", "workflows", "permissions.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, src, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	run := func(t *testing.T, cache *reusableworkflows.MetadataCache) []string {
 		t.Helper()
-		if err := cache.LoadCalls(t.Context(), []string{"./permissions.yaml"}); err != nil {
+		if err := cache.LoadCalls(t.Context(), []string{"./.github/workflows/permissions.yaml"}); err != nil {
 			t.Fatal(err)
 		}
 		r := workflowCallVisitor(t, declarations.Workflow(&definition.Workflow{}), cache, repository.Settings{})
@@ -63,7 +74,7 @@ func TestRuleWorkflowCallPermissionsCachePathParity(t *testing.T) {
 			ID:          &definition.String{Value: "caller", Pos: &sourcetext.Position{}},
 			Permissions: testParseWorkflowPermissions(t, "permissions: {}"),
 			WorkflowCall: &definition.WorkflowCall{
-				Uses:    &definition.String{Value: "./permissions.yaml", Pos: &sourcetext.Position{}},
+				Uses:    &definition.String{Value: "./.github/workflows/permissions.yaml", Pos: &sourcetext.Position{}},
 				Inputs:  map[string]*definition.WorkflowCallInput{},
 				Secrets: map[string]*definition.WorkflowCallSecret{},
 			},
@@ -80,10 +91,6 @@ func TestRuleWorkflowCallPermissionsCachePathParity(t *testing.T) {
 
 	fromFile := run(t, newCapturedWorkflowCache(t, root, nil))
 
-	src, err := os.ReadFile(filepath.Join(root, "permissions.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	w, errs := parser.ParseWorkflow(src)
 	if w == nil {
 		t.Fatal("callee was not parsed:", errs)
@@ -98,7 +105,6 @@ func TestRuleWorkflowCallPermissionsCachePathParity(t *testing.T) {
 		t.Fatal("callee has no workflow_call event")
 	}
 	astCache, snapshots := newCapturedWorkflowCacheAndSnapshots(t, root, nil)
-	path := filepath.Join(root, "permissions.yaml")
 	snapshot, err := snapshots.Document(path, src, parsing.Workflow(src))
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +152,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 		writeAllHave = append(writeAllHave, s+": none")
 	}
 	writeAllMsg := fmt.Sprintf(
-		"nested job \"j\" of \"./callee.yaml\" requires %s but the calling job grants %s",
+		"nested job \"j\" of \"./.github/workflows/callee.yaml\" requires %s but the calling job grants %s",
 		messages.Quotes(writeAllWant),
 		messages.Quotes(writeAllHave),
 	)
@@ -170,7 +176,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 			jobPerms: "permissions:\n  pull-requests: read",
 			callee:   map[string]calls.PermissionScopeLevels{"snapshot": {"pull-requests": calls.PermissionLevelWrite}},
 			errs: []string{
-				"nested job \"snapshot\" of \"./callee.yaml\" requires \"pull-requests: write\" but the calling job grants \"pull-requests: read\"",
+				"nested job \"snapshot\" of \"./.github/workflows/callee.yaml\" requires \"pull-requests: write\" but the calling job grants \"pull-requests: read\"",
 			},
 		},
 		{
@@ -183,7 +189,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 			jobPerms: "permissions:\n  Contents: write",
 			callee:   map[string]calls.PermissionScopeLevels{"snapshot": {"contents": calls.PermissionLevelWrite}},
 			errs: []string{
-				"nested job \"snapshot\" of \"./callee.yaml\" requires \"contents: write\" but the calling job grants \"contents: none\"",
+				"nested job \"snapshot\" of \"./.github/workflows/callee.yaml\" requires \"contents: write\" but the calling job grants \"contents: none\"",
 			},
 		},
 		{
@@ -197,7 +203,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 			workflowPerms: "permissions:\n  pull-requests: write",
 			callee:        map[string]calls.PermissionScopeLevels{"snapshot": {"pull-requests": calls.PermissionLevelWrite}},
 			errs: []string{
-				"nested job \"snapshot\" of \"./callee.yaml\" requires \"pull-requests: write\" but the calling job grants \"pull-requests: none\"",
+				"nested job \"snapshot\" of \"./.github/workflows/callee.yaml\" requires \"pull-requests: write\" but the calling job grants \"pull-requests: none\"",
 			},
 		},
 		{
@@ -218,7 +224,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 			callee: map[string]calls.PermissionScopeLevels{"attest": {"id-token": calls.PermissionLevelWrite}},
 			cfg:    permissionsConfig(t, "write"),
 			errs: []string{
-				"nested job \"attest\" of \"./callee.yaml\" requires \"id-token: write\" but the calling job grants \"id-token: none\"",
+				"nested job \"attest\" of \"./.github/workflows/callee.yaml\" requires \"id-token: write\" but the calling job grants \"id-token: none\"",
 			},
 		},
 		{
@@ -226,7 +232,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 			callee: map[string]calls.PermissionScopeLevels{"snapshot": {"pull-requests": calls.PermissionLevelWrite}},
 			cfg:    permissionsConfig(t, "read"),
 			errs: []string{
-				"nested job \"snapshot\" of \"./callee.yaml\" requires \"pull-requests: write\" but the calling job grants \"pull-requests: none\"",
+				"nested job \"snapshot\" of \"./.github/workflows/callee.yaml\" requires \"pull-requests: write\" but the calling job grants \"pull-requests: none\"",
 			},
 		},
 		{
@@ -234,7 +240,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 			jobPerms: "permissions: {}",
 			callee:   map[string]calls.PermissionScopeLevels{"snapshot": {"contents": calls.PermissionLevelRead}},
 			errs: []string{
-				"nested job \"snapshot\" of \"./callee.yaml\" requires \"contents: read\" but the calling job grants \"contents: none\"",
+				"nested job \"snapshot\" of \"./.github/workflows/callee.yaml\" requires \"contents: read\" but the calling job grants \"contents: none\"",
 			},
 		},
 		{
@@ -242,7 +248,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 			jobPerms: "permissions: read-all",
 			callee:   map[string]calls.PermissionScopeLevels{"attest": {"id-token": calls.PermissionLevelWrite}},
 			errs: []string{
-				"nested job \"attest\" of \"./callee.yaml\" requires \"id-token: write\" but the calling job grants \"id-token: none\"",
+				"nested job \"attest\" of \"./.github/workflows/callee.yaml\" requires \"id-token: write\" but the calling job grants \"id-token: none\"",
 			},
 		},
 		{
@@ -267,7 +273,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 				},
 			},
 			errs: []string{
-				"nested job \"snapshot\" of \"./callee.yaml\" requires \"actions: write\", \"issues: write\" but the calling job grants \"actions: none\", \"issues: none\"",
+				"nested job \"snapshot\" of \"./.github/workflows/callee.yaml\" requires \"actions: write\", \"issues: write\" but the calling job grants \"actions: none\", \"issues: none\"",
 			},
 		},
 		{
@@ -295,7 +301,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 			jobIf:  true,
 			callee: map[string]calls.PermissionScopeLevels{"snapshot": {"pull-requests": calls.PermissionLevelWrite}},
 			errs: []string{
-				"nested job \"snapshot\" of \"./callee.yaml\" requires \"pull-requests: write\" but the calling job grants \"pull-requests: none\"",
+				"nested job \"snapshot\" of \"./.github/workflows/callee.yaml\" requires \"pull-requests: write\" but the calling job grants \"pull-requests: none\"",
 			},
 		},
 		{
@@ -306,8 +312,8 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 				"alpha": {"issues": calls.PermissionLevelWrite},
 			},
 			errs: []string{
-				"nested job \"alpha\" of \"./callee.yaml\" requires \"issues: write\" but the calling job grants \"issues: none\"",
-				"nested job \"zulu\" of \"./callee.yaml\" requires \"contents: read\" but the calling job grants \"contents: none\"",
+				"nested job \"alpha\" of \"./.github/workflows/callee.yaml\" requires \"issues: write\" but the calling job grants \"issues: none\"",
+				"nested job \"zulu\" of \"./.github/workflows/callee.yaml\" requires \"contents: read\" but the calling job grants \"contents: none\"",
 			},
 		},
 	}
@@ -317,7 +323,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 			t.Parallel()
 			cwd := filepath.Join("path", "to", "project")
 			cache := newCapturedWorkflowCache(t, cwd, nil)
-			cache.Store("./callee.yaml", &calls.Metadata{JobPermissions: tc.callee})
+			cache.Store("./.github/workflows/callee.yaml", &calls.Metadata{JobPermissions: tc.callee})
 
 			w := &definition.Workflow{Permissions: testParseWorkflowPermissions(t, tc.workflowPerms)}
 			r := workflowCallVisitor(t, declarations.Workflow(w), cache, configuration.RepositoryFacts(tc.cfg, repository.Settings{}))
@@ -329,7 +335,7 @@ func TestRuleWorkflowCallCheckPermissions(t *testing.T) {
 				ID:          &definition.String{Value: "caller", Pos: &sourcetext.Position{}},
 				Permissions: testParseWorkflowPermissions(t, tc.jobPerms),
 				WorkflowCall: &definition.WorkflowCall{
-					Uses:    &definition.String{Value: "./callee.yaml", Pos: &sourcetext.Position{}},
+					Uses:    &definition.String{Value: "./.github/workflows/callee.yaml", Pos: &sourcetext.Position{}},
 					Inputs:  map[string]*definition.WorkflowCallInput{},
 					Secrets: map[string]*definition.WorkflowCallSecret{},
 				},

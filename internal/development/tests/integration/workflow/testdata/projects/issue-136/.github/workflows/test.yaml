@@ -5,5 +5,5 @@ jobs:
     concurrency:
       group: some-group
       cancel-in-progress: true
-    uses: ./workflows/reusable.yaml
+    uses: ./.github/workflows/reusable.yaml
 permissions: {}

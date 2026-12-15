@@ -80,12 +80,18 @@ func (rule *workflowCallCheck) checkJob(n workflows.BoundJob) {
 		return // vendor-lock-in reports URL-form uses declarations.
 	}
 
-	if _, ok := callreferences.LocalWorkflow(u.Value); ok {
-		rule.checkWorkflowCall(n.WorkflowCall, n.Permissions, n.CacheMode)
-		return
-	}
-
-	if _, ok := callreferences.WorkflowRef(u.Value); ok {
+	_, local := callreferences.LocalWorkflow(u.Value)
+	_, remote := callreferences.WorkflowRef(u.Value)
+	if local || remote {
+		if !callreferences.WorkflowFileInWorkflowsDirectory(u.Value) {
+			// GitHub rejects the calling workflow: "references to workflows must be rooted in '.github/workflows'".
+			rule.Errorf(
+				reporting.SourcePosition(u),
+				"reusable workflow call %q at \"uses\" names a file outside \".github/workflows\". GitHub calls only a workflow file that lies directly in that directory",
+				u.Value,
+			)
+			return
+		}
 		rule.checkWorkflowCall(n.WorkflowCall, n.Permissions, n.CacheMode)
 		return
 	}

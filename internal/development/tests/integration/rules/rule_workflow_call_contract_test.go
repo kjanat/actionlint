@@ -22,12 +22,12 @@ func TestRuleWorkflowCallCheckWorkflowCallUsesFormat(t *testing.T) {
 		uses string
 		ok   bool
 	}{
-		{"owner/repo/x.yml@ref", true},
-		{"owner/repo/x.yml@@", true},
-		{"owner/repo/x.yml@release/v1", true},
-		{"./path/to/x.yml", true},
-		{"$/path/to/x.yml", true},
-		{"$//path/to/x.yml", true},
+		{"owner/repo/.github/workflows/x.yml@ref", true},
+		{"owner/repo/.github/workflows/x.yml@@", true},
+		{"owner/repo/.github/workflows/x.yml@release/v1", true},
+		{"./.github/workflows/x.yml", true},
+		{"$/.github/workflows/x.yml", true},
+		{"$//.github/workflows/x.yml", true},
 		{"${{ env.FOO }}", true},
 		{"./path/to/x.yml@ref", false},
 		{"$/path/to/x.yml@ref", false},
@@ -89,7 +89,7 @@ func TestRuleWorkflowCallNestedWorkflowCalls(t *testing.T) {
 	j := &definition.Job{
 		WorkflowCall: &definition.WorkflowCall{
 			Uses: &definition.String{
-				Value: "o/r/w.yaml@r",
+				Value: "o/r/.github/workflows/w.yaml@r",
 				Pos:   &sourcetext.Position{},
 			},
 		},
