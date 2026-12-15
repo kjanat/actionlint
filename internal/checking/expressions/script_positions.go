@@ -231,3 +231,30 @@ func literalScriptWord(parts []shellsyntax.WordPart) bool {
 	}
 	return true
 }
+
+// insideDoubleQuotes reports whether the offset lies in a double-quoted span that opens on its own
+// line. A POSIX shell reads text there as part of one word.
+func insideDoubleQuotes(script string, offset int) bool {
+	if offset < 0 || offset > len(script) {
+		return false
+	}
+	line := script[strings.LastIndexByte(script[:offset], '\n')+1 : offset]
+	inSingle, inDouble := false, false
+	for i := 0; i < len(line); i++ {
+		switch line[i] {
+		case '\\':
+			if !inSingle {
+				i++
+			}
+		case '\'':
+			if !inDouble {
+				inSingle = !inSingle
+			}
+		case '"':
+			if !inSingle {
+				inDouble = !inDouble
+			}
+		}
+	}
+	return inDouble
+}

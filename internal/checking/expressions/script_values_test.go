@@ -30,16 +30,25 @@ func TestUnusedFormatArgumentDoesNotHideScriptSafety(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, runner, format, args  string
+		script                      string
 		wantCall, wantInterpolation bool
 	}{
-		{"known shell and safe result", "ubuntu-latest", "{0}{1}", "1, 2, 3", true, false},
-		{"known shell and unsafe result", "ubuntu-latest", "{0};{1}", "1, 2, 3", true, true},
-		{"unknown shell and safe result", "${{ vars.RUNNER }}", "{0}{1}", "1, 2, 3", true, true},
-		{"unknown shell without advisory", "${{ vars.RUNNER }}", "{0}{1}", "1, 2", false, true},
+		{"known shell and safe result", "ubuntu-latest", "{0}{1}", "1, 2, 3", `echo "%s"`, true, false},
+		{"known shell and unsafe result", "ubuntu-latest", "{0};{1}", "1, 2, 3", `echo "%s"`, true, true},
+		{"unknown shell and safe result inside double quotes", "${{ vars.RUNNER }}", "{0}{1}", "1, 2, 3", `echo "%s"`, true, false},
+		{"unknown shell and unsafe result inside double quotes", "${{ vars.RUNNER }}", "{0};{1}", "1, 2, 3", `echo "%s"`, true, true},
+		{"unknown shell without advisory inside double quotes", "${{ vars.RUNNER }}", "{0}{1}", "1, 2", `echo "%s"`, false, false},
+		{"unknown shell and safe result outside quotes", "${{ vars.RUNNER }}", "{0}{1}", "1, 2", `echo %s`, false, true},
+		{"unknown shell and safe result inside single quotes", "${{ vars.RUNNER }}", "{0}{1}", "1, 2", `echo '"%s"'`, false, true},
+		{"unknown shell and safe result before a redirection", "${{ vars.RUNNER }}", "{0}{1}", "1, 2", `echo %s>log`, false, true},
+		{"unknown shell and safe result as the command word", "${{ vars.RUNNER }}", "{0}{1}", "1, 2", `%s`, false, true},
+		{"known shell and safe result before a redirection", "ubuntu-latest", "{0}{1}", "1, 2", `echo %s>log`, false, true},
+		{"known shell and safe result as the command word", "ubuntu-latest", "{0}{1}", "1, 2", `%s`, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			source := "on: push\njobs:\n  test:\n    runs-on: " + tc.runner + "\n    steps:\n      - run: echo \"${{ format('" + tc.format + "', " + tc.args + ") }}\"\n"
+			script := fmt.Sprintf(tc.script, "${{ format('"+tc.format+"', "+tc.args+") }}")
+			source := "on: push\njobs:\n  test:\n    runs-on: " + tc.runner + "\n    steps:\n      - run: |\n          " + script + "\n"
 			rule, workflow := newTestCheckerForSource(t, source)
 			job := testJob(t, workflow, "test")
 			for _, err := range []error{rule.VisitWorkflowPre(workflow), rule.VisitJobPre(job), rule.VisitStep(testStep(t, job, 0))} {

@@ -453,10 +453,6 @@ test.yaml:5:80: unknown-property: property "mac" is not defined in this object [
   |
 5 |     runs-on: ${{ fromJSON('{"win":"windows-latest","linux":"ubuntul-latest"}')['mac'] }}
   |                                                                                ^~~~~
-test.yaml:8:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
-  |
-8 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"
-  |                        ^~~~~~~~~~~~~~~~~~~~~~~~~
 test.yaml:8:47: format-placeholder: format string "{0}{1}" does not contain placeholder {2}. remove argument which is unused in the format string [expression-call]
   |
 8 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"

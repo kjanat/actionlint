@@ -408,17 +408,22 @@ func (rule *Visitor) checkScriptString(str *definition.String, workflowKey strin
 	rule.scriptWordLists = nil
 	rule.scriptEnvironment = nil
 	rule.scriptInsertion = correctness.UnknownScriptInsertion
+	previousText, previousQuotes := rule.scriptText, rule.scriptQuotesPOSIX
+	rule.scriptText, rule.scriptQuotesPOSIX = str.Value, false
 	if len(shell) > 0 {
+		rule.scriptQuotesPOSIX = strings.TrimSpace(shell[0]) == ""
 		proofs := proveScriptArguments(str.Value, shell[0])
 		rule.scriptScalarArgs, rule.scriptWordLists = proofs.scalars, proofs.wordLists
 		rule.scriptEnvironment = proofs.environment
 		if _, ok := scriptShellVariant(shell[0]); ok {
 			rule.scriptInsertion = correctness.ShellWordInsertion
+			rule.scriptQuotesPOSIX = true
 		}
 	}
 	defer func() {
 		rule.scriptScalarArgs, rule.scriptWordLists, rule.scriptInsertion = previous, previousLists, previousPosition
 		rule.scriptEnvironment = previousEnvironment
+		rule.scriptText, rule.scriptQuotesPOSIX = previousText, previousQuotes
 	}()
 	ts, ok := rule.checkExprsIn(str.Value, scalarPosition(str), str.Quoted, true, workflowKey)
 	if !ok {

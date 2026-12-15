@@ -100,6 +100,23 @@ func isScriptIONumber(value string) bool {
 	return true
 }
 
+// ConstantOfPlainScriptText reports whether the expression folds to a constant that holds only
+// letters, digits and the characters of SafeScriptLiteral.
+func ConstantOfPlainScriptText(expr syntax.Node) bool {
+	value, known := evaluate.ConditionConstantValue(expr)
+	if !known {
+		return false
+	}
+	switch value := value.(type) {
+	case nil, bool, float64:
+		return true
+	case string:
+		return SafeScriptLiteral(value)
+	default:
+		return false
+	}
+}
+
 type ScriptInsertionKind uint8
 
 const (

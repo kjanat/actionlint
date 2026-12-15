@@ -61,6 +61,8 @@ type Visitor struct {
 	scriptWordLists   map[int]bool
 	scriptEnvironment map[int]scriptEnvironmentReplacement
 	scriptInsertion   correctness.ScriptInsertionKind
+	scriptText        string
+	scriptQuotesPOSIX bool
 	scriptJob         workflows.BoundJob
 	compositeScript   bool
 	jobReferences     *ReferenceNames
