@@ -7,7 +7,7 @@ const (
 	// CodeMultipleDocuments marks a second YAML document; GitHub reads exactly one.
 	CodeMultipleDocuments Code = "multiple-documents"
 	CodeAlias             Code = "alias"
-	CodeMergeKey Code = "merge-key"
+	CodeMergeKey          Code = "merge-key"
 	// CodeUnknownTag marks a tag outside the core schema, or a non-string tag on a quoted or block scalar.
 	CodeUnknownTag     Code = "unknown-tag"
 	CodeTagValue       Code = "tag-value"
