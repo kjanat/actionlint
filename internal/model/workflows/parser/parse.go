@@ -1747,7 +1747,7 @@ func (p *Parser) parseRunsOn(n *codec.Node) *definition.Runner {
 				r.LabelsExpr = expr
 				continue
 			}
-			r.Labels = p.parseStringOrStringSequence("labels", e.val, false)
+			r.Labels = p.parseStringOrStringSequence("labels", e.val, true)
 		case "group":
 			r.Group = p.parseString(e.val, false)
 		default:

@@ -105,3 +105,15 @@ func TestEmptyWorkflowsFilterLoads(t *testing.T) {
     workflows: []
 `+jobThatEchoes)
 }
+
+func TestRunsOnMappingWithEmptyLabelsLoads(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on:
+      labels: []
+    steps:
+      - run: echo
+`)
+}
