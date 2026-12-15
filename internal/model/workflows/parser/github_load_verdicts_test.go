@@ -149,3 +149,18 @@ jobs:
 		`6:17: string should not be empty`,
 	)
 }
+
+func TestTimeoutMinutesAcceptsZeroAndNegativeValues(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 0
+    steps:
+      - run: echo
+        timeout-minutes: 0
+      - run: echo
+        timeout-minutes: -3.5
+`)
+}

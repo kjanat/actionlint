@@ -1368,14 +1368,6 @@ func (p *Parser) parseServices(n *codec.Node) *definition.Services {
 	return ret
 }
 
-func (p *Parser) parseTimeoutMinutes(n *codec.Node) *definition.Float {
-	f := p.parseFloat(n)
-	if f != nil && f.Expression == nil && f.Value <= 0.0 {
-		p.errorf(n, CodeInvalidValue, "value at \"timeout-minutes\" must be greater than zero: %v", f.Value)
-	}
-	return f
-}
-
 func (p *Parser) parseActionInputMapping(n *codec.Node, allowEmpty bool, docker *definition.ExecAction) *definition.ActionInputMapping {
 	if n.Kind == codec.ScalarNode {
 		expression := p.parseExpression(n, "mapping value for \"with\" section")
@@ -1649,7 +1641,7 @@ func (p *Parser) ParseStep(n *codec.Node) *definition.Step {
 		case "continue-on-error":
 			ret.ContinueOnError = p.parseBool(e.val)
 		case "timeout-minutes":
-			ret.TimeoutMinutes = p.parseTimeoutMinutes(e.val)
+			ret.TimeoutMinutes = p.parseFloat(e.val)
 		case "background":
 			ret.Background = p.parseBool(e.val)
 		case "uses":
@@ -1841,7 +1833,7 @@ func (p *Parser) parseJob(id *definition.String, n *codec.Node) *definition.Job 
 		case "steps":
 			ret.Steps = p.ParseSteps(v)
 		case "timeout-minutes":
-			ret.TimeoutMinutes = p.parseTimeoutMinutes(v)
+			ret.TimeoutMinutes = p.parseFloat(v)
 		case "cancel-timeout-minutes":
 			ret.CancelTimeoutMinutes = p.parseFloat(v)
 		case "strategy":
