@@ -3,6 +3,7 @@ package actionmeta
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -37,4 +38,28 @@ runs:
 `,
 		`6:12: yaml-tag: the non-specific tag "!" is not supported in an action manifest; remove it or quote the value in action metadata`,
 	)
+}
+
+func manifestWithNestedCollections(collections int) string {
+	var source strings.Builder
+	source.WriteString("name: Example\ndescription: Example action\nruns:\n  using: composite\n  steps:\n    - run: echo hello\n      shell: bash\n      env:\n")
+	const collectionsDownToEnv = 5
+	indent := "        "
+	for range collections - collectionsDownToEnv {
+		source.WriteString(indent + "${{ insert }}:\n")
+		indent += "  "
+	}
+	source.WriteString(indent + "KEY: value\n")
+	return source.String()
+}
+
+func TestActionManifestLoadsOneHundredNestedCollections(t *testing.T) {
+	t.Parallel()
+	requireManifestProblems(t, manifestWithNestedCollections(100))
+}
+
+func TestActionManifestRejectsTheOneHundredAndFirstNestedCollection(t *testing.T) {
+	t.Parallel()
+	requireManifestProblems(t, manifestWithNestedCollections(101),
+		`105:201: nesting-depth: action metadata exceeds maximum nesting depth of 100 at "runs.steps[0].env" in action metadata`)
 }

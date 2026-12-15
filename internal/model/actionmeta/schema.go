@@ -119,7 +119,8 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 	}
 	rule.active[visit] = true
 	defer delete(rule.active, visit)
-	if depth > 100 {
+	// The runner counts mappings and sequences and fails on the 101st nested collection (TemplateMemory.cs).
+	if depth >= 100 && (n.Kind == codec.MappingNode || n.Kind == codec.SequenceNode) {
 		rule.actionSchemaError(meta, n, location, CodeNestingDepth, "action metadata exceeds maximum nesting depth of 100")
 		return
 	}
