@@ -63,8 +63,8 @@ func TestStandaloneActionMetadata(t *testing.T) {
 		{"main", "name: x\ndescription: x\nruns:\n  using: node24\n  main: missing.js\n", "does not exist", 5},
 		{"missing main", "name: x\ndescription: x\nruns:\n  using: node24\n", "is required", 3},
 		{"invalid field", "name: x\ndescription: x\nruns:\n  using: composite\n  steps: []\n  main: invalid.js\n", "not allowed", 6},
-		{"pre", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  pre-if: success()\n", "pre\" is required", 6},
-		{"post", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  post-if: success()\n", "post\" is required", 6},
+		{"pre-if without pre", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  pre-if: success()\n", "", 0},
+		{"post-if without post", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  post-if: success()\n", "", 0},
 		{"input", testutil.CompositeAction + "inputs:\n  old:\n    deprecationMessage: ''\n", "deprecationMessage", 10},
 		{"expression", strings.Replace(testutil.CompositeAction, "echo ok", "echo ${{ secrets.TOKEN }}", 1), "secrets", 6},
 	} {

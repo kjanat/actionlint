@@ -378,14 +378,7 @@ func (rule *validator) checkLocalJavaScriptActionRuns(r *actionmeta.Runs, dir, n
 	}
 
 	rule.checkRunsFileExists(r.Pre, dir, "pre", name, pos)
-	if r.Pre == "" && r.PreIf != "" {
-		rule.metadataDeclarationErrorf(pos, []string{"runs", "pre-if"}, actionmeta.CodeMissingField, `"pre" is required when "pre-if" is specified in "runs" section in %q action. the action is defined at %q`, name, dir)
-	}
-
 	rule.checkRunsFileExists(r.Post, dir, "post", name, pos)
-	if r.Post == "" && r.PostIf != "" {
-		rule.metadataDeclarationErrorf(pos, []string{"runs", "post-if"}, actionmeta.CodeMissingField, `"post" is required when "post-if" is specified in "runs" section in %q action. the action is defined at %q`, name, dir)
-	}
 
 	rule.checkInvalidRunsProps(pos, r, "JavaScript", name, dir, []string{"steps", "image", "pre-entrypoint", "entrypoint", "post-entrypoint", "args", "env"})
 }

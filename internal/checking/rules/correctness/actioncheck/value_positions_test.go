@@ -49,6 +49,8 @@ func TestActionManifestLoadsLikeTheRunnerLoadsIt(t *testing.T) {
 		name, source string
 		want         []string
 	}{
+		{"pre-if without pre", "name: example\ndescription: example\nruns:\n  using: node24\n  main: index.js\n  pre-if: always()\n", nil},
+		{"post-if without post", "name: example\ndescription: example\nruns:\n  using: node24\n  main: index.js\n  post-if: always()\n", nil},
 		{"Dockerfile with a prefix", "name: example\ndescription: example\nruns:\n  using: docker\n  image: build.Dockerfile\n", []string{"5:3 missing-file/missing-file"}},
 		{"Dockerfile with a suffix", "name: example\ndescription: example\nruns:\n  using: docker\n  image: Dockerfile.dev\n", []string{"5:3 missing-file/missing-file"}},
 		{"registry image with the prefix", "name: example\ndescription: example\nruns:\n  using: docker\n  image: docker://alpine:3\n", nil},
