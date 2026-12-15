@@ -17,7 +17,7 @@ func TestMetadataFirstVisibleInvocation(t *testing.T) {
 		name, source string
 		foreign      bool
 	}{
-		{"caller", "name: inner\nruns: {using: node24, main: index.js}\n", false},
+		{"caller", "name: inner\nruns: {using: node24}\n", false},
 		{"metadata", "name: inner\ndescription: test\ninputs:\n  token:\n    description: token\n    default: ${{ secrets.TOKEN }}\nruns: {using: node24, main: index.js}\n", true},
 	} {
 		t.Run(metadata.name, func(t *testing.T) {

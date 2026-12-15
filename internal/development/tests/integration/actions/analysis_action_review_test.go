@@ -16,13 +16,18 @@ import (
 func TestExplicitActionSnapshotAliasedRoot(t *testing.T) {
 	t.Parallel()
 	for _, disk := range []bool{false, true} {
-		for _, manifest := range []string{
-			testutil.CompositeAction, "name: inner\ndescription: inner\nruns: {using: node24}\n",
-			"name: [\n",
-			strings.Replace(testutil.CompositeAction, "name: example\n", "", 1),
-			strings.Replace(testutil.CompositeAction, "description: example\n", "", 1), testutil.CompositeAction +
-				"branding: {icon: invalid-icon}\n",
+		for _, tc := range []struct {
+			manifest string
+			want     int
+		}{
+			{testutil.CompositeAction, 0},
+			{"name: inner\ndescription: inner\nruns: {using: node24}\n", 1},
+			{"name: [\n", 1},
+			{strings.Replace(testutil.CompositeAction, "name: example\n", "", 1), 0},
+			{strings.Replace(testutil.CompositeAction, "description: example\n", "", 1), 0},
+			{testutil.CompositeAction + "branding: {icon: invalid-icon}\n", 1},
 		} {
+			manifest, want := tc.manifest, tc.want
 			t.Run(fmt.Sprintf("disk=%t/manifest=%q", disk, manifest), func(t *testing.T) {
 				t.Parallel()
 				root := t.TempDir()
@@ -41,10 +46,6 @@ func TestExplicitActionSnapshotAliasedRoot(t *testing.T) {
 				})
 				if err != nil {
 					t.Fatal(err)
-				}
-				want := 1
-				if manifest == testutil.CompositeAction {
-					want = 0
 				}
 				if len(result.Diagnostics) != want {
 					t.Fatalf("want %d snapshot findings, got %+v", want, result.Diagnostics)

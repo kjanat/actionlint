@@ -49,6 +49,7 @@ func TestActionManifestLoadsLikeTheRunnerLoadsIt(t *testing.T) {
 		name, source string
 		want         []string
 	}{
+		{"without name and description", "runs: {using: composite, steps: []}\n", nil},
 		{"pre-if without pre", "name: example\ndescription: example\nruns:\n  using: node24\n  main: index.js\n  pre-if: always()\n", nil},
 		{"post-if without post", "name: example\ndescription: example\nruns:\n  using: node24\n  main: index.js\n  post-if: always()\n", nil},
 		{"self-repository reference with a ref", "name: example\ndescription: example\nruns:\n  using: composite\n  steps:\n    - uses: $/actions/setup@v1\n", nil},

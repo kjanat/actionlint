@@ -52,10 +52,11 @@ func TestStandaloneActionMetadata(t *testing.T) {
 		line                  int
 	}{
 		{"clean", testutil.CompositeAction, "", 0},
-		{"name", strings.Replace(testutil.CompositeAction, "name: example", "name: ''", 1), "name is required", 1},
-		{"description", strings.Replace(testutil.CompositeAction, "description: example", "description: ''", 1), "description is required", 2},
-		{"literal key", strings.Replace(testutil.CompositeAction, "description: example", "${{ 'description' }}: ''", 1), "description is required", 2},
-		{"missing description", strings.Replace(testutil.CompositeAction, "description: example\n", "", 1), "description is required", 1},
+		{"empty name", strings.Replace(testutil.CompositeAction, "name: example", "name: ''", 1), "", 0},
+		{"empty description", strings.Replace(testutil.CompositeAction, "description: example", "description: ''", 1), "", 0},
+		{"empty description under a literal key", strings.Replace(testutil.CompositeAction, "description: example", "${{ 'description' }}: ''", 1), "", 0},
+		{"without name", strings.Replace(testutil.CompositeAction, "name: example\n", "", 1), "", 0},
+		{"without description", strings.Replace(testutil.CompositeAction, "description: example\n", "", 1), "", 0},
 		{"icon", testutil.CompositeAction + "branding:\n  icon: nonsense\n", "incorrect icon", 9},
 		{"color", testutil.CompositeAction + "branding:\n  color: nonsense\n", "incorrect color", 9},
 		{"using", strings.Replace(testutil.CompositeAction, "composite", "nonsense", 1), "invalid runner", 4},

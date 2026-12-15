@@ -26,7 +26,7 @@ func TestMetadataIgnoresAcrossWorkflows(t *testing.T) {
 			t.Parallel()
 			root, _ := executableFixture(t)
 			writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n"+tc.config)
-			writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ok\n")
+			writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n")
 			workflow := func(ignore string) string {
 				return "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + ignore + "      - uses: ./inner\npermissions: {}\n"
 			}
@@ -43,7 +43,7 @@ func TestMetadataIgnoresAcrossWorkflows(t *testing.T) {
 					t.Fatalf("attempt %d: expected %d findings, got %+v", attempt, len(tc.wantPaths), result.Diagnostics)
 				}
 				for i, d := range result.Diagnostics {
-					if d.Rule != "syntax-check" || !strings.Contains(d.Message, "description is required") || filepath.ToSlash(d.Path) != tc.wantPaths[i] || string(d.Severity) != tc.wantSeverities[i] {
+					if d.Rule != "syntax-check" || !strings.Contains(d.Message, `"steps" is required`) || filepath.ToSlash(d.Path) != tc.wantPaths[i] || string(d.Severity) != tc.wantSeverities[i] {
 						t.Fatalf("attempt %d: finding %d = %+v; expected %s with severity %s", attempt, i, d, tc.wantPaths[i], tc.wantSeverities[i])
 					}
 				}
@@ -56,7 +56,7 @@ func TestMetadataDedupKeepsInvocationErrorsAcrossWorkflows(t *testing.T) {
 	t.Parallel()
 	root, _ := executableFixture(t)
 	writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
-	writeFixture(t, root, "inner/action.yml", "name: inner\ninputs:\n  token:\n    required: true\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ok\n")
+	writeFixture(t, root, "inner/action.yml", "name: inner\ninputs:\n  token:\n    required: true\nruns:\n  using: composite\n")
 	const workflow = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n      - uses: ./inner\npermissions: {}\n"
 	first := writeFixture(t, root, ".github/workflows/a.yml", workflow)
 	second := writeFixture(t, root, ".github/workflows/b.yml", workflow)
@@ -71,7 +71,7 @@ func TestMetadataDedupKeepsInvocationErrorsAcrossWorkflows(t *testing.T) {
 	invocations := make(map[string][]int)
 	for _, d := range result.Diagnostics {
 		switch {
-		case strings.Contains(d.Message, "description is required"):
+		case strings.Contains(d.Message, `"steps" is required`):
 			metadata++
 		case strings.Contains(d.Message, `missing input "token"`):
 			invocations[filepath.ToSlash(d.Path)] = append(invocations[filepath.ToSlash(d.Path)], d.Start.Line)
@@ -94,7 +94,7 @@ func TestMetadataDedupKeepsDistinctSuppressionViolations(t *testing.T) {
 	t.Parallel()
 	root, _ := executableFixture(t)
 	writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\npolicy: {disallow-suppressions: {report: suppression}}\nignores:\n  - {rule: syntax-check, file: '.github/workflows/a.yml'}\n  - {rule: syntax-check, file: '.github/workflows/b.yml'}\n")
-	writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ok\n")
+	writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n")
 	const workflow = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\npermissions: {}\n"
 	first := writeFixture(t, root, ".github/workflows/a.yml", workflow)
 	second := writeFixture(t, root, ".github/workflows/b.yml", workflow)

@@ -55,7 +55,7 @@ func TestPreCommitDependencyChangesRecheckWorkflows(t *testing.T) {
 			if diagnostics := run(); len(diagnostics) != 0 {
 				t.Fatalf("valid baseline failed: %+v", diagnostics)
 			}
-			want := "name is required"
+			want := `"steps" is required`
 			wantPath := ".github/workflows/ci.yml"
 			switch kind {
 			case "deleted-callee":
@@ -70,7 +70,7 @@ func TestPreCommitDependencyChangesRecheckWorkflows(t *testing.T) {
 				write(".github/workflows/ci.yml", strings.ReplaceAll(workflow, "ubuntu-latest", "invalid-runner-label"))
 				want = "invalid-runner-label"
 			default:
-				write(actionPath, strings.TrimPrefix(action, "name: Build\n"))
+				write(actionPath, strings.TrimSuffix(action, "  steps:\n    - run: echo ok\n      shell: bash\n"))
 				wantPath = actionPath
 			}
 			diagnostics := run()

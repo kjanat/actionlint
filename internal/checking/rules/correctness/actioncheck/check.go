@@ -478,12 +478,6 @@ func (rule *validator) checkLocalActionMetadata(meta *actionmeta.Metadata, calle
 		rule.content = []byte(text)
 	}
 	rule.checkActionMetadataSchema(meta)
-	if meta.Name == "" {
-		rule.metadataDeclarationErrorf(caller, []string{"name"}, actionmeta.CodeMissingField, "name is required in action metadata %q", meta.Path())
-	}
-	if meta.Description == "" {
-		rule.metadataDeclarationErrorf(caller, []string{"description"}, actionmeta.CodeMissingField, "description is required in metadata of %q action at %q", meta.Name, meta.Path())
-	}
 	if meta.Branding.Icon != "" {
 		if _, ok := brandingIcons[strings.ToLower(meta.Branding.Icon)]; !ok {
 			rule.metadataValueErrorf(

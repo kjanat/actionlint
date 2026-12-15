@@ -79,13 +79,13 @@ runs:
 	if err := os.Mkdir(filepath.Join(root, "incomplete"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "incomplete", "action.yml"), []byte("name: incomplete\nruns: {using: composite, steps: [{run: echo ok, shell: bash}]}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "incomplete", "action.yml"), []byte("name: incomplete\nruns: {using: composite}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, uses, extra, want string }{
 		{"missing action metadata", "./missing-action", "", "has no action.yml, action.yaml"},
 		{"malformed metadata", "./malformed", "", "could not parse action metadata"},
-		{"incomplete metadata", "./incomplete", "", "description is required"},
+		{"incomplete metadata", "./incomplete", "", `"steps" is required`},
 		{"required input", "./action", "", "missing input"},
 		{"provided input", "./action", "\n        with: {token: value}", ""},
 		{"invalid spec", "not-an-action", "", "invalid"},
