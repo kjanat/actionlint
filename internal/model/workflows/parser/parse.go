@@ -2106,13 +2106,13 @@ func HandleYAMLUnmarshalError(err error) []*SyntaxError {
 }
 
 func ParseWorkflow(b []byte) (*definition.Workflow, []*SyntaxError) {
-	n, err := codec.ParseYAML(b)
+	n, undeclaredAliases, err := parseYAMLPastUndeclaredAliases(b)
 	if err != nil {
-		return nil, HandleYAMLUnmarshalError(err)
+		return nil, append(undeclaredAliases, HandleYAMLUnmarshalError(err)...)
 	}
 
 	workflow, findings := parseDocument(b, n)
-	return workflow, append(documentFindings(b), findings...)
+	return workflow, slices.Concat(documentFindings(b), undeclaredAliases, withoutFindingsAt(findings, undeclaredAliases))
 }
 
 func ParseReusableWorkflow(b []byte) (workflow *definition.Workflow, findings, workflowCallFindings []*SyntaxError) {

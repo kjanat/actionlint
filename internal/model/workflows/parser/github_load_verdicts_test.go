@@ -524,3 +524,22 @@ jobs:
 		t.Fatalf("unused anchor finding: %+v", unused)
 	}
 }
+
+func TestEveryAliasToAnUndeclaredAnchorIsReported(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+        env: *first
+      - run: echo
+        env: {É: *second, B: x}
+      - name: no kind
+`,
+		`7:14: could not parse as YAML: unknown anchor 'first' referenced`,
+		`9:18: could not parse as YAML: unknown anchor 'second' referenced`,
+		`10:9: step must run script with "run" section or run action with "uses" section`,
+	)
+}
