@@ -117,3 +117,35 @@ jobs:
       - run: echo
 `)
 }
+
+func TestJobContainerAcceptsNullAndEmptyString(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  null-container:
+    runs-on: ubuntu-latest
+    container:
+    steps:
+      - run: echo
+  empty-container:
+    runs-on: ubuntu-latest
+    container: ''
+    steps:
+      - run: echo
+`)
+}
+
+func TestServiceRejectsAnEmptyString(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      database: ''
+    steps:
+      - run: echo
+`,
+		`6:17: string should not be empty`,
+	)
+}

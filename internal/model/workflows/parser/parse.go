@@ -1299,7 +1299,8 @@ func (p *Parser) parseContainer(sec string, pos *sourcetext.Position, n *codec.N
 	}
 
 	if n.Kind == codec.ScalarNode {
-		ret.Image = p.parseString(n, false)
+		// An empty job container runs the job without a container.
+		ret.Image = p.parseString(n, sec == "container")
 		return ret
 	}
 
