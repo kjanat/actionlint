@@ -59,3 +59,31 @@ jobs:
 		`5:18: error: "none" is invalid for permission for all the scopes. available values are "read-all", "write-all" or {}`,
 	)
 }
+
+func TestFilterWithItsIgnoreFilterIsReportedAtTheIgnoreKey(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.EventsRule, `on:
+  push:
+    branches-ignore: [a]
+    branches: [b]
+  pull_request:
+    paths: [a]
+    paths-ignore: [b]
+`+rulefixture.JobThatEchoes,
+		`3:5: error: both "branches" and "branches-ignore" filters cannot be used for the same event "push". note: use '!' to negate patterns`,
+		`7:5: error: both "paths" and "paths-ignore" filters cannot be used for the same event "pull_request". note: use '!' to negate patterns`,
+	)
+}
+
+func TestFilterWithItsIgnoreFilterIsReportedOnAnEventWithoutThatFilter(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.EventsRule, `on:
+  pull_request_review:
+    paths: [a]
+    paths-ignore: [b]
+`+rulefixture.JobThatEchoes,
+		`3:5: error: "paths" filter is not available for pull_request_review event. it is only for pull_request, pull_request_target, push events`,
+		`4:5: error: "paths-ignore" filter is not available for pull_request_review event. it is only for pull_request, pull_request_target, push events`,
+		`4:5: error: both "paths" and "paths-ignore" filters cannot be used for the same event "pull_request_review". note: use '!' to negate patterns`,
+	)
+}

@@ -104,17 +104,10 @@ func (rule *eventsCheck) filterNotAvailable(pos *sourcetext.Position, filter, ho
 }
 
 func (rule *eventsCheck) checkExclusiveFilters(filter, ignore *definition.WebhookEventFilter, hook string, available []string) {
-	ok := slices.Contains(available, hook)
-
-	if ok {
-		if !filter.IsEmpty() && !ignore.IsEmpty() {
-			p := sourcetext.NilUnlessPresent(filter.Name.Position())
-			if q := sourcetext.NilUnlessPresent(ignore.Name.Position()); p.IsBefore(*q) {
-				p = q
-			}
-			rule.Errorf(p, "both %q and %q filters cannot be used for the same event %q. note: use '!' to negate patterns", filter.Name.Text(), ignore.Name.Text(), hook)
-		}
-	} else {
+	if !filter.IsEmpty() && !ignore.IsEmpty() {
+		rule.Errorf(sourcetext.NilUnlessPresent(ignore.Name.Position()), "both %q and %q filters cannot be used for the same event %q. note: use '!' to negate patterns", filter.Name.Text(), ignore.Name.Text(), hook)
+	}
+	if !slices.Contains(available, hook) {
 		if !filter.IsEmpty() {
 			rule.filterNotAvailable(sourcetext.NilUnlessPresent(filter.Name.Position()), filter.Name.Text(), hook, available)
 		}
