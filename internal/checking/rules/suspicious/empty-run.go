@@ -26,7 +26,7 @@ func EmptyRun(step workflows.BoundStep) []reporting.StepFinding {
 	if !ok || run.Run == nil || !run.Run.SourceScalar.HasSource || run.Run.Value != "" {
 		return nil
 	}
-	finding := reporting.Warning("empty-run", "", run.RunPos, "step runs an empty script, so it does nothing")
+	finding := reporting.Warning("empty-run", "", run.Run.Pos, "step runs an empty script, so it does nothing")
 	finding.Step = step
 	return []reporting.StepFinding{finding}
 }

@@ -19,3 +19,18 @@ func TestWorkflowWithoutTriggersIsReportedAtTheValueOfOn(t *testing.T) {
 		)
 	}
 }
+
+func TestEmptyRunScriptIsReportedAtItsValue(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, suspicious.EmptyRunRule, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ''
+      - run:
+`,
+		`6:14: warning: step runs an empty script, so it does nothing`,
+		`7:13: warning: step runs an empty script, so it does nothing`,
+	)
+}
