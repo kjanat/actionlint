@@ -857,6 +857,7 @@ type Runner struct {
 	Labels     []*String
 	LabelsExpr *String
 	Group      *String
+	ValuePos   *sourcetext.Position
 }
 
 type WorkflowCallInput struct {

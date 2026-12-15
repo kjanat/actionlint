@@ -1809,15 +1809,15 @@ func (p *Parser) ParseSteps(n *codec.Node) []*definition.Step {
 
 func (p *Parser) parseRunsOn(n *codec.Node) *definition.Runner {
 	if expr := p.mayParseExpression(n); expr != nil {
-		return &definition.Runner{Expression: expr}
+		return &definition.Runner{Expression: expr, ValuePos: PosAt(n)}
 	}
 
 	if n.Kind == codec.ScalarNode || n.Kind == codec.SequenceNode {
 		labels := p.parseStringOrStringSequence("runs-on", n, false)
-		return &definition.Runner{Labels: labels}
+		return &definition.Runner{Labels: labels, ValuePos: PosAt(n)}
 	}
 
-	r := &definition.Runner{}
+	r := &definition.Runner{ValuePos: PosAt(n)}
 	for e := range p.parseSectionMapping("runs-on", n, false, true) {
 		switch e.id {
 		case "labels":
