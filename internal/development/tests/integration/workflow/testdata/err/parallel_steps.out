@@ -16,6 +16,7 @@ test.yaml:28:9: expected "parallel" key for step to run steps in parallel but go
 test.yaml:29:9: expected "parallel" key for step to run steps in parallel but got "timeout-minutes" [syntax-check]
 test.yaml:30:9: expected "parallel" key for step to run steps in parallel but got "env" [syntax-check]
 test.yaml:34:13: step must run script with "run" section or run action with "uses" section [syntax-check]
+test.yaml:34:13: unexpected key "foo" for "step" section. expected one of "background", "cancel", "continue-on-error", "env", "id", "if", "name", "parallel", "run", "shell", "timeout-minutes", "uses", "wait", "wait-all", "with", "working-directory" [syntax-check]
 test.yaml:36:17: expected scalar node for string value but found sequence node with "!!seq" tag [syntax-check]
 test.yaml:38:19: the value of "wait-all" must be true or omitted [syntax-check]
 test.yaml:39:19: expected boolean literal but found scalar node with "!!str" tag [syntax-check]

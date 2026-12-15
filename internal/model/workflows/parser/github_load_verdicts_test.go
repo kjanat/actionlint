@@ -404,3 +404,20 @@ jobs:
 		`7:21: "background" takes true or false and no ${{...}} expression`,
 	)
 }
+
+func TestStepWithoutAKindReportsEveryUnknownKey(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: no kind
+        foo: 1
+        bar: 2
+`,
+		`7:9: unexpected key "foo" for "step" section. expected one of "background", "cancel", "continue-on-error", "env", "id", "if", "name", "parallel", "run", "shell", "timeout-minutes", "uses", "wait", "wait-all", "with", "working-directory"`,
+		`8:9: unexpected key "bar" for "step" section. expected one of "background", "cancel", "continue-on-error", "env", "id", "if", "name", "parallel", "run", "shell", "timeout-minutes", "uses", "wait", "wait-all", "with", "working-directory"`,
+		`6:9: step must run script with "run" section or run action with "uses" section`,
+	)
+}

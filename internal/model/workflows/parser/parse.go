@@ -1760,20 +1760,25 @@ func (p *Parser) ParseStep(n *codec.Node) *definition.Step {
 	case isParallel:
 		ret.Exec = p.parseStepExecParallel(entries)
 	default:
-		kinds := []string{"run", "uses", "wait", "wait-all", "cancel", "parallel"}
-		var misspelled *definition.String
-		for _, entry := range entries {
-			if messages.CloseKey(entry.key.Value, kinds) == "" {
-				continue
-			}
-			if misspelled != nil {
-				misspelled = nil
-				break
-			}
-			misspelled = entry.key
+		known := []string{
+			"id", "if", "name", "env", "continue-on-error", "timeout-minutes", "background",
+			"run", "shell", "working-directory", "uses", "with", "wait", "wait-all", "cancel", "parallel",
 		}
-		if misspelled != nil {
-			p.unexpectedKey(misspelled, "step", kinds)
+		kinds := []string{"run", "uses", "wait", "wait-all", "cancel", "parallel"}
+		misspelledKinds := 0
+		for _, entry := range entries {
+			if !slices.Contains(known, entry.id) && messages.CloseKey(entry.key.Value, kinds) != "" {
+				misspelledKinds++
+			}
+		}
+		for _, entry := range entries {
+			switch {
+			case slices.Contains(known, entry.id):
+			case misspelledKinds > 1 && messages.CloseKey(entry.key.Value, kinds) != "":
+				p.errorfAt(entry.key.Pos, CodeUnknownKey, "unexpected key %q for \"step\" section. expected one of %v", entry.key.Value, messages.SortedQuotes(known))
+			default:
+				p.unexpectedKey(entry.key, "step", known)
+			}
 		}
 		if n.Kind == codec.MappingNode && len(n.Content) != 0 {
 			p.error(n, CodeMissingKey, "step must run script with \"run\" section or run action with \"uses\" section")
