@@ -342,3 +342,15 @@ jobs:
 		`8:9: step must run script with "run" section or run action with "uses" section`,
 	)
 }
+
+func TestEmptyDefaultsMappingLoads(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, "on: push\ndefaults: {}\n"+jobThatEchoes)
+}
+
+func TestNullDefaultsIsReportedOnceAtTheValue(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, "on: push\ndefaults:\n"+jobThatEchoes,
+		`2:10: "defaults" section should not be empty. please remove this section if it's unnecessary`,
+	)
+}

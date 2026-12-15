@@ -542,6 +542,14 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 	}
 }
 
+func (p *Parser) rejectNullSection(section string, n *codec.Node) bool {
+	if n.Kind != codec.ScalarNode || n.Tag != definition.YamlTagNull {
+		return false
+	}
+	p.errorf(n, CodeEmptyValue, "%q section should not be empty. please remove this section if it's unnecessary", section)
+	return true
+}
+
 func (p *Parser) parseSectionMapping(section string, n *codec.Node, allowEmpty, caseSensitive bool) iter.Seq[workflowMappingEntry] {
 	return p.parseMapping(sprintf("%q section", section), n, allowEmpty, caseSensitive)
 }
@@ -976,8 +984,11 @@ func (p *Parser) parseEnvMapping(n *codec.Node, allowEmpty bool) *definition.Env
 
 func (p *Parser) parseDefaults(pos *sourcetext.Position, n *codec.Node) *definition.Defaults {
 	ret := &definition.Defaults{Pos: pos}
+	if p.rejectNullSection("defaults", n) {
+		return ret
+	}
 
-	for e := range p.parseSectionMapping("defaults", n, false, true) {
+	for e := range p.parseSectionMapping("defaults", n, true, true) {
 		if e.id != "run" {
 			p.unexpectedKey(e.key, "defaults", []string{"run"})
 			continue
@@ -998,10 +1009,6 @@ func (p *Parser) parseDefaults(pos *sourcetext.Position, n *codec.Node) *definit
 				p.unexpectedKey(e.key, "run", []string{"shell", "working-directory"})
 			}
 		}
-	}
-
-	if ret.Run == nil {
-		p.error(n, CodeMissingKey, "\"defaults\" section should have \"run\" section")
 	}
 
 	return ret
@@ -1288,8 +1295,7 @@ func (p *Parser) parseStrategy(pos *sourcetext.Position, n *codec.Node) *definit
 		return ret
 	}
 
-	if n.Kind == codec.ScalarNode && n.Tag == definition.YamlTagNull {
-		p.errorf(n, CodeEmptyValue, "%q section should not be empty. please remove this section if it's unnecessary", "strategy")
+	if p.rejectNullSection("strategy", n) {
 		return ret
 	}
 
