@@ -2209,10 +2209,6 @@ test.yaml:20:44: unknown-script-value: interpolated scalar is not proved to occu
    |
 20 |         run: curl ${{ inputs.uri }} -d ${{ inputs.lucky_number }}
    |                                            ^~~~~~~~~~~~~~~~~~~
-test.yaml:23:30: unknown-property: property "credentials" is not defined in secrets; did you mean "credential"? [expression-reference]
-   |
-23 |           TOKEN: ${{ secrets.credentials }}
-   |                              ^~~~~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNp8ULtqxEAM7P0Vg0lrE8JV26dKSCCP+rDXStjcWmu0qxzG+N+DH7GPK64To3loFNhkwDnI6cuH89FW3k8A4LjTFJcZUPH/I9BQtOK65AIb5H1Qwefbc77tU9+RQUzi+HsFvdpTf2Rta5KbRjMRC/HacUFnMJIV2s+zQg1xctXtK3danmU/oZ71iWJaVKIci4mttXLS4uFQ3h+WuETdFlaAq5YM3okbNFWqtkhRNrAqHnfDsH6wVHEYRxTNJXj5D4zj5kD8uzcAPl6fHl/MLFwbl3uHOAk7ktbF6AJHg2H8GwAE1Yqg)

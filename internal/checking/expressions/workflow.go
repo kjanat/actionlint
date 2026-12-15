@@ -17,11 +17,6 @@ func (rule *Visitor) VisitWorkflowPre(n workflows.BoundWorkflow) error {
 	rule.eventTy = new(events.Type(n))
 	rule.checkString(n.Name, "")
 	rule.checkString(n.Description, "")
-	triggerCount := 0
-	for range n.On {
-		triggerCount++
-	}
-	hasNonWorkflowCallTrigger := triggerCount > 1
 	for _, event := range n.On {
 		if e, ok := event.(*definition.WebhookEvent); ok {
 			rule.checkStrings(e.Types, "")
@@ -100,9 +95,8 @@ func (rule *Visitor) VisitWorkflowPre(n workflows.BoundWorkflow) error {
 					}
 					secrets.SetProperty(name, exprtypes.StringType())
 				}
-				if hasNonWorkflowCallTrigger {
-					secrets.SetMapped(exprtypes.StringType())
-				}
+				// A called workflow reads a secret that workflow_call leaves undeclared as an empty string.
+				secrets.SetMapped(exprtypes.StringType())
 				rule.secretsTy = new(secrets.Build())
 			}
 			for _, secret := range e.Secrets {
