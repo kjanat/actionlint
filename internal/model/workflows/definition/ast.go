@@ -258,8 +258,9 @@ type DispatchInput struct {
 
 type WorkflowDispatchEvent struct {
 	// Inputs maps lowercase input names to their attributes.
-	Inputs map[string]*DispatchInput
-	Pos    *sourcetext.Position
+	Inputs    map[string]*DispatchInput
+	InputsPos *sourcetext.Position
+	Pos       *sourcetext.Position
 }
 
 func (e *WorkflowDispatchEvent) EventName() string {

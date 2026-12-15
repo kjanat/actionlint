@@ -659,6 +659,7 @@ func (p *Parser) parseWorkflowDispatchEvent(pos *sourcetext.Position, n *codec.N
 		}
 
 		ret.Inputs = map[string]*definition.DispatchInput{}
+		ret.InputsPos = e.key.Pos
 		for e := range p.parseSectionMapping("inputs", e.val, true, false) {
 			ret.Inputs[e.id] = p.parseWorkflowDispatchEventInput(e.key, e.val)
 		}

@@ -276,8 +276,8 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 	// https://github.blog/changelog/2025-12-04-actions-workflow-dispatch-workflows-now-support-25-inputs
 	if len(event.Inputs) > 25 {
 		rule.Errorf(
-			event.Pos,
-			"maximum number of inputs for \"workflow_dispatch\" event is 25 but %d inputs are provided. see https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#providing-inputs",
+			event.InputsPos,
+			"workflow_dispatch has %d inputs, more than the 25 GitHub accepts. see https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#providing-inputs",
 			len(event.Inputs),
 		)
 	}

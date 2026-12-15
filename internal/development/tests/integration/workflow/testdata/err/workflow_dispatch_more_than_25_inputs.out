@@ -1,1 +1,1 @@
-/test\.yaml:3:3: maximum number of inputs for "workflow_dispatch" event is 25 but 26 inputs are provided. see .+ \[events\]/
+test.yaml:4:5: workflow_dispatch has 26 inputs, more than the 25 GitHub accepts. see https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#providing-inputs [events]

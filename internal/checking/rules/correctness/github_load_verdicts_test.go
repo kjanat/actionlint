@@ -1,6 +1,8 @@
 package correctness_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness"
@@ -85,5 +87,16 @@ func TestFilterWithItsIgnoreFilterIsReportedOnAnEventWithoutThatFilter(t *testin
 		`3:5: error: "paths" filter is not available for pull_request_review event. it is only for pull_request, pull_request_target, push events`,
 		`4:5: error: "paths-ignore" filter is not available for pull_request_review event. it is only for pull_request, pull_request_target, push events`,
 		`4:5: error: both "paths" and "paths-ignore" filters cannot be used for the same event "pull_request_review". note: use '!' to negate patterns`,
+	)
+}
+
+func TestMoreThan25DispatchInputsAreReportedAtTheInputsKey(t *testing.T) {
+	t.Parallel()
+	var inputs strings.Builder
+	for i := range 26 {
+		fmt.Fprintf(&inputs, "      input%d:\n        type: string\n", i)
+	}
+	rulefixture.Require(t, correctness.EventsRule, "on:\n  workflow_dispatch:\n    inputs:\n"+inputs.String()+rulefixture.JobThatEchoes,
+		`3:5: error: workflow_dispatch has 26 inputs, more than the 25 GitHub accepts. see https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#providing-inputs`,
 	)
 }
