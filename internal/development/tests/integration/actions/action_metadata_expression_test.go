@@ -34,7 +34,7 @@ runs:
 	}
 	root, _ := testutil.ExecutableFixture(t, "shellcheck")
 	fixturefiles.Write(t, root, "inner/action.yml", source)
-	fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: outer\nruns:\n  using: composite\n  steps:\n    - uses: ./inner\n")
+	fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: outer\nruns:\n  using: composite\n  steps:\n    - uses: $/inner\n")
 	result := testutil.Composite(t, root, "- uses: ./outer", checking.Options{})
 	if len(result.Diagnostics) != 1 || !strings.Contains(result.Diagnostics[0].Message, `did you mean "github.repository"?`) || filepath.ToSlash(result.Diagnostics[0].Path) != "inner/action.yml" || result.Diagnostics[0].Start.Line != 6 {
 		t.Fatalf("nested composite suggestion: %+v", result.Diagnostics)

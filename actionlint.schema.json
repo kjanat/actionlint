@@ -652,6 +652,12 @@
           "markdownDescription": "Report workflow_run references to unknown repository workflows",
           "type": "string",
           "const": "workflow-run-names"
+        },
+        {
+          "description": "Report local action references that read the workspace instead of the repository",
+          "markdownDescription": "Report local action references that read the workspace instead of the repository",
+          "type": "string",
+          "const": "workspace-relative-uses"
         }
       ]
     },
@@ -738,7 +744,8 @@
         "vendor-lock-in",
         "workflow-call",
         "workflow-command-syntax",
-        "workflow-run-names"
+        "workflow-run-names",
+        "workspace-relative-uses"
       ]
     },
     "level": {
@@ -1756,6 +1763,7 @@
                                 "deprecated-input",
                                 "container-action-override-precedence",
                                 "local-action-pre-hook",
+                                "workspace-relative-uses",
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
@@ -2365,6 +2373,16 @@
                                   "$ref": "#/$defs/rule-setting"
                                 }
                               ]
+                            },
+                            "workspace-relative-uses": {
+                              "title": "workspace-relative-uses",
+                              "description": "Report local action references that read the workspace instead of the repository",
+                              "markdownDescription": "Report local action references that read the workspace instead of the repository",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             }
                           },
                           "additionalProperties": {
@@ -2728,6 +2746,7 @@
                                 "deprecated-input",
                                 "container-action-override-precedence",
                                 "local-action-pre-hook",
+                                "workspace-relative-uses",
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
@@ -3004,6 +3023,7 @@
                                 "deprecated-input",
                                 "container-action-override-precedence",
                                 "local-action-pre-hook",
+                                "workspace-relative-uses",
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
@@ -4014,6 +4034,7 @@
                                           "deprecated-input",
                                           "container-action-override-precedence",
                                           "local-action-pre-hook",
+                                          "workspace-relative-uses",
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
@@ -4623,6 +4644,16 @@
                                             "$ref": "#/$defs/rule-setting"
                                           }
                                         ]
+                                      },
+                                      "workspace-relative-uses": {
+                                        "title": "workspace-relative-uses",
+                                        "description": "Report local action references that read the workspace instead of the repository",
+                                        "markdownDescription": "Report local action references that read the workspace instead of the repository",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       }
                                     },
                                     "additionalProperties": {
@@ -4986,6 +5017,7 @@
                                           "deprecated-input",
                                           "container-action-override-precedence",
                                           "local-action-pre-hook",
+                                          "workspace-relative-uses",
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
@@ -5262,6 +5294,7 @@
                                           "deprecated-input",
                                           "container-action-override-precedence",
                                           "local-action-pre-hook",
+                                          "workspace-relative-uses",
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",

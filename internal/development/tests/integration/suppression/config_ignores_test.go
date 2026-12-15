@@ -57,7 +57,7 @@ func TestReusableIgnoreLiteralSelectors(t *testing.T) {
 		t.Run(field.key, func(t *testing.T) {
 			t.Parallel()
 			source := strings.Replace(reusableIgnoreSource, field.key+": "+field.value, field.key+": ${{ '"+field.value+"' }}", 1)
-			config := "ignores: [{rule: expression-reference, " + field.selector + ": '" + field.value + "'}]"
+			config := "lint: {rules: {disable: [workspace-relative-uses]}}\nignores: [{rule: expression-reference, " + field.selector + ": '" + field.value + "'}]"
 			if findings := testutil.WorkflowDiagnostics(t, source, config); len(findings) != 0 {
 				t.Fatalf("literal selector did not suppress finding: %+v", findings)
 			}
@@ -70,7 +70,7 @@ func TestReusableIgnoreDisabledRulePolicy(t *testing.T) {
 	for _, report := range []string{"suppression", "all", "violation"} {
 		t.Run(report, func(t *testing.T) {
 			t.Parallel()
-			config := "lint: {rules: {correctness: {expression-reference: off}}}\nignores: [{rule: expression-reference, job: build}]\npolicy: {disallow-suppressions: {report: " + report + "}}"
+			config := "lint: {rules: {disable: [workspace-relative-uses], correctness: {expression-reference: off}}}\nignores: [{rule: expression-reference, job: build}]\npolicy: {disallow-suppressions: {report: " + report + "}}"
 			if findings := testutil.WorkflowDiagnostics(t, reusableIgnoreSource, config); len(findings) != 0 {
 				t.Fatalf("disabled finding triggered suppression policy: %+v", findings)
 			}

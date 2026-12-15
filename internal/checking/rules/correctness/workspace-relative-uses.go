@@ -1,0 +1,219 @@
+package correctness
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/checking/define"
+	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
+	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
+	"actionlint.kjanat.dev/v2/internal/model/applicability"
+	"actionlint.kjanat.dev/v2/internal/model/rule"
+	"actionlint.kjanat.dev/v2/internal/model/runners"
+	"actionlint.kjanat.dev/v2/internal/model/severity"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/conditions"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
+	"actionlint.kjanat.dev/v2/internal/results"
+)
+
+const WorkspacePathWithoutAKnownCheckoutCode = "workspace-path-without-a-known-checkout"
+
+var WorkspaceRelativeUsesRule = &define.Rule{
+	Name:            "workspace-relative-uses",
+	Description:     "Report local action references that read the workspace instead of the repository",
+	Category:        "correctness",
+	Subcategory:     "actions",
+	Recommended:     true,
+	SupportsActions: true,
+	Scope:           rule.SourceConfiguration,
+	Explanation:     "A step with uses: ./path runs the action from the runner workspace. In a composite action, the workspace holds what the calling job checked out. In a workflow, the workspace holds this repository only after a step checked it out there. A step with uses: $/path runs the action from the repository that declares the step, at the same revision.",
+	Help:            "Write $/path to run the action from the repository that declares the step. To run the action from the workspace of a workflow job, check out this repository with actions/checkout in an earlier step.",
+	Examples: []rule.Example{rule.WorkflowExample("",
+		"    steps:\n      - run: make generate\n      - uses: ./.github/actions/setup\n",
+		"    steps:\n      - run: make generate\n      - uses: $/.github/actions/setup\n")},
+	Checks: func(inputs define.RuleInputs) define.Checks {
+		var localActionSources configuration.LocalActionSources
+		if inputs.Config != nil {
+			localActionSources = inputs.Config.LocalActions
+		}
+		return WorkspaceRelativeUsesChecks(localActionSources, inputs.Runners)
+	},
+}
+
+func WorkspaceRelativeUsesChecks(localActionSources configuration.LocalActionSources, runnerKnowledge *runners.Knowledge) define.Checks {
+	return define.Checks{
+		Job: func(job workflows.BoundJob) []reporting.StepFinding {
+			if !job.Present() || job.ID == nil {
+				return nil
+			}
+			return workspacePathsWithoutAKnownCheckout(job, runnerKnowledge.Job(job).Ephemeral, localActionSources)
+		},
+		ActionInvocation: func(call workflowvisit.ActionInvocation) []reporting.StepFinding {
+			step := call.Step
+			if !declaredInActionManifest(step) {
+				return nil
+			}
+			uses, path, readsWorkspace := workspaceRelativeUses(step, localActionSources)
+			if !readsWorkspace {
+				return nil
+			}
+			// The runner resolves "./path" in a composite step against the workspace of the calling job and "$/path" against the repository of the composite action.
+			// https://github.com/actions/runner/blob/4f3a1023d8715cf4e18d94a16429ba99901182ac/src/Runner.Worker/ActionManager.cs#L855-L866
+			return []reporting.StepFinding{workspaceRelativeUsesFinding(step, uses, WorkspacePathWithoutAKnownCheckoutCode, severity.Warning,
+				fmt.Sprintf("\"%s\" reads the workspace of the calling job, which holds what the caller checked out", uses.Value),
+				fmt.Sprintf("write \"$/%s\" to run the action from the repository of this action at the same revision", path))}
+		},
+	}
+}
+
+func declaredInActionManifest(step workflows.BoundStep) bool {
+	if !step.Present() || step.DeclaringJob() != "" {
+		return false
+	}
+	manifestSteps, found := step.Workflow().Job("")
+	return found && manifestSteps.ID == nil
+}
+
+func workspaceRelativeUses(step workflows.BoundStep, localActionSources configuration.LocalActionSources) (uses *definition.String, path string, readsWorkspace bool) {
+	action, isAction := step.Action()
+	if !isAction || action.Uses == nil || action.Uses.ContainsExpression() {
+		return nil, "", false
+	}
+	path, readsWorkspace = strings.CutPrefix(action.Uses.Value, "./")
+	if !readsWorkspace {
+		path, readsWorkspace = strings.CutPrefix(action.Uses.Value, `.\`)
+	}
+	if !readsWorkspace {
+		return nil, "", false
+	}
+	if directory, err := actionmeta.NormalizeLocalActionDirectory("./" + path); err == nil {
+		if _, mapped := localActionSources[directory]; mapped {
+			return nil, "", false
+		}
+	}
+	return action.Uses, path, true
+}
+
+func workspacePathsWithoutAKnownCheckout(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources) []reporting.StepFinding {
+	nothingCheckedOut := githubHosted && !calledByOtherWorkflows(job.Workflow()) && job.Container == nil && job.Services == nil
+	var earlier []workflows.BoundStep
+	var findings []reporting.StepFinding
+	report := func(step workflows.BoundStep, nothingCheckedOut bool) {
+		uses, path, readsWorkspace := workspaceRelativeUses(step, localActionSources)
+		if !readsWorkspace || nothingCheckedOut || anEarlierStepChecksOutThisRepository(earlier) {
+			return
+		}
+		findings = append(findings, workspaceRelativeUsesFinding(step, uses, WorkspacePathWithoutAKnownCheckoutCode, severity.Info,
+			fmt.Sprintf("\"%s\" reads the runner workspace, and no earlier step is known to check out this repository there", uses.Value),
+			fmt.Sprintf("write \"$/%s\" to run the action from this repository at the revision of the run", path)))
+	}
+	for step := range job.Steps() {
+		if parallelSteps, isParallelGroup := step.ParallelSteps(); isParallelGroup {
+			for parallelStep := range parallelSteps {
+				report(parallelStep, false)
+			}
+			earlier = append(earlier, step)
+			earlier = slices.AppendSeq(earlier, parallelSteps)
+			nothingCheckedOut = false
+			continue
+		}
+		report(step, nothingCheckedOut)
+		earlier = append(earlier, step)
+		nothingCheckedOut = nothingCheckedOut && leavesWorkspaceAsItWas(step)
+	}
+	return findings
+}
+
+func calledByOtherWorkflows(workflow workflows.BoundWorkflow) bool {
+	return slices.ContainsFunc(workflow.On, func(event definition.Event) bool {
+		_, isWorkflowCall := event.(*definition.WorkflowCallEvent)
+		return isWorkflowCall
+	})
+}
+
+func leavesWorkspaceAsItWas(step workflows.BoundStep) bool {
+	if _, isWait := step.Wait(); isWait {
+		return true
+	}
+	if _, isCancel := step.Cancel(); isCancel {
+		return true
+	}
+	if step.Exec == nil {
+		return false
+	}
+	enabled, known := conditions.Condition(step.Condition())
+	return known && !enabled
+}
+
+func anEarlierStepChecksOutThisRepository(earlier []workflows.BoundStep) bool {
+	for position, step := range earlier {
+		action, isAction := step.Action()
+		if !isAction {
+			continue
+		}
+		enabled, known := conditions.Condition(step.Condition())
+		runsAndCompletes := known && enabled && !conditions.BoolMayBeTrue(workflows.Bool(step.ContinueOnError))
+		completesBeforeLaterSteps := !conditions.BoolMayBeTrue(workflows.Bool(step.Background)) || waitedFor(step, earlier[position+1:])
+		if runsAndCompletes && completesBeforeLaterSteps && checksOutThisRepositoryUnmodified(action) {
+			return true
+		}
+	}
+	return false
+}
+
+func waitedFor(backgroundStep workflows.BoundStep, laterSteps []workflows.BoundStep) bool {
+	return slices.ContainsFunc(laterSteps, func(later workflows.BoundStep) bool {
+		wait, isWait := later.Wait()
+		if !isWait {
+			return false
+		}
+		if wait.All {
+			return true
+		}
+		if backgroundStep.ID == nil || slices.ContainsFunc(wait.Names, (*definition.String).ContainsExpression) {
+			return false
+		}
+		return slices.ContainsFunc(wait.Names, func(waited *definition.String) bool {
+			return waited != nil && waited.Value == backgroundStep.ID.Value
+		})
+	})
+}
+
+func checksOutThisRepositoryUnmodified(action *definition.ExecAction) bool {
+	name, ref, versioned := strings.Cut(action.Uses.Text(), "@")
+	if !versioned || ref == "" || !strings.EqualFold(name, "actions/checkout") {
+		return false
+	}
+	inputs := workflows.ResolvedInputs(action)
+	for _, input := range []string{"repository", "ref", "sparse-checkout", "github-server-url", "path"} {
+		if value, known := checkoutInput(inputs, input); !known || value != "" {
+			return false
+		}
+	}
+	clean, known := checkoutInput(inputs, "clean")
+	return known && (clean == "" || strings.EqualFold(clean, "true"))
+}
+
+func workspaceRelativeUsesFinding(step workflows.BoundStep, uses *definition.String, code string, level severity.Severity, statement, help string) reporting.StepFinding {
+	finding := reporting.StepFinding{Code: code, Severity: level, Message: statement, Help: help, Start: sourcetext.ZeroIfNil(uses.Pos), Step: step}
+	rest, startsWithDotSlash := strings.CutPrefix(uses.Value, "./")
+	source := step.Workflow().ScalarSource(uses)
+	if !startsWithDotSlash || source == nil {
+		return finding
+	}
+	dotStart, startKnown := source.Position(1, 1)
+	dotEnd, endKnown := source.EndPos(1, 2)
+	if !startKnown || !endKnown || dotEnd.Line != dotStart.Line || dotEnd.Column != dotStart.Column+1 {
+		return finding
+	}
+	finding.Fixes = []results.Fix{{
+		Description: fmt.Sprintf("Write \"$/%s\"", rest), Applicability: applicability.Suggested,
+		Edits: []results.Edit{{Start: *dotStart, End: *dotEnd, Replacement: "$"}},
+	}}
+	return finding
+}

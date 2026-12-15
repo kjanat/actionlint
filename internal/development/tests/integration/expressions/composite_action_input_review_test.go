@@ -38,7 +38,7 @@ func TestCompositeActionInputScriptSinks(t *testing.T) {
 				fixturefiles.Write(t, root, "inner/action.yml", body)
 				call := "./inner"
 				if nested {
-					fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: test\nruns:\n  using: composite\n  steps:\n    - uses: ./inner\n      with:\n        token: ${{ inputs.token }}\ninputs:\n  token:\n    description: test\n")
+					fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: test\nruns:\n  using: composite\n  steps:\n    - uses: $/inner\n      with:\n        token: ${{ inputs.token }}\ninputs:\n  token:\n    description: test\n")
 					call = "./outer"
 				}
 				result := testutil.Composite(t, root, "- uses: "+call+"\n  with:\n    token: ${{ secrets.TOKEN }}", checking.Options{})

@@ -1004,6 +1004,33 @@
 	},
 	{
 		"descriptor": {
+			"name": "workspace-relative-uses",
+			"description": "Report local action references that read the workspace instead of the repository",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "A step with uses: ./path runs the action from the runner workspace. In a composite action, the workspace holds what the calling job checked out. In a workflow, the workspace holds this repository only after a step checked it out there. A step with uses: $/path runs the action from the repository that declares the step, at the same revision.",
+			"help": "Write $/path to run the action from the repository that declares the step. To run the action from the workspace of a workflow job, check out this repository with actions/checkout in an earlier step.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#workspace-relative-uses",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make generate\n      - uses: ./.github/actions/setup\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make generate\n      - uses: $/.github/actions/setup\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 1,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
 			"name": "action-runtime",
 			"description": "Validate action runtimes accepted by GitHub Actions runners",
 			"category": "correctness",

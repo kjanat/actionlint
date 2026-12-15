@@ -23,7 +23,8 @@ runs:
 	if err := os.Symlink(filepath.Join(root, "inner"), filepath.Join(root, "alias")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	fixturefiles.Write(t, root, ".github/actionlint.yaml", `overrides:
+	fixturefiles.Write(t, root, ".github/actionlint.yaml", `lint: {rules: {disable: [workspace-relative-uses]}}
+overrides:
   - includes: ['inner/**']
     lint: {rules: {correctness: {inline-suppression: warn}}}
   - includes: ['alias/**']

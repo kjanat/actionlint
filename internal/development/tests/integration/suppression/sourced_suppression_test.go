@@ -129,7 +129,7 @@ func TestSourcedShellcheckOriginIsolation(t *testing.T) {
 			t.Run(fmt.Sprintf("composite=%t/both=%t", composite, both), func(t *testing.T) {
 				t.Parallel()
 				root, _ := testutil.ExecutableFixture(t, "shellcheck")
-				fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: true}\n")
+				fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: true}\nlint: {rules: {disable: [workspace-relative-uses]}}\n")
 				fixturefiles.Write(t, root, "scripts/check.sh", "echo $VALUE\n")
 				step := `- shell: bash
   working-directory: .
@@ -209,7 +209,7 @@ func TestSourcedShellcheckMetadataScope(t *testing.T) {
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			config := `tools: {shellcheck: true}
 policy: {disallow-suppressions: true}
-lint: {rules: {policy: {require-job-timeout: {level: on, options: {min-minutes: 5}}}}}
+lint: {rules: {disable: [workspace-relative-uses], policy: {require-job-timeout: {level: on, options: {min-minutes: 5}}}}}
 overrides:
   - includes: ['local/**']
     lint: {rules: {policy: {require-job-timeout: {level: on, options: {max-minutes: 3}}, disallow-suppressions: off}}}

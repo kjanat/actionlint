@@ -55,7 +55,7 @@ func TestMetadataIgnoresAcrossWorkflows(t *testing.T) {
 func TestMetadataDedupKeepsInvocationErrorsAcrossWorkflows(t *testing.T) {
 	t.Parallel()
 	root, _ := executableFixture(t)
-	writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
+	writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\nlint: {rules: {disable: [workspace-relative-uses]}}\n")
 	writeFixture(t, root, "inner/action.yml", "name: inner\ninputs:\n  token:\n    required: true\nruns:\n  using: composite\n")
 	const workflow = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n      - uses: ./inner\npermissions: {}\n"
 	first := writeFixture(t, root, ".github/workflows/a.yml", workflow)

@@ -1,11 +1,20 @@
 /missing_files/action\.yaml:7:3: file "Dockerfile" does not exist in ".+missing_files"\. it is specified at "image" key in "runs" section in "Docker action" action \[missing-file\]/
+workflows/test.yaml:8:15: "./ok_registry" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
+workflows/test.yaml:9:15: "./ok_all_keys" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 workflows/test.yaml:9:15: the runner skips the pre-hook of local action "./ok_all_keys" [local-action-pre-hook]
+workflows/test.yaml:10:15: "./missing_image" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 /workflows/test\.yaml:10:15: "image" is required in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+missing_image" \[syntax-check\]/
+workflows/test.yaml:11:15: "./all_invalid_keys" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 /workflows/test\.yaml:11:15: "main" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /workflows/test\.yaml:11:15: "post" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /workflows/test\.yaml:11:15: "pre" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /workflows/test\.yaml:11:15: "steps" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
+workflows/test.yaml:12:15: "./missing_files" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 workflows/test.yaml:12:15: the runner skips the pre-hook of local action "./missing_files" [local-action-pre-hook]
+workflows/test.yaml:13:15: "./ok_dockerfile_subdir" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
+workflows/test.yaml:14:15: "./invalid_dockerfile" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 /workflows/test\.yaml:14:15: "image" key names the registry image "Dockerfile2" without the docker:// prefix in "Docker action" action, and a call through owner/repository@ref fails when the job sets up\. write it as "docker://Dockerfile2"\. the action is defined at ".+invalid_dockerfile" \[invalid-dockerfile\]/
+workflows/test.yaml:15:15: "./ok_docker_ghcr.io" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 /workflows/test\.yaml:15:15: "image" key names the registry image "ghcr\.io/rhysd/actionlint:latest" without the docker:// prefix in "Docker action" action, and a call through owner/repository@ref fails when the job sets up\. write it as "docker://ghcr\.io/rhysd/actionlint:latest"\. the action is defined at ".+ok_docker_ghcr\.io" \[invalid-dockerfile\]/
+workflows/test.yaml:16:15: "./ok_docker_docker.io" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 /workflows/test\.yaml:16:15: "image" key names the registry image "docker\.io/rhysd/actionlint:latest" without the docker:// prefix in "Docker action" action, and a call through owner/repository@ref fails when the job sets up\. write it as "docker://docker\.io/rhysd/actionlint:latest"\. the action is defined at ".+ok_docker_docker\.io" \[invalid-dockerfile\]/

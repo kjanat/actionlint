@@ -1350,3 +1350,34 @@ Use the name of an existing workflow, or a pattern that matches one. Filenames d
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.workflow-run-names`
+
+## workspace-relative-uses
+
+A step with uses: ./path runs the action from the runner workspace. In a composite action, the workspace holds what the calling job checked out. In a workflow, the workspace holds this repository only after a step checked it out there. A step with uses: $/path runs the action from the repository that declares the step, at the same revision.
+
+Write $/path to run the action from the repository that declares the step. To run the action from the workspace of a workflow job, check out this repository with actions/checkout in an earlier step.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.correctness.workspace-relative-uses`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make generate
+      - uses: ./.github/actions/setup
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make generate
+      - uses: $/.github/actions/setup
+```

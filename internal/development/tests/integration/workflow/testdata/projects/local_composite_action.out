@@ -1,4 +1,6 @@
+workflows/test.yaml:8:15: "./missing_steps" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 /workflows/test\.yaml:8:15: "steps" is required in "runs" section because "Composite action" is a Composite action\. the action is defined at ".+missing_steps" \[syntax-check\]/
+workflows/test.yaml:9:15: "./all_invalid_keys" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 /workflows/test\.yaml:9:15: "args" is not allowed in "runs" section because "Composite action" is a Composite action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /workflows/test\.yaml:9:15: "entrypoint" is not allowed in "runs" section because "Composite action" is a Composite action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /workflows/test\.yaml:9:15: "env" is not allowed in "runs" section because "Composite action" is a Composite action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/

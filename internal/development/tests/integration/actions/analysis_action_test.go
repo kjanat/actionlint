@@ -162,7 +162,7 @@ func TestStandaloneActionExecutableBitRequiresCaller(t *testing.T) {
 func TestStandaloneActionNestedAndReferenced(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	outer := strings.Replace(testutil.CompositeAction, "    - run: echo ok\n      shell: bash", "    - uses: ./inner", 1)
+	outer := strings.Replace(testutil.CompositeAction, "    - run: echo ok\n      shell: bash", "    - uses: $/inner", 1)
 	inner := strings.Replace(testutil.CompositeAction, "echo ok", "echo '::set-output name=x::1'", 1)
 	fixturefiles.Write(t, root, "outer/action.yml", outer)
 	fixturefiles.Write(t, root, "inner/action.yml", inner)

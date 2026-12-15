@@ -1,0 +1,382 @@
+package correctness_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/checking/define"
+	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness"
+	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
+	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/rulefixture"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/model/applicability"
+	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
+	"actionlint.kjanat.dev/v2/internal/model/parsing"
+	"actionlint.kjanat.dev/v2/internal/model/severity"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
+)
+
+const (
+	workspacePathWithoutAKnownCheckoutMessage = `"./local" reads the runner workspace, and no earlier step is known to check out this repository there`
+	workspacePathInActionManifestMessage      = `"./inner" reads the workspace of the calling job, which holds what the caller checked out`
+)
+
+func selfHostedJobWithSteps(steps string) string {
+	return "on: push\njobs:\n  test:\n    runs-on: self-hosted\n    steps:\n" + steps
+}
+
+func workspaceRelativeUsesFindingsInWorkflow(t *testing.T, inputs define.RuleInputs, source string) []reporting.StepFinding {
+	t.Helper()
+	workflow, _ := parser.ParseWorkflow([]byte(source))
+	if workflow == nil {
+		t.Fatal("workflow did not parse")
+	}
+	checks := correctness.WorkspaceRelativeUsesRule.Checks(inputs)
+	var findings []reporting.StepFinding
+	for _, job := range workflows.Bind("test", source, workflow, false, "").Workflow().Jobs() {
+		findings = append(findings, checks.Job(job)...)
+		for step := range job.AllSteps() {
+			if action, isAction := step.Action(); isAction && action.Uses != nil {
+				findings = append(findings, checks.ActionInvocation(workflowvisit.ActionInvocation{Step: step, ReferenceForm: callreferences.FormOf(action.Uses.Value)})...)
+			}
+		}
+	}
+	return findings
+}
+
+func workspaceRelativeUsesFindingsInActionManifest(t *testing.T, inputs define.RuleInputs, source string) []reporting.StepFinding {
+	t.Helper()
+	document := parsing.Action("action.yml", []byte(source))
+	if document.Facts == nil {
+		t.Fatalf("action manifest did not parse: %v", document.ParseError)
+	}
+	checks := correctness.WorkspaceRelativeUsesRule.Checks(inputs)
+	manifest := workflows.BindAction("action.yml", source, document.Facts, document.Metadata.Runs.Using, nil, true)
+	var findings []reporting.StepFinding
+	for _, job := range manifest.Workflow().Jobs() {
+		findings = append(findings, checks.Job(job)...)
+	}
+	for step := range manifest.ActionBody().Steps() {
+		if action, isAction := step.Action(); isAction && action.Uses != nil {
+			findings = append(findings, checks.ActionInvocation(workflowvisit.ActionInvocation{Step: step, ReferenceForm: callreferences.FormOf(action.Uses.Value)})...)
+		}
+	}
+	return findings
+}
+
+func sourceWithEveryFixApplied(t *testing.T, source string, findings []reporting.StepFinding) string {
+	t.Helper()
+	fixed := source
+	for _, finding := range slices.Backward(findings) {
+		if len(finding.Fixes) != 1 || finding.Fixes[0].Applicability != applicability.Suggested || finding.Fixes[0].Applicability.Automatic() || len(finding.Fixes[0].Edits) != 1 {
+			t.Fatalf("finding needs one suggested fix with one edit: %+v", finding.Finding)
+		}
+		edit := finding.Fixes[0].Edits[0]
+		fixed = applyEdit(fixed, edit.Start, edit.End, edit.Replacement)
+	}
+	return fixed
+}
+
+// The runner resolves "./path" in a composite step against the workspace and "$/path" against the repository of the action.
+// https://github.com/actions/runner/blob/4f3a1023d8715cf4e18d94a16429ba99901182ac/src/Runner.Worker/ActionManager.cs#L855-L866
+func TestWorkspacePathInActionManifestIsAWarningWithASuggestedFix(t *testing.T) {
+	t.Parallel()
+	const manifest = `name: n
+description: d
+runs:
+  using: composite
+  steps:
+    - uses: ./inner
+    - uses: $/inner
+    - uses: "./quoted"
+`
+	findings := workspaceRelativeUsesFindingsInActionManifest(t, define.RuleInputs{}, manifest)
+	if len(findings) != 2 {
+		t.Fatalf("findings: %+v", findings)
+	}
+	first, second := findings[0], findings[1]
+	if first.Code != "workspace-path-without-a-known-checkout" || first.Severity != severity.Warning || first.Message != workspacePathInActionManifestMessage ||
+		first.Help != `write "$/inner" to run the action from the repository of this action at the same revision` ||
+		first.Start.Line != 6 || first.Start.Column != 13 || !first.Step.Present() || first.Fixes[0].Description != `Write "$/inner"` {
+		t.Fatalf("first finding: %+v", first.Finding)
+	}
+	if second.Code != "workspace-path-without-a-known-checkout" || second.Severity != severity.Warning ||
+		second.Message != `"./quoted" reads the workspace of the calling job, which holds what the caller checked out` ||
+		second.Help != `write "$/quoted" to run the action from the repository of this action at the same revision` ||
+		second.Start.Line != 8 || second.Start.Column != 13 || second.Fixes[0].Description != `Write "$/quoted"` {
+		t.Fatalf("second finding: %+v", second.Finding)
+	}
+	fixed := sourceWithEveryFixApplied(t, manifest, findings)
+	if want := strings.NewReplacer("- uses: ./inner", "- uses: $/inner", `"./quoted"`, `"$/quoted"`).Replace(manifest); fixed != want {
+		t.Fatalf("fixed manifest:\n%s\nwant:\n%s", fixed, want)
+	}
+	if again := workspaceRelativeUsesFindingsInActionManifest(t, define.RuleInputs{}, fixed); len(again) != 0 {
+		t.Fatalf("findings after the fix: %+v", again)
+	}
+}
+
+func TestSelfRepositoryPathInActionManifestIsNoFinding(t *testing.T) {
+	t.Parallel()
+	findings := workspaceRelativeUsesFindingsInActionManifest(t, define.RuleInputs{}, `name: n
+description: d
+runs:
+  using: composite
+  steps:
+    - uses: $/inner
+    - uses: actions/checkout@v6
+    - uses: ./${{ inputs.directory }}
+    - run: ./inner/run.sh
+      shell: bash
+`)
+	if len(findings) != 0 {
+		t.Fatalf("findings: %+v", findings)
+	}
+}
+
+func TestCheckoutInActionManifestLeavesWorkspacePathAWarning(t *testing.T) {
+	t.Parallel()
+	findings := workspaceRelativeUsesFindingsInActionManifest(t, define.RuleInputs{}, `name: n
+description: d
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v6
+    - uses: ./inner
+`)
+	if len(findings) != 1 || findings[0].Code != "workspace-path-without-a-known-checkout" || findings[0].Message != workspacePathInActionManifestMessage {
+		t.Fatalf("findings: %+v", findings)
+	}
+}
+
+func TestWorkspacePathInWorkflowWithoutCheckoutIsInformationWithASuggestedFix(t *testing.T) {
+	t.Parallel()
+	source := selfHostedJobWithSteps(`      - uses: ./local
+      - uses: "./local"
+      - uses: $/local
+`)
+	rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, source,
+		"6:15: info: "+workspacePathWithoutAKnownCheckoutMessage,
+		"7:15: info: "+workspacePathWithoutAKnownCheckoutMessage,
+	)
+	findings := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, source)
+	if len(findings) != 2 {
+		t.Fatalf("findings: %+v", findings)
+	}
+	for _, finding := range findings {
+		if finding.Code != "workspace-path-without-a-known-checkout" || finding.Severity != severity.Info || !finding.Step.Present() ||
+			finding.Help != `write "$/local" to run the action from this repository at the revision of the run` || finding.Fixes[0].Description != `Write "$/local"` {
+			t.Fatalf("finding: %+v", finding.Finding)
+		}
+	}
+	fixed := sourceWithEveryFixApplied(t, source, findings)
+	if want := selfHostedJobWithSteps("      - uses: $/local\n      - uses: \"$/local\"\n      - uses: $/local\n"); fixed != want {
+		t.Fatalf("fixed workflow:\n%s\nwant:\n%s", fixed, want)
+	}
+	rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, fixed)
+}
+
+func TestWorkspacePathAfterCheckoutOfThisRepository(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, checkout string
+		known          bool
+	}{
+		{"plain checkout", "      - uses: actions/checkout@v6\n", true},
+		{"checkout in other letter case", "      - uses: Actions/Checkout@v6\n", true},
+		{"checkout followed by other steps", "      - uses: actions/checkout@v6\n      - run: npm ci\n      - uses: actions/setup-node@v6\n", true},
+		{"checkout with if true", "      - uses: actions/checkout@v6\n        if: true\n", true},
+		{"checkout with if false", "      - uses: actions/checkout@v6\n        if: false\n", false},
+		{"checkout with runtime if", "      - uses: actions/checkout@v6\n        if: github.event_name == 'push'\n", false},
+		{"checkout with continue-on-error false", "      - uses: actions/checkout@v6\n        continue-on-error: false\n", true},
+		{"checkout with continue-on-error true", "      - uses: actions/checkout@v6\n        continue-on-error: true\n", false},
+		{"checkout with continue-on-error expression", "      - uses: actions/checkout@v6\n        continue-on-error: ${{ matrix.experimental }}\n", false},
+		{"checkout with repository input", "      - uses: actions/checkout@v6\n        with:\n          repository: other/repository\n", false},
+		{"checkout with path input", "      - uses: actions/checkout@v6\n        with:\n          path: sources\n", false},
+		{"checkout with ref input", "      - uses: actions/checkout@v6\n        with:\n          ref: main\n", false},
+		{"checkout with sparse-checkout input", "      - uses: actions/checkout@v6\n        with:\n          sparse-checkout: docs\n", false},
+		{"checkout with github-server-url input", "      - uses: actions/checkout@v6\n        with:\n          github-server-url: https://github.example.com\n", false},
+		{"checkout with expression in repository input", "      - uses: actions/checkout@v6\n        with:\n          repository: ${{ inputs.repository }}\n", false},
+		{"checkout with empty path input", "      - uses: actions/checkout@v6\n        with:\n          path: ''\n", true},
+		{"checkout with clean false", "      - uses: actions/checkout@v6\n        with:\n          clean: false\n", false},
+		{"checkout with clean true", "      - uses: actions/checkout@v6\n        with:\n          clean: true\n", true},
+		{"checkout with unrelated input", "      - uses: actions/checkout@v6\n        with:\n          fetch-depth: 0\n", true},
+		{"checkout with inputs from an expression", "      - uses: actions/checkout@v6\n        with: ${{ fromJSON(vars.CHECKOUT_INPUTS) }}\n", false},
+		{"checkout without a ref", "      - uses: actions/checkout\n", false},
+		{"checkout from a subdirectory", "      - uses: actions/checkout/subdirectory@v6\n", false},
+		{"another action", "      - uses: actions/setup-node@v6\n", false},
+		{"run step that clones", "      - run: git clone \"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY\" .\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := selfHostedJobWithSteps(tc.checkout + "      - uses: ./local\n")
+			var want []string
+			if !tc.known {
+				want = []string{fmt.Sprintf("%d:15: info: %s", strings.Count(source, "\n"), workspacePathWithoutAKnownCheckoutMessage)}
+			}
+			rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, source, want...)
+		})
+	}
+}
+
+func TestWorkspacePathAfterBackgroundCheckoutCountsOnlyAfterAWaitForIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, between string
+		known         bool
+	}{
+		{"without a wait", "", false},
+		{"with wait-all", "      - wait-all:\n", true},
+		{"with a wait for the checkout", "      - wait: checkout\n", true},
+		{"with a wait for the checkout among others", "      - id: server\n        run: ./serve\n        background: true\n      - wait: [server, checkout]\n", true},
+		{"with a wait for another step", "      - id: server\n        run: ./serve\n        background: true\n      - wait: server\n", false},
+		{"with a wait for an expression", "      - wait: ${{ matrix.waited }}\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := selfHostedJobWithSteps("      - id: checkout\n        uses: actions/checkout@v6\n        background: true\n" + tc.between + "      - uses: ./local\n")
+			var want []string
+			if !tc.known {
+				want = []string{fmt.Sprintf("%d:15: info: %s", strings.Count(source, "\n"), workspacePathWithoutAKnownCheckoutMessage)}
+			}
+			rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, source, want...)
+		})
+	}
+}
+
+func TestWorkspacePathAfterBackgroundCheckoutWithoutAnIDNeedsWaitAll(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, selfHostedJobWithSteps(`      - uses: actions/checkout@v6
+        background: true
+      - id: server
+        run: ./serve
+        background: true
+      - wait: server
+      - uses: ./local
+      - wait-all:
+      - uses: ./local
+`),
+		"12:15: info: "+workspacePathWithoutAKnownCheckoutMessage,
+	)
+}
+
+func TestWorkspacePathOnAGitHubHostedRunnerBeforeAnyStepThatFillsTheWorkspaceIsNoFinding(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, job string
+		want      []string
+	}{
+		{"first step", "    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", nil},
+		{"after a skipped step", "    runs-on: ubuntu-latest\n    steps:\n      - run: make\n        if: false\n      - uses: ./local\n", nil},
+		{"after a wait and a cancel", "    runs-on: ubuntu-latest\n    steps:\n      - wait-all:\n      - cancel: server\n      - uses: ./local\n", nil},
+		{"after a run step", "    runs-on: ubuntu-latest\n    steps:\n      - run: make\n      - uses: ./local\n", []string{"7:15"}},
+		{"after another action", "    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v6\n      - uses: ./local\n", []string{"7:15"}},
+		{"after a skipped step and a run step", "    runs-on: ubuntu-latest\n    steps:\n      - run: make\n        if: false\n      - run: make\n      - uses: ./local\n", []string{"9:15"}},
+		{"self-hosted runner", "    runs-on: self-hosted\n    steps:\n      - uses: ./local\n", []string{"6:15"}},
+		{"runner from an expression", "    runs-on: ${{ matrix.runner }}\n    steps:\n      - uses: ./local\n", []string{"6:15"}},
+		{"job container", "    runs-on: ubuntu-latest\n    container: node:24\n    steps:\n      - uses: ./local\n", []string{"7:15"}},
+		{"job services", "    runs-on: ubuntu-latest\n    services:\n      database:\n        image: postgres:18\n    steps:\n      - uses: ./local\n", []string{"9:15"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want := make([]string, len(tc.want))
+			for i, position := range tc.want {
+				want[i] = position + ": info: " + workspacePathWithoutAKnownCheckoutMessage
+			}
+			rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, "on: push\njobs:\n  test:\n"+tc.job, want...)
+		})
+	}
+}
+
+func TestWorkspacePathInAWorkflowCalledByOtherWorkflowsIsInformation(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, `on:
+  push:
+  workflow_call:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./local
+`,
+		"8:15: info: "+workspacePathWithoutAKnownCheckoutMessage,
+	)
+}
+
+func TestWorkspacePathAroundAParallelGroup(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, steps string
+		want        []string
+	}{
+		{"inside a group on a GitHub-hosted runner", "      - parallel:\n          - uses: ./local\n          - run: make\n", []string{"7:19"}},
+		{"after a group without a checkout", "      - parallel:\n          - run: make\n          - run: make test\n      - uses: ./local\n", []string{"9:15"}},
+		{"after a group with a checkout", "      - parallel:\n          - uses: actions/checkout@v6\n          - run: make\n      - uses: ./local\n", nil},
+		{"inside a group after a checkout", "      - uses: actions/checkout@v6\n      - parallel:\n          - uses: ./local\n          - run: make\n", nil},
+		{"inside a group beside a checkout", "      - parallel:\n          - uses: actions/checkout@v6\n          - uses: ./local\n", []string{"8:19"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want := make([]string, len(tc.want))
+			for i, position := range tc.want {
+				want[i] = position + ": info: " + workspacePathWithoutAKnownCheckoutMessage
+			}
+			rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"+tc.steps, want...)
+		})
+	}
+}
+
+func TestWorkspacePathThatIsNoPlainLiteral(t *testing.T) {
+	t.Parallel()
+	source := selfHostedJobWithSteps(`      - uses: ./${{ matrix.directory }}
+      - uses: .\local
+      - uses: "\x2e/local"
+`)
+	findings := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, source)
+	if len(findings) != 2 {
+		t.Fatalf("findings: %+v", findings)
+	}
+	backslash, escaped := findings[0], findings[1]
+	if backslash.Start.Line != 7 || backslash.Message != `".\local" reads the runner workspace, and no earlier step is known to check out this repository there` ||
+		backslash.Help != `write "$/local" to run the action from this repository at the revision of the run` || len(backslash.Fixes) != 0 {
+		t.Fatalf("backslash finding: %+v", backslash.Finding)
+	}
+	if escaped.Start.Line != 8 || escaped.Message != workspacePathWithoutAKnownCheckoutMessage || len(escaped.Fixes) != 0 {
+		t.Fatalf("escaped finding: %+v", escaped.Finding)
+	}
+}
+
+func TestWorkspacePathThatLocalActionsMapsToASourceDirectoryIsNoFinding(t *testing.T) {
+	t.Parallel()
+	inputs := define.RuleInputs{Config: &configuration.Config{LocalActions: configuration.LocalActionSources{"./generated": "./actions/source"}}}
+	workflowFindings := workspaceRelativeUsesFindingsInWorkflow(t, inputs, selfHostedJobWithSteps(`      - uses: ./generated
+      - uses: ./generated/
+      - uses: ./unmapped
+`))
+	if len(workflowFindings) != 1 || workflowFindings[0].Start.Line != 8 || workflowFindings[0].Code != "workspace-path-without-a-known-checkout" {
+		t.Fatalf("workflow findings: %+v", workflowFindings)
+	}
+	manifestFindings := workspaceRelativeUsesFindingsInActionManifest(t, inputs, `name: n
+description: d
+runs:
+  using: composite
+  steps:
+    - uses: ./generated
+    - uses: ./unmapped
+`)
+	if len(manifestFindings) != 1 || manifestFindings[0].Start.Line != 7 || manifestFindings[0].Code != "workspace-path-without-a-known-checkout" {
+		t.Fatalf("manifest findings: %+v", manifestFindings)
+	}
+}
+
+func TestReusableWorkflowCallJobIsNoFinding(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, `on: push
+jobs:
+  call:
+    uses: ./.github/workflows/build.yml
+`)
+}

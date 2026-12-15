@@ -104,7 +104,7 @@ func TestNestedLocalActionCallSiteSuppressionCoversInnerDeclarationFinding(t *te
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
-			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n"+tc.config)
+			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\nlint: {rules: {disable: [workspace-relative-uses]}}\n"+tc.config)
 			fixturefiles.Write(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n")
 			fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: test\nruns:\n  using: composite\n  steps:\n    - uses: ./inner"+tc.outerDirective+"\n")
 			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./outer\n")

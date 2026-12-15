@@ -56,6 +56,7 @@ var All = []*define.Rule{
 	correctness.DeprecatedInputRule,
 	correctness.ContainerActionOverridePrecedenceRule,
 	correctness.LocalActionPreHookRule,
+	correctness.WorkspaceRelativeUsesRule,
 	correctness.ActionRuntimeRule,
 	correctness.ActionBrandingRule,
 	correctness.ActionInputDeprecationRule,

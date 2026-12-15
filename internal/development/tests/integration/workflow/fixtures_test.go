@@ -36,10 +36,10 @@ func TestLinterMissingLocalAction(t *testing.T) {
 	} {
 		request := checking.Options{}
 		var requestSources []workspace.InputFile
-		var lConfig *configuration.Config
-		var err error
-
-		lConfig = &configuration.Config{}
+		lConfig, err := checking.ConfigurationRules().ParseConfig([]byte("lint: {rules: {disable: [workspace-relative-uses]}}"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		source := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + tc.steps + "permissions: {}\n"
 		requestSources = []workspace.InputFile{{Path: "test.yaml", InputPath: "test.yaml", Content: []byte(source), Project: proj, Config: lConfig}}
 		errs, err := testutil.Diagnostics(checking.Analyze(t.Context(), request, requestSources))

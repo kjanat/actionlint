@@ -14,3 +14,4 @@
 //invalid_steps/action\.yaml:35:13: "runs\.steps\[14\]" in metadata of "Composite steps" action has empty "uses" value \[invalid-action-reference\]/
 /ok/action\.yaml:26:7: YAML anchors are not supported in action metadata; remove anchor "greet" \[syntax-check\]/
 /ok/action\.yaml:29:7: YAML aliases are not supported in action metadata; replace alias "greet" \[syntax-check\]/
+workflows/test.yaml:8:15: "./invalid_steps" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]

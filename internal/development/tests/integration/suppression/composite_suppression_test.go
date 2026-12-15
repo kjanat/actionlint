@@ -39,7 +39,7 @@ runs: false
 				t.Run(fmt.Sprintf("%s/nested=%t/%s", metadata.name, nested, tc.name), func(t *testing.T) {
 					t.Parallel()
 					root, _ := testutil.ExecutableFixture(t, "shellcheck")
-					fixturefiles.Write(t, root, ".github/actionlint.yaml", tc.config)
+					fixturefiles.Write(t, root, ".github/actionlint.yaml", "lint: {rules: {disable: [workspace-relative-uses]}}\n"+tc.config)
 					fixturefiles.Write(t, root, "inner/action.yml", fmt.Sprintf(metadata.source, tc.directive))
 					steps := "- uses: ./inner\n- uses: ./inner"
 					if nested {
@@ -212,7 +212,7 @@ overrides:
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
-			fixturefiles.Write(t, root, ".github/actionlint.yaml", tc.config)
+			fixturefiles.Write(t, root, ".github/actionlint.yaml", "lint: {rules: {disable: [workspace-relative-uses]}}\n"+tc.config)
 			fixturefiles.Write(t, root, "outer/action.yml", `name: outer
 description: test
 runs:
@@ -293,7 +293,7 @@ overrides:
 				t.Run(runtime.name+"/"+invocation.name+"/"+tc.name, func(t *testing.T) {
 					t.Parallel()
 					root, _ := testutil.ExecutableFixture(t, "shellcheck")
-					fixturefiles.Write(t, root, ".github/actionlint.yaml", tc.config)
+					fixturefiles.Write(t, root, ".github/actionlint.yaml", "lint: {rules: {disable: [workspace-relative-uses]}}\n"+tc.config)
 					fixturefiles.Write(t, root, "inner/index.js", "console.log('ok');\n")
 					metadata := fixturefiles.Write(t, root, "inner/action.yml", "name: inner "+tc.directive+`
 description: test

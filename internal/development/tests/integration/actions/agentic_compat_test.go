@@ -9,6 +9,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
+	"actionlint.kjanat.dev/v2/internal/results"
 )
 
 func TestAgenticWorkflowCompiledLockDiscoveryAndAnalysis(t *testing.T) {
@@ -43,8 +44,9 @@ func TestAgenticWorkflowCompiledLockDiscoveryAndAnalysis(t *testing.T) {
 		t.Fatalf("workflow discovery selected %q; want only compiled lock file %q", workflowSourcePaths(selection.Sources), wantPath)
 	}
 	findings, err := testutil.Diagnostics(checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, selection.Sources))
-	if err != nil || len(findings) != 0 {
-		t.Fatalf("compiled workflow diagnostics = %v, %v; want none", findings, err)
+	workspacePaths, others := workspacePathFindings(findings)
+	if err != nil || workspacePaths != 2 || len(others) != 0 {
+		t.Fatalf("compiled workflow diagnostics = %v, %v; want only the two ./actions/setup steps that follow a checkout of github/gh-aw", findings, err)
 	}
 
 	mutated := strings.Replace(string(fixture), "needs.admission.outputs.result", "needs.admission.outputs..result", 1)
@@ -53,9 +55,21 @@ func TestAgenticWorkflowCompiledLockDiscoveryAndAnalysis(t *testing.T) {
 	}
 	selection.Sources[0].Content = []byte(mutated)
 	findings, err = testutil.Diagnostics(checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, selection.Sources))
-	if err != nil || len(findings) != 1 || findings[0].Rule != "expression-syntax" {
+	workspacePaths, others = workspacePathFindings(findings)
+	if err != nil || workspacePaths != 2 || len(others) != 1 || others[0].Rule != "expression-syntax" {
 		t.Fatalf("malformed generated expression diagnostics = %v, %v; want one expression-syntax diagnostic", findings, err)
 	}
+}
+
+func workspacePathFindings(findings []results.Diagnostic) (workspacePaths int, others []results.Diagnostic) {
+	for _, finding := range findings {
+		if finding.Rule == "workspace-relative-uses" && finding.Code == "workspace-path-without-a-known-checkout" && finding.Severity == "info" {
+			workspacePaths++
+		} else {
+			others = append(others, finding)
+		}
+	}
+	return workspacePaths, others
 }
 
 func workflowSourcePaths(sources []workspace.InputFile) []string {
