@@ -28,8 +28,8 @@ func (sema *Checker) missingProperty(node, receiver syntax.Node, name string, ob
 	}
 	suggestion := messages.CloseName(name, candidates)
 	if suggestion != "" {
-		sema.errorf(kind, node, "property %q is not defined in %s; did you mean %q?", name, path, object.PropertyName(suggestion))
+		sema.dereferenceErrorf(kind, node, "property %q is not defined in %s; did you mean %q?", name, path, object.PropertyName(suggestion))
 	} else {
-		sema.errorf(kind, node, "property %q is not defined in %s%s", name, path, suffix)
+		sema.dereferenceErrorf(kind, node, "property %q is not defined in %s%s", name, path, suffix)
 	}
 }

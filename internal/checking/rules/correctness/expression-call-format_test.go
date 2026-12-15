@@ -16,22 +16,23 @@ import (
 func TestUnusedFormatArgumentsUseCheckedCall(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		source   string
-		unused   []string
-		failures int
+		source    string
+		unused    []string
+		arguments []string
+		failures  int
 	}{
-		{"format('format {0} {1} {2}', 'foo', 1, true, null)", []string{"{3}"}, 0},
-		{"format('format {0} {2}', 1, 2, 3)", []string{"{1}"}, 0},
-		{"format('format {0} {2}', 1, 2)", []string{"{1}"}, 1},
-		{"Format('{0}', 1, 2)", []string{"{1}"}, 0},
-		{"format('hello {{0}}', 'world')", []string{"{0}"}, 0},
-		{"format('hello {{{{0}}', 'world')", []string{"{0}"}, 0},
-		{"format('{0}{1}', 1, 2)", nil, 0},
-		{"format(github.event.unknown, 1)", nil, 0},
-		{"format()", nil, 2},
-		{"true || format('constant', 1)", nil, 0},
-		{"case(false, format('constant', 1), 'fallback')", nil, 0},
-		{"github.event.unknown && format('constant', 1)", []string{"{0}"}, 0},
+		{"format('format {0} {1} {2}', 'foo', 1, true, null)", []string{"{3}"}, []string{"null"}, 0},
+		{"format('format {0} {2}', 1, 2, 3)", []string{"{1}"}, []string{"2"}, 0},
+		{"format('format {0} {2}', 1, 2)", []string{"{1}"}, []string{"2"}, 1},
+		{"Format('{0}', 1, 2)", []string{"{1}"}, []string{"2"}, 0},
+		{"format('hello {{0}}', 'world')", []string{"{0}"}, []string{"'world'"}, 0},
+		{"format('hello {{{{0}}', 'world')", []string{"{0}"}, []string{"'world'"}, 0},
+		{"format('{0}{1}', 1, 2)", nil, nil, 0},
+		{"format(github.event.unknown, 1)", nil, nil, 0},
+		{"format()", nil, nil, 2},
+		{"true || format('constant', 1)", nil, nil, 0},
+		{"case(false, format('constant', 1), 'fallback')", nil, nil, 0},
+		{"github.event.unknown && format('constant', 1)", []string{"{0}"}, []string{"1"}, 0},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			t.Parallel()
@@ -53,9 +54,8 @@ func TestUnusedFormatArgumentsUseCheckedCall(t *testing.T) {
 				if finding.Rule != "expression-call" || finding.Code != "format-placeholder" || !finding.Advisory || !strings.Contains(finding.Message, "placeholder "+tc.unused[index]) {
 					t.Fatalf("wrong finding: %+v", finding)
 				}
-				span := tc.source[finding.Offset:finding.EndOffset]
-				if !strings.EqualFold(span, "format") {
-					t.Fatalf("range=%q, want callee", span)
+				if span := tc.source[finding.Offset:finding.EndOffset]; span != tc.arguments[index] {
+					t.Fatalf("range=%q, want the unused argument %q", span, tc.arguments[index])
 				}
 			}
 		})
@@ -71,8 +71,8 @@ func TestUnusedFormatArgumentRangeExcludesResultAccess(t *testing.T) {
 	}
 	checked := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil).CheckResult(evaluate.EvaluateSubexpressions(root))
 	findings := UnusedFormatArguments(root, checked.Calls)
-	if len(findings) != 1 || source[findings[0].Offset:findings[0].EndOffset] != "format" {
-		t.Fatalf("wrong callee range: %+v", findings)
+	if len(findings) != 1 || source[findings[0].Offset:findings[0].EndOffset] != "3" {
+		t.Fatalf("wrong argument range: %+v", findings)
 	}
 	if findings := UnusedFormatArguments(root, typecheck.CheckedCalls{}); len(findings) != 0 {
 		t.Fatalf("unchecked syntax acquired a finding: %+v", findings)
@@ -89,7 +89,7 @@ func TestGroupedUnusedFormatArgumentRanges(t *testing.T) {
 		}
 		checked := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil).CheckResult(evaluate.EvaluateSubexpressions(root))
 		findings := UnusedFormatArguments(root, checked.Calls)
-		if len(findings) != 1 || source[findings[0].Offset:findings[0].EndOffset] != "format" {
+		if len(findings) != 1 || source[findings[0].Offset:findings[0].EndOffset] != "2" {
 			t.Fatalf("%s: wrong range %+v", source, findings)
 		}
 	}

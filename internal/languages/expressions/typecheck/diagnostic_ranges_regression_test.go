@@ -17,7 +17,7 @@ func TestGroupedCallDiagnosticSpans(t *testing.T) {
 		for _, tc := range []struct{ expr, fragment, want string }{
 			{"((startWith('a', 'b')))" + suffix, "undefined function", "startWith"},
 			{"((contains('a')))" + suffix, "number of arguments", "contains"},
-			{"fromJSON('{\"a\":1}')['b']" + suffix, "property \"b\"", "fromJSON('{\"a\":1}')['b']"},
+			{"fromJSON('{\"a\":1}')['b']" + suffix, "property \"b\"", "'b'"},
 		} {
 			node, err := syntax.NewParser().ParseExpression(syntax.NewLexer(tc.expr + "}}"))
 			if err != nil {

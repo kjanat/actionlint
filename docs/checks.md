@@ -283,14 +283,14 @@ test.yaml:7:28: operand-type: property access of object must be type of string b
   |
 7 |       - run: echo '${{ env[0] }}'
   |                            ^
-test.yaml:9:24: unknown-property: property "os" is not defined in job.container [expression-reference]
+test.yaml:9:38: unknown-property: property "os" is not defined in job.container [expression-reference]
   |
 9 |       - run: echo '${{ job.container.os }}'
-  |                        ^~~~~~~~~~~~~~~~
-test.yaml:11:24: operand-type: receiver of object dereference "owner" must be type of object but got "string" [expression-type]
+  |                                      ^~
+test.yaml:11:42: operand-type: receiver of object dereference "owner" must be type of object but got "string" [expression-type]
    |
 11 |       - run: echo '${{ github.repository.owner }}'
-   |                        ^~~~~~~~~~~~~~~~~~~~~~~
+   |                                          ^~~~~
 test.yaml:13:20: object and array values should not be evaluated in template with ${{ }} but evaluating the value of type {string => string} [expression]
    |
 13 |       - run: echo '${{ env }}'
@@ -402,10 +402,10 @@ test.yaml:6:24: unknown-variable: undefined variable "unknown_context". availabl
   |
 6 |       - run: echo '${{ unknown_context }}'
   |                        ^~~~~~~~~~~~~~~
-test.yaml:7:24: unknown-property: property "events" is not defined in github; did you mean "event"? [expression-reference]
+test.yaml:7:31: unknown-property: property "events" is not defined in github; did you mean "event"? [expression-reference]
   |
 7 |       - run: echo '${{ github.events }}'
-  |                        ^~~~~~~~~~~~~
+  |                               ^~~~~~
 test.yaml:8:24: unknown-function: undefined function "startWith"; did you mean "startsWith"? [expression-reference]
   |
 8 |       - run: echo "${{ startWith('hello, world', 'lo,') }}"
@@ -449,18 +449,18 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:5:18: unknown-property: property "mac" is not defined in this object [expression-reference]
+test.yaml:5:80: unknown-property: property "mac" is not defined in this object [expression-reference]
   |
 5 |     runs-on: ${{ fromJSON('{"win":"windows-latest","linux":"ubuntul-latest"}')['mac'] }}
-  |                  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:8:24: format-placeholder: format string "{0}{1}" does not contain placeholder {2}. remove argument which is unused in the format string [expression-call]
-  |
-8 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"
-  |                        ^~~~~~
+  |                                                                                ^~~~~
 test.yaml:8:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
   |
 8 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"
   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~
+test.yaml:8:47: format-placeholder: format string "{0}{1}" does not contain placeholder {2}. remove argument which is unused in the format string [expression-call]
+  |
+8 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"
+  |                                               ^
 test.yaml:10:24: format-placeholder: format string "{0}{1}{2}" contains placeholder {2} but only 2 arguments are given to format [expression-call]
    |
 10 |       - run: echo "${{ format('{0}{1}{2}', 1, 2) }}"
@@ -507,18 +507,18 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:9:24: unknown-property: property "get_value" is not defined in steps [expression-reference]
+test.yaml:9:30: unknown-property: property "get_value" is not defined in steps [expression-reference]
   |
 9 |       - run: echo '${{ steps.get_value.outputs.name }}'
-  |                        ^~~~~~~~~~~~~~~
+  |                              ^~~~~~~~~
 test.yaml:14:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 14 |       - run: echo '${{ steps.get_value.outputs.name }}'
    |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:21:24: unknown-property: property "get_value" is not defined in steps [expression-reference]
+test.yaml:21:30: unknown-property: property "get_value" is not defined in steps [expression-reference]
    |
 21 |       - run: echo '${{ steps.get_value.outputs.name }}'
-   |                        ^~~~~~~~~~~~~~~
+   |                              ^~~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqskDFLxEAQhfv7FY/l4KrkByx4hY1aaZHURy5OTCTZWTIzNiH/XXaNVgEFr5rifd88eBw8okl/eOer+AOgJJouMFuQIuV2taBWjE3KcsSm0VS+OKBj9nDHZYEoRSnfSC8fzWhUbmAZmomwri4LGfp2i9TjQW3POP3hxWnHcx3zXaYdzme448NT9VjfX57r6qWu3GYAw6vHz+Mb9u96LYd2NBk4bBZrT/Ov0/5znEjzNEhqFY9l/RwAbpWYcw==)
@@ -552,10 +552,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:8:23: unknown-property: property "cache" is not defined in steps [expression-reference]
+test.yaml:8:29: unknown-property: property "cache" is not defined in steps [expression-reference]
   |
 8 |       - run: echo ${{ steps.cache.outputs.cache-hit }}
-  |                       ^~~~~~~~~~~
+  |                             ^~~~~
 test.yaml:15:23: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 15 |       - run: echo ${{ steps.cache.outputs.cache-hit }}
@@ -612,14 +612,14 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:18:24: unknown-property: property "platform" is not defined in matrix [expression-reference]
+test.yaml:18:31: unknown-property: property "platform" is not defined in matrix [expression-reference]
    |
 18 |       - run: echo '${{ matrix.platform }}'
-   |                        ^~~~~~~~~~~~~~~
-test.yaml:19:24: unknown-property: property "dev" is not defined in matrix.package [expression-reference]
+   |                               ^~~~~~~~
+test.yaml:19:39: unknown-property: property "dev" is not defined in matrix.package [expression-reference]
    |
 19 |       - run: echo '${{ matrix.package.dev }}'
-   |                        ^~~~~~~~~~~~~~~~~~
+   |                                       ^~~
 test.yaml:22:25: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 22 |           echo 'os: ${{ matrix.os }}'
@@ -636,10 +636,10 @@ test.yaml:24:67: unknown-script-value: interpolated scalar is not proved to occu
    |
 24 |           echo 'package: ${{ matrix.package.name }} (optional=${{ matrix.package.optional }})'
    |                                                                   ^~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:31:24: unknown-property: property "os" is not defined in matrix [expression-reference]
+test.yaml:31:31: unknown-property: property "os" is not defined in matrix [expression-reference]
    |
 31 |       - run: echo '${{ matrix.os }}'
-   |                        ^~~~~~~~~
+   |                               ^~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqMUu1q4zAQ/J+nGMKBE4gNOWICgnuScD8UW07U2pLQSklLqncviq06Hy7tL7GrmdXsjLRiMJ6Osxe9JzYDnCAXT4Cc5U4c3vsK6Liz8i1VgCaGnd975Xze8shb4SxVrc801P+/sErXgmG33qywLse24dUrP4hxJpBD8U4wzBut5zd9QBsnteItg7NeTFH23H5HaXhLI0eqqvX147tXjevyboIyHcO2KIvNtW29ojx69udyGQwpNCGEwTFhKA3NI5hBVEeN7AZuWu4abTuEkP0E7e0panF6Rn/c6OyZMZBHXdkTKq6Jk7AkH/a4XkwxUkqYkBadRwhYJKv/TYDSHUJYTu6sTJckQRLIiEo2UtSjFtn0z1daOS4VLZJo062QbYsyW/YpxH/3l92HdfdJf5/UYKARtpMUtRHDJXwOAPu56uI=)
@@ -779,10 +779,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:15:24: unknown-property: property "prepare" is not defined in needs [expression-reference]
+test.yaml:15:30: unknown-property: property "prepare" is not defined in needs [expression-reference]
    |
 15 |       - run: echo '${{ needs.prepare.outputs.prepared }}'
-   |                        ^~~~~~~~~~~~~
+   |                              ^~~~~~~
 test.yaml:23:45: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 23 |       - run: echo 'build something with ${{ needs.install.outputs.installed }} and ${{ needs.prepare.outputs.prepared }}'
@@ -791,18 +791,18 @@ test.yaml:23:88: unknown-script-value: interpolated value may contain characters
    |
 23 |       - run: echo 'build something with ${{ needs.install.outputs.installed }} and ${{ needs.prepare.outputs.prepared }}'
    |                                                                                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:25:24: unknown-property: property "foo" is not defined in needs.install.outputs [expression-reference]
+test.yaml:25:46: unknown-property: property "foo" is not defined in needs.install.outputs [expression-reference]
    |
 25 |       - run: echo '${{ needs.install.outputs.foo }}'
-   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:27:24: unknown-property: property "some_job" is not defined in needs [expression-reference]
+   |                                              ^~~
+test.yaml:27:30: unknown-property: property "some_job" is not defined in needs [expression-reference]
    |
 27 |       - run: echo '${{ needs.some_job }}'
-   |                        ^~~~~~~~~~~~~~
-test.yaml:32:24: unknown-property: property "build" is not defined in needs [expression-reference]
+   |                              ^~~~~~~~
+test.yaml:32:30: unknown-property: property "build" is not defined in needs [expression-reference]
    |
 32 |       - run: echo '${{ needs.build.outputs.built }}'
-   |                        ^~~~~~~~~~~
+   |                              ^~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqkkdFq8zAMhe/zFIfyQ2/+5AH8KmOMZNEWl9Qylswugt992HUdtpVtrBeBKJLOd47CzsBHWboTT2I6wDrRcV3zK8BRfVS5FK1Hs8FhGIZD+Ryikz7LxCk6jf06KomWlij5ttznSQN6XhjHqgThM+li3euxA3wgPwa6ia69+8lZJT8f0V/G/m0bHNEsQyUP1dC1npFS3pyiXecLqcwbPNRw/6+mH28Fynt6d5pC36PgzeqC3Xt10ry3H4iUMLoZv475zYE+Q16Yf17Klp9OPNVJ1oWC+fsdduFykeYlV1oYnsLZilh2YrCl9wEAcCTxDw==)
@@ -1230,10 +1230,10 @@ test.yaml:24:18: type of "age" input is "number" but its default value "teen" ca
    |
 24 |         default: teen
    |                  ^~~~
-test.yaml:31:24: unknown-property: property "massage" is not defined in inputs; did you mean "message"? [expression-reference]
+test.yaml:31:31: unknown-property: property "massage" is not defined in inputs; did you mean "message"? [expression-reference]
    |
 31 |       - run: echo "${{ inputs.massage }}"
-   |                        ^~~~~~~~~~~~~~
+   |                               ^~~~~~~
 test.yaml:32:28: operand-type: property access of object must be type of string but got "bool" [expression-type]
    |
 32 |       - run: echo "${{ env[inputs.verbose] }}"
@@ -1242,10 +1242,10 @@ test.yaml:33:28: operand-type: property access of object must be type of string 
    |
 33 |       - run: echo "${{ env[inputs.age] }}"
    |                            ^~~~~~~~~~
-test.yaml:35:24: unknown-property: property "massage" is not defined in github.event.inputs; did you mean "message"? [event-payload]
+test.yaml:35:44: unknown-property: property "massage" is not defined in github.event.inputs; did you mean "message"? [event-payload]
    |
 35 |       - run: echo "${{ github.event.inputs.massage }}"
-   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+   |                                            ^~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqMkcFugzAMhu88hVXtCg/AdefddpumKQEXMogdxQ5dhXj3CZqtmuiq3qzPnw1/zFQXACeOw3Hk00frJBht+hUCOApJ5VIDuPanAtBzwBoUvzSjwdGu3fTsGsyQjMe7AgAHdUxytQBKeDXe/AEvbriOtHg0adQannu2LmOPIqbbfU00OuoynDBalp1jmUc0tN9/RsnwxmZK3mLcDykiFcUn2y2TouhlMiaSkqmGZBNpKkez9raWKIbfFyhXswZseobD0zzng1TebAFhWQ7/mUjTW7Zz1PcHddPdVzunfbIVTkha3fihgNE7ke2SMC/fAwAu9qwi)
@@ -2201,18 +2201,18 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:20:23: unknown-property: property "uri" is not defined in inputs; did you mean "url"? [expression-reference]
+test.yaml:20:30: unknown-property: property "uri" is not defined in inputs; did you mean "url"? [expression-reference]
    |
 20 |         run: curl ${{ inputs.uri }} -d ${{ inputs.lucky_number }}
-   |                       ^~~~~~~~~~
+   |                              ^~~
 test.yaml:20:44: unknown-script-value: interpolated scalar is not proved to occupy a script data argument; pass it through an environment variable and read that variable as data instead [script-interpolation]
    |
 20 |         run: curl ${{ inputs.uri }} -d ${{ inputs.lucky_number }}
    |                                            ^~~~~~~~~~~~~~~~~~~
-test.yaml:23:22: unknown-property: property "credentials" is not defined in secrets; did you mean "credential"? [expression-reference]
+test.yaml:23:30: unknown-property: property "credentials" is not defined in secrets; did you mean "credential"? [expression-reference]
    |
 23 |           TOKEN: ${{ secrets.credentials }}
-   |                      ^~~~~~~~~~~~~~~~~~~
+   |                              ^~~~~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNp8ULtqxEAM7P0Vg0lrE8JV26dKSCCP+rDXStjcWmu0qxzG+N+DH7GPK64To3loFNhkwDnI6cuH89FW3k8A4LjTFJcZUPH/I9BQtOK65AIb5H1Qwefbc77tU9+RQUzi+HsFvdpTf2Rta5KbRjMRC/HacUFnMJIV2s+zQg1xctXtK3danmU/oZ71iWJaVKIci4mttXLS4uFQ3h+WuETdFlaAq5YM3okbNFWqtkhRNrAqHnfDsH6wVHEYRxTNJXj5D4zj5kD8uzcAPl6fHl/MLFwbl3uHOAk7ktbF6AJHg2H8GwAE1Yqg)
@@ -2243,10 +2243,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:7:20: unknown-property: property "imagetag" is not defined in jobs.gen-image-version.outputs; did you mean "image_tag"? [expression-reference]
+test.yaml:7:51: unknown-property: property "imagetag" is not defined in jobs.gen-image-version.outputs; did you mean "image_tag"? [expression-reference]
   |
 7 |         value: ${{ jobs.gen-image-version.outputs.imagetag }}
-  |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |                                                   ^~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNp0j8FuwyAQRO/+ipHVK/TOuf9hEWfr0hCw2CU5WP73aoONVFU9MnrMm83JDcAzl9tnzM9p9jFqAOQqaxVuDyDc/ULmQYVDTmcIXInnElbREONHnm9UGouDHTv78LGSw9u24Ttf2C6UzK9aezjtKxW/YN8HRdX3h24jSk1sVF4vNUk10Qux/HvBJH5xGHUDC606QjTr6mZto1/E+d2oysG+N3LqdZa/+onh6nA0DiuVe2Bdyg7b/jMA8gR0ew==)

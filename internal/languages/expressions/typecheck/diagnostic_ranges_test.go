@@ -14,12 +14,12 @@ import (
 func TestSemanticDiagnosticSpans(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ expression, message, want string }{
-		{`fromJSON('{"a":1}')['b']`, `property "b"`, `fromJSON('{"a":1}')['b']`},
-		{`steps.foo.outputs['bar']`, `property "foo"`, `steps.foo`},
+		{`fromJSON('{"a":1}')['b']`, `property "b"`, `'b'`},
+		{`steps.foo.outputs['bar']`, `property "foo"`, `foo`},
 		{`startWith('a', 'b').x`, `undefined function`, `startWith`},
 		{`contains('a')[0]`, `number of arguments`, `contains`},
 		{`env[fromJSON('true')]`, `property access of object`, `fromJSON('true')`},
-		{`(fromJSON('{"a":1}'))['b']`, `property "b"`, `(fromJSON('{"a":1}'))['b']`},
+		{`(fromJSON('{"a":1}'))['b']`, `property "b"`, `'b'`},
 		{`env[(true)]`, `property access of object`, `(true)`},
 	} {
 		t.Run(tc.expression, func(t *testing.T) {

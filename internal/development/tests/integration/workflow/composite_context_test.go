@@ -65,7 +65,7 @@ func TestCompositeUnavailableContextsDoNotDuplicatePropertyFindings(t *testing.T
 						t.Fatalf("missing output has no source range: %+v", diagnostic)
 					}
 					line := []rune(strings.Split(content, "\n")[diagnostic.Start.Line-1])
-					if got := string(line[diagnostic.Start.Column-1 : diagnostic.End.Column-1]); got != "steps.child.outputs.missing" {
+					if got := string(line[diagnostic.Start.Column-1 : diagnostic.End.Column-1]); got != "missing" {
 						t.Fatalf("missing output range selected %q: %+v", got, diagnostic)
 					}
 				}

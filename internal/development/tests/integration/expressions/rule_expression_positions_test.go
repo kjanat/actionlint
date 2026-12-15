@@ -154,7 +154,7 @@ permissions: {}
 	}
 }
 
-func TestWorkflowExpressionDottedReferenceRanges(t *testing.T) {
+func TestWorkflowExpressionUnknownPropertyRanges(t *testing.T) {
 	t.Parallel()
 	for _, scalar := range []string{
 		`${{ github.missing }}`,
@@ -174,7 +174,10 @@ func TestWorkflowExpressionDottedReferenceRanges(t *testing.T) {
 			if len(result.Diagnostics) != 1 {
 				t.Fatalf("got %+v", result.Diagnostics)
 			}
-			start := strings.Index(src, "github")
+			start := strings.Index(src, "missing")
+			if start < 0 {
+				start = strings.Index(src, `\u006dissing`)
+			}
 			end := strings.Index(src, "issing") + len("issing")
 			position := func(offset int) (int, int) {
 				return strings.Count(src[:offset], "\n") + 1, utf8.RuneCountInString(src[strings.LastIndexByte(src[:offset], '\n')+1:offset]) + 1

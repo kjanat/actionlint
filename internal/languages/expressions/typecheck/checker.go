@@ -103,6 +103,20 @@ func (sema *Checker) errorf(kind findingKind, e syntax.Node, format string, args
 	sema.validationError(errorfAtExpr(kind, e, format, args...))
 }
 
+// dereferenceErrorf reports at the property or the index of a dereference, the part to change.
+func (sema *Checker) dereferenceErrorf(kind findingKind, e syntax.Node, format string, args ...any) {
+	switch n := e.(type) {
+	case *syntax.ObjectDerefNode:
+		if n.PropertyToken.Value != "" {
+			sema.validationError(errorAtToken(kind, n.PropertyToken, fmt.Sprintf(format, args...)))
+			return
+		}
+	case *syntax.IndexAccessNode:
+		e = n.Index
+	}
+	sema.errorf(kind, e, format, args...)
+}
+
 func errorfAtCallee(kind findingKind, n *syntax.FuncCallNode, format string, args ...any) *Error {
 	return errorAtToken(kind, n.Token(), fmt.Sprintf(format, args...))
 }
@@ -192,7 +206,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 			switch receiver.Name {
 			case "github", "job", "runner", "strategy":
 				if suggestion := sema.contextPropertySuggestion(n.Property); suggestion != "" {
-					sema.errorf(unknownProperty, n, "property %q is not defined in this context; did you mean %q?", n.PropertyName(), suggestion)
+					sema.dereferenceErrorf(unknownProperty, n, "property %q is not defined in this context; did you mean %q?", n.PropertyName(), suggestion)
 					return exprtypes.AnyType()
 				}
 			}
@@ -202,7 +216,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 	case exprtypes.KindArray:
 		array, _ := ty.Array()
 		if !array.Deref() {
-			sema.errorf(operandType, n, "receiver of object dereference %q must be type of object but got %q", n.Property, ty.String())
+			sema.dereferenceErrorf(operandType, n, "receiver of object dereference %q must be type of object but got %q", n.Property, ty.String())
 			return exprtypes.AnyType()
 		}
 		elem := array.Elem()
@@ -211,7 +225,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 		}
 		et, ok := elem.Object()
 		if !ok {
-			sema.errorf(operandType,
+			sema.dereferenceErrorf(operandType,
 				n,
 				"property filtered by %q at object filtering must be type of object but got %q",
 				n.Property,
@@ -230,7 +244,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 		return exprtypes.NewFilteredArrayType(mappedElem).Type()
 	case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
 	}
-	sema.errorf(operandType, n, "receiver of object dereference %q must be type of object but got %q", n.Property, ty.String())
+	sema.dereferenceErrorf(operandType, n, "receiver of object dereference %q must be type of object but got %q", n.Property, ty.String())
 	return exprtypes.AnyType()
 }
 
@@ -263,7 +277,7 @@ func ContextPropertySuggestion(name string, contexts []string, variables map[str
 func (sema *Checker) checkConfigVariables(n syntax.Node, prop string) {
 	// https://docs.github.com/en/actions/learn-github-actions/variables#naming-conventions-for-configuration-variables
 	if strings.HasPrefix(prop, "github_") {
-		sema.errorf(invalidVariableName,
+		sema.dereferenceErrorf(invalidVariableName,
 			n,
 			"configuration variable name %q must not start with the GITHUB_ prefix (case insensitive). note: see the convention at https://docs.github.com/en/actions/learn-github-actions/variables#naming-conventions-for-configuration-variables",
 			prop,
@@ -274,7 +288,7 @@ func (sema *Checker) checkConfigVariables(n syntax.Node, prop string) {
 		if '0' <= r && r <= '9' || 'a' <= r && r <= 'z' || r == '_' {
 			continue
 		}
-		sema.errorf(invalidVariableName,
+		sema.dereferenceErrorf(invalidVariableName,
 			n,
 			"configuration variable name %q can only contain alphabets, decimal numbers, and '_'. note: see the convention at https://docs.github.com/en/actions/learn-github-actions/variables#naming-conventions-for-configuration-variables",
 			prop,
@@ -286,7 +300,7 @@ func (sema *Checker) checkConfigVariables(n syntax.Node, prop string) {
 		return
 	}
 	if len(sema.configVars) == 0 {
-		sema.errorf(unknownConfigVariable,
+		sema.dereferenceErrorf(unknownConfigVariable,
 			n,
 			"no configuration variable is allowed since the variables list is empty in actionlint.yaml. you may forget adding the variable %q to the list",
 			prop,
@@ -300,7 +314,7 @@ func (sema *Checker) checkConfigVariables(n syntax.Node, prop string) {
 		}
 	}
 
-	sema.errorf(unknownConfigVariable,
+	sema.dereferenceErrorf(unknownConfigVariable,
 		n,
 		"undefined configuration variable %q. defined configuration variables in actionlint.yaml are %s",
 		prop,
@@ -313,7 +327,7 @@ func (sema *Checker) checkConfigSecrets(n syntax.Node, prop string) {
 		return
 	}
 	if len(sema.configSecrets) == 0 {
-		sema.errorf(unknownSecret,
+		sema.dereferenceErrorf(unknownSecret,
 			n,
 			"no secret is allowed since the secrets list is empty in actionlint.yaml. you may forget adding the secret %q to the list",
 			prop,
@@ -325,7 +339,7 @@ func (sema *Checker) checkConfigSecrets(n syntax.Node, prop string) {
 	}) {
 		return
 	}
-	sema.errorf(unknownSecret,
+	sema.dereferenceErrorf(unknownSecret,
 		n,
 		"undefined secret %q. defined secrets in actionlint.yaml are %s",
 		prop,
