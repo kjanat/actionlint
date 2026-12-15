@@ -369,3 +369,22 @@ jobs:
 		`6:13: recursive alias "recursive" is found. anchor was declared at line:5, column:10`,
 	)
 }
+
+func TestWorkflowCallRejectsNullSecrets(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on:
+  push:
+  workflow_call:
+    secrets:
+`+jobThatEchoes,
+		`4:13: "secrets" section should not be empty. please remove this section if it's unnecessary`,
+	)
+}
+
+func TestWorkflowDispatchAcceptsNullInputs(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on:
+  workflow_dispatch:
+    inputs:
+`+jobThatEchoes)
+}

@@ -802,6 +802,9 @@ func (p *Parser) parseWorkflowCallEvent(pos *sourcetext.Position, n *codec.Node)
 			}
 		case "secrets":
 			ret.Secrets = map[string]*definition.WorkflowCallEventSecret{}
+			if p.rejectNullSection("secrets", e.val) {
+				continue
+			}
 			for e := range p.parseSectionMapping("secrets", e.val, true, false) {
 				ret.Secrets[e.id] = p.parseWorkflowCallEventSecret(e.key, e.val)
 			}

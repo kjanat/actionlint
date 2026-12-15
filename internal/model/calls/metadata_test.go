@@ -62,12 +62,10 @@ func TestReusableWorkflowUnmarshalOK(t *testing.T) {
 			  workflow_call:
 			    inputs:
 			    outputs:
-			    secrets:
 			`,
 			want: &Metadata{
 				Inputs:  Inputs{},
 				Outputs: Outputs{},
-				Secrets: Secrets{},
 			},
 		},
 		{
