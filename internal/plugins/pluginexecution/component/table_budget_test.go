@@ -127,8 +127,8 @@ func TestPluginCallAccountsForCoreTables(t *testing.T) {
 	if _, err := plugin.callAnalyzer(t.Context(), "describe"); err != nil {
 		t.Fatal(err)
 	}
-	// Leave exactly one page for stdin's stub and two pages for the guest's core instances.
-	plugin.memory.limit = callImportMemory(t, plugin) + 3<<16
+	// Leave two pages for the guest's core instances and none for tables.
+	plugin.memory.limit = callImportMemory(t, plugin) + 2<<16
 	plugin.limits.MemoryPages = uint32(plugin.memory.limit >> 16)
 	if _, err := plugin.callAnalyzer(t.Context(), "describe"); err != nil {
 		t.Fatalf("linear-only fixture did not fit calibrated budget: %v", err)

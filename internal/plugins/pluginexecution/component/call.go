@@ -12,7 +12,6 @@ import (
 	"github.com/kjanat/wacogo"
 	"github.com/kjanat/wacogo/host"
 	"github.com/kjanat/wacogo/wasi"
-	"github.com/kjanat/wacogo/wasi/cli/stdin"
 	"github.com/kjanat/wacogo/wasi/filesystem/preopens"
 	"github.com/kjanat/wazero/experimental"
 )
@@ -55,7 +54,6 @@ type callScope struct {
 	output       *lineWriter
 	plugin       *Plugin
 	guest        *wacogo.ComponentInstance
-	stdin        *host.ComponentInstance
 	annotations  *host.ComponentInstance
 	files        *host.ComponentInstance
 	prepared     *host.ComponentInstance
@@ -134,14 +132,7 @@ func (c *callScope) prepareGuest(ctx context.Context) error {
 	if err := c.prepareImports(ctx); err != nil {
 		return err
 	}
-	// wacogo's stdin component hands out one stream handle per host instance.
-	input, err := stdin.NewInstance(ctx, p.engine, c.world.Streams, c.world.Error, c.world.Poll, nil)
-	if err != nil {
-		return err
-	}
-	c.stdin = input
 	imports := append([]wacogo.InstantiateOption{wacogo.WithInstanceImport(HostInterface, c.host.Core())}, c.world.Imports()...)
-	imports = append(imports, wacogo.WithInstanceImport(stdin.InterfaceName, input.Core()))
 	if p.repositoryFactory != nil {
 		implementation, _ := ctx.Value(repositoryCallKey{}).(*repositoryObjects)
 		if implementation == nil {
