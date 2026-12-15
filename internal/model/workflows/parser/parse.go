@@ -101,6 +101,7 @@ type Parser struct {
 	errs                 []*SyntaxError
 	sourceLines          []string
 	aliases              map[*codec.Node]*codec.Node
+	aliasesProjected     bool
 	scalarContexts       map[sourcetext.Position]sourcemap.Context
 	scalarSources        map[sourcetext.Position]*definition.ScriptSource
 	scalarComments       map[sourcetext.Position]scalarCommentNodes
@@ -136,6 +137,9 @@ func (p *Parser) typeErrorf(n *codec.Node, format string, args ...any) {
 }
 
 func (p *Parser) kindErrorf(n *codec.Node, code Code, format string, args ...any) {
+	if n.Kind == codec.AliasNode && p.aliasesProjected {
+		return
+	}
 	m := fmt.Sprintf(format, args...)
 	if alias, ok := p.aliases[n]; ok {
 		m += fmt.Sprintf(". alias %q refers to the anchor at line:%d, column:%d", alias.Value, n.Line, n.Column)
@@ -2131,6 +2135,7 @@ func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *
 	}
 	projected, aliases := projectYAMLAliases(root, uses)
 	p.aliases = aliases
+	p.aliasesProjected = true
 	workflow := p.parse(projected)
 	p.keyRenames.Resolve(root, p.sourceLines)
 	workflow.ExpressionSources = p.ExpressionSources(projected)

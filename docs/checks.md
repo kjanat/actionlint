@@ -2913,10 +2913,6 @@ test.yaml:18:14: expression-form: expecting a single ${{...}} expression or mapp
    |
 18 |         env: &credentials
    |              ^~~~~~~~~~~~
-test.yaml:22:14: type-mismatch: "env" section is alias node but mapping node is expected [syntax-check]
-   |
-22 |         env: *recursive
-   |              ^~~~~~~~~~
 test.yaml:22:14: alias: recursive alias "recursive" is found. anchor was declared at line:19, column:9 [syntax-check]
    |
 22 |         env: *recursive

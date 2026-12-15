@@ -354,3 +354,18 @@ func TestNullDefaultsIsReportedOnceAtTheValue(t *testing.T) {
 		`2:10: "defaults" section should not be empty. please remove this section if it's unnecessary`,
 	)
 }
+
+func TestRecursiveAliasIsReportedOnce(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env: &recursive
+      SELF: *recursive
+    steps:
+      - run: echo
+`,
+		`6:13: recursive alias "recursive" is found. anchor was declared at line:5, column:10`,
+	)
+}
