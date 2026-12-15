@@ -127,7 +127,7 @@ func (rule *eventsCheck) checkWebhookEvent(event *definition.WebhookEvent) {
 		return
 	}
 
-	rule.checkTypes(event.Hook.Text(), sourcetext.NilUnlessPresent(event.Hook.Position()), event.Types, types)
+	rule.checkTypes(event.Hook.Text(), event.Types, types)
 
 	if hook == "workflow_run" {
 		if len(event.Workflows) == 0 {
@@ -157,9 +157,11 @@ func (rule *eventsCheck) checkWebhookEvent(event *definition.WebhookEvent) {
 	)
 }
 
-func (rule *eventsCheck) checkTypes(hook string, pos *sourcetext.Position, types []*definition.String, expected []string) {
-	if len(expected) == 0 && len(types) > 0 {
-		rule.Errorf(pos, "\"types\" cannot be specified for %q Webhook event", hook)
+func (rule *eventsCheck) checkTypes(hook string, types []*definition.String, expected []string) {
+	if len(expected) == 0 {
+		for _, ty := range types {
+			rule.Errorf(ty.Pos, "activity type %q cannot be specified for %q Webhook event, which has no activity types", ty.Value, hook)
+		}
 		return
 	}
 
@@ -285,5 +287,5 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 
 // https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#image_version
 func (rule *eventsCheck) checkImageVersionEvent(event *definition.ImageVersionEvent) {
-	rule.checkTypes("image_version", event.Pos, event.Types, events.AllWebhookTypes["image_version"])
+	rule.checkTypes("image_version", event.Types, events.AllWebhookTypes["image_version"])
 }

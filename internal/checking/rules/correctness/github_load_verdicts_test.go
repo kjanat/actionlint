@@ -100,3 +100,16 @@ func TestMoreThan25DispatchInputsAreReportedAtTheInputsKey(t *testing.T) {
 		`3:5: error: workflow_dispatch has 26 inputs, more than the 25 GitHub accepts. see https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#providing-inputs`,
 	)
 }
+
+func TestActivityTypeOnAnEventWithoutTypesIsReportedAtTheType(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.EventsRule, `on:
+  push:
+    types: [created, deleted]
+  fork:
+    types: []
+`+rulefixture.JobThatEchoes,
+		`3:13: error: activity type "created" cannot be specified for "push" Webhook event, which has no activity types`,
+		`3:22: error: activity type "deleted" cannot be specified for "push" Webhook event, which has no activity types`,
+	)
+}
