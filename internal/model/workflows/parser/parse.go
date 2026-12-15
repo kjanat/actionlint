@@ -1078,16 +1078,18 @@ func (p *Parser) checkRawYAMLTags(n *codec.Node) {
 	}
 }
 
-func RawYAMLTagError(n *codec.Node) string {
+// ActionManifestYAMLTagError also rejects a bare "!", which the workflow service accepts and the
+// runner's manifest reader does not.
+func ActionManifestYAMLTagError(n *codec.Node) string {
+	// The reader marks a bare "!" without TaggedStyle.
+	if n.Kind == codec.ScalarNode && n.Tag == "!" && n.Style == 0 {
+		return "the non-specific tag \"!\" is not supported in an action manifest; remove it or quote the value"
+	}
 	_, message := rawYAMLTagProblem(n)
 	return message
 }
 
 func rawYAMLTagProblem(n *codec.Node) (Code, string) {
-	// The reader marks a bare "!" without TaggedStyle. GitHub rejects it on a plain scalar.
-	if n.Kind == codec.ScalarNode && n.Tag == "!" && n.Style == 0 {
-		return CodeUnknownTag, "the non-specific tag \"!\" is not supported by GitHub Actions; remove it or quote the value"
-	}
 	if n.Kind != codec.ScalarNode || n.Style&codec.TaggedStyle == 0 || n.Tag == definition.YamlTagStr {
 		return "", ""
 	}

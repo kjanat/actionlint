@@ -82,7 +82,7 @@ func (rule *schemaChecker) checkActionMetadataSchema(meta *Metadata) {
 		if n.Kind == codec.AliasNode {
 			rule.metadataErrorfAt(meta, n.Line, n.Column, nil, CodeYAMLAlias, "YAML aliases are not supported in action metadata; replace alias %q", n.Value)
 		}
-		if message := parser.RawYAMLTagError(n); message != "" {
+		if message := parser.ActionManifestYAMLTagError(n); message != "" {
 			rule.metadataErrorfAt(meta, n.Line, n.Column, nil, CodeYAMLTag, "%s in action metadata", message)
 		}
 		for _, child := range n.Content {
