@@ -73,6 +73,7 @@ func (rule *credentialsCheck) checkContainer(where string, n *definition.Contain
 		}
 		return
 	}
+	rule.checkComplete(where, credentials)
 	p := credentials.Password
 	if p == nil {
 		return
@@ -82,6 +83,27 @@ func (rule *credentialsCheck) checkContainer(where string, n *definition.Contain
 	} else if !p.IsExpressionAssigned() {
 		rule.reportPassword(where, p.Pos)
 	}
+}
+
+// The runner logs in to the registry only with a username and a password, and GitHub loads a
+// container with only one of them.
+// https://github.com/actions/runner/blob/34c96b712197f3952e87e3c45135824c8d3b96ab/src/Runner.Worker/ContainerOperationProvider.cs#L455
+func (rule *credentialsCheck) checkComplete(where string, credentials *definition.Credentials) {
+	if credentials.MappingPos == nil {
+		return
+	}
+	suppliesValue := func(s *definition.String) bool { return s != nil && s.Value != "" }
+	var present string
+	switch username, password := suppliesValue(credentials.Username), suppliesValue(credentials.Password); {
+	case username && !password:
+		present = "a username"
+	case password && !username:
+		present = "a password"
+	default:
+		return
+	}
+	rule.Findings = append(rule.Findings, reporting.Warning("credentials", "incomplete-registry-credentials", credentials.MappingPos,
+		"\"credentials\" section in %s gives only %s, so GitHub pulls the image anonymously. give both \"username\" and \"password\"", where, present))
 }
 
 func (rule *credentialsCheck) checkContainerValue(where string, value any, pos *sourcetext.Position) {

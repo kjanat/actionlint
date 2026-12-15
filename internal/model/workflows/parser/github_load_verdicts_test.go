@@ -291,3 +291,18 @@ func TestEventKeyRepeatedInAnotherCaseIsADuplicate(t *testing.T) {
 		`3:3: key "PUSH" is duplicated in "on" section. previously defined at line:2,col:3. note that this key is case insensitive`,
 	)
 }
+
+func TestCredentialsWithOnlyAUsernameLoad(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:latest
+      credentials:
+        username: octocat
+    steps:
+      - run: echo
+`)
+}

@@ -1311,6 +1311,9 @@ func (p *Parser) parseCredentials(pos *sourcetext.Position, n *codec.Node) *defi
 		return ret
 	}
 
+	if n.Kind == codec.MappingNode {
+		ret.MappingPos = PosAt(n)
+	}
 	for e := range p.parseSectionMapping("credentials", n, false, true) {
 		switch e.id {
 		case "username":
@@ -1320,11 +1323,6 @@ func (p *Parser) parseCredentials(pos *sourcetext.Position, n *codec.Node) *defi
 		default:
 			p.unexpectedKey(e.key, "credentials", []string{"username", "password"})
 		}
-	}
-
-	if ret.Username == nil || ret.Password == nil {
-		p.errorAt(pos, CodeMissingKey, "both \"username\" and \"password\" must be specified in \"credentials\" section")
-		return nil
 	}
 
 	return ret

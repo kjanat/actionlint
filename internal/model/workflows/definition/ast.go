@@ -815,6 +815,7 @@ type Credentials struct {
 	Password   *String
 	Expression *String
 	Pos        *sourcetext.Position
+	MappingPos *sourcetext.Position
 }
 
 type Container struct {
