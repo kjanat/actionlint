@@ -91,7 +91,7 @@ func TestStandaloneSessionRechecksReferencesAndIdentity(t *testing.T) {
 		name, updatedHead, updatedID, wantError string
 	}{
 		{"unchanged", branchTip, "42", ""},
-		{"changed ref", sha, "42", "Git reference changed"},
+		{"changed ref", sha, "42", "reference changed"},
 		{"changed repository", branchTip, "43", "repository identity"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

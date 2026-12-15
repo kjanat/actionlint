@@ -147,7 +147,7 @@ func (s *listingSession) readLegacyObject(ctx context.Context, ref actions.Refer
 		return object, true, nil
 	}
 	if len(tags) > 16 || tags[id] {
-		return nil, false, errors.New("Git tag chain exceeds its limit or contains a cycle")
+		return nil, false, errors.New("annotated Git tag chain exceeds its limit or contains a cycle")
 	}
 	target, tag := s.listing.peeled[id]
 	if !tag {

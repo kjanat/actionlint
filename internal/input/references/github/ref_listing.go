@@ -547,7 +547,7 @@ func (s *listingSession) Reference(ctx context.Context, name string) (string, bo
 	id, found := listing.refs[name]
 	if s.observed != nil {
 		if prior, ok := s.observed[name]; ok && prior != id {
-			return "", false, errors.New("Git reference changed during resolution")
+			return "", false, errors.New("reference changed during Git resolution")
 		}
 		s.observed[name] = id
 	}
@@ -634,7 +634,7 @@ func (s *listingSession) recheckObservations(ctx context.Context) error {
 		}
 		for name, id := range s.observed {
 			if fresh.refs[name] != id {
-				return errors.New("Git reference changed during resolution")
+				return errors.New("reference changed during Git resolution")
 			}
 		}
 		s.log = append(s.log, "listing sha256:"+fresh.digest)
