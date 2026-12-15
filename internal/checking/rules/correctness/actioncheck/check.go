@@ -309,8 +309,6 @@ func (rule *validator) checkCompositeActionStep(meta *actionmeta.Metadata, s *ac
 			rule.compositeStepValueErrorf(meta, s, idx, "uses", actionmeta.CodeInvalidFieldType, `must have a string value at "uses" key`)
 		} else if *s.Uses == "" {
 			rule.compositeStepValueErrorf(meta, s, idx, "uses", actionmeta.CodeInvalidReference, `has empty "uses" value`)
-		} else if strings.HasPrefix(*s.Uses, "$/") && strings.ContainsRune(*s.Uses, '@') {
-			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeInvalidReference, `self-repository references do not support an '@ref' suffix at "uses" key`)
 		} else if u, _, _ := strings.Cut(*s.Uses, "@"); strings.HasSuffix(u, ".yml") || strings.HasSuffix(u, ".yaml") {
 			rule.compositeStepValueErrorf(meta, s, idx, "uses", actionmeta.CodeReusableWorkflow, `cannot call reusable workflow %q at "uses" key`, *s.Uses)
 		}
