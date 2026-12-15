@@ -26,10 +26,10 @@ type repositoryObjectsWrapper struct {
 // handles minted by callee during those calls.
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) RepositoryObjects {
 	w_ := &repositoryObjectsWrapper{callerInst: caller}
-	w_.fnFinish = host.WrapExportedFunc(callee.ExportedFunc("finish"))
-	w_.fnGetObject = host.WrapExportedFunc(callee.ExportedFunc("get-object"))
-	w_.fnGetRef = host.WrapExportedFunc(callee.ExportedFunc("get-ref"))
-	w_.fnOpen = host.WrapExportedFunc(callee.ExportedFunc("open"))
+	w_.fnFinish = host.LookupExport(callee, "finish")
+	w_.fnGetObject = host.LookupExport(callee, "get-object")
+	w_.fnGetRef = host.LookupExport(callee, "get-ref")
+	w_.fnOpen = host.LookupExport(callee, "open")
 	return w_
 }
 

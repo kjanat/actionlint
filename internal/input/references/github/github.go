@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
@@ -56,6 +57,8 @@ type GitHub struct {
 	requests                   *semaphore.Weighted
 	mirrors                    references.MirrorAccess
 	excludedMirrorRepositories []string
+
+	pauseBeforeRetryingTransientFailure time.Duration
 }
 
 const (
@@ -81,7 +84,7 @@ func New(options Options) (*GitHub, error) {
 	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: &http.Client{
 		Transport: accounting.TrackHTTPRequests(options.Transport), Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors}, nil
+	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
 func fullSHA1(value string) bool {
@@ -187,7 +190,10 @@ func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kin
 	if pinned, ok := g.selections.lookup(ref, kind); ok {
 		return g.fetchResolvedFile(ctx, ref, kind, filenames, pinned)
 	}
-	listing, missing, err := g.listings.get(ctx, g, ref.Repository(), requiredRefListing)
+	listing, missing, err := g.listings.getForRef(ctx, g, ref.Repository(), requiredRefListing, ref.Ref())
+	if errors.Is(err, errEnvironment) {
+		err = restFallbackAfterListingError{cause: err}
+	}
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
@@ -238,6 +244,9 @@ func (g *GitHub) fetchResolvedFile(ctx context.Context, ref actions.Reference, k
 		return repositoryFile{}, ctx.Err()
 	}
 	if exists {
+		if !strings.EqualFold(record.Commit, selection.commit) {
+			return unavailableFile(availability.Failed()), nil
+		}
 		if id.IsZero() {
 			id = record.RepositoryID
 		}
@@ -295,7 +304,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
 			}
 		} else if tagEligible {
-			listing, unavailableListing, listingErr := g.listings.get(ctx, g, ref.Repository(), optionalRefListing)
+			listing, unavailableListing, listingErr := g.listings.getForRef(ctx, g, ref.Repository(), optionalRefListing, commit)
 			if listingErr != nil || unavailableListing != nil {
 				return unavailable(unavailableListing, listingErr)
 			}
@@ -359,16 +368,19 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		commit := strings.ToLower(ref.Ref())
 		selection = namedSelection{commit: commit, object: commit, route: actions.ObjectRoute(), observedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 		if g.resolver != nil {
-			resolved, resolveErr := g.resolver().Resolve(ctx, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
-			if resolveErr != nil {
+			listingForFallback := &refListingOfRESTFallback{knownUnavailable: fallback.cause != nil}
+			resolved, resolveErr := g.resolver().Resolve(context.WithValue(ctx, refListingOfRESTFallbackKey{}, listingForFallback), references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
+			switch {
+			case resolveErr == nil:
+				var invalid *availability.Unavailability
+				selection.commit, selection.object, selection.route, invalid = selectResolution(ref, kind, resolved, repoID)
+				if invalid != nil {
+					return unavailableFile(*invalid), nil
+				}
+				selection.observedAt = resolved.ObservedAt
+			case !fullSHA1(ref.Ref()) || !listingForFallback.unavailableToResolver.Load() || ctx.Err() != nil:
 				return unavailableError(resolveErr)
 			}
-			var invalid *availability.Unavailability
-			selection.commit, selection.object, selection.route, invalid = selectResolution(ref, kind, resolved, repoID)
-			if invalid != nil {
-				return unavailableFile(*invalid), nil
-			}
-			selection.observedAt = resolved.ObservedAt
 		}
 	}
 	selection, compatible := g.selections.pin(ref, kind, selection)
@@ -376,11 +388,19 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		return unavailableFile(availability.Failed()), nil
 	}
 	commit := selection.commit
+	cached, exists, cacheErr := g.cached(ctx, ref, repoID, commit, filenames)
+	if cacheErr == nil && exists && !strings.EqualFold(cached.Commit, commit) {
+		// A concurrent writer may have resolved a pinned tag object after our first miss.
+		if !strings.EqualFold(ref.Ref(), commit) || !strings.EqualFold(cached.TagObject, selection.object) {
+			return unavailableFile(availability.Failed()), nil
+		}
+		commit = cached.Commit
+	}
 	file, valid := selectedFile(ref, repoName, kind, repoID, commit, selection.object, selection.route, selection.observedAt)
 	if !valid {
 		return unavailableFile(availability.Failed()), nil
 	}
-	if cached, exists, cacheErr := g.cached(ctx, ref, repoID, commit, filenames); cacheErr == nil && exists {
+	if cacheErr == nil && exists {
 		if !fallback.repository.id.IsZero() {
 			if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
 				return unavailable(missing, err)
@@ -422,6 +442,14 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	file.filename, file.content = filename, string(content)
 	return g.publishFile(ctx, file, false)
 }
+
+// When the resolver gets no reference listing, the REST fallback keeps a full object ID selected and its commit read proves that the ID names a commit.
+type refListingOfRESTFallback struct {
+	knownUnavailable      bool
+	unavailableToResolver atomic.Bool
+}
+
+type refListingOfRESTFallbackKey struct{}
 
 func admitBatch(ctx context.Context, session *accounting.RequestTracker, request *http.Request, units uint64) (*availability.Unavailability, error) {
 	return unavailableBatch(ctx, session.CheckBatchQuota(request, units))
@@ -561,7 +589,7 @@ func (g *GitHub) getWithTransferReady(ctx context.Context, address string, raw b
 	if err != nil {
 		return nil, nil, err
 	}
-	response, err := g.exchangeWithTransferReady(ctx, request, maxBody, transferReady)
+	response, err := g.exchangeRESTRetryingOneTransientFailure(ctx, request, maxBody, transferReady)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()

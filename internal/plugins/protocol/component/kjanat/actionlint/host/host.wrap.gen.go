@@ -23,7 +23,7 @@ type hostWrapper struct {
 // handles minted by callee during those calls.
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) Host {
 	w_ := &hostWrapper{callerInst: caller}
-	w_.fnLog = host.WrapExportedFunc(callee.ExportedFunc("log"))
+	w_.fnLog = host.LookupExport(callee, "log")
 	return w_
 }
 

@@ -1,69 +1,25 @@
 package github
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
+	"actionlint.kjanat.dev/v2/internal/input/references/actions"
+	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
+	gitremoterefs "github.com/kjanat/git-remote-refs/go"
 )
 
-func TestResolverRepositoryRechecksReferences(t *testing.T) {
-	t.Parallel()
-	const id = "0123456789012345678901234567890123456789"
-	for _, changed := range []bool{false, true} {
-		calls := 0
-		g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-			status, body := 200, `{"id":42,"full_name":"example/action","default_branch":"main"}`
-			switch r.URL.Path {
-			case "/repos/example/action":
-			case "/repos/example/action/contents":
-				body = `[]`
-			case "/repos/example/action/git/ref/tags/v1":
-				calls++
-				if changed && calls > 1 {
-					status = 404
-					body = ""
-				} else {
-					body = fmt.Sprintf(`{"ref":"refs/tags/v1","object":{"sha":%q,"type":"commit"}}`, id)
-				}
-			case "/repos/example/action/git/commits/" + id:
-				body = fmt.Sprintf(`{"sha":%q}`, id)
-			default:
-				t.Fatalf("unexpected request %s", r.URL)
-			}
-			return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-		})})
-		if err != nil {
-			t.Fatal(err)
-		}
-		session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action", ExpectedRepositoryID: knownRepositoryID(t, 42)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if session.Repository().ID != knownRepositoryID(t, 42) {
-			t.Fatalf("session repository ID = %+v", session.Repository().ID)
-		}
-		got, found, err := session.Reference(t.Context(), "refs/tags/v1")
-		if err != nil || !found || got != id {
-			t.Fatalf("reference = %q %v %v", got, found, err)
-		}
-		object, found, err := session.Object(t.Context(), id)
-		if err != nil || !found {
-			t.Fatalf("object = %v %v %v", object, found, err)
-		}
-		if _, ok := object.(references.RepositoryCommit); !ok {
-			t.Fatalf("object = %T", object)
-		}
-		log, err := session.Finish(t.Context())
-		if (err != nil) != changed {
-			t.Fatalf("finish = %s, %v", log, err)
-		}
-	}
-}
+const gitDiscoveryRequest = "github.com/example/action.git/info/refs?service=git-upload-pack"
 
 func TestResolverRepositoryOfflineDoesNotRequest(t *testing.T) {
 	t.Parallel()
@@ -78,23 +34,16 @@ func TestResolverRepositoryOfflineDoesNotRequest(t *testing.T) {
 	}
 }
 
-func TestResolverMissingRefRequiresReadableContents(t *testing.T) {
+func TestOpenListsReferencesOverGit(t *testing.T) {
 	t.Parallel()
-	contents := 0
-	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		status, body := 200, `{"id":42,"full_name":"example/action","default_branch":"main"}`
-		if strings.HasSuffix(r.URL.Path, "/contents") {
-			contents++
-			body = `[]`
-			if contents > 1 {
-				status = 404
-			}
-		} else if strings.Contains(r.URL.Path, "/git/ref/") {
-			status = 404
-			body = ""
+	const token = "secret-token"
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		if user, password, ok := r.BasicAuth(); !ok || user != "x-access-token" || password != token || r.Header.Get("User-Agent") != "actionlint" {
+			t.Errorf("%s carried credentials %q, %q, %t and user agent %q", r.URL, user, password, ok, r.Header.Get("User-Agent"))
 		}
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-	})})
+		return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
+	}}
+	g, err := New(Options{Token: token, Transport: hosts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,331 +51,483 @@ func TestResolverMissingRefRequiresReadableContents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := session.Reference(t.Context(), "refs/tags/missing"); err == nil {
-		t.Fatal("accepted inaccessible repository as missing reference")
+	if identity := session.Repository(); identity.Host != "github.com" || identity.Name != "example/action" || !identity.ID.IsZero() || identity.ObservedAt == "" {
+		t.Fatalf("identity=%+v", identity)
+	}
+	for name, want := range map[string]string{"HEAD": branchTip, "refs/heads/main": branchTip, "refs/tags/v1": tagObject, "refs/tags/v9": ""} {
+		if id, found, err := session.Reference(t.Context(), name); err != nil || found != (want != "") || id != want {
+			t.Fatalf("reference %s = %q, %t, %v, want %q", name, id, found, err, want)
+		}
+	}
+	for id, want := range map[string]references.RepositoryObject{branchTip: references.RepositoryCommit{}, tagObject: references.RepositoryPeeledTag{Commit: sha}} {
+		if object, found, err := session.Object(t.Context(), id); err != nil || !found || object != want {
+			t.Fatalf("object %s = %v, %t, %v, want %v", id, object, found, err, want)
+		}
+	}
+	if requests := hosts.recorded(); !slices.Equal(requests, []string{gitDiscoveryRequest}) {
+		t.Fatalf("requests = %v, want one reference listing", requests)
 	}
 }
 
-func TestResolverAnnotatedTagPeelsToCommit(t *testing.T) {
+func TestOpenFailsWithoutReferenceListing(t *testing.T) {
 	t.Parallel()
-	const tagID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	const commitID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		status, body := 200, `{"id":42,"full_name":"example/action","default_branch":"main"}`
-		switch r.URL.Path {
-		case "/repos/example/action":
-		case "/repos/example/action/contents":
-			body = `[]`
-		case "/repos/example/action/git/commits/" + tagID:
-			status, body = 404, ""
-		case "/repos/example/action/git/trees/" + tagID:
-			status, body = 422, ""
-		case "/repos/example/action/git/tags/" + tagID:
-			body = fmt.Sprintf(`{"sha":%q,"object":{"sha":%q,"type":"commit"}}`, tagID, commitID)
-		case "/repos/example/action/git/commits/" + commitID:
-			body = fmt.Sprintf(`{"sha":%q}`, commitID)
-		default:
-			t.Fatalf("unexpected request %s", r.URL)
-		}
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-	})})
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		return respond(r, http.StatusNotFound, "", ""), nil
+	}}
+	g, err := New(Options{Transport: hosts})
 	if err != nil {
 		t.Fatal(err)
 	}
 	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
-	if err != nil {
-		t.Fatal(err)
+	if err == nil || session != nil || !strings.Contains(err.Error(), "inaccessible") {
+		t.Fatalf("session = %v, error = %v", session, err)
 	}
-	object, found, err := session.Object(t.Context(), tagID)
-	if err != nil || !found {
-		t.Fatalf("object = %v %v %v", object, found, err)
-	}
-	tag, ok := object.(references.RepositoryPeeledTag)
-	if !ok || tag.Commit != commitID {
-		t.Fatalf("object = %#v", object)
-	}
-	if _, _, err := session.Object(t.Context(), strings.Repeat("a", 64)); err == nil || !strings.Contains(err.Error(), "SHA-256") {
-		t.Fatalf("SHA-256 error = %v", err)
+	if requests := hosts.recorded(); !slices.Equal(requests, []string{gitDiscoveryRequest}) {
+		t.Fatalf("requests = %v", requests)
 	}
 }
 
-func TestResolverRejectsInvalidTagChains(t *testing.T) {
+func TestStandaloneSessionRechecksReferencesAndIdentity(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name     string
-		target   func(*testing.T, string) (string, string)
-		expected string
+		name, updatedHead, updatedID, wantError string
 	}{
-		{"cycle", func(_ *testing.T, id string) (string, string) { return id, "tag" }, "cycle"},
-		{"type mismatch", func(*testing.T, string) (string, string) { return strings.Repeat("b", 40), "commit" }, "type does not match"},
-		{"depth limit", func(t *testing.T, id string) (string, string) {
-			t.Helper()
-			var n uint64
-			_, err := fmt.Sscanf(id, "%x", &n)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return fmt.Sprintf("%040x", n+1), "tag"
-		}, "limit"},
+		{"unchanged", branchTip, "42", ""},
+		{"changed ref", sha, "42", "reference changed"},
+		{"changed repository", branchTip, "43", "repository identity"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			gitReads, repoReads := 0, 0
 			g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-				status, body := 200, `{"id":42,"full_name":"example/action","default_branch":"main"}`
-				switch {
-				case r.URL.Path == "/repos/example/action":
-				case r.URL.Path == "/repos/example/action/contents":
-					body = `[]`
-				case strings.Contains(r.URL.Path, "/git/commits/"):
-					status, body = 404, ""
-				case strings.Contains(r.URL.Path, "/git/trees/"):
-					id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-					if tc.name == "type mismatch" && id == strings.Repeat("b", 40) {
-						body = fmt.Sprintf(`{"sha":%q}`, id)
-					} else {
-						status, body = 404, ""
+				switch r.URL.Host + r.URL.RequestURI() {
+				case gitDiscoveryRequest:
+					gitReads++
+					head := branchTip
+					if gitReads == 2 {
+						head = tc.updatedHead
 					}
-				case strings.Contains(r.URL.Path, "/git/tags/"):
-					id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-					if tc.name == "type mismatch" && id == strings.Repeat("b", 40) {
-						status, body = 404, ""
-					} else {
-						target, kind := tc.target(t, id)
-						body = fmt.Sprintf(`{"sha":%q,"object":{"sha":%q,"type":%q}}`, id, target, kind)
+					return respond(r, http.StatusOK, gitwire.ContentType, listing(head)), nil
+				case "api.github.com/repos/example/action":
+					repoReads++
+					id := "42"
+					if repoReads >= 3 {
+						id = tc.updatedID
 					}
+					return respond(r, http.StatusOK, "application/json", `{"id":`+id+`,"full_name":"example/action"}`), nil
 				default:
-					t.Fatalf("unexpected request %s", r.URL)
+					return nil, errors.New("unexpected request")
 				}
-				return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 			})})
 			if err != nil {
 				t.Fatal(err)
 			}
-			session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
+			ctx := t.Context()
+			session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "HEAD", ExpectedRepositoryID: knownRepositoryID(t, 42)})
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, _, err = session.Object(t.Context(), fmt.Sprintf("%040x", 1))
-			if err == nil || !strings.Contains(err.Error(), tc.expected) {
-				t.Fatalf("object error = %v, want %s", err, tc.expected)
+			if got, found, err := session.Reference(ctx, "HEAD"); err != nil || !found || got != branchTip {
+				t.Fatalf("initial HEAD = %q, %t, %v", got, found, err)
+			}
+			if _, err := session.Finish(ctx); (tc.wantError == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("Finish error = %v, want %q", err, tc.wantError)
 			}
 		})
 	}
 }
 
-func TestResolverRechecksAbsentReference(t *testing.T) {
+func TestPeeledChainNamesCommitTreeAndTagObjects(t *testing.T) {
 	t.Parallel()
-	calls := 0
-	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		status, body := 200, `{"id":42,"full_name":"example/action","default_branch":"main"}`
-		switch r.URL.Path {
-		case "/repos/example/action":
-		case "/repos/example/action/contents":
-			body = `[]`
-		case "/repos/example/action/git/ref/pull/1/head":
-			calls++
-			if calls == 1 {
-				status, body = 404, ""
-			} else {
-				body = `{"ref":"refs/pull/1/head","object":{"sha":"0123456789012345678901234567890123456789","type":"commit"}}`
+	commit := &gitremoterefs.Commit{OID: sha}
+	tree := &gitremoterefs.Tree{OID: branchTip}
+	outer, inner := strings.Repeat("d", 40), tagObject
+	for _, tc := range []struct {
+		name    string
+		chain   []gitremoterefs.Object
+		want    map[string]references.RepositoryObject
+		failure string
+	}{
+		{"commit", []gitremoterefs.Object{commit}, map[string]references.RepositoryObject{sha: references.RepositoryCommit{}}, ""},
+		{"tree", []gitremoterefs.Object{tree}, map[string]references.RepositoryObject{branchTip: references.RepositoryTree{}}, ""},
+		{"nested tag of a commit", []gitremoterefs.Object{
+			&gitremoterefs.Tag{OID: outer, Target: inner, TargetKind: gitremoterefs.KindTag},
+			&gitremoterefs.Tag{OID: inner, Target: sha, TargetKind: gitremoterefs.KindCommit}, commit,
+		}, map[string]references.RepositoryObject{outer: references.RepositoryPeeledTag{Commit: sha}, inner: references.RepositoryPeeledTag{Commit: sha}, sha: references.RepositoryCommit{}}, ""},
+		{
+			"tag of a tree",
+			[]gitremoterefs.Object{&gitremoterefs.Tag{OID: inner, Target: branchTip, TargetKind: gitremoterefs.KindTree}, tree},
+			map[string]references.RepositoryObject{inner: references.RepositoryPeeledTreeTag{Tree: branchTip}, branchTip: references.RepositoryTree{}},
+			"",
+		},
+		{"blob", []gitremoterefs.Object{&gitremoterefs.Blob{OID: sha}}, nil, "blob"},
+		{"tag of a blob", []gitremoterefs.Object{&gitremoterefs.Tag{OID: inner, Target: sha, TargetKind: gitremoterefs.KindBlob}, &gitremoterefs.Blob{OID: sha}}, nil, "blob"},
+		{"mislabeled tag target", []gitremoterefs.Object{&gitremoterefs.Tag{OID: inner, Target: branchTip, TargetKind: gitremoterefs.KindCommit}, tree}, nil, "type does not match"},
+	} {
+		objects, err := repositoryObjectsOfPeeledChain(&gitremoterefs.Peeled{Chain: tc.chain, Target: tc.chain[len(tc.chain)-1]})
+		if tc.failure != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.failure) {
+				t.Errorf("%s: objects = %v, error = %v, want %q", tc.name, objects, err, tc.failure)
 			}
-		default:
-			t.Fatalf("unexpected request %s", r.URL)
+			continue
 		}
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		if err != nil || !maps.Equal(objects, tc.want) {
+			t.Errorf("%s: objects = %v, error = %v, want %v", tc.name, objects, err, tc.want)
+		}
+	}
+}
+
+func TestOnlyTheNotOurRefAnswerForTheWantedObjectMeansAbsent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{&gitremoterefs.Error{Code: gitremoterefs.CodeRemote, Detail: "upload-pack: not our ref " + sha}, true},
+		{&gitremoterefs.Error{Code: gitremoterefs.CodeRemote, Detail: "upload-pack: not our ref " + branchTip}, false},
+		{&gitremoterefs.Error{Code: gitremoterefs.CodeProtocol, Detail: "upload-pack: not our ref " + sha}, false},
+		{errors.New("upload-pack: not our ref " + sha), false},
+	} {
+		if got := notOurRef(tc.err, sha); got != tc.want {
+			t.Errorf("notOurRef(%v) = %t, want %t", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestTruncatedReferenceListingCountsAsFailedGitRequest(t *testing.T) {
+	t.Parallel()
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		answer := respond(r, http.StatusOK, gitwire.ContentType, "")
+		answer.Body = truncatedBody{}
+		return answer, nil
+	}}
+	g, err := New(Options{Transport: hosts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, tracker := accounting.TrackRequests(t.Context())
+	if listing, missing, err := g.fetchRefListing(ctx, "example/action"); listing != nil || missing != nil || !errors.Is(err, errEnvironment) {
+		t.Fatalf("listing = %v, %v, %v, want an environment failure", listing, missing, err)
+	}
+	groups := tracker.Statistics().Requests
+	want := []accounting.FailureCause{{Cause: accounting.ConnectionClosedCause, Count: 1}}
+	if len(groups) != 1 || groups[0].RequestKind != accounting.Git || groups[0].Attempts != 1 || groups[0].Failures != 1 || !slices.Equal(groups[0].FailureCauses, want) {
+		t.Errorf("request groups = %+v, want one Git attempt with one %q failure", groups, accounting.ConnectionClosedCause)
+	}
+}
+
+func TestRESTFallbackKeepsPinnedCommitWhenResolverHasNoReferenceListing(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		spec      string
+		available bool
+	}{{"example/action@" + sha, true}, {"example/action@v1", false}} {
+		t.Run(tc.spec, func(t *testing.T) {
+			t.Parallel()
+			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) { return restFallback(t, r) }}
+			resolver := &listingResolver{}
+			client := newListingClient(t, Options{Transport: hosts}, resolver)
+			manifest, err := client.Lookup(t.Context(), ref(t, tc.spec))
+			if err != nil || manifest.Available() != tc.available || resolver.resolutions() != 1 {
+				t.Fatalf("manifest = %+v, %v, resolutions = %d", manifest, err, resolver.resolutions())
+			}
+			if tc.available && (manifest.Identity().Commit() != sha || manifest.Selection().Object() != sha || manifest.Content() != actionSource) {
+				t.Fatalf("manifest = %+v, want the pinned commit read over REST", manifest)
+			}
+			if !tc.available && manifest.Reason() != availability.FailedReason {
+				t.Fatalf("reason = %v, want %v", manifest.Reason(), availability.FailedReason)
+			}
+			if hosts.count("github.com") != 2 {
+				t.Fatalf("requests = %v, want two reference listing attempts", hosts.recorded())
+			}
+		})
+	}
+}
+
+func TestScopedListingFailureLeavesOtherRefsAvailable(t *testing.T) {
+	t.Parallel()
+	packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
+	discovery := packet("version 2\n") + packet("ls-refs\n") + "0000"
+	failed, succeeded := 0, 0
+	client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet && r.URL.Host+r.URL.RequestURI() == gitDiscoveryRequest {
+			return respond(r, http.StatusOK, gitwire.ContentType, discovery), nil
+		}
+		if r.Method != http.MethodPost || r.URL.Host+r.URL.Path != "github.com/example/action.git/git-upload-pack" {
+			return nil, fmt.Errorf("unexpected Git request %s %s", r.Method, r.URL)
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(string(body), "ref-prefix refs/tags/v1") {
+			failed++
+			return respond(r, http.StatusServiceUnavailable, "", ""), nil
+		}
+		if !strings.Contains(string(body), "ref-prefix refs/heads/main") {
+			return nil, fmt.Errorf("unexpected Git ref query %q", body)
+		}
+		succeeded++
+		return respond(r, http.StatusOK, "application/x-git-upload-pack-result", packet(branchTip+" refs/heads/main\n")+"0000"), nil
 	})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
-	if err != nil {
-		t.Fatal(err)
+	client.pauseBeforeRetryingTransientFailure = 0
+	const repo = "example/action"
+	ctx := t.Context()
+	if listing, _, err := client.listings.getForRef(ctx, client, repo, requiredRefListing, "v1"); listing != nil || !errors.Is(err, errEnvironment) || failed != 2 {
+		t.Fatalf("v1 listing = %v, %v; failed requests = %d", listing, err, failed)
 	}
-	_, found, err := session.Reference(t.Context(), "refs/pull/1/head")
-	if err != nil || found {
-		t.Fatalf("reference = %v %v", found, err)
-	}
-	if _, err := session.Finish(t.Context()); err == nil {
-		t.Fatal("accepted a reference created during resolution")
-	}
-}
-
-func TestResolverFinishRejectsReplacedRepositoryWithSameRef(t *testing.T) {
-	t.Parallel()
-	const id = "0123456789012345678901234567890123456789"
-	reads := 0
-	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		status, body := 200, `{"id":42,"full_name":"example/action","default_branch":"main"}`
-		switch r.URL.Path {
-		case "/repos/example/action":
-			if reads >= 2 {
-				body = `{"id":43,"full_name":"example/action","default_branch":"main"}`
-			}
-		case "/repos/example/action/contents":
-			body = `[]`
-		case "/repos/example/action/git/ref/tags/v1":
-			reads++
-			body = fmt.Sprintf(`{"ref":"refs/tags/v1","object":{"sha":%q,"type":"commit"}}`, id)
-		default:
-			t.Fatalf("unexpected request %s", r.URL)
-		}
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-	})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, found, err := session.Reference(t.Context(), "refs/tags/v1"); err != nil || !found {
-		t.Fatalf("reference = %v %v", found, err)
-	}
-	if _, err := session.Finish(t.Context()); err == nil || !strings.Contains(err.Error(), "identity") {
-		t.Fatalf("finish error = %v", err)
-	}
-	if manifest, err := g.Lookup(t.Context(), ref(t, "Example/Action@"+id)); err != nil || manifest.Reason() != availability.FailedReason {
-		t.Errorf("metadata lookup after resolver detected replacement = %+v, %v", manifest, err)
+	listing, missing, err := client.listings.getForRef(ctx, client, repo, requiredRefListing, "main")
+	if err != nil || missing != nil || listing == nil || listing.refs["refs/heads/main"] != branchTip || succeeded != 1 {
+		t.Fatalf("main listing = %v, %v, %v; successful requests = %d", listing, missing, err, succeeded)
 	}
 }
 
-func TestResolverAcceptsSixteenAnnotatedTags(t *testing.T) {
+func TestOpenVerifiesExpectedRepository(t *testing.T) {
 	t.Parallel()
-	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		status, body := 200, `{"id":42,"full_name":"example/action","default_branch":"main"}`
-		id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-		var n uint64
-		if len(id) == 40 {
-			if _, err := fmt.Sscanf(id, "%x", &n); err != nil {
+	for _, tc := range []struct {
+		name, body string
+		valid      bool
+	}{
+		{"same", `{"id":42,"full_name":"example/action"}`, true},
+		{"replacement", `{"id":43,"full_name":"example/action"}`, false},
+		{"unknown", `{"full_name":"example/action"}`, false},
+	} {
+		for _, attached := range []bool{false, true} {
+			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "github.com" {
+					return respond(r, 200, gitwire.ContentType, actionListing()), nil
+				}
+				return respond(r, 200, "application/json", tc.body), nil
+			}}
+			g, err := New(Options{Transport: hosts})
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		switch {
-		case r.URL.Path == "/repos/example/action":
-		case r.URL.Path == "/repos/example/action/contents":
-			body = `[]`
-		case strings.Contains(r.URL.Path, "/git/commits/"):
-			if n == 17 {
-				body = fmt.Sprintf(`{"sha":%q}`, id)
-			} else {
-				status, body = 404, ""
+			ctx := t.Context()
+			if attached {
+				listing, err := refListingOfAdvertisement(t, listing(sha))
+				if err != nil {
+					t.Fatal(err)
+				}
+				listing.repository = "example/action"
+				ctx = withRefListing(ctx, listing)
 			}
-		case strings.Contains(r.URL.Path, "/git/trees/"):
-			status, body = 404, ""
-		case strings.Contains(r.URL.Path, "/git/tags/"):
-			target := fmt.Sprintf("%040x", n+1)
-			kind := "tag"
-			if n == 16 {
-				kind = "commit"
+			id := knownRepositoryID(t, 42)
+			session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Kind: "action", Ref: "v1", ExpectedRepositoryID: id})
+			want := []string{"api.github.com/repos/example/action"}
+			if tc.valid {
+				want = append(want, gitDiscoveryRequest, want[0])
 			}
-			body = fmt.Sprintf(`{"sha":%q,"object":{"sha":%q,"type":%q}}`, id, target, kind)
-		default:
-			t.Fatalf("unexpected request %s", r.URL)
+			if (err == nil) != tc.valid || (session != nil) != tc.valid || session != nil && session.Repository().ID != id || !slices.Equal(hosts.recorded(), want) {
+				t.Fatalf("%s attached=%v session=%v err=%v requests=%v, want %v", tc.name, attached, session, err, hosts.recorded(), want)
+			}
+			if tc.valid {
+				if head, found, err := session.Reference(ctx, "HEAD"); !found || head != branchTip || err != nil {
+					t.Fatalf("%s attached=%v HEAD = %q, %t, %v", tc.name, attached, head, found, err)
+				}
+			}
 		}
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-	})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	object, found, err := session.Object(t.Context(), fmt.Sprintf("%040x", 1))
-	if err != nil || !found {
-		t.Fatalf("object = %v %v %v", object, found, err)
-	}
-	tag, ok := object.(references.RepositoryPeeledTag)
-	if !ok || tag.Commit != fmt.Sprintf("%040x", 17) {
-		t.Fatalf("object = %#v", object)
 	}
 }
 
-func TestResolverDoesNotTreatTree422AsMissing(t *testing.T) {
+func TestListingRecoversAndVerifiesLegacyTag(t *testing.T) {
 	t.Parallel()
-	const id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		status, body := http.StatusOK, `{"id":42,"full_name":"example/action","default_branch":"main"}`
-		switch r.URL.Path {
-		case "/repos/example/action":
-		case "/repos/example/action/contents":
-			body = `[]`
-		case "/repos/example/action/git/commits/" + id, "/repos/example/action/git/tags/" + id:
-			status, body = http.StatusNotFound, ""
-		case "/repos/example/action/git/trees/" + id:
-			status, body = http.StatusUnprocessableEntity, ""
+	attempts := 0
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.RequestURI() {
+		case gitDiscoveryRequest:
+			attempts++
+			if attempts == 1 {
+				return respond(r, 503, "", ""), nil
+			}
+			return respond(r, 200, gitwire.ContentType, listing(branchTip, gitwire.Ref{Name: "refs/tags/v1", Object: tagObject, Peeled: sha})), nil
+		case "api.github.com/repos/example/action/git/commits/" + sha:
+			return respond(r, 200, "application/json", `{"sha":"`+sha+`"}`), nil
 		default:
-			t.Fatalf("unexpected request %s", r.URL)
+			return nil, errors.New("unexpected request")
 		}
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-	})})
+	}}
+	g, err := New(Options{Transport: hosts})
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
+	g.pauseBeforeRetryingTransientFailure = 0
+	ctx := t.Context()
+	session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "v1", Kind: "action"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if object, found, err := session.Object(t.Context(), id); err == nil || found {
-		t.Fatalf("object = %v, found = %v, error = %v; want an error", object, found, err)
+	for _, id := range []string{tagObject, sha} {
+		object, found, err := session.Object(ctx, id)
+		if !found || err != nil || id == tagObject && object != (references.RepositoryPeeledTag{Commit: sha}) || id == sha && object != (references.RepositoryCommit{}) {
+			t.Fatalf("%s: %v %v", id, object, err)
+		}
+	}
+	if hosts.count("github.com") != 2 || hosts.count("api.github.com") != 1 {
+		t.Fatal(hosts.recorded())
 	}
 }
 
-func TestResolverReadsTreeAfterCommitAndTagMisses(t *testing.T) {
+func TestTagCachePublishedDuringRESTFallback(t *testing.T) {
 	t.Parallel()
-	const id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		status, body := http.StatusOK, `{"id":42,"full_name":"example/action","default_branch":"main"}`
-		switch r.URL.Path {
-		case "/repos/example/action":
-		case "/repos/example/action/contents":
-			body = `[]`
-		case "/repos/example/action/git/commits/" + id, "/repos/example/action/git/tags/" + id:
-			status, body = http.StatusNotFound, ""
-		case "/repos/example/action/git/trees/" + id:
-			body = fmt.Sprintf(`{"sha":%q}`, id)
-		default:
-			t.Fatalf("unexpected request %s", r.URL)
+	ctx := t.Context()
+	request := ref(t, "example/action@"+tagObject)
+	id := knownRepositoryID(t, 42)
+	cache := t.TempDir()
+	writer, err := New(Options{CacheDir: cache})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "raw.githubusercontent.com" {
+			return respond(r, 503, "", ""), nil
 		}
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
-	})})
+		return restFallback(t, r)
+	}}
+	resolver := resolveFunc(func(ctx context.Context, _ references.Request) (references.ResolutionRecord, error) {
+		file, ok := selectedFile(request, request.Repository(), "action", id, sha, tagObject, actions.ObjectRoute(), "2026-11-12T00:00:00Z")
+		if !ok {
+			t.Fatal("invalid tag selection")
+		}
+		file.filename, file.content = "action.yml", actionSource
+		if err := writer.store(ctx, file); err != nil {
+			t.Fatal(err)
+		}
+		fallback := ctx.Value(refListingOfRESTFallbackKey{}).(*refListingOfRESTFallback)
+		fallback.unavailableToResolver.Store(true)
+		return references.ResolutionRecord{}, errors.New("listing unavailable")
+	})
+	g, err := New(Options{CacheDir: cache, Transport: hosts, Resolver: func() references.Resolver { return resolver }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	object, found, err := session.Object(t.Context(), id)
-	if err != nil || !found {
-		t.Fatalf("object = %v, found = %v, error = %v", object, found, err)
-	}
-	if _, ok := object.(references.RepositoryTree); !ok {
-		t.Fatalf("object = %T, want repository.Tree", object)
+	manifest, err := g.Lookup(ctx, request)
+	if err != nil || !manifest.Available() || manifest.Identity().Commit() != sha || manifest.Selection().Object() != tagObject || manifest.Content() != actionSource || hosts.count("api.github.com") != 1 {
+		t.Fatalf("manifest=%v err=%v requests=%v", manifest, err, hosts.recorded())
 	}
 }
 
-func TestResolverRepositoryComparesKnownExpectedID(t *testing.T) {
+func TestOversizedGitResponseCountsOneFailure(t *testing.T) {
 	t.Parallel()
+	ctx, tracker := accounting.TrackRequests(t.Context())
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		return respond(r, http.StatusOK, gitwire.ContentType, strings.Repeat("x", maxGitSmartHTTPResponseBytes+1)), nil
+	}}
+	g, err := New(Options{Transport: hosts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = g.peelRepositoryObject(ctx, "example/action", sha)
+	failure, ok := errors.AsType[*gitremoterefs.Error](err)
+	if !ok || failure.Code != gitremoterefs.CodeLimitExceeded {
+		t.Fatalf("expected size limit, got %v", err)
+	}
+	groups := tracker.Statistics().Requests
+	if len(groups) != 1 || groups[0].Attempts != 1 || groups[0].Failures != 1 || !slices.Equal(groups[0].FailureCauses, []accounting.FailureCause{{Cause: accounting.ResponseTooLargeCause, Count: 1}}) {
+		t.Fatalf("groups=%v", groups)
+	}
+}
+
+func TestLegacyObjectLookupDistinguishesAbsenceFromFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		commitStatus int
+		treeStatus   int
+		blobStatus   int
+		advertised   bool
+		want         string
+	}{
+		{"not found", http.StatusNotFound, http.StatusNotFound, http.StatusNotFound, false, ""},
+		{"unsupported blob", http.StatusNotFound, http.StatusNotFound, http.StatusOK, false, "blob objects are unsupported"},
+		{"advertised tag target missing", http.StatusNotFound, http.StatusNotFound, 0, true, "annotated Git tag target is inaccessible"},
+		{"tree denied", http.StatusNotFound, http.StatusForbidden, 0, false, string(availability.DeniedReason)},
+		{"commit denied", http.StatusForbidden, 0, 0, false, string(availability.DeniedReason)},
+		{"tree rate limited", http.StatusNotFound, http.StatusTooManyRequests, 0, false, string(availability.LimitReason)},
+		{"commit rate limited", http.StatusTooManyRequests, 0, 0, false, string(availability.LimitReason)},
+		{"tree unavailable", http.StatusNotFound, http.StatusServiceUnavailable, 0, false, string(availability.FailedReason)},
+		{"commit unavailable", http.StatusServiceUnavailable, 0, 0, false, string(availability.FailedReason)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const repo = "api.github.com/repos/example/action"
+			g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Host + r.URL.RequestURI() {
+				case repo + "/git/commits/" + sha:
+					return respond(r, tc.commitStatus, "", ""), nil
+				case repo + "/git/trees/" + sha:
+					if tc.treeStatus == 0 {
+						t.Fatal("tree probe after failed commit lookup")
+					}
+					return respond(r, tc.treeStatus, "", ""), nil
+				case repo + "/git/tags/" + sha:
+					if tc.blobStatus == 0 {
+						t.Fatal("unexpected tag probe")
+					}
+					return respond(r, http.StatusNotFound, "", ""), nil
+				case repo + "/git/blobs/" + sha:
+					if tc.blobStatus == 0 {
+						t.Fatal("unexpected blob probe")
+					}
+					return respond(r, tc.blobStatus, "application/json", `{"sha":"`+sha+`"}`), nil
+				default:
+					t.Fatalf("unexpected request %s", r.URL)
+					return nil, nil
+				}
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			session := &listingSession{github: g, listing: &refListing{}, name: "example/action", kind: "action"}
+			id := sha
+			if tc.advertised {
+				id = tagObject
+				session.listing.peeled = map[string]string{id: sha}
+			}
+			object, found, err := session.legacyObject(t.Context(), id)
+			if object != nil || found || (tc.want == "") != (err == nil) ||
+				err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("object = %v, found = %t, err = %v, want %q", object, found, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestLegacyObjectResolvesUnadvertisedNestedTag(t *testing.T) {
+	t.Parallel()
+	const repo = "api.github.com/repos/example/action"
+	const inner = "dddddddddddddddddddddddddddddddddddddddd"
 	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		body := `{"id":42,"full_name":"example/action","default_branch":"main"}`
-		switch r.URL.Path {
-		case "/repos/example/action":
-		case "/repos/example/action/contents":
-			body = `[]`
+		switch r.URL.Host + r.URL.RequestURI() {
+		case gitDiscoveryRequest:
+			return respond(r, http.StatusOK, gitwire.ContentType, listing(branchTip)), nil
+		case repo + "/git/commits/" + sha:
+			return respond(r, http.StatusOK, "application/json", `{"sha":"`+sha+`"}`), nil
+		case repo + "/git/tags/" + tagObject:
+			return respond(r, http.StatusOK, "application/json", `{"sha":"`+tagObject+`","object":{"sha":"`+inner+`","type":"tag"}}`), nil
+		case repo + "/git/tags/" + inner:
+			return respond(r, http.StatusOK, "application/json", `{"sha":"`+inner+`","object":{"sha":"`+sha+`","type":"commit"}}`), nil
+		case repo + "/git/commits/" + tagObject, repo + "/git/trees/" + tagObject, repo + "/git/commits/" + inner, repo + "/git/trees/" + inner:
+			return respond(r, http.StatusNotFound, "", ""), nil
 		default:
-			t.Fatalf("unexpected request %s", r.URL)
+			return nil, errors.New("unexpected request")
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 	})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
-	if err != nil || session.Repository().ID != knownRepositoryID(t, 42) {
-		t.Fatalf("open without expected ID = %v, %v", session, err)
+	ctx := t.Context()
+	session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: tagObject})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action", ExpectedRepositoryID: knownRepositoryID(t, 99)}); err == nil {
-		t.Fatal("opened a repository with a conflicting ID")
+	for _, id := range []string{tagObject, inner} {
+		object, found, err := session.Object(ctx, id)
+		if want := (references.RepositoryPeeledTag{Commit: sha}); err != nil || !found || object != want {
+			t.Fatalf("object %s = %v, %t, %v, want %v", id, object, found, err, want)
+		}
 	}
 }

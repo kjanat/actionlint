@@ -3,7 +3,7 @@
 // Package repositoryobjects represents the imported interface "kjanat:actionlint-resolver/repository-objects@0.1.0".
 //
 // Actionlint fetches the exact repository facts requested by the resolver.
-// Credentials and network access belong to actionlint, not the component.
+// Actionlint manages credentials and network access for the resolver.
 package repositoryobjects
 
 import (

@@ -199,7 +199,10 @@ func TestRawManifestMissesConfirmDockerfileAtSelectedCommit(t *testing.T) {
 			case tagObject:
 				before := []string{tagRawDir + "action.yml", tagRawDir + "action.yaml"}
 				after := slices.Concat(commitRaw, exactProbe, directoryRequests)
-				requestsMatch = matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL + "/git/commits/" + tagObject}, after, true, true)
+				// Bind the fresh lookup to the known ID when the commit probe has learned it.
+				verifiedAfter := slices.Concat([]string{repoURL, gitRefs, repoURL, repoURL}, after)
+				requestsMatch = matchesPinnedProbeRequests(requests, before, nil, after, true, false) ||
+					matchesPinnedProbeRequests(requests, before, []string{repoURL, repoURL + "/git/commits/" + tagObject}, verifiedAfter, true, true)
 			default:
 				requestsMatch = matchesPinnedProbeRequests(requests, commitRaw, exactProbe, directoryRequests, false, false)
 			}
@@ -497,15 +500,16 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 	tagRaw := "raw.githubusercontent.com/example/action/" + tagObject + "/sub/"
 	manifest := "raw.githubusercontent.com/example/action/" + sha + "/sub/action.yml"
 	for _, tc := range []struct {
-		name             string
-		rest, git        int
-		repositoryStatus int
-		quota            bool
-		want             availability.Reason
+		name                string
+		rest, git           int
+		repositoryStatus    int
+		quota, waitForRetry bool
+		want                availability.Reason
 	}{
 		{name: "repository 404", repositoryStatus: http.StatusNotFound, git: http.StatusOK},
 		{name: "denied", rest: http.StatusForbidden, git: http.StatusOK},
 		{name: "REST unavailable", rest: http.StatusServiceUnavailable, git: http.StatusOK},
+		{name: "REST retry before Git listing", rest: http.StatusServiceUnavailable, git: http.StatusOK, waitForRetry: true},
 		{name: "insufficient initial quota", quota: true, git: http.StatusOK},
 		{name: "denial survives missing listing", rest: http.StatusForbidden, git: http.StatusNotFound, want: availability.DeniedReason},
 		{name: "quota failure survives listing outage", quota: true, git: http.StatusServiceUnavailable, want: availability.LimitReason},
@@ -518,6 +522,7 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 				ctx, _ = accounting.TrackRequests(ctx)
 			}
 			restProbeStarted := make(chan struct{})
+			commitReads := 0
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Host + r.URL.RequestURI() {
 				case tagRaw + "action.yml", tagRaw + "action.yaml":
@@ -532,7 +537,10 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 					}
 					return respond(r, 200, "", `{"id":42,"full_name":"example/action"}`), nil
 				case commit:
-					close(restProbeStarted)
+					commitReads++
+					if commitReads == 1 && !tc.waitForRetry || commitReads == 2 && tc.waitForRetry {
+						close(restProbeStarted)
+					}
 					return respond(r, tc.rest, "", ""), nil
 				case git:
 					// Observe the REST endpoint under test before letting Git win.
@@ -564,9 +572,16 @@ func TestAnnotatedTagFallbackWhenRESTCannotVerifyCommit(t *testing.T) {
 				if tc.repositoryStatus == 0 {
 					rest = append(rest, commit)
 				}
+				// When the Git listing wins, cancellation may land before or after the REST retry.
+				if tc.rest == http.StatusServiceUnavailable && (tc.want == availability.FailedReason || commitReads == 2) {
+					rest = append(rest, commit)
+				}
 			}
 			if tc.want == "" {
 				after = []string{manifest}
+				if !result.Identity().RepositoryID().IsZero() {
+					after = append([]string{repo, gitDiscoveryRequest, repo, repo}, after...)
+				}
 				if !result.Available() || result.Identity().Commit() != sha || result.Selection().Object() != tagObject || result.Content() != actionSource {
 					t.Fatalf("tag selection = %+v, requests = %v", result, hosts.recorded())
 				}

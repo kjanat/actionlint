@@ -25,6 +25,9 @@ const (
 	commitDeferredForTagQuota
 )
 
+// A listed tag still needs REST reads for the repository identity, the peeled commit, each action directory tree and the final identity check.
+const restRequestsReservedForListedTagVerification = 64
+
 type restFallbackAfterListingError struct {
 	cause      error
 	repository verifiedActionRepository
@@ -105,7 +108,7 @@ func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, c
 		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, true, objects)
 	}
 	list := func(ctx context.Context) tagListingResult {
-		listing, missing, err := g.listings.get(ctx, g, ref.Repository(), optionalRefListing)
+		listing, missing, err := g.listings.getForRef(ctx, g, ref.Repository(), optionalRefListing, commit)
 		return tagListingResult{listing, missing, err}
 	}
 	rest, git := probeCommitAndTag(ctx, commit, verify, list)
@@ -184,9 +187,7 @@ func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref act
 			return commitProbeResult{err: err}
 		}
 		if speculative {
-			// A listed tag can still need a full REST object walk, including the
-			// repository guard, nested tag peeling, and the final identity check.
-			ctx = accounting.WithQuotaHeadroom(ctx, resolverRepositoryRequestLimit)
+			ctx = accounting.WithQuotaHeadroom(ctx, restRequestsReservedForListedTagVerification)
 			request = request.WithContext(ctx)
 		}
 		err = session.CheckBatchQuota(request, cost)

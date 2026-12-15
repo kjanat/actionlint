@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 
-	"actionlint.kjanat.dev/v2/internal/plugins/protocol/canonical"
 	invocationcontext "actionlint.kjanat.dev/v2/internal/plugins/protocol/component/kjanat/actionlint/invocationcontext"
 	"github.com/kjanat/wacogo"
 	"github.com/kjanat/wacogo/host"
@@ -87,57 +86,6 @@ func (f *Factory) NewInstance(ctx context.Context, impl SourceAnnotations, deps 
 // remain callable until each is closed individually.
 func (f *Factory) Close(ctx context.Context) error { return f.comp.Close(ctx) }
 
-func toGoFlatComment(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) (Comment, error) {
-	var v_ Comment
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, err_ := toGoFlatString(ctx, cc, h, recT_.Fields[0].Type, stack[0:2]); err_ != nil {
-		return Comment{}, err_
-	} else {
-		v_.Text = tmp_
-	}
-	if tmp_, err_ := toGoFlatInvocationcontextPosition(ctx, cc, h, recT_.Fields[1].Type, stack[2:4]); err_ != nil {
-		return Comment{}, err_
-	} else {
-		v_.Start = tmp_
-	}
-	v_.Placement = Placement(stack[4])
-	return v_, nil
-}
-
-func toGoMemComment(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32) (Comment, error) {
-	var v_ Comment
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, err_ := toGoMemString(ctx, cc, h, recT_.Fields[0].Type, ptr); err_ != nil {
-		return Comment{}, err_
-	} else {
-		v_.Text = tmp_
-	}
-	if tmp_, err_ := toGoMemInvocationcontextPosition(ctx, cc, h, recT_.Fields[1].Type, ptr+8); err_ != nil {
-		return Comment{}, err_
-	} else {
-		v_.Start = tmp_
-	}
-	if tmp_, ok_ := cc.Memory().ReadByte(ptr + 16); !ok_ {
-		return Comment{}, fmt.Errorf("wacogo/witgen: toGoMemComment: field Placement: bad memory read")
-	} else {
-		v_.Placement = Placement(tmp_)
-	}
-	return v_, nil
-}
-
-func fromGoFlatComment(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64, v Comment) error {
-	if err_ := fromGoFlatString(ctx, cc, h, stack[0:2], v.Text); err_ != nil {
-		return err_
-	}
-	if err_ := fromGoFlatInvocationcontextPosition(ctx, cc, h, stack[2:4], v.Start); err_ != nil {
-		return err_
-	}
-	stack[4] = uint64(v.Placement)
-	return nil
-}
-
 func fromGoMemComment(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v Comment) error {
 	if err_ := fromGoMemString(ctx, cc, h, ptr, v.Text); err_ != nil {
 		return err_
@@ -149,24 +97,6 @@ func fromGoMemComment(ctx context.Context, cc *host.CallContext, h *host.Compone
 		return fmt.Errorf("wacogo/witgen: fromGoMemComment: field Placement: bad memory write")
 	}
 	return nil
-}
-
-func liftFlatComment(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, stack []uint64) (Comment, error) {
-	var v_ Comment
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, err_ := liftFlatString(ctx, caller, callee, h, w_, recT_.Fields[0].Type, stack[0:2]); err_ != nil {
-		return Comment{}, err_
-	} else {
-		v_.Text = tmp_
-	}
-	if tmp_, err_ := liftFlatInvocationcontextPosition(ctx, caller, callee, h, w_, recT_.Fields[1].Type, stack[2:4]); err_ != nil {
-		return Comment{}, err_
-	} else {
-		v_.Start = tmp_
-	}
-	v_.Placement = Placement(stack[4])
-	return v_, nil
 }
 
 func liftMemComment(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, ptr uint32) (Comment, error) {
@@ -191,66 +121,6 @@ func liftMemComment(ctx context.Context, caller, callee *host.CallContext, h *ho
 	return v_, nil
 }
 
-func lowerFlatComment(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64, v Comment) error {
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if err_ := lowerFlatString(ctx, caller, callee, h, recT_.Fields[0].Type, stack[0:2], v.Text); err_ != nil {
-		return err_
-	}
-	if err_ := lowerFlatInvocationcontextPosition(ctx, caller, callee, h, recT_.Fields[1].Type, stack[2:4], v.Start); err_ != nil {
-		return err_
-	}
-	stack[4] = uint64(v.Placement)
-	return nil
-}
-
-func lowerMemComment(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32, v Comment) error {
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if err_ := lowerMemString(ctx, caller, callee, h, recT_.Fields[0].Type, ptr, v.Text); err_ != nil {
-		return err_
-	}
-	if err_ := lowerMemInvocationcontextPosition(ctx, caller, callee, h, recT_.Fields[1].Type, ptr+8, v.Start); err_ != nil {
-		return err_
-	}
-	if ok_ := callee.Memory().WriteByte(ptr+16, uint8(v.Placement)); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerMemComment: field Placement: bad memory write")
-	}
-	return nil
-}
-
-func toGoFlatInvocationcontextPosition(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) (invocationcontext.Position, error) {
-	var v_ invocationcontext.Position
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	v_.Line = uint32(stack[0])
-	v_.Column = uint32(stack[1])
-	return v_, nil
-}
-
-func toGoMemInvocationcontextPosition(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32) (invocationcontext.Position, error) {
-	var v_ invocationcontext.Position
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, ok_ := cc.Memory().ReadUint32Le(ptr); !ok_ {
-		return invocationcontext.Position{}, fmt.Errorf("wacogo/witgen: toGoMemInvocationcontextPosition: field Line: bad memory read")
-	} else {
-		v_.Line = tmp_
-	}
-	if tmp_, ok_ := cc.Memory().ReadUint32Le(ptr + 4); !ok_ {
-		return invocationcontext.Position{}, fmt.Errorf("wacogo/witgen: toGoMemInvocationcontextPosition: field Column: bad memory read")
-	} else {
-		v_.Column = tmp_
-	}
-	return v_, nil
-}
-
-func fromGoFlatInvocationcontextPosition(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64, v invocationcontext.Position) error {
-	stack[0] = uint64(v.Line)
-	stack[1] = uint64(v.Column)
-	return nil
-}
-
 func fromGoMemInvocationcontextPosition(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v invocationcontext.Position) error {
 	if ok_ := cc.Memory().WriteUint32Le(ptr, v.Line); !ok_ {
 		return fmt.Errorf("wacogo/witgen: fromGoMemInvocationcontextPosition: field Line: bad memory write")
@@ -259,15 +129,6 @@ func fromGoMemInvocationcontextPosition(ctx context.Context, cc *host.CallContex
 		return fmt.Errorf("wacogo/witgen: fromGoMemInvocationcontextPosition: field Column: bad memory write")
 	}
 	return nil
-}
-
-func liftFlatInvocationcontextPosition(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, stack []uint64) (invocationcontext.Position, error) {
-	var v_ invocationcontext.Position
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	v_.Line = uint32(stack[0])
-	v_.Column = uint32(stack[1])
-	return v_, nil
 }
 
 func liftMemInvocationcontextPosition(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, ptr uint32) (invocationcontext.Position, error) {
@@ -285,26 +146,6 @@ func liftMemInvocationcontextPosition(ctx context.Context, caller, callee *host.
 		v_.Column = tmp_
 	}
 	return v_, nil
-}
-
-func lowerFlatInvocationcontextPosition(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64, v invocationcontext.Position) error {
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	stack[0] = uint64(v.Line)
-	stack[1] = uint64(v.Column)
-	return nil
-}
-
-func lowerMemInvocationcontextPosition(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32, v invocationcontext.Position) error {
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if ok_ := callee.Memory().WriteUint32Le(ptr, v.Line); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerMemInvocationcontextPosition: field Line: bad memory write")
-	}
-	if ok_ := callee.Memory().WriteUint32Le(ptr+4, v.Column); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerMemInvocationcontextPosition: field Column: bad memory write")
-	}
-	return nil
 }
 
 func toGoFlatInvocationcontextSourceReference(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) (invocationcontext.SourceReference, error) {
@@ -334,119 +175,6 @@ func toGoFlatInvocationcontextSourceReference(ctx context.Context, cc *host.Call
 	return v_, nil
 }
 
-func toGoMemInvocationcontextSourceReference(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32) (invocationcontext.SourceReference, error) {
-	var v_ invocationcontext.SourceReference
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, err_ := toGoMemString(ctx, cc, h, recT_.Fields[0].Type, ptr); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Document = tmp_
-	}
-	if tmp_, err_ := toGoMemString(ctx, cc, h, recT_.Fields[1].Type, ptr+8); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Revision = tmp_
-	}
-	if tmp_, err_ := toGoMemString(ctx, cc, h, recT_.Fields[2].Type, ptr+16); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Node = tmp_
-	}
-	if tmp_, err_ := toGoMemString(ctx, cc, h, recT_.Fields[3].Type, ptr+24); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Address = tmp_
-	}
-	return v_, nil
-}
-
-func fromGoFlatInvocationcontextSourceReference(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64, v invocationcontext.SourceReference) error {
-	if err_ := fromGoFlatString(ctx, cc, h, stack[0:2], v.Document); err_ != nil {
-		return err_
-	}
-	if err_ := fromGoFlatString(ctx, cc, h, stack[2:4], v.Revision); err_ != nil {
-		return err_
-	}
-	if err_ := fromGoFlatString(ctx, cc, h, stack[4:6], v.Node); err_ != nil {
-		return err_
-	}
-	if err_ := fromGoFlatString(ctx, cc, h, stack[6:8], v.Address); err_ != nil {
-		return err_
-	}
-	return nil
-}
-
-func fromGoMemInvocationcontextSourceReference(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v invocationcontext.SourceReference) error {
-	if err_ := fromGoMemString(ctx, cc, h, ptr, v.Document); err_ != nil {
-		return err_
-	}
-	if err_ := fromGoMemString(ctx, cc, h, ptr+8, v.Revision); err_ != nil {
-		return err_
-	}
-	if err_ := fromGoMemString(ctx, cc, h, ptr+16, v.Node); err_ != nil {
-		return err_
-	}
-	if err_ := fromGoMemString(ctx, cc, h, ptr+24, v.Address); err_ != nil {
-		return err_
-	}
-	return nil
-}
-
-func liftFlatInvocationcontextSourceReference(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, stack []uint64) (invocationcontext.SourceReference, error) {
-	var v_ invocationcontext.SourceReference
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, err_ := liftFlatString(ctx, caller, callee, h, w_, recT_.Fields[0].Type, stack[0:2]); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Document = tmp_
-	}
-	if tmp_, err_ := liftFlatString(ctx, caller, callee, h, w_, recT_.Fields[1].Type, stack[2:4]); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Revision = tmp_
-	}
-	if tmp_, err_ := liftFlatString(ctx, caller, callee, h, w_, recT_.Fields[2].Type, stack[4:6]); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Node = tmp_
-	}
-	if tmp_, err_ := liftFlatString(ctx, caller, callee, h, w_, recT_.Fields[3].Type, stack[6:8]); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Address = tmp_
-	}
-	return v_, nil
-}
-
-func liftMemInvocationcontextSourceReference(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, ptr uint32) (invocationcontext.SourceReference, error) {
-	var v_ invocationcontext.SourceReference
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[0].Type, ptr); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Document = tmp_
-	}
-	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[1].Type, ptr+8); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Revision = tmp_
-	}
-	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[2].Type, ptr+16); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Node = tmp_
-	}
-	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[3].Type, ptr+24); err_ != nil {
-		return invocationcontext.SourceReference{}, err_
-	} else {
-		v_.Address = tmp_
-	}
-	return v_, nil
-}
-
 func lowerFlatInvocationcontextSourceReference(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64, v invocationcontext.SourceReference) error {
 	recT_ := ty.(wacogo.TypeRecord)
 	_ = recT_
@@ -465,232 +193,72 @@ func lowerFlatInvocationcontextSourceReference(ctx context.Context, caller, call
 	return nil
 }
 
-func lowerMemInvocationcontextSourceReference(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32, v invocationcontext.SourceReference) error {
-	recT_ := ty.(wacogo.TypeRecord)
-	_ = recT_
-	if err_ := lowerMemString(ctx, caller, callee, h, recT_.Fields[0].Type, ptr, v.Document); err_ != nil {
+func fromGoMemListComment(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v []Comment) error {
+	if err_ := host.CheckListSize(uint64(len(v)), 20); err_ != nil {
 		return err_
 	}
-	if err_ := lowerMemString(ctx, caller, callee, h, recT_.Fields[1].Type, ptr+8, v.Revision); err_ != nil {
-		return err_
+	ln_ := uint32(len(v))
+	lptr_, err_ := cc.Realloc(ctx, 0, 0, 4, ln_*20)
+	if err_ != nil {
+		return fmt.Errorf("wacogo/witgen: fromGoMemListComment: realloc failed: %w", err_)
 	}
-	if err_ := lowerMemString(ctx, caller, callee, h, recT_.Fields[2].Type, ptr+16, v.Node); err_ != nil {
-		return err_
+	for i_ := uint32(0); i_ < ln_; i_++ {
+		if err_ := fromGoMemComment(ctx, cc, h, lptr_+i_*20, v[i_]); err_ != nil {
+			return err_
+		}
 	}
-	if err_ := lowerMemString(ctx, caller, callee, h, recT_.Fields[3].Type, ptr+24, v.Address); err_ != nil {
-		return err_
+	if ok_ := cc.Memory().WriteUint32Le(ptr, lptr_); !ok_ {
+		return fmt.Errorf("wacogo/witgen: fromGoMemListComment: list ptr: bad memory write")
+	}
+	if ok_ := cc.Memory().WriteUint32Le(ptr+4, ln_); !ok_ {
+		return fmt.Errorf("wacogo/witgen: fromGoMemListComment: list len: bad memory write")
 	}
 	return nil
-}
-
-func toGoFlatListComment(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) ([]Comment, error) {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.ReadFlat(stack,
-		20, func(offset uint32) (Comment, error) {
-			return toGoMemComment(ctx, cc, h, lstT_.Elem, offset)
-		})
-}
-
-func toGoMemListComment(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32) ([]Comment, error) {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.ReadMemory(cc.
-		Memory(),
-		ptr, 20,
-
-		"toGoMemListComment", func(offset uint32) (Comment, error) { return toGoMemComment(ctx, cc, h, lstT_.Elem, offset) },
-	)
-}
-
-func fromGoFlatListComment(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64, v []Comment) error {
-	return canonical.WriteFlat(ctx, cc, stack, v, 4, 20,
-
-		"fromGoFlatListComment",
-
-		func(offset uint32, value Comment) error {
-			return fromGoMemComment(ctx, cc, h, offset, value)
-		})
-}
-
-func fromGoMemListComment(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v []Comment) error {
-	return canonical.WriteMemory(ctx, cc, ptr, v, 4, 20,
-
-		"fromGoMemListComment",
-
-		func(offset uint32, value Comment) error {
-			return fromGoMemComment(ctx, cc, h, offset, value)
-		})
-}
-
-func liftFlatListComment(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, stack []uint64) ([]Comment, error) {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.ReadFlat(stack,
-		20, func(offset uint32) (Comment, error) {
-			return liftMemComment(ctx, caller, callee, h, w_, lstT_.Elem, offset)
-		})
 }
 
 func liftMemListComment(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, ptr uint32) ([]Comment, error) {
 	lstT_ := ty.(wacogo.TypeList)
-	return canonical.ReadMemory(callee.
-		Memory(), ptr,
-
-		20, "liftMemListComment", func(offset uint32) (Comment, error) {
-			return liftMemComment(ctx, caller, callee, h, w_, lstT_.
-				Elem, offset)
-		})
-}
-
-func lowerFlatListComment(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64, v []Comment) error {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.WriteFlat(ctx,
-		callee,
-		stack,
-		v,
-		4, 20, "lowerFlatListComment", func(offset uint32, value Comment) error {
-			return lowerMemComment(ctx, caller, callee,
-				h, lstT_.Elem, offset, value,
-			)
-		})
-}
-
-func lowerMemListComment(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32, v []Comment) error {
-	lstT_ := ty.(wacogo.TypeList)
-	return canonical.WriteMemory(
-		ctx, callee,
-		ptr,
-		v,
-		4, 20, "lowerMemListComment", func(offset uint32, value Comment) error {
-			return lowerMemComment(ctx, caller, callee,
-				h, lstT_.Elem, offset, value,
-			)
-		},
-	)
-}
-
-func toGoFlatString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) (string, error) {
-	_ = ty
-	ptr_ := uint32(stack[0])
-	ln_ := uint32(stack[1])
-	bs_, ok_ := cc.Memory().Read(ptr_, ln_)
-	if !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: toGoFlatString: bad memory read")
-	}
-	return string(bs_), nil
-}
-
-func toGoMemString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32) (string, error) {
-	_ = ty
-	var sptr_ uint32
-	if tmp_, ok_ := cc.Memory().ReadUint32Le(ptr); !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: toGoMemString: string ptr: bad memory read")
-	} else {
-		sptr_ = tmp_
-	}
-	var ln_ uint32
-	if tmp_, ok_ := cc.Memory().ReadUint32Le(ptr + 4); !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: toGoMemString: string len: bad memory read")
-	} else {
-		ln_ = tmp_
-	}
-	bs_, ok_ := cc.Memory().Read(sptr_, ln_)
-	if !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: toGoMemString: bad memory read")
-	}
-	return string(bs_), nil
-}
-
-func fromGoFlatString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, stack []uint64, v string) error {
-	bs_ := []byte(v)
-	ptr_, err_ := cc.Realloc(ctx, 0, 0, 1, uint32(len(bs_)))
-	if err_ != nil {
-		return fmt.Errorf("wacogo/witgen: fromGoFlatString: realloc failed: %w", err_)
-	}
-	if ok_ := cc.Memory().Write(ptr_, bs_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: fromGoFlatString: bad memory write")
-	}
-	stack[0] = uint64(ptr_)
-	stack[1] = uint64(len(bs_))
-	return nil
-}
-
-func fromGoMemString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v string) error {
-	bs_ := []byte(v)
-	sptr_, err_ := cc.Realloc(ctx, 0, 0, 1, uint32(len(bs_)))
-	if err_ != nil {
-		return fmt.Errorf("wacogo/witgen: fromGoMemString: realloc failed: %w", err_)
-	}
-	if ok_ := cc.Memory().Write(sptr_, bs_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: fromGoMemString: bad memory write")
-	}
-	if ok_ := cc.Memory().WriteUint32Le(ptr, sptr_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: fromGoMemString: string ptr: bad memory write")
-	}
-	if ok_ := cc.Memory().WriteUint32Le(ptr+4, uint32(len(bs_))); !ok_ {
-		return fmt.Errorf("wacogo/witgen: fromGoMemString: string len: bad memory write")
-	}
-	return nil
-}
-
-func liftFlatString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, stack []uint64) (string, error) {
-	ptr_ := uint32(stack[0])
-	ln_ := uint32(stack[1])
-	bs_, ok_ := callee.Memory().Read(ptr_, ln_)
-	if !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: liftFlatString: bad memory read")
-	}
-	return string(bs_), nil
-}
-
-func liftMemString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, ptr uint32) (string, error) {
-	var sptr_ uint32
+	_ = lstT_
+	var lptr_ uint32
 	if tmp_, ok_ := callee.Memory().ReadUint32Le(ptr); !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: liftMemString: string ptr: bad memory read")
+		return nil, fmt.Errorf("wacogo/witgen: liftMemListComment: list ptr: bad memory read")
 	} else {
-		sptr_ = tmp_
+		lptr_ = tmp_
 	}
 	var ln_ uint32
 	if tmp_, ok_ := callee.Memory().ReadUint32Le(ptr + 4); !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: liftMemString: string len: bad memory read")
+		return nil, fmt.Errorf("wacogo/witgen: liftMemListComment: list len: bad memory read")
 	} else {
 		ln_ = tmp_
 	}
-	bs_, ok_ := callee.Memory().Read(sptr_, ln_)
-	if !ok_ {
-		return "", fmt.Errorf("wacogo/witgen: liftMemString: bad memory read")
+	if err_ := host.CheckListRange(callee.Memory(), lptr_, ln_, 20, 4); err_ != nil {
+		return nil, err_
 	}
-	return string(bs_), nil
+	out_ := make([]Comment, ln_)
+	for i_ := uint32(0); i_ < ln_; i_++ {
+		if tmp_, err_ := liftMemComment(ctx, caller, callee, h, w_, lstT_.Elem, lptr_+i_*20); err_ != nil {
+			return nil, err_
+		} else {
+			out_[i_] = tmp_
+		}
+	}
+	return out_, nil
+}
+
+func toGoFlatString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64) (string, error) {
+	return host.LiftBytes[string](cc.Memory(), uint32(stack[0]), uint32(stack[1]))
+}
+
+func fromGoMemString(ctx context.Context, cc *host.CallContext, h *host.ComponentInstance, ptr uint32, v string) error {
+	return host.LowerBytesAt(ctx, cc, ptr, []byte(v))
+}
+
+func liftMemString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, w_ *sourceAnnotationsWrapper, ty wacogo.Type, ptr uint32) (string, error) {
+	return host.LiftBytesAt[string](callee.Memory(), ptr)
 }
 
 func lowerFlatString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, stack []uint64, v string) error {
-	bs_ := []byte(v)
-	ptr_, err_ := callee.Realloc(ctx, 0, 0, 1, uint32(len(bs_)))
-	if err_ != nil {
-		return fmt.Errorf("wacogo/witgen: lowerFlatString: realloc failed: %w", err_)
-	}
-	if ok_ := callee.Memory().Write(ptr_, bs_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerFlatString: bad memory write")
-	}
-	stack[0] = uint64(ptr_)
-	stack[1] = uint64(len(bs_))
-	return nil
-}
-
-func lowerMemString(ctx context.Context, caller, callee *host.CallContext, h *host.ComponentInstance, ty wacogo.Type, ptr uint32, v string) error {
-	bs_ := []byte(v)
-	sptr_, err_ := callee.Realloc(ctx, 0, 0, 1, uint32(len(bs_)))
-	if err_ != nil {
-		return fmt.Errorf("wacogo/witgen: lowerMemString: realloc failed: %w", err_)
-	}
-	if ok_ := callee.Memory().Write(sptr_, bs_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerMemString: bad memory write")
-	}
-	if ok_ := callee.Memory().WriteUint32Le(ptr, sptr_); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerMemString: string ptr: bad memory write")
-	}
-	if ok_ := callee.Memory().WriteUint32Le(ptr+4, uint32(len(bs_))); !ok_ {
-		return fmt.Errorf("wacogo/witgen: lowerMemString: string len: bad memory write")
-	}
-	return nil
+	return host.LowerBytes(ctx, callee, stack, []byte(v))
 }
 
 func wrapComments(f *Factory) host.Func {
@@ -706,13 +274,13 @@ func wrapComments(f *Factory) host.Func {
 			}
 			reference = v_
 		}
-		result_, implErr_ := state_.impl.Comments(ctx, reference)
-		if implErr_ != nil {
-			return fmt.Errorf("wacogo/witgen: comments: impl returned error: %w", implErr_)
-		}
 		outPtr_, rerr_ := cc.Realloc(ctx, 0, 0, 4, 8)
 		if rerr_ != nil {
 			return fmt.Errorf("wacogo/witgen: comments: realloc failed: %w", rerr_)
+		}
+		result_, implErr_ := state_.impl.Comments(ctx, reference)
+		if implErr_ != nil {
+			return fmt.Errorf("wacogo/witgen: comments: impl returned error: %w", implErr_)
 		}
 		if err_ := fromGoMemListComment(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_

@@ -93,11 +93,18 @@ type NetworkState struct {
 	GitHubToken         string
 	CacheDirectory      string
 	Requests, Failures  uint64
+	FailedRequests      []FailedRequestCount
 	MetadataCacheHits   uint64
 	MetadataCacheMisses uint64
 	ResolverCacheHits   uint64
 	MetadataAvailable   int
 	MetadataUnavailable []ReasonCount
+}
+
+// FailedRequestCount stores an HTTP status or a fixed transport label in Cause.
+type FailedRequestCount struct {
+	Host, RequestKind, Purpose, Cause string
+	Count                             uint64
 }
 
 type ReasonCount struct {
@@ -462,6 +469,9 @@ func networkState(ctx context.Context, getenv func(string) string, metadata []ac
 		for _, group := range tracker.Statistics().Requests {
 			state.Requests += group.Attempts
 			state.Failures += group.Failures
+			for _, failure := range group.FailureCauses {
+				state.FailedRequests = append(state.FailedRequests, FailedRequestCount{Host: group.Host, RequestKind: string(group.RequestKind), Purpose: group.Purpose, Cause: failure.Cause, Count: failure.Count})
+			}
 			switch {
 			case group.RequestKind == accounting.Cache:
 				state.MetadataCacheHits += group.CacheHits

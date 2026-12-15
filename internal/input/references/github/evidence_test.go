@@ -113,7 +113,7 @@ func TestInvalidResolverResultsDoNotFetchManifests(t *testing.T) {
 				result, err := client.Lookup(t.Context(), ref(t, "example/action@v1"))
 				want := 1
 				if fallback {
-					want = 2
+					want = 3
 				}
 				if err != nil || result.Reason() != availability.InvalidResolverResultReason || len(hosts.recorded()) != want {
 					t.Fatalf("result=%v error=%v requests=%v", result, err, hosts.recorded())
@@ -389,8 +389,8 @@ func TestRESTCacheHitStoresNamedReferenceForOffline(t *testing.T) {
 	if manifest, err := client.Lookup(t.Context(), request); err != nil || !manifest.Available() {
 		t.Fatalf("resolve name with cached commit: manifest=%v error=%v", manifest, err)
 	}
-	if requests := hosts.recorded()[before:]; len(requests) != 2 {
-		t.Fatalf("want ref listing and repository lookup only, got %v", requests)
+	if requests := hosts.recorded()[before:]; len(requests) != 3 {
+		t.Fatalf("want two listing attempts and repository lookup only, got %v", requests)
 	}
 	offline, err := New(Options{Mode: Offline, CacheDir: cache})
 	if err != nil {
@@ -413,7 +413,7 @@ func TestRESTFallbackValidatesRepositoryCommitAndManifest(t *testing.T) {
 		{name: "zero ID", spec: "example/action@" + sha, repository: `{"id":0,"full_name":"example/action"}`, want: availability.FailedReason, requests: []string{"raw.githubusercontent.com/example/action/" + sha + "/action.yml", "api.github.com/repos/example/action"}},
 		{name: "renamed", spec: "example/action@" + sha, repository: `{"id":42,"full_name":"other/action"}`, want: availability.FailedReason, requests: []string{"raw.githubusercontent.com/example/action/" + sha + "/action.yml", "api.github.com/repos/example/action"}},
 		{name: "commit response", spec: "example/action@" + sha, repository: `{"id":42,"full_name":"example/action"}`, commit: `not json`, want: availability.FailedReason, requests: []string{"raw.githubusercontent.com/example/action/" + sha + "/action.yml", "api.github.com/repos/example/action", "api.github.com/repos/example/action/git/commits/" + sha}},
-		{name: "cached", spec: "example/action@v1", repository: `{"id":42,"full_name":"example/action"}`, cached: true, requests: []string{"github.com/example/action.git/info/refs?service=git-upload-pack", "api.github.com/repos/example/action"}},
+		{name: "cached", spec: "example/action@v1", repository: `{"id":42,"full_name":"example/action"}`, cached: true, requests: []string{gitDiscoveryRequest, gitDiscoveryRequest, "api.github.com/repos/example/action"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

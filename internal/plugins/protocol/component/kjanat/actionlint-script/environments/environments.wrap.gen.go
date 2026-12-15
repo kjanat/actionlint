@@ -24,8 +24,8 @@ type environmentsWrapper struct {
 // handles minted by callee during those calls.
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) Environments {
 	w_ := &environmentsWrapper{callerInst: caller}
-	w_.fnCurrent = host.WrapExportedFunc(callee.ExportedFunc("current"))
-	w_.fnForScript = host.WrapExportedFunc(callee.ExportedFunc("for-script"))
+	w_.fnCurrent = host.LookupExport(callee, "current")
+	w_.fnForScript = host.LookupExport(callee, "for-script")
 	return w_
 }
 
