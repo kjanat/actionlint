@@ -273,11 +273,11 @@ func (p *Parser) parseStringSequence(sec string, n *codec.Node, allowEmpty bool)
 	return ss
 }
 
-func (p *Parser) parseStringOrStringSequence(sec string, n *codec.Node) []*definition.String {
+func (p *Parser) parseStringOrStringSequence(sec string, n *codec.Node, allowEmptySequence bool) []*definition.String {
 	if n.Kind == codec.ScalarNode {
 		return []*definition.String{p.parseString(n, false)}
 	}
-	return p.parseStringSequence(sec, n, false)
+	return p.parseStringSequence(sec, n, allowEmptySequence)
 }
 
 func (p *Parser) parseLiteralBool(n *codec.Node) *definition.Bool {
@@ -628,7 +628,7 @@ func (p *Parser) parseRepositoryDispatchEvent(pos *sourcetext.Position, n *codec
 
 	for e := range p.parseSectionMapping("repository_dispatch", n, true, true) {
 		if e.id == "types" {
-			ret.Types = p.parseStringOrStringSequence("types", e.val)
+			ret.Types = p.parseStringOrStringSequence("types", e.val, false)
 		} else {
 			p.unexpectedKey(e.key, "repository_dispatch", []string{"types"})
 		}
@@ -638,7 +638,7 @@ func (p *Parser) parseRepositoryDispatchEvent(pos *sourcetext.Position, n *codec
 }
 
 func (p *Parser) parseWebhookEventFilter(name *definition.String, n *codec.Node) *definition.WebhookEventFilter {
-	v := p.parseStringOrStringSequence(name.Value, n)
+	v := p.parseStringOrStringSequence(name.Value, n, false)
 	return &definition.WebhookEventFilter{Name: name, Values: v}
 }
 
@@ -648,7 +648,7 @@ func (p *Parser) parseWebhookEvent(name *definition.String, n *codec.Node) *defi
 	for e := range p.parseSectionMapping(name.Value, n, true, true) {
 		switch e.id {
 		case "types":
-			ret.Types = p.parseStringOrStringSequence(e.key.Value, e.val)
+			ret.Types = p.parseStringOrStringSequence(e.key.Value, e.val, false)
 		case "branches":
 			ret.Branches = p.parseWebhookEventFilter(e.key, e.val)
 		case "branches-ignore":
@@ -662,7 +662,7 @@ func (p *Parser) parseWebhookEvent(name *definition.String, n *codec.Node) *defi
 		case "paths-ignore":
 			ret.PathsIgnore = p.parseWebhookEventFilter(e.key, e.val)
 		case "workflows":
-			ret.Workflows = p.parseStringOrStringSequence(e.key.Value, e.val)
+			ret.Workflows = p.parseStringOrStringSequence(e.key.Value, e.val, false)
 		default:
 			p.unexpectedKey(e.key, name.Value, []string{
 				"types",
@@ -788,11 +788,11 @@ func (p *Parser) parseImageVersionEvent(pos *sourcetext.Position, n *codec.Node)
 	for e := range p.parseSectionMapping("image_version", n, true, true) {
 		switch e.id {
 		case "types":
-			ret.Types = p.parseStringOrStringSequence("types", e.val)
+			ret.Types = p.parseStringOrStringSequence("types", e.val, false)
 		case "names":
-			ret.Names = p.parseStringOrStringSequence("names", e.val)
+			ret.Names = p.parseStringOrStringSequence("names", e.val, true)
 		case "versions":
-			ret.Versions = p.parseStringOrStringSequence("versions", e.val)
+			ret.Versions = p.parseStringOrStringSequence("versions", e.val, true)
 		default:
 			p.unexpectedKey(e.key, "image_version", []string{"types", "names", "versions"})
 		}
@@ -1132,7 +1132,7 @@ func (p *Parser) ParseMatrixCombinations(sec string, n *codec.Node) *definition.
 		}
 	}
 
-	if ok := p.checkSequence(sec, n, false); !ok {
+	if ok := p.checkSequence(sec, n, true); !ok {
 		return nil
 	}
 
@@ -1542,7 +1542,7 @@ func (p *Parser) parseStepExecWait(entries []workflowMappingEntry) *definition.E
 		switch e.id {
 		case "wait":
 			waitGiven = true
-			ret.Names = p.parseStringOrStringSequence("wait", e.val)
+			ret.Names = p.parseStringOrStringSequence("wait", e.val, false)
 		case "wait-all":
 			if e.val.Tag != definition.YamlTagNull {
 				if b := p.parseLiteralBool(e.val); b != nil && !b.Value {
@@ -1733,7 +1733,7 @@ func (p *Parser) parseRunsOn(n *codec.Node) *definition.Runner {
 	}
 
 	if n.Kind == codec.ScalarNode || n.Kind == codec.SequenceNode {
-		labels := p.parseStringOrStringSequence("runs-on", n)
+		labels := p.parseStringOrStringSequence("runs-on", n, false)
 		return &definition.Runner{Labels: labels}
 	}
 
@@ -1745,7 +1745,7 @@ func (p *Parser) parseRunsOn(n *codec.Node) *definition.Runner {
 				r.LabelsExpr = expr
 				continue
 			}
-			r.Labels = p.parseStringOrStringSequence("labels", e.val)
+			r.Labels = p.parseStringOrStringSequence("labels", e.val, false)
 		case "group":
 			r.Group = p.parseString(e.val, false)
 		default:

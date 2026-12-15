@@ -41,3 +41,35 @@ jobs:
 		`5:3: key "RUN" is duplicated in "defaults" section. previously defined at line:3,col:3. note that this key is case insensitive`,
 	)
 }
+
+const jobThatEchoes = `jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`
+
+func TestImageVersionAcceptsEmptyNamesAndVersions(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on:
+  image_version:
+    names: []
+    versions: []
+`+jobThatEchoes)
+}
+
+func TestMatrixAcceptsEmptyIncludeAndExcludeNextToAVector(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        include: []
+        exclude: []
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo
+`)
+}
