@@ -458,6 +458,12 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 				continue
 			}
 			k := newString(n.Content[i])
+			if keyNode.Tag == definition.YamlTagNull && keyNode.Style == 0 {
+				p.errorfAt(k.Pos, CodeEmptyValue, "key %q is a YAML null, which GitHub reads as an empty key. quote it to use it as text", k.Value)
+				p.checkRawYAMLTags(n.Content[i+1])
+				empty = false
+				continue
+			}
 			if insertions && emptyResolvedMappingKey(definition.SemanticValue(k)) {
 				p.errorAt(k.Pos, CodeEmptyValue, "string should not be empty")
 				p.checkRawYAMLTags(n.Content[i+1])

@@ -306,3 +306,22 @@ jobs:
       - run: echo
 `)
 }
+
+func TestPlainNullMappingKeyIsAnEmptyKey(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        include:
+          - null: 1
+          - 'null': 1
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo
+`,
+		`8:13: key "null" is a YAML null, which GitHub reads as an empty key. quote it to use it as text`,
+	)
+}
