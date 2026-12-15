@@ -243,3 +243,10 @@ jobs:
 		`6:21: invalid integer value: ".inf"`,
 	)
 }
+
+func TestScheduleWithoutEntriesLoadsInStringAndSequenceForm(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, "on: schedule\n"+jobThatEchoes)
+	requireWorkflowSyntaxFindings(t, "on: [schedule]\n"+jobThatEchoes)
+	requireWorkflowSyntaxFindings(t, "on: [push, schedule]\n"+jobThatEchoes)
+}

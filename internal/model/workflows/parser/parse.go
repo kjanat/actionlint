@@ -825,8 +825,7 @@ func (p *Parser) parseEventWithNoConfig(n *codec.Node) definition.Event {
 	case "":
 		return nil
 	case "schedule":
-		p.error(n, CodeTypeMismatch, "schedule event must be configured with mapping")
-		return nil
+		return &definition.ScheduledEvent{Pos: PosAt(n)}
 	case "repository_dispatch":
 		return &definition.RepositoryDispatchEvent{Pos: PosAt(n)}
 	case "workflow_dispatch":
