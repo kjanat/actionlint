@@ -213,9 +213,8 @@ type WebhookEvent struct {
 	Paths          *WebhookEventFilter
 	PathsIgnore    *WebhookEventFilter
 	Workflows      []*String
-	// WorkflowsName is the "workflows" key, also when its sequence is empty.
-	WorkflowsName *String
-	Pos           *sourcetext.Position
+	WorkflowsName  *String
+	Pos            *sourcetext.Position
 }
 
 func (e *WebhookEvent) EventName() string {
