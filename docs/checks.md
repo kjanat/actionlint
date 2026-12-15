@@ -975,10 +975,18 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:3:3: cyclic dependencies in "needs" job configurations are detected. detected cycle is "prepare" -> "build" -> "install" -> "prepare" [job-needs]
+test.yaml:4:13: cyclic dependencies in "needs" job configurations are detected. detected cycle is "prepare" -> "build" -> "install" -> "prepare" [job-needs]
   |
-3 |   prepare:
-  |   ^~~~~~~~
+4 |     needs: [build]
+  |             ^~~~~~
+test.yaml:9:13: cyclic dependencies in "needs" job configurations are detected. detected cycle is "prepare" -> "build" -> "install" -> "prepare" [job-needs]
+  |
+9 |     needs: [prepare]
+  |             ^~~~~~~~
+test.yaml:14:13: cyclic dependencies in "needs" job configurations are detected. detected cycle is "prepare" -> "build" -> "install" -> "prepare" [job-needs]
+   |
+14 |     needs: [install]
+   |             ^~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqkjjGuAyEMRHtOMd1WewGu8vULyFpaImIQg6sod48gNFtvZ/l53rioRzWe7lkivQNqkxqajBFQkYMef9FSPv7nqplyHymLpt32HLqwT8Qulb8gsI9LD3mcBduSbg5Iyh5yvvoXv9GwtKNhPnv1L3rDP6Wbq9JeiUxF6fH+fAcAsEhh/A==)
@@ -989,7 +997,7 @@ Example input:
 on: push
 jobs:
   foo:
-    needs: [bar, BAR]
+    needs: [bar]
     runs-on: ubuntu-latest
     steps:
       - run: echo 'hi'
@@ -1004,17 +1012,13 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:4:18: job ID "BAR" duplicates in "needs" section. note that job ID is case insensitive [job-needs]
+test.yaml:9:13: job "bar" needs job "unknown" which does not exist in this workflow [job-needs]
   |
-4 |     needs: [bar, BAR]
-  |                  ^~~~
-test.yaml:8:3: job "bar" needs job "unknown" which does not exist in this workflow [job-needs]
-  |
-8 |   bar:
-  |   ^~~~
+9 |     needs: [unknown]
+  |             ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqkjD0OQjEMg/eewttb6AWywRFYEUMLQS0/SdU0YkDcHfUxMTNZsv19KoTmVsJVs1EALqozAGE+G+GQU99gt90f17a7WJyQZ5fh8Z4G21gnG9zsywJxPgl8Koql1CUAOfVfs8tN9Cl/ihv3RzWrKkZ4vT8DADSAPpM=)
+[Playground](https://kjanat.github.io/actionlint/#eNqkjD0OQiEQhHtOMd2ruABXMRaga8CfXcKwsTDe3fCsrK0mmfnmM03ozhquVpgCcDFbAajImQmHksdxL4Yr4+K9uE6P9zyFc584pfN7A+IiE+RUDVttWwBKHr9S15vaU/8UdxmPRjZTJrzenwEAPOs9cg==)
 
 <a id="check-parallel-step-refs"></a>
 

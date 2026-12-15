@@ -26,5 +26,5 @@ permissions: {}
 		fmt.Printf("%s:%d:%d %s [%s]\n", finding.Path, finding.Start.Line, finding.Start.Column, finding.Message, finding.Rule)
 	}
 	// Output:
-	// workflow.yml:3:3 job "build" needs job "deploy" which does not exist in this workflow [job-needs]
+	// workflow.yml:5:12 job "build" needs job "deploy" which does not exist in this workflow [job-needs]
 }
