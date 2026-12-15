@@ -2061,7 +2061,6 @@ func parseDocument(source []byte, root *codec.Node) (*definition.Workflow, []*Sy
 func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *Parser) {
 	p := NewSourceParser(source)
 	p.IndexScalarSources(root)
-	p.checkFlowMappingNulls(root, false)
 	uses := inspectYAMLAliases(root, func(node *codec.Node, kind YamlAliasDiagnostic, message string) {
 		p.errs = append(p.errs, &SyntaxError{
 			Message: message, Position: sourcetext.Position{Line: node.Line, Column: node.Column}, Kind: "syntax-check", Code: CodeAlias,

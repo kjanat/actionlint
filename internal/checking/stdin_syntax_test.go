@@ -22,18 +22,8 @@ func TestStdinFlowMappingCompatibility(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if separator != ":," {
-				if len(result.Diagnostics) != 0 {
-					t.Fatalf("valid empty event rejected: %v", result.Diagnostics)
-				}
-				return
-			}
-			if len(result.Diagnostics) != 1 {
-				t.Fatalf("want one diagnostic, got %v", result.Diagnostics)
-			}
-			d := result.Diagnostics[0]
-			if d.Path != "autofix.yml" || d.Rule != "syntax-check" || d.Start.Line != 3 || d.Start.Column != 7 {
-				t.Fatalf("unexpected diagnostic: %+v", d)
+			if len(result.Diagnostics) != 0 {
+				t.Fatalf("valid empty event rejected: %v", result.Diagnostics)
 			}
 		})
 	}

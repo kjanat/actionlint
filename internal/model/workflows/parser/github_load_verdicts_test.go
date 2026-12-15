@@ -207,3 +207,10 @@ func TestEmptyRunNameLoads(t *testing.T) {
 on: push
 `+jobThatEchoes)
 }
+
+func TestFlowMappingKeyWithColonAndNoValueLoads(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+env: {A:}
+`+jobThatEchoes)
+}

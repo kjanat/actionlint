@@ -7,8 +7,6 @@ const (
 	// CodeMultipleDocuments marks a second YAML document; GitHub reads exactly one.
 	CodeMultipleDocuments Code = "multiple-documents"
 	CodeAlias             Code = "alias"
-	// CodeFlowNull marks a compact flow-mapping key without a value, such as {key:}.
-	CodeFlowNull Code = "flow-null"
 	CodeMergeKey Code = "merge-key"
 	// CodeUnknownTag marks a tag outside the core schema, or a non-string tag on a quoted or block scalar.
 	CodeUnknownTag     Code = "unknown-tag"

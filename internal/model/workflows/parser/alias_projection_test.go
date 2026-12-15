@@ -194,15 +194,3 @@ func TestWorkflowParseRejectsRecursiveMatrixAlias(t *testing.T) {
 		t.Fatalf("recursive reports=%d findings=%+v", recursive, findings)
 	}
 }
-
-func TestWorkflowParseReportsAnchoredFlowNullOnce(t *testing.T) {
-	t.Parallel()
-	const source = "on: push\nenv: &env {MISSING:}\njobs:\n  first:\n    runs-on: ubuntu-latest\n    env: *env\n    steps: [{run: echo ok}]\n  second:\n    runs-on: ubuntu-latest\n    env: *env\n    steps: [{run: echo ok}]\n"
-	workflow, findings := ParseWorkflow([]byte(source))
-	if workflow == nil || len(workflow.Jobs) != 2 {
-		t.Fatal(findings)
-	}
-	if len(findings) != 1 || findings[0].Position.Line != 2 || findings[0].Position.Column != 12 || !strings.Contains(findings[0].Message, "space after ':'") {
-		t.Fatalf("flow-null should be reported once on physical anchor: %+v", findings)
-	}
-}
