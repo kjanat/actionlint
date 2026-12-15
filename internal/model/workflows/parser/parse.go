@@ -73,6 +73,11 @@ type workflowMappingEntry struct {
 	val *codec.Node
 }
 
+type declaredMappingKey struct {
+	pos      *sourcetext.Position
+	spelling string
+}
+
 type delayedSprintf struct {
 	result string
 	// An empty arg means the format string takes no argument.
@@ -420,7 +425,7 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 			return
 		}
 
-		keys := make(map[string]*sourcetext.Position, len(n.Content)/2)
+		keys := make(map[string]declaredMappingKey, len(n.Content)/2)
 		empty := true
 		for i := 0; i < len(n.Content); i += 2 {
 			keyNode := n.Content[i]
@@ -483,20 +488,21 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 				for _, name := range slices.Sorted(maps.Keys(insertedKeys)) {
 					inserted := insertedKeys[name]
 					if previous, duplicate := keys[name]; duplicate {
-						p.errorfAt(inserted.Pos, CodeDuplicateKey, "key %q is duplicated in %s. previously defined at %s. note that this key is case insensitive", inserted.Value, where.String(), previous.String())
+						p.errorfAt(inserted.Pos, CodeDuplicateKey, "key %q is duplicated in %s. previously defined at %s. note that this key is case insensitive", inserted.Value, where.String(), previous.pos.String())
 					} else {
-						keys[name] = inserted.Pos
+						keys[name] = declaredMappingKey{pos: inserted.Pos, spelling: inserted.Value}
 					}
 				}
 				empty = false
 				continue
 			}
-			if pos, ok := keys[id]; ok {
+			duplicateID := strings.ToLower(keyNode.Value)
+			if previous, ok := keys[duplicateID]; ok {
 				var note string
-				if !caseSensitive {
+				if !caseSensitive || previous.spelling != keyNode.Value {
 					note = ". note that this key is case insensitive"
 				}
-				p.errorfAt(k.Pos, CodeDuplicateKey, "key %q is duplicated in %s. previously defined at %s%s", k.Value, where.String(), pos.String(), note)
+				p.errorfAt(k.Pos, CodeDuplicateKey, "key %q is duplicated in %s. previously defined at %s%s", k.Value, where.String(), previous.pos.String(), note)
 				continue
 			}
 
@@ -504,7 +510,7 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 				break
 			}
 
-			keys[id] = k.Pos
+			keys[duplicateID] = declaredMappingKey{pos: k.Pos, spelling: keyNode.Value}
 			empty = false
 		}
 

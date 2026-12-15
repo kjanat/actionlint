@@ -1,0 +1,43 @@
+package parser
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
+
+func workflowSyntaxFindings(t *testing.T, source string) []string {
+	t.Helper()
+	_, findings := ParseWorkflow([]byte(source))
+	formatted := make([]string, 0, len(findings))
+	for _, finding := range findings {
+		formatted = append(formatted, fmt.Sprintf("%d:%d: %s", finding.Position.Line, finding.Position.Column, finding.Message))
+	}
+	return formatted
+}
+
+func requireWorkflowSyntaxFindings(t *testing.T, source string, want ...string) {
+	t.Helper()
+	got := workflowSyntaxFindings(t, source)
+	if !slices.Equal(got, want) {
+		t.Fatalf("findings differ\n got: %q\nwant: %q", got, want)
+	}
+}
+
+func TestMappingKeyRepeatedInAnotherCaseIsADuplicateAndItsValueIsSkipped(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+defaults:
+  run:
+    shell: bash
+  RUN:
+    SHELL: bash
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`,
+		`5:3: key "RUN" is duplicated in "defaults" section. previously defined at line:3,col:3. note that this key is case insensitive`,
+	)
+}
