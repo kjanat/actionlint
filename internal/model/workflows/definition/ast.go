@@ -832,6 +832,7 @@ type Container struct {
 	Command           *String
 	Entrypoint        *String
 	Pos               *sourcetext.Position
+	ValuePos          *sourcetext.Position
 }
 
 type Service struct {

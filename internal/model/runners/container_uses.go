@@ -53,6 +53,10 @@ func (k *Knowledge) JobContainerUses(job workflows.BoundJob) []ContainerUse {
 		if container == nil {
 			return
 		}
+		position := container.Pos
+		if kind == JobContainer {
+			position = container.ValuePos
+		}
 		for _, target := range targets {
 			image := workflows.Scalar(container.Image)
 			if container.Expression != nil {
@@ -64,7 +68,7 @@ func (k *Knowledge) JobContainerUses(job workflows.BoundJob) []ContainerUse {
 				image = target.Evaluate(container.Image.Value)
 			}
 			if text, known := image.ScalarString(); known && text != "" && target.MayRun(job.If.Text()) {
-				uses = append(uses, containerUse(target, kind, name, container.Pos))
+				uses = append(uses, containerUse(target, kind, name, position))
 			}
 		}
 	}

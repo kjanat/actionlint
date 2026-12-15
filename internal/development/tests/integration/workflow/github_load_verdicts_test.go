@@ -39,3 +39,25 @@ jobs:
 		`test.yaml:4:18: env has an empty property name [expression]`,
 	)
 }
+
+func TestJobContainerOnARunnerWithoutDockerIsReportedAtTheContainerValue(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+jobs:
+  scalar:
+    runs-on: windows-latest
+    container: alpine:3
+    steps:
+      - run: echo
+  mapping:
+    runs-on: windows-latest
+    container:
+      image: alpine:3
+    steps:
+      - run: echo
+`,
+		`test.yaml:6:16: job container requires a Linux runner with Docker. Runner selection "windows-latest" resolves to a non-Linux runner [container-runner]`,
+		`test.yaml:12:7: job container requires a Linux runner with Docker. Runner selection "windows-latest" resolves to a non-Linux runner [container-runner]`,
+	)
+}

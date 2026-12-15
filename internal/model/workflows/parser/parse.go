@@ -1359,7 +1359,7 @@ func (p *Parser) parseCredentials(pos *sourcetext.Position, n *codec.Node) *defi
 }
 
 func (p *Parser) parseContainer(sec string, pos *sourcetext.Position, n *codec.Node) *definition.Container {
-	ret := &definition.Container{Pos: pos}
+	ret := &definition.Container{Pos: pos, ValuePos: PosAt(n)}
 	if expr := p.mayParseExpression(n); expr != nil {
 		ret.Expression = expr
 		return ret
