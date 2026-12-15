@@ -508,16 +508,7 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 							Value: declaration.Name,
 							Pos:   &sourcetext.Position{Line: origin.Line, Column: origin.Column},
 						}
-					case mappings.InvalidKey:
-						if n.Content[i+1].Kind == codec.ScalarNode && emptyResolvedMappingKey(declaration.Key) {
-							origin := declaration.Origin.Span.Start
-							pos := &sourcetext.Position{Line: origin.Line, Column: origin.Column}
-							if origin.Line == 0 || origin.Column == 0 {
-								pos = PosAt(n.Content[i+1])
-							}
-							p.errorAt(pos, CodeEmptyValue, "string should not be empty")
-						}
-					case mappings.UnknownKey:
+					case mappings.InvalidKey, mappings.UnknownKey:
 					}
 				}
 				for _, name := range slices.Sorted(maps.Keys(insertedKeys)) {

@@ -484,3 +484,11 @@ func TestWorkflowWithoutOnAndJobsIsReportedAtItsFirstKey(t *testing.T) {
 		`2:1: "jobs" section is missing in workflow`,
 	)
 }
+
+func TestEmptyKeyFromAnInsertedExpressionIsLeftToTheExpressionRule(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+env:
+  ${{ insert }}: ${{ fromJSON('{"":"x"}') }}
+`+jobThatEchoes)
+}
