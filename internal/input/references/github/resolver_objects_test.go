@@ -329,17 +329,21 @@ func TestOversizedGitResponseCountsOneFailure(t *testing.T) {
 	}
 }
 
-func TestLegacyTreeLookupDistinguishesAbsenceFromFailure(t *testing.T) {
+func TestLegacyObjectLookupDistinguishesAbsenceFromFailure(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name   string
-		status int
-		want   availability.Reason
+		name         string
+		commitStatus int
+		treeStatus   int
+		want         availability.Reason
 	}{
-		{"not found", http.StatusNotFound, ""},
-		{"denied", http.StatusForbidden, availability.DeniedReason},
-		{"rate limited", http.StatusTooManyRequests, availability.LimitReason},
-		{"service unavailable", http.StatusServiceUnavailable, availability.FailedReason},
+		{"not found", http.StatusNotFound, http.StatusNotFound, ""},
+		{"tree denied", http.StatusNotFound, http.StatusForbidden, availability.DeniedReason},
+		{"commit denied", http.StatusForbidden, 0, availability.DeniedReason},
+		{"tree rate limited", http.StatusNotFound, http.StatusTooManyRequests, availability.LimitReason},
+		{"commit rate limited", http.StatusTooManyRequests, 0, availability.LimitReason},
+		{"tree unavailable", http.StatusNotFound, http.StatusServiceUnavailable, availability.FailedReason},
+		{"commit unavailable", http.StatusServiceUnavailable, 0, availability.FailedReason},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -347,9 +351,12 @@ func TestLegacyTreeLookupDistinguishesAbsenceFromFailure(t *testing.T) {
 			g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
 				switch r.URL.Host + r.URL.RequestURI() {
 				case repo + "/git/commits/" + sha:
-					return respond(r, http.StatusNotFound, "", ""), nil
+					return respond(r, tc.commitStatus, "", ""), nil
 				case repo + "/git/trees/" + sha:
-					return respond(r, tc.status, "", ""), nil
+					if tc.treeStatus == 0 {
+						t.Fatal("tree probe after failed commit lookup")
+					}
+					return respond(r, tc.treeStatus, "", ""), nil
 				default:
 					t.Fatalf("unexpected request %s", r.URL)
 					return nil, nil

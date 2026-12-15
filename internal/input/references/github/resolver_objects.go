@@ -133,7 +133,7 @@ func (s *listingSession) legacyObject(ctx context.Context, id string) (reference
 	} else if missing != nil {
 		return nil, false, fmt.Errorf("GitHub commit lookup unavailable: %s", missing.Reason())
 	}
-	_, outcome, _, err := g.verifiedCommitTree(ctx, ref, target, nil)
+	_, outcome, commitMissing, err := g.verifiedCommitTree(ctx, ref, target, nil)
 	if err != nil {
 		return nil, false, err
 	}
@@ -165,6 +165,9 @@ func (s *listingSession) legacyObject(ctx context.Context, id string) (reference
 		object = references.RepositoryTree{}
 		peeled = references.RepositoryPeeledTreeTag{Tree: target}
 	default:
+		if commitMissing != nil {
+			return nil, false, fmt.Errorf("GitHub commit lookup unavailable: %s", commitMissing.Reason())
+		}
 		return nil, false, errors.New("could not verify GitHub object")
 	}
 	if s.fetched == nil {
