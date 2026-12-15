@@ -214,3 +214,32 @@ func TestFlowMappingKeyWithColonAndNoValueLoads(t *testing.T) {
 env: {A:}
 `+jobThatEchoes)
 }
+
+func TestTimeoutMinutesAcceptsInfinity(t *testing.T) {
+	t.Parallel()
+	for _, infinity := range []string{".inf", ".Inf", ".INF", "+.inf", "-.inf"} {
+		requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: `+infinity+`
+    steps:
+      - run: echo
+`)
+	}
+}
+
+func TestMaxParallelRejectsInfinity(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: .inf
+    steps:
+      - run: echo
+`,
+		`6:21: invalid integer value: ".inf"`,
+	)
+}

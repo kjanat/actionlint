@@ -388,6 +388,8 @@ func (p *Parser) parseFloat(n *codec.Node) *definition.Float {
 		var i int
 		i, err = parseYAMLInteger(n.Value)
 		f = float64(i)
+	} else if infinity, ok := yamlInfinity(n.Value); ok {
+		f = infinity
 	} else {
 		f, err = strconv.ParseFloat(n.Value, 64)
 	}
@@ -403,6 +405,21 @@ func (p *Parser) parseFloat(n *codec.Node) *definition.Float {
 	return &definition.Float{
 		Value: f,
 		Pos:   PosAt(n),
+	}
+}
+
+// yamlInfinity reads the YAML 1.2 core schema spellings of infinity.
+func yamlInfinity(value string) (float64, bool) {
+	sign := 1
+	unsigned := strings.TrimPrefix(value, "+")
+	if rest, negative := strings.CutPrefix(value, "-"); negative {
+		sign, unsigned = -1, rest
+	}
+	switch unsigned {
+	case ".inf", ".Inf", ".INF":
+		return math.Inf(sign), true
+	default:
+		return 0, false
 	}
 }
 
