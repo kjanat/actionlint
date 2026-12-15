@@ -152,19 +152,32 @@ func NewLexer(src string) *Lexer {
 
 func (lex *Lexer) error(msg string) {
 	if lex.lexErr == nil {
-		p := lex.scan.Pos()
-		end := p.Offset
+		end := lex.scan.Pos().Offset
 		if end < len(lex.src) {
 			_, width := utf8.DecodeRuneInString(lex.src[end:])
 			end += width
 		}
 		lex.lexErr = &SyntaxError{
-			Message:   msg,
-			Offset:    p.Offset,
+			Message:   locatedWithinExpression(msg, lex.src, lex.start.Offset),
+			Offset:    lex.start.Offset,
 			EndOffset: end,
-			Position:  sourcetext.Position{Line: p.Line, Column: p.Column},
+			Position:  sourcetext.Position{Line: lex.start.Line, Column: lex.start.Column},
 		}
 	}
+}
+
+func (lex *Lexer) unclosed(msg string) *Token {
+	if lex.lexErr == nil {
+		p := lex.scan.Pos()
+		lex.lexErr = &SyntaxError{
+			Message:   msg,
+			Offset:    p.Offset,
+			EndOffset: p.Offset,
+			Position:  sourcetext.Position{Line: p.Line, Column: p.Column},
+			Unclosed:  true,
+		}
+	}
+	return lex.eof()
 }
 
 func (lex *Lexer) token(kind TokenKind) *Token {
@@ -230,8 +243,7 @@ func (lex *Lexer) unexpected(r rune, where, expected string) *Token {
 }
 
 func (lex *Lexer) unexpectedEOF() *Token {
-	lex.error("unexpected EOF while lexing expression")
-	return lex.eof()
+	return lex.unclosed("unexpected EOF while lexing expression")
 }
 
 func (lex *Lexer) lexIdent() *Token {
@@ -350,7 +362,7 @@ func (lex *Lexer) lexString() *Token {
 				return lex.token(TokenKindString)
 			}
 		case scanner.EOF:
-			return lex.unexpected(scanner.EOF, "end of string literal", "'''")
+			return lex.unclosed("got unexpected EOF while lexing end of string literal, expecting '''")
 		}
 	}
 }

@@ -61,3 +61,37 @@ jobs:
 		`test.yaml:12:7: job container requires a Linux runner with Docker. Runner selection "windows-latest" resolves to a non-Linux runner [container-runner]`,
 	)
 }
+
+func TestExpressionSyntaxErrorIsReportedAtItsTokenWithTheOffsetInTheExpression(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+        env:
+          A: ${{ 0x1g }}
+`,
+		`test.yaml:9:18: got unexpected character 'g' while lexing character following hex integer 0x1, expecting ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. located at position 1 within the expression [expression-syntax]`,
+	)
+}
+
+func TestUnclosedExpressionIsReportedAtTheStartOfItsValue(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+        env:
+          A: x ${{ github.sha
+          B: ${{ 'unclosed }}
+`,
+		`test.yaml:9:14: unexpected EOF while lexing expression [expression-syntax]`,
+		`test.yaml:10:14: got unexpected EOF while lexing end of string literal, expecting ''' [expression-syntax]`,
+	)
+}

@@ -56,6 +56,7 @@ type Visitor struct {
 	expressionSource  *definition.ScriptSource
 	scriptSources     map[sourcetext.Position]*definition.ScriptSource
 	expressionOffset  int
+	expressionValue   sourcetext.Position
 	scriptScalarArgs  map[int]bool
 	scriptWordLists   map[int]bool
 	scriptEnvironment map[int]scriptEnvironmentReplacement

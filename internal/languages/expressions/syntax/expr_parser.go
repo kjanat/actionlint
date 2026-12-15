@@ -24,7 +24,7 @@ func NewParser() *Parser {
 
 func (p *Parser) error(msg string) {
 	if p.err == nil {
-		p.err = issueAtToken(*p.cur, msg)
+		p.err = issueAtToken(*p.cur, locatedWithinExpression(msg, p.lexer.src, p.cur.Offset))
 	}
 }
 

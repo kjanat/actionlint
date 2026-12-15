@@ -217,19 +217,19 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:6:24: invalid-syntax: got unexpected character '"' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. do you mean string literals? only single quotes are available for string delimiter [expression-syntax]
+test.yaml:6:24: invalid-syntax: got unexpected character '"' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. do you mean string literals? only single quotes are available for string delimiter. located at position 1 within the expression [expression-syntax]
   |
 6 |       - run: echo '${{ "hello" }}'
   |                        ^
-test.yaml:7:26: invalid-syntax: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' ' [expression-syntax]
+test.yaml:7:26: invalid-syntax: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. located at position 3 within the expression [expression-syntax]
   |
 7 |       - run: echo '${{ 1 + 1 }}'
   |                          ^
-test.yaml:8:65: invalid-syntax: unexpected end of input while parsing arguments of function call. expecting ",", ")" [expression-syntax]
+test.yaml:8:65: invalid-syntax: unexpected end of input while parsing arguments of function call. expecting ",", ")". located at position 42 within the expression [expression-syntax]
   |
 8 |       - run: echo "${{ toJson(hashFiles('**/lock', '**/cache/') }}"
   |                                                                 ^~
-test.yaml:9:38: invalid-syntax: unexpected end of input while parsing object property dereference like 'a.b' or array element dereference like 'a.*'. expecting "IDENT", "*" [expression-syntax]
+test.yaml:9:38: invalid-syntax: unexpected end of input while parsing object property dereference like 'a.b' or array element dereference like 'a.*'. expecting "IDENT", "*". located at position 15 within the expression [expression-syntax]
   |
 9 |       - run: echo '${{ github.event. }}'
   |                                      ^~

@@ -40,8 +40,14 @@ func TestEscapedLineBreakEOFDiagnostics(t *testing.T) {
 					if len(result.Diagnostics) != 1 {
 						t.Fatalf("expected one EOF diagnostic: %+v", result.Diagnostics)
 					}
-					eof := strings.LastIndex(src, `"`)
-					assertDiagnosticOffsetRange(t, src, result.Diagnostics[0].Diagnostic, eof, eof)
+					if metadata {
+						eof := strings.LastIndex(src, `"`)
+						assertDiagnosticOffsetRange(t, src, result.Diagnostics[0].Diagnostic, eof, eof)
+						return
+					}
+					// On github.com, an expression without its closing braces failed the workflow file at the start of the value.
+					value := strings.Index(src, scalar)
+					assertDiagnosticOffsetRange(t, src, result.Diagnostics[0].Diagnostic, value, value+len(`"echo`))
 				})
 			}
 		}

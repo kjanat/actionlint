@@ -87,6 +87,7 @@ func (rule *Visitor) syntaxError(issue *syntax.SyntaxError, base sourcetext.Posi
 		Message: issue.Message, Offset: issue.Offset, EndOffset: issue.EndOffset,
 		Position: issue.Position,
 		Rule:     "expression-syntax", Code: "invalid-syntax",
+		AtValueStart: issue.Unclosed,
 	}, base)
 }
 
@@ -103,7 +104,9 @@ func (rule *Visitor) exprFinding(err *typecheck.Error, base sourcetext.Position,
 		kind = "expression"
 	}
 	r := report{rule: kind, code: err.Code, severity: level, message: err.Message, start: documentPosition(base, err.Position)}
-	if mapped := rule.expressionPosition(rule.expressionOffset+err.Offset, false); mapped != nil {
+	if err.AtValueStart {
+		r.start = rule.expressionValue
+	} else if mapped := rule.expressionPosition(rule.expressionOffset+err.Offset, false); mapped != nil {
 		r.start = *mapped
 		if end := rule.expressionPosition(rule.expressionOffset+err.EndOffset, true); end != nil {
 			r.end, r.hasEnd = *end, true

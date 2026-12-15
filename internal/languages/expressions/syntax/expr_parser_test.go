@@ -870,6 +870,7 @@ func TestParseExpressionNumberLiteralsError(t *testing.T) {
 			t.Parallel()
 			// Parsing an int or float token never fails, so the test injects an invalid token.
 			p := NewParser()
+			p.lexer = NewLexer(tc.tok.Value)
 			p.cur = tc.tok
 			tc.parse(p)
 			err := p.err
