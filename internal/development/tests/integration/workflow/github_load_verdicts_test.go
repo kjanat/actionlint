@@ -95,3 +95,20 @@ jobs:
 		`test.yaml:10:14: got unexpected EOF while lexing end of string literal, expecting ''' [expression-syntax]`,
 	)
 }
+
+func TestContextInAValueThatTakesNoneIsReportedAtTheStartOfTheValue(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+defaults:
+  run:
+    shell: bash ${{ env.SHELL }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`,
+		`test.yaml:5:12: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]`,
+	)
+}

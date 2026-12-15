@@ -149,12 +149,15 @@ func (sema *Checker) checkAvailableContext(n *syntax.VariableNode) {
 	default:
 		notes = "available contexts are " + messages.Quotes(sema.availableContexts)
 	}
-	sema.errorf(unavailableContext,
+	unavailable := errorfAtExpr(unavailableContext,
 		n,
 		"context %q is not allowed here. %s. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details",
 		n.Name,
 		notes,
 	)
+	// GitHub reports a context in a value that takes none at the start of that value.
+	unavailable.AtValueStart = len(sema.availableContexts) == 0
+	sema.validationError(unavailable)
 }
 
 func (sema *Checker) checkVariable(n *syntax.VariableNode) exprtypes.Type {
