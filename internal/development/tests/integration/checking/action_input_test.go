@@ -42,9 +42,8 @@ jobs:
     steps:
       - uses: actions/github-script@v7
         with:
-          ${{ insert }}:
-            # alias leading
-            script: *script # alias trailing
+          # alias leading
+          script: *script # alias trailing
       - uses: actions/github-script@v7
         with:
           script: *script
@@ -62,8 +61,8 @@ jobs:
 	}
 	first, second := observer.input.ActionInputs[0], observer.input.ActionInputs[1]
 	want := []facts.SourceComment{
-		{Text: "# alias leading", Start: sourcetext.Position{Line: 11, Column: 13}, Placement: facts.LeadingComment},
-		{Text: "# alias trailing", Start: sourcetext.Position{Line: 12, Column: 29}, Placement: facts.TrailingComment},
+		{Text: "# alias leading", Start: sourcetext.Position{Line: 10, Column: 11}, Placement: facts.LeadingComment},
+		{Text: "# alias trailing", Start: sourcetext.Position{Line: 11, Column: 27}, Placement: facts.TrailingComment},
 	}
 	if len(first.Comments) != len(want) {
 		t.Fatalf("action input comments=%+v, want %+v", first.Comments, want)

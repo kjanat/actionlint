@@ -543,3 +543,77 @@ jobs:
 		`10:9: step must run script with "run" section or run action with "uses" section`,
 	)
 }
+
+func TestMappingUnderInsertIsRejectedInEnvAndWith(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+env:
+  ${{ insert }}:
+    A: x
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ${{ insert }}:
+            ref: main
+      - uses: docker://alpine:3
+        with:
+          ${{ insert }}:
+            args: echo
+      - run: echo
+        env:
+          ${{ insert }}: ${{ fromJSON('{"A":"x"}') }}
+`,
+		`4:5: "${{ insert }}" in "env" section takes an expression, and GitHub rejects a mapping here`,
+		`12:13: "${{ insert }}" in "with" section takes an expression, and GitHub rejects a mapping here`,
+		`16:13: "${{ insert }}" in "with" section takes an expression, and GitHub rejects a mapping here`,
+	)
+}
+
+func TestSequenceUnderInsertIsRejectedInEnvAndWith(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+env:
+  ${{ insert }}:
+    - A
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ${{ insert }}: [ref]
+      - uses: docker://alpine:3
+        with:
+          ${{ insert }}:
+            - args
+      - uses: actions/checkout@v6
+        with:
+          ${{ insert }}: ${{ fromJSON('{"nested":"x"}') }}
+          ${{ insert }}:
+            ${{ insert }}: [ref]
+`,
+		`4:5: "${{ insert }}" in "env" section takes an expression, and GitHub rejects a sequence here`,
+		`11:26: "${{ insert }}" in "with" section takes an expression, and GitHub rejects a sequence here`,
+		`15:13: "${{ insert }}" in "with" section takes an expression, and GitHub rejects a sequence here`,
+		`20:13: "${{ insert }}" in "with" section takes an expression, and GitHub rejects a mapping here`,
+		`20:28: "${{ insert }}" in "with" section takes an expression, and GitHub rejects a sequence here`,
+	)
+}
+
+func TestMappingUnderInsertLoadsInAMatrix(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    strategy:
+      matrix:
+        ${{ insert }}:
+          os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo
+`)
+}

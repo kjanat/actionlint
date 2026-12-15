@@ -337,7 +337,7 @@ test.yaml:19:14: env must be object but found string [expression]
 
 [Playground](https://kjanat.github.io/actionlint/#eNqckLFqhTAUhnef4ie4pg8Q6KCD0CnFrVNRCRqpieSclBbx3S+5KiJudwrnI/+fL8c7hTnSkI2+JZUBbIjTCRCHhk3/v03A1HCwf8cEGPf7TRys608GSIhK6/eyqMWdfn58aXEp8O1oOr4WVForlEV9hyn/pCE6ksk9ttFxlD9N8t61zUxHoUw3FUw3eIi80tfXFfJl2f/1dtpgXV+Lb9tI8dmEyRJZ70hhWR8DADTaX1g=)
 
-Use `${{ insert }}` as a mapping key to merge a mapping or an object expression into `env:`:
+Use `${{ insert }}` as a mapping key to merge an object expression into `env:`:
 
 ```yaml
 on: push
@@ -352,7 +352,7 @@ jobs:
 permissions: {}
 ```
 
-`${{ insert }}` also works in action `with:` inputs and in `matrix:`:
+`${{ insert }}` also works in action `with:` inputs and in `matrix:`. GitHub rejects a mapping or a sequence under `${{ insert }}` in `env:` and `with:`, and accepts a mapping in `matrix:`:
 
 ```yaml
 on: push

@@ -178,26 +178,34 @@ func TestMissingLocalActionSourceSuppression(t *testing.T) {
 func TestInsertedCheckoutLocation(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, with string
-		known      bool
+		name, with                      string
+		known, literalMappingIsInserted bool
 	}{
-		{"literal", "{'${{ insert }}': {path: vendor}}", true},
-		{"repeated", "{'${{ insert }}': {path: vendor}, '${{ insert }}': {clean: true}}", true},
-		{"nested", "{'${{ insert }}': {'${{ insert }}': {path: vendor}}}", true},
-		{"constant object", `{'${{ insert }}': "${{ fromJSON('{\"path\":\"vendor\"}') }}"}`, true},
-		{"whole constant object", `${{ fromJSON('{"path":"vendor"}') }}`, true},
-		{"literal expression", `{'${{ insert }}': {path: "${{ 'vendor' }}"}}`, true},
-		{"unknown name", "{'${{ insert }}': {'${{ vars.NAME }}': vendor}}", false},
-		{"known name", `{'${{ insert }}': {"${{ 'path' }}": vendor}}`, true},
-		{"unknown object", "{'${{ insert }}': '${{ fromJSON(vars.INPUTS) }}'}", false},
-		{"unknown path", "{'${{ insert }}': {path: '${{ vars.PATH }}'}}", false},
-		{"unknown sibling", "{path: vendor, '${{ insert }}': '${{ fromJSON(vars.INPUTS) }}'}", false},
-		{"foreign", "{'${{ insert }}': {path: vendor, repository: other/repo}}", false},
+		{"literal", "{'${{ insert }}': {path: vendor}}", true, true},
+		{"repeated", "{'${{ insert }}': {path: vendor}, '${{ insert }}': {clean: true}}", true, true},
+		{"repeated constant objects", `{'${{ insert }}': "${{ fromJSON('{\"path\":\"vendor\"}') }}", '${{ insert }}': "${{ fromJSON('{\"clean\":true}') }}"}`, true, false},
+		{"nested", "{'${{ insert }}': {'${{ insert }}': {path: vendor}}}", true, true},
+		{"constant object", `{'${{ insert }}': "${{ fromJSON('{\"path\":\"vendor\"}') }}"}`, true, false},
+		{"whole constant object", `${{ fromJSON('{"path":"vendor"}') }}`, true, false},
+		{"literal expression", `{'${{ insert }}': {path: "${{ 'vendor' }}"}}`, true, true},
+		{"unknown name", "{'${{ insert }}': {'${{ vars.NAME }}': vendor}}", false, true},
+		{"known name", `{'${{ insert }}': {"${{ 'path' }}": vendor}}`, true, true},
+		{"unknown object", "{'${{ insert }}': '${{ fromJSON(vars.INPUTS) }}'}", false, false},
+		{"unknown path", "{'${{ insert }}': {path: '${{ vars.PATH }}'}}", false, true},
+		{"unknown sibling", "{path: vendor, '${{ insert }}': '${{ fromJSON(vars.INPUTS) }}'}", false, false},
+		{"foreign", "{'${{ insert }}': {path: vendor, repository: other/repo}}", false, true},
+		{"foreign constant object", `{'${{ insert }}': "${{ fromJSON('{\"path\":\"vendor\",\"repository\":\"other/repo\"}') }}"}`, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n  with: "+tc.with+"\n- uses: ./vendor/missing\n- run: ./vendor/bad.sh", checking.Options{})
+			rejected := slices.ContainsFunc(result.Diagnostics, func(d results.PublishedDiagnostic) bool {
+				return d.Rule == "syntax-check" && strings.Contains(d.Message, `"${{ insert }}" in "with" section takes an expression`)
+			})
+			if rejected != tc.literalMappingIsInserted {
+				t.Fatalf("inserted mapping finding=%v, want=%v: %+v", rejected, tc.literalMappingIsInserted, result.Diagnostics)
+			}
 			for _, rule := range []string{"missing-local-action", "executable-bit"} {
 				found := slices.ContainsFunc(result.Diagnostics, func(d results.PublishedDiagnostic) bool { return d.Rule == rule })
 				// The unknown local action invalidates executable state; test that rule independently.

@@ -175,7 +175,7 @@ func TestStepLocalEnvReference(t *testing.T) {
 		},
 		{
 			name:  "step env insertion names github.env",
-			steps: "      - env:\n          FILE: a\n          ${{ insert }}: { OUT: '${{ github.env }}' }\n        run: echo \"FILE=a\" >> \"$OUT\"\n      - run: echo \"${{ env.FILE }}\"\n",
+			steps: "      - env:\n          FILE: a\n          ${{ insert }}: ${{ fromJSON(format('{{\"OUT\":\"{0}\"}}', github.env)) }}\n        run: echo \"FILE=a\" >> \"$OUT\"\n      - run: echo \"${{ env.FILE }}\"\n",
 		},
 		{
 			name:  "earlier step env expression names github.env",

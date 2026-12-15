@@ -124,11 +124,14 @@ runs:
         '${{ secrets.TOKEN }}': value
 `, false},
 		{"composite env insert", composite + `      env:
-        '${{ insert }}': {VALUE: text}
+        '${{ insert }}': ${{ fromJSON('{"VALUE":"text"}') }}
 `, true},
 		{"composite env compact insert", composite + `      env:
-        '${{insert}}': {VALUE: text}
+        '${{insert}}': ${{ fromJSON('{"VALUE":"text"}') }}
 `, true},
+		{"composite env insert of a literal mapping", composite + `      env:
+        '${{ insert }}': {VALUE: text}
+`, false},
 		{"composite env insert shape", composite + `      env:
         '${{ insert }}': []
 `, false},

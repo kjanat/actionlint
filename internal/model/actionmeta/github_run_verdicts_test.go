@@ -53,13 +53,96 @@ func manifestWithNestedCollections(collections int) string {
 	return source.String()
 }
 
+const insertedMappingProblemOfNestedCollections = `10:11: invalid-field-type: "${{ insert }}" takes an expression, and the runner fails the step that uses the action for a mapping at "runs.steps[0].env" in action metadata`
+
 func TestActionManifestLoadsOneHundredNestedCollections(t *testing.T) {
 	t.Parallel()
-	requireManifestProblems(t, manifestWithNestedCollections(100))
+	requireManifestProblems(t, manifestWithNestedCollections(100),
+		insertedMappingProblemOfNestedCollections)
 }
 
 func TestActionManifestRejectsTheOneHundredAndFirstNestedCollection(t *testing.T) {
 	t.Parallel()
 	requireManifestProblems(t, manifestWithNestedCollections(101),
+		insertedMappingProblemOfNestedCollections,
 		`105:201: nesting-depth: action metadata exceeds maximum nesting depth of 100 at "runs.steps[0].env" in action metadata`)
+}
+
+func TestActionManifestRejectsAMappingUnderInsertInAStepEnv(t *testing.T) {
+	t.Parallel()
+	requireManifestProblems(t, `name: Example
+description: Example action
+runs:
+  using: composite
+  steps:
+    - run: echo hello
+      shell: bash
+      env:
+        ${{ insert }}:
+          KEY: value
+`,
+		`10:11: invalid-field-type: "${{ insert }}" takes an expression, and the runner fails the step that uses the action for a mapping at "runs.steps[0].env" in action metadata`,
+	)
+}
+
+func TestActionManifestRejectsAMappingUnderInsertInAStepWith(t *testing.T) {
+	t.Parallel()
+	requireManifestProblems(t, `name: Example
+description: Example action
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v6
+      with:
+        ${{ insert }}:
+          ref: main
+`,
+		`9:11: invalid-field-type: "${{ insert }}" takes an expression, and the runner fails the step that uses the action for a mapping at "runs.steps[0].with" in action metadata`,
+	)
+}
+
+func TestActionManifestRejectsAMappingUnderInsertInDockerEnv(t *testing.T) {
+	t.Parallel()
+	requireManifestProblems(t, `name: Example
+description: Example action
+runs:
+  using: docker
+  image: Dockerfile
+  env:
+    ${{ insert }}:
+      KEY: value
+`,
+		`8:7: invalid-field-type: "${{ insert }}" takes an expression, and the runner fails the step that uses the action for a mapping at "runs.env" in action metadata`,
+	)
+}
+
+func TestActionManifestRejectsASequenceUnderInsertInAStepEnv(t *testing.T) {
+	t.Parallel()
+	requireManifestProblems(t, `name: Example
+description: Example action
+runs:
+  using: composite
+  steps:
+    - run: echo hello
+      shell: bash
+      env:
+        ${{ insert }}:
+          - KEY
+`,
+		`10:11: invalid-field-type: "${{ insert }}" takes an expression, and the runner fails the step that uses the action for a sequence at "runs.steps[0].env" in action metadata`,
+	)
+}
+
+func TestActionManifestLoadsAnExpressionUnderInsertInAStepEnv(t *testing.T) {
+	t.Parallel()
+	requireManifestProblems(t, `name: Example
+description: Example action
+runs:
+  using: composite
+  steps:
+    - run: echo hello
+      shell: bash
+      env:
+        ${{ insert }}: ${{ fromJSON('{"KEY":"value"}') }}
+`)
 }

@@ -988,6 +988,9 @@ func (p *Parser) parseEnvMapping(n *codec.Node, allowEmpty bool) *definition.Env
 	env := &definition.Env{Vars: map[string]*definition.EnvVar{}}
 	for e := range p.parseMappingEntries(sprintf("%q section", "env"), n, allowEmpty, false, true) {
 		if syntax.IsMappingInsertion(e.key.Value) {
+			if p.rejectInsertedCollection("env", e.val) {
+				continue
+			}
 			env.Insertions = append(env.Insertions, p.parseEnvMapping(e.val, true))
 			continue
 		}
@@ -998,6 +1001,15 @@ func (p *Parser) parseEnvMapping(n *codec.Node, allowEmpty bool) *definition.Env
 	}
 
 	return env
+}
+
+// GitHub rejects a mapping or a sequence under "${{ insert }}" in a mapping of strings when it loads the workflow.
+func (p *Parser) rejectInsertedCollection(section string, n *codec.Node) (isSequence bool) {
+	if n.Kind != codec.MappingNode && n.Kind != codec.SequenceNode {
+		return false
+	}
+	p.errorf(n, CodeTypeMismatch, "\"${{ insert }}\" in %q section takes an expression, and GitHub rejects a %s here", section, NodeKindName(n.Kind))
+	return n.Kind == codec.SequenceNode
 }
 
 func (p *Parser) parseDefaults(pos *sourcetext.Position, n *codec.Node) *definition.Defaults {
@@ -1456,6 +1468,9 @@ func (p *Parser) parseActionInputMapping(n *codec.Node, allowEmpty bool, docker 
 	for e := range p.parseMappingEntries(sprintf("%q section", "with"), n, allowEmpty, false, true) {
 		switch {
 		case syntax.IsMappingInsertion(e.key.Value):
+			if p.rejectInsertedCollection("with", e.val) {
+				continue
+			}
 			mapping.Insertions = append(mapping.Insertions, p.parseActionInputMapping(e.val, true, docker))
 		case p.parseDockerInput(e, docker):
 		default:
@@ -1538,6 +1553,9 @@ func (p *Parser) parseStepExecAction(entries []workflowMappingEntry, isDocker bo
 			if isDocker {
 				for e := range with {
 					if syntax.IsMappingInsertion(e.key.Value) {
+						if p.rejectInsertedCollection("with", e.val) {
+							continue
+						}
 						ret.InputInsertions = append(ret.InputInsertions, p.parseActionInputMapping(e.val, true, ret))
 						continue
 					}
@@ -1548,6 +1566,9 @@ func (p *Parser) parseStepExecAction(entries []workflowMappingEntry, isDocker bo
 			} else {
 				for e := range with {
 					if syntax.IsMappingInsertion(e.key.Value) {
+						if p.rejectInsertedCollection("with", e.val) {
+							continue
+						}
 						ret.InputInsertions = append(ret.InputInsertions, p.parseActionInputMapping(e.val, true, nil))
 						continue
 					}

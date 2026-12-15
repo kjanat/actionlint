@@ -248,6 +248,12 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 				} else if syntax.IsMappingInsertion(expr.Value) {
 					// The template reader treats insert as a mapping directive,
 					// whose value is another mapping or a mapping expression.
+					if d.loose == "string" && (value.Kind == codec.MappingNode || value.Kind == codec.SequenceNode) {
+						// The runner fails the step that uses the action with "A mapping was not expected" (GitHub run 49587897453).
+						rule.actionSchemaError(meta, value, location, CodeInvalidFieldType, fmt.Sprintf("\"${{ insert }}\" takes an expression, and the runner fails the step that uses the action for a %s", parser.NodeKindName(value.Kind)))
+						rule.checkNestingDepthBelowInsertedCollection(meta, value, location, depth+1)
+						continue
+					}
 					rule.checkActionSchemaMappingValue(meta, value, definitionName, location, depth+1, evaluated, seen)
 					continue
 				} else {
@@ -302,6 +308,19 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 			}
 		}
 	case actionSchemaUnion:
+	}
+}
+
+func (rule *schemaChecker) checkNestingDepthBelowInsertedCollection(meta *Metadata, n *codec.Node, location schemaPath, depth int) {
+	if n.Kind != codec.MappingNode && n.Kind != codec.SequenceNode {
+		return
+	}
+	if depth >= 100 {
+		rule.actionSchemaError(meta, n, location, CodeNestingDepth, "action metadata exceeds maximum nesting depth of 100")
+		return
+	}
+	for _, child := range n.Content {
+		rule.checkNestingDepthBelowInsertedCollection(meta, child, location, depth+1)
 	}
 }
 

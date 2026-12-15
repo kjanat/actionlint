@@ -21,7 +21,7 @@ func TestAnonymousStepIdentitySurvivesReordering(t *testing.T) {
 		{"timeout", "run: echo hello\n  timeout-minutes: 1", "run: echo hello\n  timeout-minutes: 2"},
 		{"continue", "run: echo hello\n  continue-on-error: true", "run: echo hello\n  continue-on-error: false"},
 		{"background", "run: echo hello\n  background: true", "run: echo hello\n  background: false"},
-		{"insertions", "run: echo hello\n  env:\n    '${{ insert }}': {KEY: first}", "run: echo hello\n  env:\n    '${{ insert }}': {KEY: second}"},
+		{"insertions", "run: echo hello\n  env:\n    '${{ insert }}': ${{ fromJSON('{\"KEY\":\"first\"}') }}", "run: echo hello\n  env:\n    '${{ insert }}': ${{ fromJSON('{\"KEY\":\"second\"}') }}"},
 		{"parallel", "parallel:\n    - run: echo first", "parallel:\n    - run: echo second"},
 		{"wait", "wait: first", "wait: second"},
 		{"cancel", "cancel: first", "cancel: second"},
