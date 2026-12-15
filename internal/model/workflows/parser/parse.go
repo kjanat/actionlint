@@ -1237,7 +1237,12 @@ func (p *Parser) parseStrategy(pos *sourcetext.Position, n *codec.Node) *definit
 		return ret
 	}
 
-	for e := range p.parseSectionMapping("strategy", n, false, true) {
+	if n.Kind == codec.ScalarNode && n.Tag == definition.YamlTagNull {
+		p.errorf(n, CodeEmptyValue, "%q section should not be empty. please remove this section if it's unnecessary", "strategy")
+		return ret
+	}
+
+	for e := range p.parseSectionMapping("strategy", n, true, true) {
 		switch e.id {
 		case "matrix":
 			ret.Matrix = p.parseMatrix(e.key.Pos, e.val)

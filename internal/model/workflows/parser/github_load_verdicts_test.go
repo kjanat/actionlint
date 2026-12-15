@@ -174,3 +174,29 @@ func TestWorkflowCallOutputAcceptsANullValue(t *testing.T) {
         value:
 `+jobThatEchoes)
 }
+
+func TestEmptyStrategyMappingLoads(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    strategy: {}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`)
+}
+
+func TestNullStrategyIsRejected(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    strategy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`,
+		`4:14: "strategy" section should not be empty. please remove this section if it's unnecessary`,
+	)
+}
