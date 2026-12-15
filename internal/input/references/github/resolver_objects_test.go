@@ -85,6 +85,56 @@ func TestOpenFailsWithoutReferenceListing(t *testing.T) {
 	}
 }
 
+func TestStandaloneSessionRechecksReferencesAndIdentity(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, updatedHead, updatedID, wantError string
+	}{
+		{"unchanged", branchTip, "42", ""},
+		{"changed ref", sha, "42", "Git reference changed"},
+		{"changed repository", branchTip, "43", "repository identity"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gitReads, repoReads := 0, 0
+			g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Host + r.URL.RequestURI() {
+				case gitDiscoveryRequest:
+					gitReads++
+					head := branchTip
+					if gitReads == 2 {
+						head = tc.updatedHead
+					}
+					return respond(r, http.StatusOK, gitwire.ContentType, listing(head)), nil
+				case "api.github.com/repos/example/action":
+					repoReads++
+					id := "42"
+					if repoReads == 2 {
+						id = tc.updatedID
+					}
+					return respond(r, http.StatusOK, "application/json", `{"id":`+id+`,"full_name":"example/action"}`), nil
+				default:
+					return nil, errors.New("unexpected request")
+				}
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "HEAD", ExpectedRepositoryID: knownRepositoryID(t, 42)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, found, err := session.Reference(ctx, "HEAD"); err != nil || !found || got != branchTip {
+				t.Fatalf("initial HEAD = %q, %t, %v", got, found, err)
+			}
+			if _, err := session.Finish(ctx); (tc.wantError == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("Finish error = %v, want %q", err, tc.wantError)
+			}
+		})
+	}
+}
+
 func TestPeeledChainNamesCommitTreeAndTagObjects(t *testing.T) {
 	t.Parallel()
 	commit := &gitremoterefs.Commit{OID: sha}
@@ -357,6 +407,11 @@ func TestLegacyObjectLookupDistinguishesAbsenceFromFailure(t *testing.T) {
 						t.Fatal("tree probe after failed commit lookup")
 					}
 					return respond(r, tc.treeStatus, "", ""), nil
+				case repo + "/git/tags/" + sha:
+					if tc.treeStatus != http.StatusNotFound {
+						t.Fatal("tag probe before ruling out a tree")
+					}
+					return respond(r, http.StatusNotFound, "", ""), nil
 				default:
 					t.Fatalf("unexpected request %s", r.URL)
 					return nil, nil
@@ -372,5 +427,41 @@ func TestLegacyObjectLookupDistinguishesAbsenceFromFailure(t *testing.T) {
 				t.Fatalf("object = %v, found = %t, err = %v, want %q", object, found, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestLegacyObjectResolvesUnadvertisedNestedTag(t *testing.T) {
+	t.Parallel()
+	const repo = "api.github.com/repos/example/action"
+	const inner = "dddddddddddddddddddddddddddddddddddddddd"
+	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.RequestURI() {
+		case gitDiscoveryRequest:
+			return respond(r, http.StatusOK, gitwire.ContentType, listing(branchTip)), nil
+		case repo + "/git/commits/" + sha:
+			return respond(r, http.StatusOK, "application/json", `{"sha":"`+sha+`"}`), nil
+		case repo + "/git/tags/" + tagObject:
+			return respond(r, http.StatusOK, "application/json", `{"sha":"`+tagObject+`","object":{"sha":"`+inner+`","type":"tag"}}`), nil
+		case repo + "/git/tags/" + inner:
+			return respond(r, http.StatusOK, "application/json", `{"sha":"`+inner+`","object":{"sha":"`+sha+`","type":"commit"}}`), nil
+		case repo + "/git/commits/" + tagObject, repo + "/git/trees/" + tagObject, repo + "/git/commits/" + inner, repo + "/git/trees/" + inner:
+			return respond(r, http.StatusNotFound, "", ""), nil
+		default:
+			return nil, errors.New("unexpected request")
+		}
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: tagObject})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{tagObject, inner} {
+		object, found, err := session.Object(ctx, id)
+		if want := (references.RepositoryPeeledTag{Commit: sha}); err != nil || !found || object != want {
+			t.Fatalf("object %s = %v, %t, %v, want %v", id, object, found, err, want)
+		}
 	}
 }

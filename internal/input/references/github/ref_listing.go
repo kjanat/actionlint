@@ -77,6 +77,9 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 		return client.WithSession(ctx, gitSmartHTTPRepositoryURL(owner, repo), func(session *gitremoterefs.Session) error {
 			var readErr error
 			listing, readErr = readSessionRefs(session, g.listings.snapshot(entry))
+			if readErr == nil && entry != nil && !entry.refsOnly {
+				listing.fetchCandidates(session)
+			}
 			return readErr
 		})
 	}
@@ -177,7 +180,6 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool) (*r
 	listing.legacy = legacy
 	if !legacy && wanted != nil {
 		listing.covered, listing.exact = wanted, exact
-		listing.fetchCandidates(session)
 	}
 	return listing, nil
 }
@@ -307,6 +309,7 @@ type refListingFlight struct {
 
 type refListingEntry struct {
 	wanted        map[string]bool
+	refsOnly      bool
 	started       bool
 	purpose       refListingPurpose
 	ready         chan struct{}
@@ -508,6 +511,7 @@ type listingSession struct {
 	finished bool
 	github   *GitHub
 	fetched  map[string]references.RepositoryObject
+	observed map[string]string
 }
 
 func newListingSession(github *GitHub, listing *refListing, request references.Request) *listingSession {
@@ -541,6 +545,12 @@ func (s *listingSession) Reference(ctx context.Context, name string) (string, bo
 		s.log = append(s.log, "listing sha256:"+extra.digest)
 	}
 	id, found := listing.refs[name]
+	if s.observed != nil {
+		if prior, ok := s.observed[name]; ok && prior != id {
+			return "", false, errors.New("Git reference changed during resolution")
+		}
+		s.observed[name] = id
+	}
 	s.log = append(s.log, "reference "+name)
 	return id, found, nil
 }
@@ -596,8 +606,38 @@ func (s *listingSession) Finish(ctx context.Context) (json.RawMessage, error) {
 		return nil, err
 	}
 	s.finished = true
+	if s.observed != nil {
+		if err := s.recheckObservations(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return json.Marshal(struct {
 		Host         string   `json:"host"`
 		Observations []string `json:"observations"`
 	}{Host: "github.com", Observations: s.log})
+}
+
+func (s *listingSession) recheckObservations(ctx context.Context) error {
+	if len(s.observed) != 0 {
+		wanted := make(map[string]bool, len(s.observed))
+		for name := range s.observed {
+			wanted[name] = true
+		}
+		// Recheck at the server without using the cache that supplied the observations.
+		fresh, missing, err := s.github.readRefListing(ctx, s.name, nil,
+			&refListingEntry{purpose: requiredRefListing, wanted: wanted, refsOnly: true})
+		if err != nil {
+			return err
+		}
+		if missing != nil {
+			return fmt.Errorf("GitHub reference listing is unavailable: %s", missing.Reason())
+		}
+		for name, id := range s.observed {
+			if fresh.refs[name] != id {
+				return errors.New("Git reference changed during resolution")
+			}
+		}
+		s.log = append(s.log, "listing sha256:"+fresh.digest)
+	}
+	return s.verifyRepository(ctx)
 }

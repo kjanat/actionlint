@@ -3,5 +3,5 @@
 // Package repositoryobjects provides Go bindings for the kjanat:actionlint-resolver/repository-objects interface.
 //
 // Actionlint fetches the exact repository facts requested by the resolver.
-// Credentials and network access belong to actionlint, not the component.
+// Actionlint manages credentials and network access for the resolver.
 package repositoryobjects

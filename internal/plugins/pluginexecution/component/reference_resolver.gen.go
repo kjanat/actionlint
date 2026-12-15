@@ -5,7 +5,7 @@ import wp "github.com/kjanat/wacogo/wasmparser"
 
 const (
 	ReferenceResolverInterface = "kjanat:actionlint-resolver/reference-resolver@0.1.0"
-	referenceResolverWITSHA256 = "f1b8508c488402edc0592e15f3e158922496f10e8ed0114315b3b4dcdec861e8"
+	referenceResolverWITSHA256 = "3a2b9b3a1b15677c9a6ee75cf879968554b1b703ca1f19a012d186037cb390f8"
 )
 
 func expectedReferenceResolverInterface() *wp.ComponentType {

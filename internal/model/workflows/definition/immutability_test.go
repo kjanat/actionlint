@@ -3,6 +3,8 @@ package definition
 import (
 	"go/ast"
 	"go/types"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +27,20 @@ func TestProductionCannotModifyPublishedSyntax(t *testing.T) {
 		t.Skip("type-checks the whole module")
 	}
 	t.Parallel()
+	// go/types in Go 1.27 can race while loading named types from a shared
+	// export file. go/packages sets its type-checking limit at startup.
+	if os.Getenv("GOMAXPROCS") != "1" {
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestProductionCannotModifyPublishedSyntax$")
+		cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("syntax check failed: %v\n%s", err, output)
+		}
+		return
+	}
 	config := &packages.Config{Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo, Dir: "../../../.."}
 	loaded, err := packages.Load(config, "./internal/...", "./cmd/...")
 	if err != nil {

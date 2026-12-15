@@ -33,26 +33,42 @@ func (g *GitHub) Open(ctx context.Context, request references.Request) (referenc
 		return nil, errors.New("GitHub repository identity is invalid")
 	}
 	listing := refListingFromContext(ctx)
-	if listing == nil || !strings.EqualFold(listing.repository, request.Repository) {
+	standalone := listing == nil || !strings.EqualFold(listing.repository, request.Repository)
+	if standalone {
 		var err error
 		if listing, err = g.refListingForOpenedRepository(ctx, request.Repository, request.Ref); err != nil {
 			return nil, err
 		}
 	}
-	if !request.ExpectedRepositoryID.IsZero() {
-		ref, err := actions.ParseReference("github.com", request.Repository+"@HEAD")
-		if err != nil {
-			return nil, err
-		}
-		verified, missing, err := g.admittedRESTRepositoryIdentity(withRESTMetadataRequestOptions(ctx, request.Kind), ref)
-		if err != nil {
-			return nil, err
-		}
-		if missing != nil || verified.id != request.ExpectedRepositoryID {
-			return nil, errors.New("GitHub repository identity does not match the expected ID")
-		}
+	session := newListingSession(g, listing, request)
+	if err := session.verifyRepository(ctx); err != nil {
+		return nil, err
 	}
-	return newListingSession(g, listing, request), nil
+	if standalone {
+		session.observed = make(map[string]string)
+	}
+	return session, nil
+}
+
+func (s *listingSession) verifyRepository(ctx context.Context) error {
+	if s.github.selections.repository(s.name).isReplaced() {
+		return errors.New("GitHub repository identity is invalid")
+	}
+	if s.id.IsZero() {
+		return nil
+	}
+	ref, err := actions.ParseReference("github.com", s.name+"@HEAD")
+	if err != nil {
+		return err
+	}
+	verified, missing, err := s.github.admittedRESTRepositoryIdentity(withRESTMetadataRequestOptions(ctx, s.kind), ref)
+	if err != nil {
+		return err
+	}
+	if missing != nil || verified.id != s.id {
+		return errors.New("GitHub repository identity does not match the expected ID")
+	}
+	return nil
 }
 
 func (g *GitHub) refListingForOpenedRepository(ctx context.Context, repositoryName, ref string) (*refListing, error) {
@@ -106,14 +122,9 @@ func validSHA(id string) bool {
 	return true
 }
 
-// Protocol v0 advertises peeled IDs without their types and cannot serve
-// the library's v2 object requests. Check the target, never the tag's ID.
+// Protocol v0 advertises peeled IDs without their types. Classify them through REST.
 func (s *listingSession) legacyObject(ctx context.Context, id string) (references.RepositoryObject, bool, error) {
-	target, tag := s.listing.peeled[id]
-	if !tag {
-		target = id
-	}
-	ref, err := actions.ParseReference("github.com", s.name+"@"+target)
+	ref, err := actions.ParseReference("github.com", s.name+"@"+id)
 	if err != nil {
 		return nil, false, err
 	}
@@ -128,6 +139,21 @@ func (s *listingSession) legacyObject(ctx context.Context, id string) (reference
 			return nil, false, err
 		}
 	}
+	return s.readLegacyObject(ctx, ref, id, make(map[string]bool))
+}
+
+func (s *listingSession) readLegacyObject(ctx context.Context, ref actions.Reference, id string, tags map[string]bool) (references.RepositoryObject, bool, error) {
+	if object, ok := s.fetched[id]; ok {
+		return object, true, nil
+	}
+	if len(tags) > 16 || tags[id] {
+		return nil, false, errors.New("Git tag chain exceeds its limit or contains a cycle")
+	}
+	target, tag := s.listing.peeled[id]
+	if !tag {
+		target = id
+	}
+	g := s.github
 	if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil {
 		return nil, false, err
 	} else if missing != nil {
@@ -154,6 +180,9 @@ func (s *listingSession) legacyObject(ctx context.Context, id string) (reference
 		}
 		if missing != nil {
 			if missing.Reason() == availability.InaccessibleReason {
+				if !tag {
+					return s.readLegacyTag(ctx, ref, id, tags)
+				}
 				return nil, false, nil
 			}
 			return nil, false, fmt.Errorf("GitHub tree lookup unavailable: %s", missing.Reason())
@@ -170,13 +199,77 @@ func (s *listingSession) legacyObject(ctx context.Context, id string) (reference
 		}
 		return nil, false, errors.New("could not verify GitHub object")
 	}
+	s.cacheLegacyObject(target, object)
+	if tag {
+		s.cacheLegacyObject(id, peeled)
+	}
+	return s.fetched[id], true, nil
+}
+
+func (s *listingSession) readLegacyTag(ctx context.Context, ref actions.Reference, id string, tags map[string]bool) (references.RepositoryObject, bool, error) {
+	g := s.github
+	if missing, err := g.admitMetadataReads(ctx, ref, 1); err != nil {
+		return nil, false, err
+	} else if missing != nil {
+		return nil, false, fmt.Errorf("GitHub tag lookup unavailable: %s", missing.Reason())
+	}
+	data, missing, err := g.get(ctx, repositoryURL(ref)+"/git/tags/"+id, false)
+	if err != nil {
+		return nil, false, err
+	}
+	if missing != nil {
+		if missing.Reason() == availability.InaccessibleReason {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("GitHub tag lookup unavailable: %s", missing.Reason())
+	}
+	var tag struct {
+		SHA    string
+		Object struct{ SHA, Type string }
+	}
+	if json.Unmarshal(data, &tag) != nil || !strings.EqualFold(tag.SHA, id) || !validSHA(tag.Object.SHA) {
+		return nil, false, errors.New("invalid GitHub tag response")
+	}
+	switch tag.Object.Type {
+	case "commit", "tree", "tag":
+	default:
+		return nil, false, errors.New("invalid annotated Git tag target type")
+	}
+	target := strings.ToLower(tag.Object.SHA)
+	tags[id] = true
+	object, found, err := s.readLegacyObject(ctx, ref, target, tags)
+	if err != nil {
+		return nil, false, err
+	}
+	if !found {
+		return nil, false, errors.New("annotated Git tag target is inaccessible")
+	}
+	var peeled references.RepositoryObject
+	switch object.(type) {
+	case references.RepositoryCommit:
+		if tag.Object.Type == "commit" {
+			peeled = references.RepositoryPeeledTag{Commit: target}
+		}
+	case references.RepositoryTree:
+		if tag.Object.Type == "tree" {
+			peeled = references.RepositoryPeeledTreeTag{Tree: target}
+		}
+	case references.RepositoryPeeledTag, references.RepositoryPeeledTreeTag:
+		if tag.Object.Type == "tag" {
+			peeled = object
+		}
+	}
+	if peeled == nil {
+		return nil, false, errors.New("annotated Git tag target type does not match")
+	}
+	s.cacheLegacyObject(id, peeled)
+	return peeled, true, nil
+}
+
+func (s *listingSession) cacheLegacyObject(id string, object references.RepositoryObject) {
 	if s.fetched == nil {
 		s.fetched = make(map[string]references.RepositoryObject)
 	}
-	s.fetched[target] = object
-	if tag {
-		s.fetched[id] = peeled
-	}
-	s.log = append(s.log, "REST object "+target)
-	return s.fetched[id], true, nil
+	s.fetched[id] = object
+	s.log = append(s.log, "REST object "+id)
 }
