@@ -250,3 +250,44 @@ func TestScheduleWithoutEntriesLoadsInStringAndSequenceForm(t *testing.T) {
 	requireWorkflowSyntaxFindings(t, "on: [schedule]\n"+jobThatEchoes)
 	requireWorkflowSyntaxFindings(t, "on: [push, schedule]\n"+jobThatEchoes)
 }
+
+func TestEventNameMatchesWithoutCase(t *testing.T) {
+	t.Parallel()
+	for _, on := range []string{
+		"on: PUSH\n",
+		"on: [push, PULL_REQUEST]\n",
+		"on:\n  push:\n    branches: [main]\n  PULL_REQUEST: {}\n",
+		"on:\n  push:\n  SCHEDULE:\n",
+	} {
+		workflow, findings := ParseWorkflow([]byte(on + jobThatEchoes))
+		if len(findings) != 0 {
+			t.Fatalf("%q: %v", on, findings)
+		}
+		for _, event := range workflow.On {
+			if name := event.EventName(); name != "push" && name != "pull_request" && name != "schedule" {
+				t.Fatalf("%q: event name %q", on, name)
+			}
+		}
+	}
+}
+
+func TestScheduleKeyInUpperCaseRejectsASequence(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on:
+  push:
+  SCHEDULE:
+    - cron: '0 0 * * *'
+`+jobThatEchoes,
+		`4:5: "SCHEDULE" section is sequence node but mapping node is expected`,
+	)
+}
+
+func TestEventKeyRepeatedInAnotherCaseIsADuplicate(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on:
+  push:
+  PUSH:
+`+jobThatEchoes,
+		`3:3: key "PUSH" is duplicated in "on" section. previously defined at line:2,col:3. note that this key is case insensitive`,
+	)
+}

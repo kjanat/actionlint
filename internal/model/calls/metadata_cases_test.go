@@ -108,10 +108,10 @@ func TestParseMetadataCases(t *testing.T) {
 		{name: "tagged input name", src: call("    inputs:\n      !!str a: {type: string}\n"), want: "in=[a:a/string] out=- sec=-"},
 
 		{name: "scalar trigger", src: "on: workflow_call\n", want: none},
-		{name: "upper case scalar trigger", src: "on: WORKFLOW_CALL\n", wantErr: `"workflow_call" event trigger is not found in "on:" at line:1, column:1`},
+		{name: "upper case scalar trigger", src: "on: WORKFLOW_CALL\n", want: none},
 		{name: "sequence trigger", src: "on: [push, workflow_call]\n", want: none},
-		{name: "upper case sequence trigger", src: "on: [Workflow_Call]\n", wantErr: `"workflow_call" event trigger is not found in "on:" at line:1, column:1`},
-		{name: "upper case mapping trigger", src: "on:\n  Workflow_Call:\n    inputs:\n      a: {type: string}\n", wantErr: `"workflow_call" event trigger is not found in "on:" at line:1, column:1`},
+		{name: "upper case sequence trigger", src: "on: [Workflow_Call]\n", want: none},
+		{name: "upper case mapping trigger", src: "on:\n  Workflow_Call:\n", want: none},
 		{name: "upper case on key", src: "On:\n  workflow_call:\n", wantErr: `"on:" is not found`},
 		{name: "quoted on key", src: "\"on\":\n  workflow_call:\n    inputs:\n      a: {type: string}\n", want: "in=[a:a/string] out=- sec=-"},
 		{name: "duplicate on keeps first", src: "on:\n  workflow_call:\n    inputs:\n      a: {type: string}\non: push\n", want: "in=[a:a/string] out=- sec=-"},

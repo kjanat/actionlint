@@ -821,22 +821,44 @@ func (p *Parser) parseImageVersionEvent(pos *sourcetext.Position, n *codec.Node)
 
 func (p *Parser) parseEventWithNoConfig(n *codec.Node) definition.Event {
 	s := p.parseString(n, false)
-	switch s.Value {
-	case "":
+	if s.Value == "" {
 		return nil
-	case "schedule":
-		return &definition.ScheduledEvent{Pos: PosAt(n)}
-	case "repository_dispatch":
-		return &definition.RepositoryDispatchEvent{Pos: PosAt(n)}
-	case "workflow_dispatch":
-		return &definition.WorkflowDispatchEvent{Pos: PosAt(n)}
-	case "workflow_call":
-		return &definition.WorkflowCallEvent{Pos: PosAt(n)}
-	case "image_version":
-		return &definition.ImageVersionEvent{Pos: PosAt(n)}
-	default:
-		return &definition.WebhookEvent{Hook: s, Pos: PosAt(n)}
 	}
+	return eventWithNoConfig(s)
+}
+
+// GitHub matches an event name without case.
+func eventWithNoConfig(written *definition.String) definition.Event {
+	name := *written
+	name.Value = strings.ToLower(written.Value)
+	switch name.Value {
+	case "schedule":
+		return &definition.ScheduledEvent{Pos: name.Pos}
+	case "repository_dispatch":
+		return &definition.RepositoryDispatchEvent{Pos: name.Pos}
+	case "workflow_dispatch":
+		return &definition.WorkflowDispatchEvent{Pos: name.Pos}
+	case "workflow_call":
+		return &definition.WorkflowCallEvent{Pos: name.Pos}
+	case "image_version":
+		return &definition.ImageVersionEvent{Pos: name.Pos}
+	default:
+		return &definition.WebhookEvent{Hook: &name, Pos: name.Pos}
+	}
+}
+
+// GitHub reads the value of an event key in another case than lower case as a mapping or null,
+// also for an event such as schedule that takes a sequence under its lower-case key.
+func (p *Parser) parseEventNamedInAnotherCase(key *definition.String, n *codec.Node) definition.Event {
+	if n.Kind != codec.MappingNode && (n.Kind != codec.ScalarNode || n.Tag != definition.YamlTagNull) {
+		p.typeErrorf(n, "%q section is %s node but mapping node is expected", key.Value, NodeKindName(n.Kind))
+		return nil
+	}
+	event := eventWithNoConfig(key)
+	if webhook, ok := event.(*definition.WebhookEvent); ok {
+		return p.parseWebhookEvent(webhook.Hook, n)
+	}
+	return event
 }
 
 func (p *Parser) parseEvents(n *codec.Node) []definition.Event {
@@ -854,6 +876,12 @@ func (p *Parser) parseEvents(n *codec.Node) []definition.Event {
 		ret := []definition.Event{}
 		for e := range p.parseSectionMapping("on", n, true, true) {
 			pos := e.key.Pos
+			if e.id != strings.ToLower(e.id) {
+				if event := p.parseEventNamedInAnotherCase(e.key, e.val); event != nil {
+					ret = append(ret, event)
+				}
+				continue
+			}
 			switch e.id {
 			case "schedule":
 				if e := p.parseScheduleEvent(pos, e.val); e != nil {
