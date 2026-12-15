@@ -563,10 +563,15 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 	}
 	tagManifest := "raw.githubusercontent.com/example/action/" + tagObject
 	before := []string{tagManifest + "/action.yml", tagManifest + "/action.yaml"}
-	rest := []string{"api.github.com/repos/example/action", "api.github.com/repos/example/action/git/commits/" + tagObject, "api.github.com/repos/example/action"}
+	repo := "api.github.com/repos/example/action"
+	rest := []string{repo, repo + "/git/commits/" + tagObject, repo}
 	after := []string{"raw.githubusercontent.com/example/action/" + sha + "/action.yml"}
 	requests := hosts.recorded()
-	if !matchesPinnedProbeRequests(requests, before, rest, after, true, true) || resolver.resolutions() != 1 {
+	// The listing can cancel the commit probe after REST reads the repository ID.
+	// The resolver then verifies that ID before reading the peeled manifest.
+	requestsMatch := matchesPinnedProbeRequests(requests, before, rest, after, true, true) ||
+		matchesPinnedProbeRequests(requests, before, []string{repo, repo}, after, true, false)
+	if !requestsMatch || resolver.resolutions() != 1 {
 		t.Fatalf("requests=%v resolutions=%d", requests, resolver.resolutions())
 	}
 	offline, err := New(Options{Mode: Offline, CacheDir: cache, Transport: hosts})
