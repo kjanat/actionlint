@@ -592,7 +592,8 @@ func (p *Parser) parseWorkflowDispatchEventInput(name *definition.String, n *cod
 				p.errorf(e.val, CodeInvalidValue, `input type of workflow_dispatch event must be one of "string", "number", "boolean", "choice", "environment" but got %q`, e.val.Value)
 			}
 		case "options":
-			if p.checkSequence("options", e.val, false) {
+			if p.checkSequence("options", e.val, true) {
+				ret.Options = []*definition.String{}
 				for _, option := range e.val.Content {
 					ret.Options = append(ret.Options, p.parseString(option, true))
 				}
@@ -628,7 +629,7 @@ func (p *Parser) parseRepositoryDispatchEvent(pos *sourcetext.Position, n *codec
 
 	for e := range p.parseSectionMapping("repository_dispatch", n, true, true) {
 		if e.id == "types" {
-			ret.Types = p.parseStringOrStringSequence("types", e.val, false)
+			ret.Types = p.parseStringOrStringSequence("types", e.val, true)
 		} else {
 			p.unexpectedKey(e.key, "repository_dispatch", []string{"types"})
 		}
@@ -638,7 +639,7 @@ func (p *Parser) parseRepositoryDispatchEvent(pos *sourcetext.Position, n *codec
 }
 
 func (p *Parser) parseWebhookEventFilter(name *definition.String, n *codec.Node) *definition.WebhookEventFilter {
-	v := p.parseStringOrStringSequence(name.Value, n, false)
+	v := p.parseStringOrStringSequence(name.Value, n, true)
 	return &definition.WebhookEventFilter{Name: name, Values: v}
 }
 
@@ -648,7 +649,7 @@ func (p *Parser) parseWebhookEvent(name *definition.String, n *codec.Node) *defi
 	for e := range p.parseSectionMapping(name.Value, n, true, true) {
 		switch e.id {
 		case "types":
-			ret.Types = p.parseStringOrStringSequence(e.key.Value, e.val, false)
+			ret.Types = p.parseStringOrStringSequence(e.key.Value, e.val, true)
 		case "branches":
 			ret.Branches = p.parseWebhookEventFilter(e.key, e.val)
 		case "branches-ignore":
@@ -788,7 +789,7 @@ func (p *Parser) parseImageVersionEvent(pos *sourcetext.Position, n *codec.Node)
 	for e := range p.parseSectionMapping("image_version", n, true, true) {
 		switch e.id {
 		case "types":
-			ret.Types = p.parseStringOrStringSequence("types", e.val, false)
+			ret.Types = p.parseStringOrStringSequence("types", e.val, true)
 		case "names":
 			ret.Names = p.parseStringOrStringSequence("names", e.val, true)
 		case "versions":
@@ -1815,7 +1816,7 @@ func (p *Parser) parseJob(id *definition.String, n *codec.Node) *definition.Job 
 			if v.Kind == codec.ScalarNode {
 				ret.Needs = []*definition.String{p.parseString(v, false)}
 			} else {
-				ret.Needs = p.parseStringSequence("needs", v, false)
+				ret.Needs = p.parseStringSequence("needs", v, true)
 			}
 		case "runs-on":
 			ret.RunsOn = p.parseRunsOn(v)

@@ -73,3 +73,27 @@ jobs:
       - run: echo
 `)
 }
+
+func TestEmptyNeedsFilterTypesAndOptionsSequencesLoad(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on:
+  push:
+    types: []
+    branches: []
+  pull_request:
+    types: []
+  repository_dispatch:
+    types: []
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: []
+jobs:
+  test:
+    needs: []
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`)
+}

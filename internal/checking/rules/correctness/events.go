@@ -232,7 +232,7 @@ func (rule *eventsCheck) checkWorkflowCallEvent(event *definition.WorkflowCallEv
 func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDispatchEvent) {
 	for n, i := range event.Inputs {
 		if i.Type == definition.WorkflowDispatchEventInputTypeChoice {
-			if len(i.Options) == 0 {
+			if i.Options == nil {
 				rule.Errorf(sourcetext.NilUnlessPresent(i.Name.Position()), "input type of %q is \"choice\" but \"options\" is not set", n)
 				continue
 			}
