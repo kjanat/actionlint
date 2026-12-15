@@ -42,11 +42,13 @@ func Check(resolution matrix.Resolution, mixedTypes bool) []results.Diagnostic {
 	}
 	for issue := range resolution.ExclusionProblems() {
 		switch issue := issue.(type) {
-		case matrix.ExclusionWithoutAxes:
-			appendFinding(issue.Origin.Span.Start, "matrix", `"exclude" section exists but no matrix variation exists`)
 		case matrix.EmptyExclusion:
 			appendFinding(issue.Origin.Span.Start, "matrix", `matrix filter in "exclude" must not be empty`)
 		case matrix.UnknownExclusionAxis:
+			if len(axes) == 0 {
+				appendFinding(issue.Origin.Span.Start, "matrix", "%q in \"exclude\" section does not exist in matrix, which has no matrix variation", issue.Name)
+				continue
+			}
 			names := make([]string, len(axes))
 			for i, axis := range axes {
 				names[i] = fmt.Sprintf("%q", axis.Name)

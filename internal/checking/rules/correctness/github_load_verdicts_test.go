@@ -143,3 +143,48 @@ func TestImageVersionVersionsAreNotCheckedAsFilterPatterns(t *testing.T) {
     versions: ['v[0-', '!']
 `+rulefixture.JobThatEchoes)
 }
+
+func TestUnknownExcludeKeyIsReportedAtTheKeyAlsoWithoutAnAxis(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.MatrixRule, `on: push
+jobs:
+  without-axis:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - os: linux
+        exclude:
+          - os: linux
+    steps:
+      - run: echo
+  with-axis:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [linux]
+        exclude:
+          - arch: arm64
+    steps:
+      - run: echo
+`,
+		`10:13: error: "os" in "exclude" section does not exist in matrix, which has no matrix variation`,
+		`19:13: error: "arch" in "exclude" section does not exist in matrix. available matrix configurations are "os"`,
+	)
+}
+
+func TestLiteralEmptyExcludeEntryIsLeftToTheSyntaxCheck(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.MatrixRule, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [linux]
+        exclude:
+          - {}
+    steps:
+      - run: echo
+`)
+}
