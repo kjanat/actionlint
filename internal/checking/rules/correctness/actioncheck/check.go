@@ -139,11 +139,12 @@ func (rule *validator) checkRunsFileExists(file, dir, prop, name string, fallbac
 func (rule *validator) checkLocalDockerActionRuns(r *actionmeta.Runs, dir, name string, pos *sourcetext.Position) {
 	if r.Image == "" {
 		rule.missingRunsProp(pos, "image", "Docker", name, dir)
-	} else if !actionmeta.ImageOnRegistry(r.Image) {
+	} else if actionmeta.ImageIsDockerfile(r.Image) {
 		rule.checkRunsFileExists(r.Image, dir, "image", name, pos)
-		if filepath.Base(filepath.FromSlash(r.Image)) != "Dockerfile" {
-			rule.metadataDeclarationErrorf(pos, []string{"runs", "image"}, actionmeta.CodeInvalidDockerfile, `the local file %q referenced from "image" key must be named "Dockerfile" in %q action. the action is defined at %q`, r.Image, name, dir)
-		}
+	} else if !strings.HasPrefix(strings.ToLower(r.Image), "docker://") {
+		// The runner pulls such an image for a ./path call. ActionManager.cs throws NotSupportedException
+		// for it while it sets up a job that calls the action by owner/repository@ref.
+		rule.metadataValueErrorf(pos, []string{"runs", "image"}, actionmeta.CodeInvalidDockerfile, `"image" key names the registry image %q without the docker:// prefix in %q action, and a call through owner/repository@ref fails when the job sets up. write it as "docker://%s". the action is defined at %q`, r.Image, name, r.Image, dir).Severity = severity.Warning
 	}
 	rule.checkInvalidRunsProps(pos, r, "Docker", name, dir, []string{"main", "pre", "post", "steps"})
 }

@@ -1086,14 +1086,14 @@
 	{
 		"descriptor": {
 			"name": "invalid-dockerfile",
-			"description": "Validate the filename of a Docker action's local image definition",
+			"description": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
 			"category": "correctness",
 			"subcategory": "actions",
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Validate the filename of a Docker action's local image definition.",
-			"help": "Point runs.image at a file named Dockerfile or use a supported registry image.",
+			"explanation": "Validate that a Docker action's image is a Dockerfile or a docker:// image.",
+			"help": "Point runs.image at a Dockerfile or write a registry image as docker://\u003cimage\u003e.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#invalid-dockerfile"
 		},
 		"supports_actions": true,

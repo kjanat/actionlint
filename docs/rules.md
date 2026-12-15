@@ -600,9 +600,9 @@ Use owner/repo[/path]@ref, ./path, $/path, or a valid docker:// reference.
 
 ## invalid-dockerfile
 
-Validate the filename of a Docker action's local image definition.
+Validate that a Docker action's image is a Dockerfile or a docker:// image.
 
-Point runs.image at a file named Dockerfile or use a supported registry image.
+Point runs.image at a Dockerfile or write a registry image as docker://<image>.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.invalid-dockerfile`

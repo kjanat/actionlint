@@ -382,8 +382,8 @@
           "const": "invalid-action-reference"
         },
         {
-          "description": "Validate the filename of a Docker action's local image definition",
-          "markdownDescription": "Validate the filename of a Docker action's local image definition",
+          "description": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
+          "markdownDescription": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
           "type": "string",
           "const": "invalid-dockerfile"
         },
@@ -2057,8 +2057,8 @@
                             },
                             "invalid-dockerfile": {
                               "title": "invalid-dockerfile",
-                              "description": "Validate the filename of a Docker action's local image definition",
-                              "markdownDescription": "Validate the filename of a Docker action's local image definition",
+                              "description": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
+                              "markdownDescription": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -4315,8 +4315,8 @@
                                       },
                                       "invalid-dockerfile": {
                                         "title": "invalid-dockerfile",
-                                        "description": "Validate the filename of a Docker action's local image definition",
-                                        "markdownDescription": "Validate the filename of a Docker action's local image definition",
+                                        "description": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
+                                        "markdownDescription": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"

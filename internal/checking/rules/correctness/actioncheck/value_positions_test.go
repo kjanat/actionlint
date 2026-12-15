@@ -32,18 +32,51 @@ func TestActionManifestFindingsPointAtTheDefectiveValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var got []string
-			for _, finding := range actioncheck.Standalone(meta, actionmeta.ReferencedFiles{}) {
-				line := fmt.Sprintf("%d:%d %s/%s", finding.Start.Line, finding.Start.Column, finding.Rule, finding.Code)
-				if finding.Severity == severity.Warning {
-					line += " warning"
-				}
-				got = append(got, line)
-			}
-			slices.Sort(got)
-			if !slices.Equal(got, tc.want) {
+			if got := standaloneFindingLines(meta, actionmeta.ReferencedFiles{}); !slices.Equal(got, tc.want) {
 				t.Fatalf("findings = %q, want %q", got, tc.want)
 			}
 		})
 	}
+}
+
+func TestActionManifestLoadsLikeTheRunnerLoadsIt(t *testing.T) {
+	t.Parallel()
+	missingFiles := actionmeta.NewReferencedFiles(map[string]actionmeta.FileAvailability{
+		"build.Dockerfile": actionmeta.FileMissing,
+		"Dockerfile.dev":   actionmeta.FileMissing,
+	})
+	for _, tc := range []struct {
+		name, source string
+		want         []string
+	}{
+		{"Dockerfile with a prefix", "name: example\ndescription: example\nruns:\n  using: docker\n  image: build.Dockerfile\n", []string{"5:3 missing-file/missing-file"}},
+		{"Dockerfile with a suffix", "name: example\ndescription: example\nruns:\n  using: docker\n  image: Dockerfile.dev\n", []string{"5:3 missing-file/missing-file"}},
+		{"registry image with the prefix", "name: example\ndescription: example\nruns:\n  using: docker\n  image: docker://alpine:3\n", nil},
+		{"registry image without the prefix", "name: example\ndescription: example\nruns:\n  using: docker\n  image: alpine:3\n", []string{"5:10 invalid-dockerfile/invalid-dockerfile warning"}},
+		{"file with another name", "name: example\ndescription: example\nruns:\n  using: docker\n  image: Containerfile\n", []string{"5:10 invalid-dockerfile/invalid-dockerfile warning"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			meta, err := actionmeta.ParseActionMetadata("action.yml", []byte(tc.source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := standaloneFindingLines(meta, missingFiles); !slices.Equal(got, tc.want) {
+				t.Fatalf("findings = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func standaloneFindingLines(meta *actionmeta.Metadata, files actionmeta.ReferencedFiles) []string {
+	var lines []string
+	for _, finding := range actioncheck.Standalone(meta, files) {
+		line := fmt.Sprintf("%d:%d %s/%s", finding.Start.Line, finding.Start.Column, finding.Rule, finding.Code)
+		if finding.Severity == severity.Warning {
+			line += " warning"
+		}
+		lines = append(lines, line)
+	}
+	slices.Sort(lines)
+	return lines
 }
