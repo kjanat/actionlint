@@ -188,7 +188,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 		return exprtypes.AnyType()
 	case exprtypes.KindObject:
 		object, _ := ty.Object()
-		if t, ok := object.Property(n.Property); ok {
+		if t, ok := propertyWithoutCase(object, n.Property); ok {
 			return t
 		}
 		if mapped, ok := object.Mapped(); ok {
@@ -234,7 +234,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 			return exprtypes.AnyType()
 		}
 		mappedElem := exprtypes.AnyType()
-		if t, ok := et.Property(n.Property); ok {
+		if t, ok := propertyWithoutCase(et, n.Property); ok {
 			mappedElem = t
 		} else if mapped, ok := et.Mapped(); ok {
 			mappedElem = mapped
@@ -347,6 +347,20 @@ func (sema *Checker) checkConfigSecrets(n syntax.Node, prop string) {
 	)
 }
 
+// propertyWithoutCase finds a property whose key differs from the lower-case key only in case.
+// A fromJSON literal keeps the case of its keys, and the runner matches a key without case.
+func propertyWithoutCase(object exprtypes.ObjectType, key string) (exprtypes.Type, bool) {
+	if property, ok := object.Property(key); ok {
+		return property, true
+	}
+	for name, property := range object.Properties() {
+		if strings.EqualFold(name, key) {
+			return property, true
+		}
+	}
+	return exprtypes.Type{}, false
+}
+
 func (sema *Checker) checkArrayDeref(n *syntax.ArrayDerefNode) exprtypes.Type {
 	ty := sema.check(n.Receiver)
 	switch ty.Kind() {
@@ -358,33 +372,25 @@ func (sema *Checker) checkArrayDeref(n *syntax.ArrayDerefNode) exprtypes.Type {
 	case exprtypes.KindObject:
 		object, _ := ty.Object()
 
-		if mapped, ok := object.Mapped(); ok {
-			switch mapped.Kind() {
-			case exprtypes.KindAny, exprtypes.KindObject:
-				return exprtypes.NewFilteredArrayType(mapped).Type()
-			case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString, exprtypes.KindArray:
+		// The runner adds every value of the object to the filtered array, whatever its type (Index.cs).
+		var element *exprtypes.Type
+		merge := func(value exprtypes.Type) {
+			if element == nil {
+				element = &value
+				return
 			}
-			sema.errorf(operandType, n, "elements of object at receiver of object filtering `.*` must be type of object but got %q. the type of receiver was %q", mapped.String(), ty.String())
-			return exprtypes.AnyType()
+			element = new(element.Merge(value))
 		}
-
-		// Payload object filters select scalar members as well as object members.
-		if path := strings.ToLower(syntax.DisplayReference(n.Receiver)); path == "github.event" || strings.HasPrefix(path, "github.event.") || strings.HasPrefix(path, "github.event[") {
+		for _, property := range object.Properties() {
+			merge(property)
+		}
+		if mapped, ok := object.Mapped(); ok {
+			merge(mapped)
+		}
+		if element == nil {
 			return exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type()
 		}
-		found := false
-		for _, t := range object.Properties() {
-			if t.Kind() == exprtypes.KindObject {
-				found = true
-				break
-			}
-		}
-		if !found {
-			sema.errorf(operandType, n, "object type %q cannot be filtered by object filtering `.*` since it has no object element", ty.String())
-			return exprtypes.AnyType()
-		}
-
-		return exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type()
+		return exprtypes.NewFilteredArrayType(*element).Type()
 	case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
 	}
 	sema.errorf(operandType, n, "receiver of object filtering `.*` must be type of array or object but got %q", ty.String())
@@ -395,52 +401,75 @@ func (sema *Checker) checkIndexAccess(n *syntax.IndexAccessNode) exprtypes.Type 
 	idx := sema.check(n.Index)
 
 	ty := sema.check(n.Operand)
+	// The runner turns a primitive index into a number for an array and into a string for an object
+	// (Index.cs). An index that fits no element or key gives null.
+	if k := idx.Kind(); k == exprtypes.KindArray || k == exprtypes.KindObject {
+		sema.errorf(operandType, n.Index, "index must be type of string, number, bool or null but got %q", idx.String())
+		return exprtypes.AnyType()
+	}
 	switch ty.Kind() {
 	case exprtypes.KindAny:
 		return exprtypes.AnyType()
 	case exprtypes.KindArray:
 		array, _ := ty.Array()
-		if k := idx.Kind(); k == exprtypes.KindAny || k == exprtypes.KindNumber {
-			return array.Elem()
+		if array.Deref() {
+			return sema.checkIndexOfFilteredElements(n, array.Elem())
 		}
-		sema.errorf(operandType, n.Index, "index access of array must be type of number but got %q", idx.String())
-		return exprtypes.AnyType()
+		return array.Elem()
 	case exprtypes.KindObject:
 		object, _ := ty.Object()
-		switch idx.Kind() {
-		case exprtypes.KindAny:
-			return exprtypes.AnyType()
-		case exprtypes.KindString:
-			if lit, ok := n.Index.(*syntax.StringNode); ok {
-				if prop, ok := object.Property(strings.ToLower(lit.Value)); ok {
-					return prop
-				}
-				if mapped, ok := object.Mapped(); ok {
-					if v, ok := n.Operand.(*syntax.VariableNode); ok {
-						prop := strings.ToLower(lit.Value)
-						switch v.Name {
-						case "vars":
-							sema.checkConfigVariables(n, prop)
-						case "secrets":
-							sema.checkConfigSecrets(n, prop)
-						}
-					}
-					return mapped
-				}
-				sema.missingProperty(n, n.Operand, lit.Value, object)
+		if lit, ok := n.Index.(*syntax.StringNode); ok {
+			if prop, ok := propertyWithoutCase(object, strings.ToLower(lit.Value)); ok {
+				return prop
 			}
 			if mapped, ok := object.Mapped(); ok {
+				if v, ok := n.Operand.(*syntax.VariableNode); ok {
+					prop := strings.ToLower(lit.Value)
+					switch v.Name {
+					case "vars":
+						sema.checkConfigVariables(n, prop)
+					case "secrets":
+						sema.checkConfigSecrets(n, prop)
+					}
+				}
 				return mapped
 			}
+			sema.missingProperty(n, n.Operand, lit.Value, object)
 			return exprtypes.AnyType()
-		case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindObject, exprtypes.KindArray:
 		}
-		sema.errorf(operandType, n.Index, "property access of object must be type of string but got %q", idx.String())
+		if mapped, ok := object.Mapped(); ok {
+			return mapped
+		}
 		return exprtypes.AnyType()
 	case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
 	}
 	sema.errorf(operandType, n, "index access operand must be type of object or array but got %q", ty.String())
 	return exprtypes.AnyType()
+}
+
+// checkIndexOfFilteredElements types an index on a filtered array. The runner applies the index to
+// each element and collects the results in a filtered array (Index.cs).
+func (sema *Checker) checkIndexOfFilteredElements(n *syntax.IndexAccessNode, element exprtypes.Type) exprtypes.Type {
+	if array, ok := element.Array(); ok {
+		return exprtypes.NewFilteredArrayType(array.Elem()).Type()
+	}
+	object, ok := element.Object()
+	if !ok {
+		return exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type()
+	}
+	selected := exprtypes.AnyType()
+	if lit, ok := n.Index.(*syntax.StringNode); ok {
+		if property, ok := propertyWithoutCase(object, strings.ToLower(lit.Value)); ok {
+			selected = property
+		} else if mapped, ok := object.Mapped(); ok {
+			selected = mapped
+		} else {
+			sema.missingProperty(n, n.Operand, lit.Value, object)
+		}
+	} else if mapped, ok := object.Mapped(); ok {
+		selected = mapped
+	}
+	return exprtypes.NewFilteredArrayType(selected).Type()
 }
 
 type signatureMatch struct {

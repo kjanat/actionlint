@@ -279,10 +279,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:7:28: operand-type: property access of object must be type of string but got "number" [expression-type]
+test.yaml:7:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
   |
 7 |       - run: echo '${{ env[0] }}'
-  |                            ^
+  |                        ^~~~~~
 test.yaml:9:38: unknown-property: property "os" is not defined in job.container [expression-reference]
   |
 9 |       - run: echo '${{ job.container.os }}'
@@ -1234,14 +1234,14 @@ test.yaml:31:31: unknown-property: property "massage" is not defined in inputs; 
    |
 31 |       - run: echo "${{ inputs.massage }}"
    |                               ^~~~~~~
-test.yaml:32:28: operand-type: property access of object must be type of string but got "bool" [expression-type]
+test.yaml:32:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 32 |       - run: echo "${{ env[inputs.verbose] }}"
-   |                            ^~~~~~~~~~~~~~
-test.yaml:33:28: operand-type: property access of object must be type of string but got "number" [expression-type]
+   |                        ^~~~~~~~~~~~~~~~~~~
+test.yaml:33:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 33 |       - run: echo "${{ env[inputs.age] }}"
-   |                            ^~~~~~~~~~
+   |                        ^~~~~~~~~~~~~~~
 test.yaml:35:44: unknown-property: property "massage" is not defined in github.event.inputs; did you mean "message"? [event-payload]
    |
 35 |       - run: echo "${{ github.event.inputs.massage }}"

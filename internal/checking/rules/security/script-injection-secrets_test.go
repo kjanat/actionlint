@@ -93,7 +93,7 @@ func TestSecretInterpolationWithIndependentSemanticError(t *testing.T) {
 		{"secrets.TOKEN || github.events", 1, 1},
 		{"github.events || secrets.TOKEN", 1, 1},
 		{"format('{0}{1}', secrets.TOKEN, github.events)", 1, 1},
-		{"secrets[true]", 0, 1},
+		{"secrets[github]", 0, 1},
 		{"secrets.TOKEN.invalid", 0, 1},
 		{"github.token.invalid || secrets.TOKEN", 1, 1},
 		{"secrets.TOKEN != '' || github.events", 0, 1},

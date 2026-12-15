@@ -18,9 +18,9 @@ func TestSemanticDiagnosticSpans(t *testing.T) {
 		{`steps.foo.outputs['bar']`, `property "foo"`, `foo`},
 		{`startWith('a', 'b').x`, `undefined function`, `startWith`},
 		{`contains('a')[0]`, `number of arguments`, `contains`},
-		{`env[fromJSON('true')]`, `property access of object`, `fromJSON('true')`},
+		{`env[fromJSON('{}')]`, `index must be type of`, `fromJSON('{}')`},
 		{`(fromJSON('{"a":1}'))['b']`, `property "b"`, `'b'`},
-		{`env[(true)]`, `property access of object`, `(true)`},
+		{`env[(github)]`, `index must be type of`, `(github)`},
 	} {
 		t.Run(tc.expression, func(t *testing.T) {
 			t.Parallel()

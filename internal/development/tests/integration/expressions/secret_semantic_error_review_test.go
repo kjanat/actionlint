@@ -17,7 +17,7 @@ func TestSecretInterpolationIndependentSemanticFindings(t *testing.T) {
 			{"secrets.TOKEN || github.events", 1},
 			{"github.events || secrets.TOKEN", 1},
 			{"github.token.invalid || secrets.TOKEN", 1},
-			{"secrets[true]", 0},
+			{"secrets[github]", 0},
 			{"secrets.TOKEN.invalid", 0},
 		} {
 			t.Run(interpolation+"/"+tc.expression, func(t *testing.T) {
