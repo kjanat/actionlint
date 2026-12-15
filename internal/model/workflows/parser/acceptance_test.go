@@ -17,7 +17,7 @@ func TestParserAcceptanceCodes(t *testing.T) {
 		{"plain", body, nil},
 		{"leading document marker", "---\n" + body, nil},
 		{"document end marker", body + "...\n", nil},
-		{"byte order mark", "\xef\xbb\xbf" + body, []Code{CodeBOM}},
+		{"byte order mark", "\xef\xbb\xbf" + body, nil},
 		{"second document", body + "---\nfoo: bar\n", []Code{CodeMultipleDocuments}},
 		{"bare tag on run", "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ! y\n", []Code{CodeUnknownTag}},
 		// GitHub accepts these; the style and numeric-values rules report them.

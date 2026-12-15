@@ -1,7 +1,6 @@
 package parser
 
 import (
-	"bytes"
 	"fmt"
 	"iter"
 	"maps"
@@ -2048,9 +2047,6 @@ func ParseReusableWorkflow(b []byte) (workflow *definition.Workflow, findings, w
 
 func documentFindings(b []byte) []*SyntaxError {
 	var findings []*SyntaxError
-	if bytes.HasPrefix(b, []byte("\xef\xbb\xbf")) {
-		findings = append(findings, &SyntaxError{Message: "a byte order mark makes GitHub read the first key with a U+FEFF prefix; remove it", Position: sourcetext.Position{Line: 1, Column: 1}, Kind: "syntax-check", Code: CodeBOM})
-	}
 	if mark, ok := codec.FollowingDocument(b); ok {
 		findings = append(findings, &SyntaxError{Message: "GitHub Actions reads one YAML document; remove the document starting here", Position: sourcetext.Position{Line: mark.Line, Column: mark.Column}, Kind: "syntax-check", Code: CodeMultipleDocuments})
 	}

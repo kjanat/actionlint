@@ -4,8 +4,6 @@ type Code string
 
 const (
 	CodeYAML Code = "yaml"
-	// CodeBOM marks a leading byte order mark, which GitHub reads as part of the first key.
-	CodeBOM Code = "bom"
 	// CodeMultipleDocuments marks a second YAML document; GitHub reads exactly one.
 	CodeMultipleDocuments Code = "multiple-documents"
 	CodeAlias             Code = "alias"
