@@ -4,4 +4,3 @@ test.yaml:11:14: expected scalar node for string value but found alias node with
 test.yaml:11:14: recursive alias "recursive2" is found. anchor was declared at line:4, column:9 [syntax-check]
 test.yaml:15:9: element of "steps" section is alias node but mapping node is expected [syntax-check]
 test.yaml:15:9: recursive alias "recursive2" is found. anchor was declared at line:4, column:9 [syntax-check]
-test.yaml:15:9: step must run script with "run" section or run action with "uses" section [syntax-check]

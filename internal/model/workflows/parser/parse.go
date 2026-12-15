@@ -1753,7 +1753,9 @@ func (p *Parser) ParseStep(n *codec.Node) *definition.Step {
 		if misspelled != nil {
 			p.unexpectedKey(misspelled, "step", kinds)
 		}
-		p.error(n, CodeMissingKey, "step must run script with \"run\" section or run action with \"uses\" section")
+		if n.Kind == codec.MappingNode && len(n.Content) != 0 {
+			p.error(n, CodeMissingKey, "step must run script with \"run\" section or run action with \"uses\" section")
+		}
 	}
 
 	return ret

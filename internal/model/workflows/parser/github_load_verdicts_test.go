@@ -325,3 +325,20 @@ jobs:
 		`8:13: key "null" is a YAML null, which GitHub reads as an empty key. quote it to use it as text`,
 	)
 }
+
+func TestEmptyStepIsReportedOnce(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - null
+      - {}
+      - name: no kind
+`,
+		`6:9: element of "steps" section should not be empty. please remove this section if it's unnecessary`,
+		`7:9: element of "steps" section should not be empty. please remove this section if it's unnecessary`,
+		`8:9: step must run script with "run" section or run action with "uses" section`,
+	)
+}
