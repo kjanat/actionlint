@@ -555,6 +555,14 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 	}
 }
 
+// GitHub reports a missing required key at the mapping that lacks it, which starts at its first key.
+// An empty or null value already has its own finding.
+func (p *Parser) missingKeyf(n *codec.Node, format string, args ...any) {
+	if n.Kind == codec.MappingNode && len(n.Content) != 0 {
+		p.errorf(n, CodeMissingKey, format, args...)
+	}
+}
+
 func (p *Parser) rejectNullSection(section string, n *codec.Node) bool {
 	if n.Kind != codec.ScalarNode || n.Tag != definition.YamlTagNull {
 		return false
@@ -753,7 +761,7 @@ func (p *Parser) parseWorkflowCallEventInput(id string, name *definition.String,
 	}
 
 	if !typed {
-		p.errorfAt(name.Pos, CodeMissingKey, "\"type\" is missing at %q input of workflow_call event", name.Value)
+		p.errorf(n, CodeMissingKey, "\"type\" is missing at %q input of workflow_call event", name.Value)
 	}
 
 	return ret
@@ -791,7 +799,7 @@ func (p *Parser) parseWorkflowCallEventOutput(name *definition.String, n *codec.
 	}
 
 	if output.Value == nil {
-		p.errorfAt(name.Pos, CodeMissingKey, "\"value\" is missing at %q output of workflow_call event", name.Value)
+		p.errorf(n, CodeMissingKey, "\"value\" is missing at %q output of workflow_call event", name.Value)
 	}
 
 	return output
@@ -1066,7 +1074,7 @@ func (p *Parser) parseConcurrency(pos *sourcetext.Position, n *codec.Node) *defi
 		}
 	}
 	if ret.Group == nil {
-		p.errorAt(pos, CodeMissingKey, "group name is missing in \"concurrency\" section")
+		p.missingKeyf(n, "group name is missing in \"concurrency\" section")
 	}
 	if ret.Queue != nil && ret.CancelInProgress != nil && ret.Queue.Value == "max" && ret.CancelInProgress.Expression == nil && ret.CancelInProgress.Value {
 		p.errorfAt(ret.Queue.Pos, CodeConflictingKeys, "\"queue: max\" cannot be combined with \"cancel-in-progress: true\" in \"concurrency\" section")
@@ -1099,7 +1107,7 @@ func (p *Parser) parseEnvironment(pos *sourcetext.Position, n *codec.Node) *defi
 		}
 	}
 	if ret.Name == nil {
-		p.errorAt(pos, CodeMissingKey, "name is missing in \"environment\" section")
+		p.missingKeyf(n, "name is missing in \"environment\" section")
 	}
 	return ret
 }
@@ -1421,7 +1429,7 @@ func (p *Parser) parseContainer(sec string, pos *sourcetext.Position, n *codec.N
 	}
 
 	if ret.Image == nil {
-		p.errorfAt(pos, CodeMissingKey, "\"image\" is missing in %q section", sec)
+		p.missingKeyf(n, "\"image\" is missing in %q section", sec)
 	}
 
 	return ret
@@ -1834,7 +1842,7 @@ func (p *Parser) parseRunsOn(n *codec.Node) *definition.Runner {
 	return r
 }
 
-func (p *Parser) parseSnapshot(pos *sourcetext.Position, n *codec.Node) *definition.Snapshot {
+func (p *Parser) parseSnapshot(n *codec.Node) *definition.Snapshot {
 	if expr := p.mayParseExpression(n); expr != nil {
 		return &definition.Snapshot{Expression: expr}
 	}
@@ -1856,7 +1864,7 @@ func (p *Parser) parseSnapshot(pos *sourcetext.Position, n *codec.Node) *definit
 			}
 		}
 		if ret.ImageName == nil {
-			p.errorAt(pos, CodeMissingKey, "\"snapshot\" section must have \"image-name\" configuration")
+			p.missingKeyf(n, "\"snapshot\" section must have \"image-name\" configuration")
 		}
 		return ret
 	case codec.DocumentNode, codec.SequenceNode, codec.AliasNode:
@@ -1957,7 +1965,7 @@ func (p *Parser) parseJob(id *definition.String, n *codec.Node) *definition.Job 
 			}
 			callOnlyKey = k
 		case "snapshot":
-			ret.Snapshot = p.parseSnapshot(k.Pos, v)
+			ret.Snapshot = p.parseSnapshot(v)
 		default:
 			p.unexpectedKey(e.key, "job", []string{
 				"name",
@@ -2000,7 +2008,7 @@ func (p *Parser) parseJob(id *definition.String, n *codec.Node) *definition.Job 
 		}
 	} else {
 		if ret.RunsOn == nil {
-			p.errorfAt(id.Pos, CodeMissingKey, "\"runs-on\" section is missing in job %q", id.Value)
+			p.missingKeyf(n, "\"runs-on\" section is missing in job %q", id.Value)
 		}
 		if callOnlyKey != nil {
 			p.errorfAt(
@@ -2082,10 +2090,10 @@ func (p *Parser) parse(n *codec.Node) *definition.Workflow {
 	}
 
 	if w.OnPos == nil {
-		p.error(n, CodeMissingKey, "\"on\" section is missing in workflow")
+		p.missingKeyf(n.Content[0], "\"on\" section is missing in workflow")
 	}
 	if w.Jobs == nil {
-		p.error(n, CodeMissingKey, "\"jobs\" section is missing in workflow")
+		p.missingKeyf(n.Content[0], "\"jobs\" section is missing in workflow")
 	}
 
 	return w

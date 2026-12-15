@@ -421,3 +421,66 @@ jobs:
 		`6:9: step must run script with "run" section or run action with "uses" section`,
 	)
 }
+
+func TestMissingRequiredKeyIsReportedAtTheFirstKeyOfItsMapping(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on:
+  workflow_call:
+    inputs:
+      untyped:
+        description: no type
+      empty:
+    outputs:
+      valueless:
+        description: no value
+concurrency:
+  cancel-in-progress: true
+jobs:
+  test:
+    environment:
+      url: https://example.com
+    container:
+      env:
+        A: b
+    services:
+      database:
+        env:
+          A: b
+    snapshot:
+      version: '1.*'
+    steps:
+      - run: echo
+`,
+		`5:9: "type" is missing at "untyped" input of workflow_call event`,
+		`6:13: "type" is missing at "empty" input of workflow_call event`,
+		`9:9: "value" is missing at "valueless" output of workflow_call event`,
+		`11:3: group name is missing in "concurrency" section`,
+		`15:7: name is missing in "environment" section`,
+		`17:7: "image" is missing in "container" section`,
+		`21:9: "image" is missing in "services" section`,
+		`24:7: "snapshot" section must have "image-name" configuration`,
+		`14:5: "runs-on" section is missing in job "test"`,
+	)
+}
+
+func TestEmptyContainerMappingIsReportedOnce(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: {}
+    steps:
+      - run: echo
+`,
+		`5:16: "container" section should not be empty. please remove this section if it's unnecessary`,
+	)
+}
+
+func TestWorkflowWithoutOnAndJobsIsReportedAtItsFirstKey(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, "# comment\nname: nothing\n",
+		`2:1: "on" section is missing in workflow`,
+		`2:1: "jobs" section is missing in workflow`,
+	)
+}

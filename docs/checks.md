@@ -61,10 +61,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:3:3: missing-key: "runs-on" section is missing in job "test" [syntax-check]
+test.yaml:4:5: missing-key: "runs-on" section is missing in job "test" [syntax-check]
   |
-3 |   test:
-  |   ^~~~~
+4 |     strategy:
+  |     ^~~~~~~~~
 test.yaml:8:9: duplicate-key: key "VERSION_NAME" is duplicated in "matrix" section. previously defined at line:7,col:9. note that this key is case insensitive [syntax-check]
   |
 8 |         VERSION_NAME: [V1, V2]

@@ -72,7 +72,7 @@ func TestParseMetadataCases(t *testing.T) {
 		{name: "type integer", src: input("{type: 1}"), wantErr: `invalid value "1" for input type`},
 		{name: "type mapping", src: input("{type: {x: 1}}"), wantErr: "expected scalar node for string value but found mapping node"},
 		{name: "type sequence", src: input("{type: [string]}"), wantErr: "expected scalar node for string value but found sequence node"},
-		{name: "type missing", src: input("{required: true}"), wantErr: `line:4, column:7: "type" is missing at "a" input of workflow_call event`},
+		{name: "type missing", src: input("{required: true}"), wantErr: `line:4, column:10: "type" is missing at "a" input of workflow_call event`},
 		{name: "unknown input key", src: input("{type: string, bogus: 1, description: d}"), wantErr: `unexpected key "bogus" for inputs at workflow_call event`},
 		{name: "expression in description", src: input("{type: string, description: '${{ x }}'}"), want: "in=[a:a/string] out=- sec=-"},
 
@@ -85,7 +85,7 @@ func TestParseMetadataCases(t *testing.T) {
 		{name: "required quoted no secret", src: secret("{required: 'no'}"), wantErr: `expected boolean literal but found scalar node with "!!str" tag`},
 		{name: "required secret keeps key spelling", src: call("    secrets:\n      A: {required: true, description: d}\n"), want: "in=- out=- sec=[a:A/req]"},
 		{name: "unknown secret key", src: secret("{required: true, other: 1}"), wantErr: `unexpected key "other" for "secrets" section`},
-		{name: "output without value", src: call("    outputs:\n      O: {description: d}\n"), wantErr: `line:4, column:7: "value" is missing at "O" output of workflow_call event`},
+		{name: "output without value", src: call("    outputs:\n      O: {description: d}\n"), wantErr: `line:4, column:10: "value" is missing at "O" output of workflow_call event`},
 		{name: "scalar output", src: call("    outputs:\n      O: foo\n"), wantErr: "output of workflow_call event is scalar node but mapping node is expected"},
 		{name: "sequence output", src: call("    outputs:\n      O: [x]\n"), wantErr: "output of workflow_call event is sequence node but mapping node is expected"},
 		{name: "mixed case output", src: call("    outputs:\n      MyOut: {value: x}\n"), want: "in=- out=[myout:MyOut] sec=-"},

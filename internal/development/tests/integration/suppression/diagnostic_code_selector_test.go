@@ -37,7 +37,7 @@ func TestInlineSuppressionSelectsARuleADiagnosticCodeOrBoth(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			source := "on: push\npermissions: {}\njobs:\n  test: " + tc.comment + "\n    steps:\n      - run: echo hi\n"
+			source := "on: push\npermissions: {}\njobs:\n  test:\n    steps: " + tc.comment + "\n      - run: echo hi\n"
 			diagnostics := testutil.WorkflowDiagnostics(t, source, tc.config)
 			var rules, messages []string
 			for _, diagnostic := range diagnostics {
