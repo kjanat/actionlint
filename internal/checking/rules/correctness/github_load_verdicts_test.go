@@ -188,3 +188,23 @@ jobs:
       - run: echo
 `)
 }
+
+func TestConstantConditionInAQuotedExpressionIsReportedAtTheExpression(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.IfCondRule, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+        if: '${{ true }}'
+      - run: echo
+        if: ${{ true }}
+      - run: echo
+        if: 'true'
+`,
+		`7:14: error: constant expression "true" in condition is always truthy. remove the if: section`,
+		`9:13: error: constant expression "true" in condition is always truthy. remove the if: section`,
+		`11:13: error: constant expression "true" in condition is always truthy. remove the if: section`,
+	)
+}

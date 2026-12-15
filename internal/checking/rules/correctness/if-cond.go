@@ -34,7 +34,11 @@ func checkCondition(value *definition.String) []reporting.StepFinding {
 	if value == nil {
 		return nil
 	}
-	return reporting.FromDiagnostics(conditionDiagnostics(value.Value, sourcetext.ZeroIfNil(value.Pos)))
+	start := sourcetext.ZeroIfNil(value.Pos)
+	if value.Quoted && strings.HasPrefix(value.Value, "${{") && strings.HasSuffix(value.Value, "}}") && strings.Count(value.Value, "${{") == 1 {
+		start.Column++
+	}
+	return reporting.FromDiagnostics(conditionDiagnostics(value.Value, start))
 }
 
 func checkJobConditions(job workflows.BoundJob) []reporting.StepFinding {
