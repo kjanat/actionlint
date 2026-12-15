@@ -44,3 +44,18 @@ func TestWorkflowRunRejectsAnEmptyWorkflowsFilter(t *testing.T) {
 		`2:3: error: no workflow is configured for "workflow_run" event`,
 	)
 }
+
+func TestEmptyPermissionsValueIsLeftToTheSyntaxCheck(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.PermissionsRule, `on: push
+permissions:
+jobs:
+  test:
+    permissions: none
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`,
+		`5:18: error: "none" is invalid for permission for all the scopes. available values are "read-all", "write-all" or {}`,
+	)
+}
