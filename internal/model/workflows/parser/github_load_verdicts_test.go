@@ -200,3 +200,10 @@ jobs:
 		`4:14: "strategy" section should not be empty. please remove this section if it's unnecessary`,
 	)
 }
+
+func TestEmptyRunNameLoads(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `run-name: ''
+on: push
+`+jobThatEchoes)
+}

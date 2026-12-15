@@ -1986,7 +1986,7 @@ func (p *Parser) parse(n *codec.Node) *definition.Workflow {
 		case "jobs":
 			w.Jobs = p.parseJobs(v)
 		case "run-name":
-			w.RunName = p.parseString(v, false)
+			w.RunName = p.parseString(v, true)
 		default:
 			p.unexpectedKey(k, "workflow", []string{
 				"name",
