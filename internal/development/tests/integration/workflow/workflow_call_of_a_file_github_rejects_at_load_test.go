@@ -17,7 +17,8 @@ jobs:
 permissions: {}
 `
 
-// Runs 49750411848 and 49750412345 of kjanat/actionlint-rs measured the first two callees.
+// Runs 49750411848 and 49750412345 of kjanat/actionlint-rs measured the first two callees. Run
+// 49801519262 measured the flow event key with a colon.
 func TestCallOfAWorkflowThatGitHubRejectsAtLoad(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -113,6 +114,18 @@ permissions: {}
 			want: []string{`caller.yml:4:11: reusable workflow "./.github/workflows/called.yml" has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:6, column:19: the expression is 21001 characters long, and GitHub rejects an expression longer than 21000 characters when it loads the workflow [workflow-call]`},
 		},
 		{
+			name: "flow event key with a colon",
+			called: `on: {workflow_call: {}, pull_request:}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+permissions: {}
+`,
+			want: []string{`caller.yml:4:11: reusable workflow "./.github/workflows/called.yml" has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:1, column:25: unknown Webhook event "pull_request:" [workflow-call]`},
+		},
+		{
 			name: "input default that fails the run at startup",
 			called: `on:
   workflow_call:
@@ -134,6 +147,67 @@ permissions: {}
 			t.Parallel()
 			root := t.TempDir()
 			fixturefiles.Write(t, root, ".github/workflows/called.yml", tc.called)
+			result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, []workspace.InputFile{{Path: "caller.yml", Content: []byte(callerOfVersionOutput), Project: workspace.Identity(root)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, 0, len(result.Diagnostics))
+			for _, diagnostic := range result.Diagnostics {
+				got = append(got, formatDiagnostic(diagnostic.Diagnostic))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("findings differ\n got: %q\nwant: %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// GitHub rejected the entry file of run 49801519527 of kjanat/actionlint-rs: "error parsing called
+// workflow ... -> wrapper -> callee: (Line: 2, Col: 1): Unexpected value 'bogus'". It ran the
+// control of run 49801519941.
+func TestCallThroughAWrapperOfAWorkflowThatGitHubRejectsAtLoad(t *testing.T) {
+	t.Parallel()
+	const wrapper = `on: workflow_call
+jobs:
+  wrapper:
+    uses: ./.github/workflows/broken.yml
+permissions: {}
+`
+	for _, tc := range []struct {
+		name, broken string
+		want         []string
+	}{
+		{
+			name: "unknown key at the workflow root",
+			broken: `on: workflow_call
+bogus: 1
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+permissions: {}
+`,
+			want: []string{`caller.yml:4:11: reusable workflow "./.github/workflows/called.yml" leads to "./.github/workflows/broken.yml", which has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:2, column:1: unexpected key "bogus" for "workflow" section. expected one of "cache-mode", "concurrency", "defaults", "description", "env", "jobs", "name", "on", "permissions", "run-name" [workflow-call]`},
+		},
+		{
+			name: "valid callee",
+			broken: `on: workflow_call
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+permissions: {}
+`,
+			want: []string{},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			fixturefiles.Write(t, root, ".github/workflows/called.yml", wrapper)
+			fixturefiles.Write(t, root, ".github/workflows/broken.yml", tc.broken)
 			result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, []workspace.InputFile{{Path: "caller.yml", Content: []byte(callerOfVersionOutput), Project: workspace.Identity(root)}})
 			if err != nil {
 				t.Fatal(err)

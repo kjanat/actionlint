@@ -2,11 +2,14 @@ package expressions
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 
 	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
 	"actionlint.kjanat.dev/v2/internal/input/references/reusableworkflows"
+	"actionlint.kjanat.dev/v2/internal/model/contexts/events"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
 )
 
@@ -25,8 +28,8 @@ var findingsGitHubRejectsAtLoad = map[findingIdentity]bool{
 	{"expression-call", "argument-count"}:                      true,
 }
 
-// FirstLoadRejection is the [reusableworkflows.LoadCheck] of the syntax and the expressions of a
-// workflow file.
+// FirstLoadRejection is the [reusableworkflows.LoadCheck] of the syntax, the event names and the
+// expressions of a workflow file.
 func FirstLoadRejection(content []byte) (reusableworkflows.LoadRejection, bool, error) {
 	workflow, syntaxFindings := parser.ParseWorkflow(content)
 	if workflow == nil {
@@ -36,6 +39,15 @@ func FirstLoadRejection(content []byte) (reusableworkflows.LoadRejection, bool, 
 	for _, f := range syntaxFindings {
 		if f.LoadVerdict == parser.GitHubRejectsTheFile {
 			rejections = append(rejections, reusableworkflows.LoadRejection{Line: f.Position.Line, Column: f.Position.Column, Message: f.Message})
+		}
+	}
+	for _, event := range workflow.On {
+		webhook, isWebhook := event.(*definition.WebhookEvent)
+		if !isWebhook || webhook.Hook == nil || webhook.Pos == nil {
+			continue
+		}
+		if _, known := events.AllWebhookTypes[webhook.Hook.Value]; !known {
+			rejections = append(rejections, reusableworkflows.LoadRejection{Line: webhook.Pos.Line, Column: webhook.Pos.Column, Message: fmt.Sprintf("unknown Webhook event %q", webhook.Hook.Value)})
 		}
 	}
 	visitor := NewVisitor(Dependencies{}, Options{})
