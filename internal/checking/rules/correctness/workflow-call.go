@@ -120,33 +120,35 @@ func (rule *workflowCallCheck) usesNamesAWorkflowFileOutsideTheWorkflowsDirector
 	return true
 }
 
-func (rule *workflowCallCheck) calledWorkflowIsInALoopOfCalls(called string, metadata *calls.Metadata) bool {
+func (rule *workflowCallCheck) loopOfCallsReachedFrom(called string, metadata *calls.Metadata) (closesAt string, found bool) {
 	start, local := callreferences.LocalWorkflow(called)
 	if !local {
-		return false
+		return "", false
 	}
-	visited := map[string]bool{}
-	var leadsBackToStart func(*calls.Metadata) bool
-	leadsBackToStart = func(current *calls.Metadata) bool {
+	active := map[string]bool{start: true}
+	finished := map[string]bool{}
+	var search func(*calls.Metadata) (string, bool)
+	search = func(current *calls.Metadata) (string, bool) {
 		for _, id := range slices.Sorted(maps.Keys(current.JobCacheAccess)) {
 			next := current.JobCacheAccess[id].Uses
-			if next == "" {
+			if next == "" || finished[next] {
 				continue
 			}
-			if next == start {
-				return true
+			if active[next] {
+				return next, true
 			}
-			if visited[next] {
-				continue
+			active[next] = true
+			if nested, err := rule.cache.LookupForCall(next); err == nil && nested != nil {
+				if closesAt, found := search(nested); found {
+					return closesAt, true
+				}
 			}
-			visited[next] = true
-			if nested, err := rule.cache.LookupForCall(next); err == nil && nested != nil && leadsBackToStart(nested) {
-				return true
-			}
+			active[next] = false
+			finished[next] = true
 		}
-		return false
+		return "", false
 	}
-	return leadsBackToStart(metadata)
+	return search(metadata)
 }
 
 func (rule *workflowCallCheck) checkWorkflowCall(call *definition.WorkflowCall, jobPerms *definition.Permissions, jobCacheMode *definition.CacheMode) {
@@ -165,9 +167,13 @@ func (rule *workflowCallCheck) checkWorkflowCall(call *definition.WorkflowCall, 
 		rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:%d, column:%d: %s", u.Value, rejection.Line, rejection.Column, rejection.Message)
 	}
 
-	if rule.calledWorkflowIsInALoopOfCalls(u.Value, m) {
+	if closesAt, found := rule.loopOfCallsReachedFrom(u.Value, m); found {
 		// GitHub rejects a workflow file in a loop of workflow calls.
-		rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q is in a loop of workflow calls, and GitHub rejects a workflow file whose calls lead back to a workflow that is already running", u.Value)
+		if start, _ := callreferences.LocalWorkflow(u.Value); closesAt == start {
+			rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q is in a loop of workflow calls, and GitHub rejects a workflow file whose calls lead back to a workflow that is already running", u.Value)
+		} else {
+			rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q leads to %q, which is in a loop of workflow calls, and GitHub rejects a workflow file whose calls lead back to a workflow that is already running", u.Value, closesAt)
+		}
 		return
 	}
 

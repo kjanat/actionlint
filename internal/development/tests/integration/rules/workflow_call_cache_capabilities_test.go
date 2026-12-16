@@ -249,6 +249,29 @@ jobs:
 	}
 }
 
+func TestWorkflowCallIntoALoopBehindTheCalleeIsReportedAtTheCaller(t *testing.T) {
+	t.Parallel()
+	entry := `on: push
+jobs:
+  call:
+    uses: ./.github/workflows/first.yaml
+`
+	first := `on: workflow_call
+jobs:
+  nested:
+    uses: ./.github/workflows/second.yaml
+`
+	second := `on: workflow_call
+jobs:
+  recursive:
+    uses: ./.github/workflows/second.yaml
+`
+	errs := checkCacheModeCall(t, entry, map[string]string{"first.yaml": first, "second.yaml": second}, false)
+	if len(errs) != 1 || !strings.Contains(errs[0].Message, `reusable workflow "./.github/workflows/first.yaml" leads to "./.github/workflows/second.yaml", which is in a loop of workflow calls`) {
+		t.Fatalf("want the loop finding alone: %v", errs)
+	}
+}
+
 func TestWorkflowCallCacheModeSharedCallee(t *testing.T) {
 	t.Parallel()
 	caller := `on: push
