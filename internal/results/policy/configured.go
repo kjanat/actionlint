@@ -61,7 +61,8 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 				if processor.RuleSet.ResolveAlias(finding.Rule) != processor.RuleSet.ResolveAlias(ignore.Rule) || processor.RuleSet.ValidateIgnore(ignore, policy.additional...) != nil {
 					continue
 				}
-				if !configuredIgnoreMatchesFile(ignore, file) && !(manifestFindingWithCallSiteOrigin && configuredIgnoreMatchesFile(ignore, callSiteFile)) {
+				matchesFile := configuredIgnoreMatchesFile(ignore, file) || manifestFindingWithCallSiteOrigin && configuredIgnoreMatchesFile(ignore, callSiteFile)
+				if !matchesFile {
 					continue
 				}
 				matches := contexts.Match(line, column, ignore.Job, ignore.Step, ignore.Uses)
@@ -113,7 +114,7 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 
 func forbiddenSuppressionAtItsDeclaration(message, declarationPath string, position sourcetext.Position) *finding.Finding {
 	item := &finding.Finding{
-		Diagnostic:                       results.Diagnostic{Rule: "forbidden-suppression", Origin: results.ProjectOrigin, Message: message, Path: declarationPath, Start: position},
+		Rule: "forbidden-suppression", Origin: results.ProjectOrigin, Message: message, Path: declarationPath, Start: position,
 		AddedDuringSuppressionEvaluation: true,
 	}
 	item.Source.Content = []byte{}

@@ -46,10 +46,12 @@ func manifestWithNestedCollections(collections int) string {
 	const collectionsDownToEnv = 5
 	indent := "        "
 	for range collections - collectionsDownToEnv {
-		source.WriteString(indent + "${{ insert }}:\n")
+		source.WriteString(indent)
+		source.WriteString("${{ insert }}:\n")
 		indent += "  "
 	}
-	source.WriteString(indent + "KEY: value\n")
+	source.WriteString(indent)
+	source.WriteString("KEY: value\n")
 	return source.String()
 }
 

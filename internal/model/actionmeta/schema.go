@@ -250,7 +250,7 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 					// whose value is another mapping or a mapping expression.
 					if d.loose == "string" && (value.Kind == codec.MappingNode || value.Kind == codec.SequenceNode) {
 						// The runner fails the step that uses the action with "A mapping was not expected" (GitHub run 49587897453).
-						rule.actionSchemaError(meta, value, location, CodeInvalidFieldType, fmt.Sprintf("\"${{ insert }}\" takes an expression, and the runner fails the step that uses the action for a %s", parser.NodeKindName(value.Kind)))
+						rule.actionSchemaError(meta, value, location, CodeInvalidFieldType, "\"${{ insert }}\" takes an expression, and the runner fails the step that uses the action for a "+parser.NodeKindName(value.Kind))
 						rule.checkNestingDepthBelowInsertedCollection(meta, value, location, depth+1)
 						continue
 					}

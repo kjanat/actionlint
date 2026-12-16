@@ -63,12 +63,10 @@ func (rule *Visitor) checkArrayTy(ty exprtypes.Type, pos *sourcetext.Position, w
 	return false
 }
 
-func (rule *Visitor) checkNumberTy(ty exprtypes.Type, pos *sourcetext.Position, what string) bool {
-	if k := ty.Kind(); k == exprtypes.KindNumber || k == exprtypes.KindAny {
-		return true
+func (rule *Visitor) checkNumberTy(ty exprtypes.Type, pos *sourcetext.Position, what string) {
+	if k := ty.Kind(); k != exprtypes.KindNumber && k != exprtypes.KindAny {
+		rule.Errorf(pos, "type of expression at %q must be number but found type %s", what, ty.String())
 	}
-	rule.Errorf(pos, "type of expression at %q must be number but found type %s", what, ty.String())
-	return false
 }
 
 func (rule *Visitor) checkObjectExpression(s *definition.String, what, workflowKey string) (ty exprtypes.Type, ok bool) {

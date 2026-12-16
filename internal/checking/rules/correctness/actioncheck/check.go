@@ -138,11 +138,12 @@ func (rule *validator) checkRunsFileExists(file, dir, prop, name string, fallbac
 }
 
 func (rule *validator) checkLocalDockerActionRuns(r *actionmeta.Runs, dir, name string, pos *sourcetext.Position) {
-	if r.Image == "" {
+	switch {
+	case r.Image == "":
 		rule.missingRunsProp(pos, "image", "Docker", name, dir)
-	} else if actionmeta.ImageIsDockerfile(r.Image) {
+	case actionmeta.ImageIsDockerfile(r.Image):
 		rule.checkRunsFileExists(r.Image, dir, "image", name, pos)
-	} else if !strings.HasPrefix(strings.ToLower(r.Image), "docker://") {
+	case !strings.HasPrefix(strings.ToLower(r.Image), "docker://"):
 		// The runner pulls such an image for a ./path call. ActionManager.cs throws NotSupportedException
 		// for it while it sets up a job that calls the action by owner/repository@ref.
 		rule.metadataValueErrorf(pos, []string{"runs", "image"}, actionmeta.CodeInvalidDockerfile, `"image" key names the registry image %q without the docker:// prefix in %q action, and a call through owner/repository@ref fails when the job sets up. write it as "docker://%s". the action is defined at %q`, r.Image, name, r.Image, dir).Severity = severity.Warning
@@ -199,8 +200,8 @@ func compositeOutputHasValue(output *codec.Node) bool {
 	return key != nil
 }
 
-func (rule *validator) compositeStepErrorf(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int, code actionmeta.ProblemCode, format string, args ...any) {
-	rule.compositeStepErrorfAt(meta, idx, s.Position.Line, s.Position.Column, nil, code, format, args...)
+func (rule *validator) compositeStepError(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int, code actionmeta.ProblemCode, message string) {
+	rule.compositeStepErrorfAt(meta, idx, s.Position.Line, s.Position.Column, nil, code, "%s", message)
 }
 
 func (rule *validator) compositeStepValueErrorf(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int, key string, code actionmeta.ProblemCode, format string, args ...any) {
@@ -288,20 +289,20 @@ func (rule *validator) checkActionInputDefaults(meta *actionmeta.Metadata) {
 
 func (rule *validator) checkCompositeActionStep(meta *actionmeta.Metadata, s *actionmeta.CompositeStep, idx int) {
 	if !s.IsMapping {
-		rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeInvalidStep, `must be a mapping with "run" or "uses" key`)
+		rule.compositeStepError(meta, s, idx, actionmeta.CodeInvalidStep, `must be a mapping with "run" or "uses" key`)
 		return
 	}
 
 	hasRun, hasUses := s.HasKey("run"), s.HasKey("uses")
 	switch {
 	case hasRun && hasUses:
-		rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeConflictingStepKind, `cannot have both "run" and "uses" keys`)
+		rule.compositeStepError(meta, s, idx, actionmeta.CodeConflictingStepKind, `cannot have both "run" and "uses" keys`)
 	case hasRun:
 		if s.Run == nil {
 			rule.compositeStepValueErrorf(meta, s, idx, "run", actionmeta.CodeInvalidFieldType, `must have a string value at "run" key`)
 		}
 		if !s.HasKey("shell") {
-			rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeMissingShell, `requires "shell" key since it has "run" key`)
+			rule.compositeStepError(meta, s, idx, actionmeta.CodeMissingShell, `requires "shell" key since it has "run" key`)
 		} else if s.Shell == nil {
 			rule.compositeStepValueErrorf(meta, s, idx, "shell", actionmeta.CodeInvalidFieldType, `must have a string value at "shell" key`)
 		}
@@ -314,7 +315,7 @@ func (rule *validator) checkCompositeActionStep(meta *actionmeta.Metadata, s *ac
 			rule.compositeStepValueErrorf(meta, s, idx, "uses", actionmeta.CodeReusableWorkflow, `cannot call reusable workflow %q at "uses" key`, *s.Uses)
 		}
 	default:
-		rule.compositeStepErrorf(meta, s, idx, actionmeta.CodeMissingStepKind, `requires either "run" or "uses" key`)
+		rule.compositeStepError(meta, s, idx, actionmeta.CodeMissingStepKind, `requires either "run" or "uses" key`)
 	}
 
 	rule.checkCompositeActionStepExprs(meta, s, idx)
