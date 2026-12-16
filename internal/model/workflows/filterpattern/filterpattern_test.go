@@ -214,10 +214,10 @@ func TestFilterPatternLineBreaks(t *testing.T) {
 		kind     FilterPatternKind
 		expected []string
 	}{
-		{"newline in ref pattern", "foo\nbar", GitReferenceNameFilterPattern, []string{"newline cannot be contained"}},
-		{`\r in ref pattern`, "foo\rbar", GitReferenceNameFilterPattern, []string{`'\r'`}},
-		{`\r\n in ref pattern`, "foo\r\nbar", GitReferenceNameFilterPattern, []string{`'\n'`}},
-		{"newline in workflow name pattern", "foo\nbar", WorkflowNameFilterPattern, []string{"newline cannot be contained"}},
+		{"newline in ref pattern", "foo\nbar", GitReferenceNameFilterPattern, nil},
+		{`\r in ref pattern`, "foo\rbar", GitReferenceNameFilterPattern, nil},
+		{`\r\n in ref pattern`, "foo\r\nbar", GitReferenceNameFilterPattern, nil},
+		{"newline in workflow name pattern", "foo\nbar", WorkflowNameFilterPattern, nil},
 		{"newline in path pattern", "foo\nbar", RepositoryFilePathFilterPattern, nil},
 		{"trailing newline in path pattern", "foo.txt\n", RepositoryFilePathFilterPattern, nil},
 		{`\r\n in path pattern`, "foo\r\nbar", RepositoryFilePathFilterPattern, nil},
@@ -334,7 +334,6 @@ func TestFilterPatternProblemColumn(t *testing.T) {
 		{"!++", GitReferenceNameFilterPattern, 3},
 		{"*?", GitReferenceNameFilterPattern, 2},
 		{"a++", GitReferenceNameFilterPattern, 3},
-		{"a\n", GitReferenceNameFilterPattern, 0},
 		{"[]", GitReferenceNameFilterPattern, 2},
 		{"[0", GitReferenceNameFilterPattern, 2},
 		{"[0-]", GitReferenceNameFilterPattern, 4},
@@ -378,7 +377,7 @@ func TestFilterPatternQuotesTheOffendingCharacter(t *testing.T) {
 	}{
 		{"!", "'!'"},
 		{`\d`, `'\'`},
-		{"\n", `'\n'`},
+		{"\v", `'\v'`},
 		{`\*`, `'*'`},
 		{`a\[b`, `'['`},
 		{"a\x7f", `'\x7f'`},

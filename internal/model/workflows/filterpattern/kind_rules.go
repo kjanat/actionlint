@@ -116,6 +116,8 @@ func (parser *filterPatternParser) reportGitReferenceNameProblems(pattern parsed
 			parser.reportInvalidGitReferenceNameCharacter(element.column, literal.character, gitReferenceNameCharacterReason)
 		case literal.character == '\\':
 			parser.reportInvalidGitReferenceNameCharacter(element.column, '\\', `ref name cannot contain \`)
+		case literal.character == '\n' || literal.character == '\r':
+			// GitHub loads a tag pattern with a line break.
 		case literal.character < 0x20 || literal.character == 0x7f:
 			parser.reportInvalidGitReferenceNameCharacter(element.column, literal.character, "ref name cannot contain ASCII control characters")
 		}

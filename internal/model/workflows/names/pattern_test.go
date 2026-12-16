@@ -4,10 +4,15 @@ import "testing"
 
 func TestPatternLineBreaks(t *testing.T) {
 	t.Parallel()
-	for _, pattern := range []string{"Build\nCI", "Build\rCI", "Build\r\nCI", "!Build\nCI", "Build\\\nCI"} {
-		names := Inventory{values: map[string]bool{"Build": true}, complete: true}
-		if names.Missing(pattern) || names.ExcludesAll([]string{"Build", "!Build", pattern}) {
-			t.Errorf("invalid pattern produced a name finding: %q", pattern)
+	for _, name := range []string{"Build\nCI", "Build\rCI", "Build\r\nCI"} {
+		if (Inventory{values: map[string]bool{name: true}, complete: true}).Missing(name) {
+			t.Errorf("pattern %q misses the workflow of the same name", name)
+		}
+		if !(Inventory{values: map[string]bool{"Build": true}, complete: true}).Missing(name) {
+			t.Errorf("pattern %q matches the workflow Build", name)
+		}
+		if !(Inventory{values: map[string]bool{name: true}, complete: true}).ExcludesAll([]string{name, "!" + name}) {
+			t.Errorf("negated pattern %q keeps the workflow of the same name", name)
 		}
 	}
 }

@@ -37,7 +37,7 @@ func ParseFilterPattern(text string, kind FilterPatternKind) (*MatchableFilterPa
 	if text == "" {
 		return nil, []FilterPatternProblem{{"glob pattern cannot be empty", 0}}
 	}
-	parser := filterPatternParser{characters: []rune(text), acceptsLineBreaks: kind == RepositoryFilePathFilterPattern}
+	parser := filterPatternParser{characters: []rune(text)}
 	parsed := parser.parse()
 	switch kind {
 	case GitReferenceNameFilterPattern:
@@ -163,8 +163,6 @@ type filterPatternParser struct {
 	position                 int
 	patternBodyStartPosition int
 	problems                 []locatedFilterPatternProblem
-	// GitHub loads a line break in a path pattern, and Git allows one in a file name.
-	acceptsLineBreaks bool
 }
 
 func (parser *filterPatternParser) report(column int, message string) {
@@ -235,16 +233,8 @@ func (parser *filterPatternParser) parse() parsedFilterPattern {
 			pattern.elements = append(pattern.elements, filterPatternElement{atom: parser.parseWildcard(), column: column})
 		case '[':
 			pattern.elements = append(pattern.elements, filterPatternElement{atom: parser.parseCharacterClass(), column: column})
-		case '\r', '\n':
-			if parser.acceptsLineBreaks {
-				pattern.elements = append(pattern.elements, filterPatternElement{atom: literalCharacter{character, false}, column: column})
-				continue
-			}
-			if following, ok := parser.peek(); character == '\r' && ok && following == '\n' {
-				character, _ = parser.next()
-			}
-			parser.reportUnexpectedAt(column, 0, character, "", "newline cannot be contained")
 		default:
+			// GitHub loads a line break in a path pattern and in a tag pattern.
 			pattern.elements = append(pattern.elements, filterPatternElement{atom: literalCharacter{character, false}, column: column})
 		}
 	}
