@@ -57,6 +57,11 @@ func TestLocalActionManifestThatFailsToDecodeReportsEachDefectAtItsOwnPosition(t
 			[]string{"inner/action.yml:6:7 syntax-check/yaml"},
 		},
 		{
+			"decode errors in a manifest without runs",
+			"name: inner\ndescription: test\ninputs: invalid inputs\noutputs: invalid outputs\n",
+			[]string{"inner/action.yml:1:1 syntax-check/missing-field", "inner/action.yml:3:9 syntax-check/invalid-field-type", "inner/action.yml:4:10 syntax-check/invalid-field-type"},
+		},
+		{
 			"decode error beside an unknown runs key",
 			"name: inner\ndescription: test\noutputs: invalid outputs\nruns:\n  using: composite\n  stepz: []\n  steps: []\n",
 			[]string{"inner/action.yml:3:10 syntax-check/invalid-field-type", "inner/action.yml:6:3 syntax-check/unexpected-field"},

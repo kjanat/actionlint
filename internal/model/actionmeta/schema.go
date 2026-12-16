@@ -477,7 +477,16 @@ func StructuralProblems(meta *Metadata) []MetadataProblem {
 	if meta == nil || meta.Root == nil {
 		return nil
 	}
-	return slices.DeleteFunc(Validate(meta).Problems, func(problem MetadataProblem) bool { return !problem.Code.Structural() })
+	problems := slices.DeleteFunc(Validate(meta).Problems, func(problem MetadataProblem) bool { return !problem.Code.Structural() })
+	if root := Node(meta.Root); root.Kind == codec.MappingNode {
+		if key, _ := FirstMappingEntryNamed(root, "runs"); key == nil {
+			problems = append(problems, MetadataProblem{
+				Code: CodeMissingField, Path: meta.Path(), Start: sourcetext.Position{Line: 1, Column: 1},
+				Message: `"runs" section is missing in action metadata`,
+			})
+		}
+	}
+	return problems
 }
 
 var actionSchemaTypeExpectations = map[actionSchemaKind]string{

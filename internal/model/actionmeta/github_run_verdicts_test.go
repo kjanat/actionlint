@@ -203,3 +203,19 @@ func TestActionManifestWithoutYAMLTreeHasNoStructuralProblems(t *testing.T) {
 	t.Parallel()
 	requireStructuralProblems(t, "name: [Example\n")
 }
+
+func TestActionManifestThatFailsToDecodeReportsItsMissingRunsKey(t *testing.T) {
+	t.Parallel()
+	requireStructuralProblems(t, "name: Example\ndescription: Example action\ninputs: invalid inputs\noutputs: invalid outputs\n",
+		`3:9: invalid-field-type: expected a mapping at "inputs" in action metadata`,
+		`4:10: invalid-field-type: expected a mapping at "outputs" in action metadata`,
+		`1:1: missing-field: "runs" section is missing in action metadata`,
+	)
+}
+
+func TestActionManifestWithARunsKeyWithoutValueHasItsRunsKey(t *testing.T) {
+	t.Parallel()
+	requireStructuralProblems(t, "name: Example\noutputs: invalid outputs\nruns:\n",
+		`2:10: invalid-field-type: expected a mapping at "outputs" in action metadata`,
+	)
+}

@@ -64,6 +64,7 @@ func TestActionThatFailsToDecodeListsItsStructuralDefectsAndTheOtherDecodeErrors
 		got = append(got, defect.Error()+" "+string(defect.Code))
 	}
 	want := []string{
+		`1:1: "runs" section is missing in action metadata [syntax-check] missing-field`,
 		"5:7: could not parse as YAML: cannot construct !!map into bool [syntax-check] yaml",
 		`6:10: expected a mapping at "outputs" in action metadata [syntax-check] invalid-field-type`,
 	}

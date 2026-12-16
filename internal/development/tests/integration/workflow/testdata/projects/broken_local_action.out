@@ -1,7 +1,12 @@
+/broken_input/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
 /broken_input/action\.yml:7:7: could not parse as YAML: cannot construct !!map into bool \[syntax-check\]/
+/broken_output/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
 /broken_output/action\.yml:4:10: expected a mapping at "outputs" in action metadata \[syntax-check\]/
+/duplicate_input/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
 /duplicate_input/action\.yml:7:3: duplicate key "FOO" at "inputs" in action metadata \[syntax-check\]/
+/duplicate_output/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
 /duplicate_output/action\.yml:7:3: duplicate key "FOO" at "outputs" in action metadata \[syntax-check\]/
+/multiple_unmarshal_errors/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
 /multiple_unmarshal_errors/action\.yml:4:9: expected a mapping at "inputs" in action metadata \[syntax-check\]/
 /multiple_unmarshal_errors/action\.yml:5:10: expected a mapping at "outputs" in action metadata \[syntax-check\]/
 workflows/test.yaml:7:15: "./action/broken_input" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
