@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 
-import { readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join, resolve } from 'node:path';
 
 import { test } from 'bun:test';
 import { imageReferences } from '@kjanat-actionlint/plugin-sdk/images';
 import { parseSarif } from '@kjanat-actionlint/plugin-sdk/sarif';
 
+import actup, { parseActupSarif } from '../actup/actionlint.plugin.ts';
 import grant, { parseGrantJSON } from '../grant/actionlint.plugin.ts';
 import grype from '../grype/actionlint.plugin.ts';
 import { parsePoutineSarif } from '../poutine/actionlint.plugin.ts';
@@ -24,6 +26,71 @@ test('Poutine 1.1.6 line-only SARIF highlights the captured source line', async 
 	assert.equal(findings[0]?.code, 'injection');
 	assert.deepEqual(findings[0]?.location, { row: 11, column: 1 });
 	assert.deepEqual(findings[0]?.end_location, { row: 11, column: 59 });
+});
+
+test('actup 0.1.0 SARIF maps outdated and failed checks to the staged workflow', async () => {
+	const output = await readFile(join(root, 'testdata/actup-0.1.0.sarif.json'), 'utf8');
+	const source = await readFile(join(root, 'testdata/actup-workflow.yml'), 'utf8');
+	const findings = parseActupSarif(output, 'workflow.yml', '/staged', '.github/workflows/captured.yml', source);
+	assert.deepEqual(
+		findings.map(({ code, severity, location, end_location, filename }) => ({
+			code,
+			severity,
+			location,
+			end_location,
+			filename,
+		})),
+		[
+			{
+				code: 'actup/error',
+				severity: 'info',
+				location: { row: 6, column: 15 },
+				end_location: { row: 6, column: 34 },
+				filename: 'workflow.yml',
+			},
+			{
+				code: 'actup/outdated',
+				severity: 'warning',
+				location: { row: 8, column: 15 },
+				end_location: { row: 8, column: 31 },
+				filename: 'workflow.yml',
+			},
+		],
+	);
+	assert.throws(
+		() => parseActupSarif(output, 'workflow.yml', '/staged', '.github/workflows/other.yml', source),
+		/outside the captured document/u,
+	);
+});
+
+test('actup provider stages the captured workflow and accepts the recorded exit status 3', async () => {
+	const fixture = join(root, 'testdata/actup-0.1.0.sarif.json');
+	const source = await readFile(join(root, 'testdata/actup-workflow.yml'), 'utf8');
+	const bin = await mkdtemp(join(tmpdir(), 'actionlint-actup-test-'));
+	const path = process.env.PATH;
+	try {
+		await writeFile(
+			join(bin, 'actup'),
+			[
+				'#!/bin/sh',
+				'[ "$*" = "check --format sarif .github/workflows/captured.yml" ] || exit 2',
+				'[ -f .github/workflows/captured.yml ] || exit 2',
+				`cat '${fixture}'`,
+				'exit 3',
+				'',
+			].join('\n'),
+			{ mode: 0o755 },
+		);
+		process.env.PATH = `${bin}${delimiter}${path ?? ''}`;
+		const findings = await actup.check({ filename: 'workflow.yml', kind: 'workflow', source });
+		assert.deepEqual(findings.map(({ code, location }) => ({ code, location })), [
+			{ code: 'actup/error', location: { row: 6, column: 15 } },
+			{ code: 'actup/outdated', location: { row: 8, column: 15 } },
+		]);
+	} finally {
+		process.env.PATH = path;
+		await rm(bin, { recursive: true, force: true });
+	}
 });
 
 test('yamllint parser handles captured 1.38.0 parsable output', async () => {
