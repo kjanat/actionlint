@@ -3,6 +3,7 @@ package syntax
 import (
 	"fmt"
 	"strings"
+	"unicode/utf16"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 )
@@ -35,8 +36,12 @@ func issueAtToken(token Token, message string) *SyntaxError {
 }
 
 // GitHub names the place of a syntax error as a position within the expression, counted from 1
-// at its first character that is no white space.
+// at its first character that is no white space, in UTF-16 code units.
 func locatedWithinExpression(message, source string, offset int) string {
 	leading := len(source) - len(strings.TrimLeft(source, " \t\r\n"))
-	return fmt.Sprintf("%s. located at position %d within the expression", message, offset-leading+1)
+	position := 1
+	if offset > leading {
+		position += len(utf16.Encode([]rune(source[leading:offset])))
+	}
+	return fmt.Sprintf("%s. located at position %d within the expression", message, position)
 }

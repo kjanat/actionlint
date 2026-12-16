@@ -150,6 +150,29 @@ func TestBareConditionSyntaxErrorIsReportedAtTheTokenThatGitHubNames(t *testing.
 	}
 }
 
+func TestSyntaxErrorPositionCountsUTF16CodeUnits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, wantMessage string }{
+		{"'a' = 1", "located at position 5 within the expression"},
+		{"'é' = 1", "located at position 5 within the expression"},
+		{"'😀' = 1", "located at position 6 within the expression"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			t.Parallel()
+			_, err, _ := syntax.ParseConditionExpression(tc.source)
+			if err == nil {
+				t.Fatal("expected syntax error")
+			}
+			if got := tc.source[err.Offset:]; !strings.HasPrefix(got, "=") {
+				t.Fatalf("byte offset %d points at %q, want the equals sign", err.Offset, got)
+			}
+			if !strings.HasSuffix(err.Message, tc.wantMessage) {
+				t.Fatalf("message %q, want suffix %q", err.Message, tc.wantMessage)
+			}
+		})
+	}
+}
+
 func TestPropertyOfAnUnavailableContextIsLeftUnchecked(t *testing.T) {
 	t.Parallel()
 	for _, expression := range []string{`runner.unknown`, `runner['unknown']`, `runner.github_sha`, `steps.missing.outputs.value`, `steps.*.missing`} {
