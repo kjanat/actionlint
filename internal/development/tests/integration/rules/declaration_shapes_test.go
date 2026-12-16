@@ -65,7 +65,7 @@ func TestShapeChecks(t *testing.T) {
 			var got []string
 			for _, finding := range shapeFindings(t, tc.src) {
 				severity := "warning"
-				if finding.Rule == "empty-job" {
+				if finding.Rule == "empty-job" || finding.Rule == "empty-triggers" {
 					severity = "error"
 				}
 				if string(finding.Severity) != severity {

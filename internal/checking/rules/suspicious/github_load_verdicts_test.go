@@ -15,7 +15,7 @@ func TestWorkflowWithoutTriggersIsReportedAtTheValueOfOn(t *testing.T) {
 		"on:\n":    "1:4",
 	} {
 		rulefixture.Require(t, suspicious.EmptyTriggersRule, on+rulefixture.JobThatEchoes,
-			position+`: warning: "on" defines no event trigger, so no event ever starts this workflow`,
+			position+`: error: "on" defines no event trigger, and GitHub rejects the workflow file`,
 		)
 	}
 }

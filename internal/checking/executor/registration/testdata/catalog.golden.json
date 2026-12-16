@@ -1516,7 +1516,7 @@
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report workflows with an empty on section. No event starts them.",
+			"explanation": "Report workflows with an empty on section. GitHub rejects them.",
 			"help": "Add trigger events, or delete the workflow.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#empty-triggers",
 			"examples": [

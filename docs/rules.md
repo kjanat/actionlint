@@ -314,7 +314,7 @@ jobs:
 
 ## empty-triggers
 
-Report workflows with an empty on section. No event starts them.
+Report workflows with an empty on section. GitHub rejects them.
 
 Add trigger events, or delete the workflow.
 
