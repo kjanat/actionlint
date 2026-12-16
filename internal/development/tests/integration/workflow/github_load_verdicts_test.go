@@ -177,3 +177,31 @@ jobs:
 		`test.yaml:12:14: `+conflict,
 	)
 }
+
+func TestShellOptionDefectIsReportedAtTheOption(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+defaults:
+  run:
+    shell: bash -Z {0}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+        shell: bash -euo -pipefail {0}
+      - run: echo
+        shell: bash --rcfile {0} -o
+      - run: echo
+        shell: bash -e --noprofile {0}
+      - run: echo
+        shell: "bash -Z {0}"
+`,
+		`test.yaml:5:17: unknown option "-Z" for bash [shell-name]`,
+		`test.yaml:11:26: invalid set option "-pipefail" [shell-name]`,
+		`test.yaml:13:34: option "o" requires an argument [shell-name]`,
+		`test.yaml:15:24: long option "--noprofile" must precede short options [shell-name]`,
+		`test.yaml:17:16: unknown option "-Z" for bash [shell-name]`,
+	)
+}
