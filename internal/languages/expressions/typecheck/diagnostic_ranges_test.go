@@ -28,7 +28,9 @@ func TestSemanticDiagnosticSpans(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, findings := NewChecker(contexts.DefaultExpressionScope(), nil).Check(evaluate.EvaluateSubexpressions(node))
+			checker := NewChecker(contexts.DefaultExpressionScope(), nil)
+			checker.SetContextAvailability([]string{"env", "github", "steps"})
+			_, findings := checker.Check(evaluate.EvaluateSubexpressions(node))
 			for _, finding := range findings {
 				if !strings.Contains(finding.Message, tc.message) {
 					continue
@@ -143,6 +145,25 @@ func TestBareConditionSyntaxErrorIsReportedAtTheTokenThatGitHubNames(t *testing.
 			}
 			if !strings.HasSuffix(err.Message, tc.wantMessage) {
 				t.Fatalf("message %q, want suffix %q", err.Message, tc.wantMessage)
+			}
+		})
+	}
+}
+
+func TestPropertyOfAnUnavailableContextIsLeftUnchecked(t *testing.T) {
+	t.Parallel()
+	for _, expression := range []string{`runner.unknown`, `runner['unknown']`, `runner.github_sha`, `steps.missing.outputs.value`, `steps.*.missing`} {
+		t.Run(expression, func(t *testing.T) {
+			t.Parallel()
+			node, err := syntax.NewParser().ParseExpression(syntax.NewLexer(expression + "}}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			checker := NewChecker(contexts.DefaultExpressionScope(), nil)
+			checker.SetContextAvailability([]string{"github"})
+			_, findings := checker.Check(evaluate.EvaluateSubexpressions(node))
+			if len(findings) != 1 || findings[0].Code != unavailableContext.code {
+				t.Fatalf("want the context finding only: %v", findings)
 			}
 		})
 	}

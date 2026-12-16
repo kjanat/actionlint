@@ -22,9 +22,9 @@ func TestWorkflowIndexedReferenceDiagnosticRanges(t *testing.T) {
 		expression := reference.expression
 		for _, scalar := range []string{
 			"${{ " + expression + " }}",
-			">-\n      ${{ " + strings.ReplaceAll(expression, "[", "\n      [") + " }}",
+			">-\n            ${{ " + strings.ReplaceAll(expression, "[", "\n            [") + " }}",
 		} {
-			src := "on: push\nenv:\n  VALUE: " + scalar + "\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n" + "\npermissions: {}\n"
+			src := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n        env:\n          VALUE: " + scalar + "\n\npermissions: {}\n"
 			result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: t.TempDir()}, []workspace.InputFile{{Path: "ci.yml", Content: []byte(src)}})
 			if err != nil {
 				t.Fatal(err)

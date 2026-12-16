@@ -299,3 +299,24 @@ jobs:
 		`test.yaml:8:24: unexpected trailing text in condition. located at position 12 within the expression [expression-syntax]`,
 	)
 }
+
+func TestPropertyOfAnUnavailableContextGetsTheContextFindingOnly(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container:
+      image: node:24
+      env:
+        A: ${{ runner.unknown }}
+    env:
+      B: ${{ runner.unknown }}
+    steps:
+      - run: echo
+`,
+		`test.yaml:9:23: property "unknown" is not defined in runner [expression-reference]`,
+		`test.yaml:11:14: context "runner" is not allowed here. available contexts are "github", "inputs", "matrix", "needs", "secrets", "strategy", "vars". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]`,
+	)
+}

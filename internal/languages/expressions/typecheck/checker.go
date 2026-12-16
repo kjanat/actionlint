@@ -205,7 +205,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 		if receiver, ok := n.Receiver.(*syntax.VariableNode); ok {
 			switch receiver.Name {
 			case "github", "job", "runner", "strategy":
-				if suggestion := sema.contextPropertySuggestion(n.Property); suggestion != "" {
+				if suggestion := sema.contextPropertySuggestion(n.Property); suggestion != "" && !sema.readsAnUnavailableContext(receiver) {
 					sema.dereferenceErrorf(unknownProperty, n, "property %q is not defined in this context; did you mean %q?", n.PropertyName(), suggestion)
 					return exprtypes.AnyType()
 				}
