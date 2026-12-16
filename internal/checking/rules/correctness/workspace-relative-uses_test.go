@@ -464,23 +464,22 @@ func TestWorkspacePathThatASelfRepositoryReferenceCannotSpellOffersNoSelfReposit
 	t.Parallel()
 	const uses = "./packages/@acme/build"
 	for _, tc := range []struct {
-		name     string
-		findings func(t *testing.T) []reporting.StepFinding
-		wantHelp string
+		name, source string
+		manifest     bool
+		wantHelp     string
 	}{
-		{"self-hosted runner", func(t *testing.T) []reporting.StepFinding {
-			return workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, selfHostedJobWithSteps("      - uses: "+uses+"\n"))
-		}, "check out this repository in an earlier step"},
-		{"GitHub-hosted runner before a checkout", func(t *testing.T) []reporting.StepFinding {
-			return workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, gitHubHostedJobWithSteps("      - uses: "+uses+"\n"))
-		}, "check out the repository first"},
-		{"action manifest", func(t *testing.T) []reporting.StepFinding {
-			return workspaceRelativeUsesFindingsInActionManifest(t, define.RuleInputs{}, "name: n\ndescription: d\nruns:\n  using: composite\n  steps:\n    - uses: "+uses+"\n")
-		}, "check out the repository of this action in the calling job"},
+		{"self-hosted runner", selfHostedJobWithSteps("      - uses: " + uses + "\n"), false, "check out this repository in an earlier step"},
+		{"GitHub-hosted runner before a checkout", gitHubHostedJobWithSteps("      - uses: " + uses + "\n"), false, "check out the repository first"},
+		{"action manifest", "name: n\ndescription: d\nruns:\n  using: composite\n  steps:\n    - uses: " + uses + "\n", true, "check out the repository of this action in the calling job"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			findings := tc.findings(t)
+			var findings []reporting.StepFinding
+			if tc.manifest {
+				findings = workspaceRelativeUsesFindingsInActionManifest(t, define.RuleInputs{}, tc.source)
+			} else {
+				findings = workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, tc.source)
+			}
 			if len(findings) != 1 {
 				t.Fatalf("findings: %+v", findings)
 			}
