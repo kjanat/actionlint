@@ -235,3 +235,31 @@ on: {push: {branches: ['probe/**']}, pull_request: }
 env: {A:}
 `+job)
 }
+
+// GitHub runs a workflow with an input type "notatype" under Workflow_Call, and rejects the same
+// type under workflow_call with "(Line: 8, Col: 15): Unexpected value 'notatype'".
+//
+// https://github.com/kjanat/actionlint-rs/actions/runs/49687092990
+// https://github.com/kjanat/actionlint-rs/actions/runs/49687101441
+func TestWorkflowCallKeyInAnotherCaseHasUncheckedContent(t *testing.T) {
+	t.Parallel()
+	const afterTheKey = `    inputs:
+      x:
+        type: notatype
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`
+	const before = `name: probe
+on:
+  push:
+    branches: ['probe/**']
+`
+	requireWorkflowFindings(t, before+"  Workflow_Call:\n"+afterTheKey)
+	requireWorkflowFindings(t, before+"  workflow_call:\n"+afterTheKey,
+		`test.yaml:8:15: invalid value "notatype" for input type of workflow_call event. it must be one of "boolean", "number", or "string" [syntax-check]`,
+	)
+}
