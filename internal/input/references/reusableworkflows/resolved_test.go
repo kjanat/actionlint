@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/base/capture"
@@ -88,7 +89,9 @@ func TestInvalidWorkflowMetadataRejectsQuarantinedCapture(t *testing.T) {
 func TestLookupForCallHasNoDefinitionForAFileOutsideTheWorkflowsDirectory(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	store, err := capture.New(t.Context(), nil, func(context.Context, string) ([]byte, error) {
+	var filesRead []string
+	store, err := capture.New(t.Context(), nil, func(_ context.Context, path string) ([]byte, error) {
+		filesRead = append(filesRead, filepath.Base(path))
 		return []byte("on: {workflow_call: {inputs: {count: {type: number}}}}\njobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo}]}}\n"), nil
 	})
 	if err != nil {
@@ -109,5 +112,34 @@ func TestLookupForCallHasNoDefinitionForAFileOutsideTheWorkflowsDirectory(t *tes
 		if metadata, err := resolved.LookupForCall(outside); metadata != nil || err != nil {
 			t.Fatalf("%s produced a definition: present=%t error=%v", outside, metadata != nil, err)
 		}
+	}
+	if !slices.Equal(filesRead, []string{"inside.yml"}) {
+		t.Fatalf("files read: %v", filesRead)
+	}
+}
+
+func TestSourceForCallHasNoFileOutsideTheWorkflowsDirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	store, err := capture.New(t.Context(), nil, func(context.Context, string) ([]byte, error) {
+		return []byte("on: workflow_call\njobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo}]}}\n"), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capturefixture.CloseCaptures(t, store)
+	cache := NewMetadataCache(root, nil)
+	cache.SetSources(t.Context(), store, root)
+	for _, spec := range []string{"./.github/workflows/inside.yml", "./workflows/outside.yml"} {
+		if _, err := cache.LoadForCall(t.Context(), spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resolved := cache.Resolved()
+	if _, found := resolved.SourceForCall("./.github/workflows/inside.yml"); !found {
+		t.Fatal("file in the workflows directory is unavailable")
+	}
+	if source, found := resolved.SourceForCall("./workflows/outside.yml"); found {
+		t.Fatalf("outside call produced a file: %s", source.Path)
 	}
 }

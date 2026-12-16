@@ -69,7 +69,8 @@ func (c *MetadataCache) LoadCalls(ctx context.Context, referencesToLoad []string
 			continue
 		}
 		spec, local := callreferences.LocalWorkflow(pending[index])
-		if !local || seen[spec] {
+		// GitHub calls only a workflow file that lies directly in .github/workflows.
+		if !local || seen[spec] || !callreferences.WorkflowFileInWorkflowsDirectory(spec) {
 			continue
 		}
 		seen[spec] = true

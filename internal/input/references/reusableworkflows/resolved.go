@@ -44,7 +44,7 @@ func (r *ResolvedWorkflows) LookupForCall(spec string) (*calls.Metadata, error) 
 // SourceForCall returns the workflow file a local call names.
 func (r *ResolvedWorkflows) SourceForCall(spec string) (calls.WorkflowSource, bool) {
 	key, local := callreferences.LocalWorkflow(spec)
-	if r == nil || r.cache == nil || !local {
+	if r == nil || r.cache == nil || !local || !callreferences.WorkflowFileInWorkflowsDirectory(key) {
 		return calls.WorkflowSource{}, false
 	}
 	r.cache.mu.RLock()
