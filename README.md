@@ -62,10 +62,10 @@ jobs:
 ```console
 error[expression-reference] unknown-property
   property "platform" is not defined in matrix
-  --> .github/workflows/ci.yml:9:18
+  --> .github/workflows/ci.yml:9:25
   |
 9 |     runs-on: ${{ matrix.platform }}
-  |                  ^^^^^^^^^^^^^^^
+  |                         ^^^^^^^^
   = config: lint.rules.correctness.expression-reference
 ```
 
