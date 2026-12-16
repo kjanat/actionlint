@@ -161,6 +161,9 @@ func (rule *workflowCallCheck) checkWorkflowCall(call *definition.WorkflowCall, 
 		rule.debug("Skip workflow call %q since no metadata was found", u.Value)
 		return
 	}
+	if rejection, rejected := rule.cache.RejectionAtLoad(u.Value); rejected {
+		rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:%d, column:%d: %s", u.Value, rejection.Line, rejection.Column, rejection.Message)
+	}
 
 	if rule.calledWorkflowIsInALoopOfCalls(u.Value, m) {
 		// GitHub rejects a workflow file in a loop of workflow calls.

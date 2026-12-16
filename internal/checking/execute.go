@@ -23,6 +23,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/model/rule"
 
+	"actionlint.kjanat.dev/v2/internal/checking/expressions"
 	"actionlint.kjanat.dev/v2/internal/checking/selection"
 
 	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
@@ -406,12 +407,14 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 			}
 			session.remoteActions[mirrors] = remote.New(actionProvider)
 			remoteWorkflows[mirrors] = reusableworkflows.NewRemote(workflowProvider)
+			remoteWorkflows[mirrors].SetLoadCheck(expressions.FirstLoadRejection)
 		}
 		key := workflowCacheKey{root, mirrors}
 		wc, configured := workflows[key]
 		if !configured {
 			wc = reusableworkflows.NewMetadataCache(root, session.debugWriter())
 			wc.SetRemote(remoteWorkflows[mirrors])
+			wc.SetLoadCheck(expressions.FirstLoadRejection)
 			workflows[key] = wc
 		}
 		ac := localActionFactory.GetCache(lifetime, root)

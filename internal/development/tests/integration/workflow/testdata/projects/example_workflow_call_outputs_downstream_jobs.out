@@ -1,2 +1,3 @@
+workflows/test.yaml:5:11: reusable workflow "./.github/workflows/get-build-info.yaml" has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:6, column:20: undefined variable "outputs". available variables are "env", "github", "inputs", "job", "jobs", "matrix", "needs", "runner", "secrets", "steps", "strategy", "vars" [workflow-call]
 workflows/test.yaml:11:24: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
 workflows/test.yaml:13:53: property "tag" is not defined in needs.get_build_info.outputs [expression-reference]
