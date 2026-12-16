@@ -43,7 +43,7 @@ func TestMetadataExpressionDiagnosticPositions(t *testing.T) {
 		{"unknown-function", composite + "run: echo ${{ nonexistentFunction() }}\n", "nonexistentFunction", "unknown function"},
 		{"arity", composite + "run: echo ${{ contains('a') }}\n", "contains", "invalid number"},
 		{"special-function", composite + "run: echo ${{ always() }}\n", "always", "not available"},
-		{"json-collision", composite + "run: |\n        echo ${{ fromJSON('{\"a\":1,\"A\":2}') }}\n", "fromJSON", "collide"},
+		{"json-collision", composite + "run: |\n        echo ${{ fromJSON('{\"a\":1,\"A\":2}') }}\n", "'{\"a\":1,\"A\":2}'", "collide"},
 		{"syntax", composite + "run: echo ${{ github.ref + 'main' }}\n", "+", "invalid expression"},
 		{"syntax-last-token-before-the-end", composite + "run: echo ${{ github.ref == }}\n", "==", "invalid expression"},
 		{"later-syntax", composite + "run: echo ${{ github.ref }} ${{ github.ref + 'main' }}\n", "+", "invalid expression"},

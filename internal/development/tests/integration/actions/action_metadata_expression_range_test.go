@@ -22,7 +22,7 @@ func TestMetadataExpressionRangesAndOccurrences(t *testing.T) {
 		{"output", "outputs:\n  test:\n    value: " + repeated + "\n" + composite, "forbidden"},
 		{"key", "runs:\n  using: docker\n  image: docker://alpine\n  env:\n    " + repeated + ": value\n", "forbidden"},
 		{"functions", strings.Replace(composite, "echo ok", "${{ unknown() }} ${{ unknown() }}", 1), "unknown"},
-		{"json-collisions", strings.Replace(composite, "echo ok", `${{ fromJSON('{"a":1,"A":2}') }} ${{ fromJSON('{"a":1,"A":2}') }}`, 1), "fromJSON"},
+		{"json-collisions", strings.Replace(composite, "echo ok", `${{ fromJSON('{"a":1,"A":2}') }} ${{ fromJSON('{"a":1,"A":2}') }}`, 1), `'{"a":1,"A":2}'`},
 		{"escaped", strings.Replace(composite, "echo ok", `"${{ \u0066orbidden.value }} ${{ forbidden.value }}"`, 1), "forbidden"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
