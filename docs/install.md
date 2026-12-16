@@ -260,8 +260,7 @@ Installation downloads the binary from this repository's GitHub releases and che
 
 The [Trunk plugin on `main`][trunk-plugin] installs Actionlint from this
 repository. The [Trunk plugin release `v1.11.0`][trunk-plugin-v1.11.0] still
-installs upstream Actionlint. Check the plugin revision in your Trunk
-configuration to see which binary it installs.
+installs upstream Actionlint.
 
 <a id="packages-for-upstream-actionlint"></a>
 
