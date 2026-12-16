@@ -62,14 +62,13 @@ func TestCancellationStopsPreparedMetadataCheckBeforeItsStep(t *testing.T) {
 func TestActionInvocationCallbacksRespectDeclaredScope(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name                                                 string
-		supportsActions, workflowStepsOnly, subscribeToSteps bool
-		wantCalls, wantSteps                                 []string
+		name                              string
+		supportsActions, subscribeToSteps bool
+		wantCalls, wantSteps              []string
 	}{
-		{"workflow calls only", false, false, false, []string{"outer", "direct"}, nil},
-		{"workflow calls and steps", false, false, true, []string{"outer", "direct"}, []string{"outer", "direct"}},
-		{"action support restricted to workflow steps", true, true, true, []string{"outer", "direct"}, []string{"outer", "direct"}},
-		{"workflow and composite", true, false, true, []string{"nested", "outer", "direct"}, []string{"outer", "script", "nested", "direct"}},
+		{"workflow calls only", false, false, []string{"outer", "direct"}, nil},
+		{"workflow calls and steps", false, true, []string{"outer", "direct"}, []string{"outer", "direct"}},
+		{"workflow and composite", true, true, []string{"nested", "outer", "direct"}, []string{"outer", "script", "nested", "direct"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -83,7 +82,6 @@ func TestActionInvocationCallbacksRespectDeclaredScope(t *testing.T) {
 			}
 			var calls, steps []string
 			checks := define.Checks{
-				WorkflowStepsOnly: tc.workflowStepsOnly,
 				ActionInvocation: func(call workflowvisit.ActionInvocation) []reporting.StepFinding {
 					calls = append(calls, call.Step.ID.Text())
 					return nil
