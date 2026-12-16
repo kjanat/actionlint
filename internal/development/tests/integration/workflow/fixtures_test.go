@@ -30,9 +30,10 @@ func TestLinterMissingLocalAction(t *testing.T) {
 		steps string
 		want  []string
 	}{
-		{"      - uses: ./missing\n      - uses: ./missing\n      - uses: $/missing\n", []string{"6:15 " + beforeCheckout, "6:15 " + unresolved, "7:15 " + unresolved, "8:15 " + unresolved}},
+		{"      - uses: ./missing\n      - uses: ./missing\n      - uses: $/missing\n", []string{"6:15 " + beforeCheckout, "7:15 " + beforeCheckout, "8:15 " + unresolved}},
+		{"      - uses: actions/setup-node@v6\n      - uses: ./missing\n", []string{"7:15 " + unresolved}},
 		{"      - uses: ./missing # actionlint:ignore missing-local-action -- downloaded at runtime\n", nil},
-		{"      - uses: ./missing\n        id: missing\n", []string{"6:15 " + beforeCheckout, "6:15 " + unresolved}},
+		{"      - uses: ./missing\n        id: missing\n", []string{"6:15 " + beforeCheckout}},
 		{"      - uses: ./missing # actionlint:ignore missing-local-action -- downloaded at runtime\n        id: missing\n", nil},
 	} {
 		request := checking.Options{}
@@ -70,7 +71,8 @@ func TestMissingLocalActionRuleSelection(t *testing.T) {
 		rules string
 		want  []string
 	}{
-		{"invalid-action-reference: off", []string{"6:15 missing-local-action/local-action-before-checkout", "6:15 missing-local-action/"}},
+		{"invalid-action-reference: off", []string{"6:15 missing-local-action/local-action-before-checkout"}},
+		{"workspace-relative-uses: off", []string{"6:15 missing-local-action/local-action-before-checkout", "7:15 invalid-action-reference/invalid-reference"}},
 		{"missing-local-action: off", []string{"7:15 invalid-action-reference/invalid-reference"}},
 	} {
 		t.Run(tc.rules, func(t *testing.T) {

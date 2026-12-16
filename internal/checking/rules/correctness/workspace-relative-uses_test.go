@@ -341,7 +341,9 @@ func TestLocalActionBeforeCheckoutIsReportedOnlyForAnEmptyWorkspaceOfAGitHubHost
 		{"runner from an expression", "on: push\njobs:\n  test:\n    runs-on: ${{ matrix.runner }}\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
 		{"path in this repository", gitHubHostedJobWithSteps("      - uses: $/local\n"), define.RuleInputs{}, nil},
 		{"path that local-actions maps to a source directory", gitHubHostedJobWithSteps("      - uses: ./local\n"), mappedToASourceDirectory, nil},
-		{"second use of the path", gitHubHostedJobWithSteps("      - uses: ./local\n      - uses: ./local\n"), define.RuleInputs{}, []string{"6:15 error missing-local-action/local-action-before-checkout", "7:15" + withoutAKnownCheckout}},
+		{"second use of the path", gitHubHostedJobWithSteps("      - uses: ./local\n      - uses: ./local\n"), define.RuleInputs{}, []string{"6:15 error missing-local-action/local-action-before-checkout", "7:15 error missing-local-action/local-action-before-checkout"}},
+		{"after a path in this repository", gitHubHostedJobWithSteps("      - uses: ./local\n      - uses: $/local\n      - uses: ./local\n"), define.RuleInputs{}, []string{"6:15 error missing-local-action/local-action-before-checkout", "8:15" + withoutAKnownCheckout}},
+		{"after a path that local-actions maps to a source directory", gitHubHostedJobWithSteps("      - uses: ./local\n      - uses: ./other\n"), mappedToASourceDirectory, []string{"7:15 error missing-local-action/local-action-before-checkout"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -16,4 +16,4 @@
 /ok/action\.yaml:26:7: YAML anchors are not supported in action metadata; remove anchor "greet" \[syntax-check\]/
 /ok/action\.yaml:29:7: YAML aliases are not supported in action metadata; replace alias "greet" \[syntax-check\]/
 workflows/test.yaml:7:15: "./ok" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
-workflows/test.yaml:8:15: "./invalid_steps" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
+workflows/test.yaml:8:15: "./invalid_steps" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]

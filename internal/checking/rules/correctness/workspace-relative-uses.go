@@ -81,14 +81,7 @@ func declaredInActionManifest(step workflows.BoundStep) bool {
 }
 
 func workspaceRelativeUses(step workflows.BoundStep, localActionSources configuration.LocalActionSources) (uses *definition.String, path string, readsWorkspace bool) {
-	action, isAction := step.Action()
-	if !isAction || action.Uses == nil || action.Uses.ContainsExpression() {
-		return nil, "", false
-	}
-	path, readsWorkspace = strings.CutPrefix(action.Uses.Value, "./")
-	if !readsWorkspace {
-		path, readsWorkspace = strings.CutPrefix(action.Uses.Value, `.\`)
-	}
+	uses, path, readsWorkspace = pathInTheRunnerWorkspace(step)
 	if !readsWorkspace {
 		return nil, "", false
 	}
@@ -97,7 +90,19 @@ func workspaceRelativeUses(step workflows.BoundStep, localActionSources configur
 			return nil, "", false
 		}
 	}
-	return action.Uses, path, true
+	return uses, path, true
+}
+
+func pathInTheRunnerWorkspace(step workflows.BoundStep) (uses *definition.String, path string, namesWorkspacePath bool) {
+	action, isAction := step.Action()
+	if !isAction || action.Uses == nil || action.Uses.ContainsExpression() {
+		return nil, "", false
+	}
+	path, namesWorkspacePath = strings.CutPrefix(action.Uses.Value, "./")
+	if !namesWorkspacePath {
+		path, namesWorkspacePath = strings.CutPrefix(action.Uses.Value, `.\`)
+	}
+	return action.Uses, path, namesWorkspacePath
 }
 
 func workspacePathsWithoutAKnownCheckout(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources) []reporting.StepFinding {
@@ -156,8 +161,24 @@ func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, local
 		}
 		report(step, nothingCheckedOut)
 		earlier = append(earlier, step)
-		nothingCheckedOut = nothingCheckedOut && leavesWorkspaceAsItWas(step)
+		nothingCheckedOut = nothingCheckedOut && (leavesWorkspaceAsItWas(step) || findsNoActionInAnEmptyWorkspace(step))
 	}
+}
+
+// The runner finds no action in an empty workspace and runs no code of the step.
+func findsNoActionInAnEmptyWorkspace(step workflows.BoundStep) bool {
+	_, _, namesWorkspacePath := pathInTheRunnerWorkspace(step)
+	return namesWorkspacePath
+}
+
+func usesBeforeAnyCheckout(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources) map[*definition.String]struct{} {
+	beforeAnyCheckout := map[*definition.String]struct{}{}
+	workspaceRelativeUsesOfJob(job, githubHosted, localActionSources, func(_ workflows.BoundStep, uses *definition.String, _ string, nothingCheckedOut, _ bool) {
+		if nothingCheckedOut {
+			beforeAnyCheckout[uses] = struct{}{}
+		}
+	})
+	return beforeAnyCheckout
 }
 
 func calledByOtherWorkflows(workflow workflows.BoundWorkflow) bool {

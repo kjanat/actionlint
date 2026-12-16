@@ -16,10 +16,10 @@
 /ok_all_optional/action\.yaml:9:11: constant expression "true" in runs\.pre-if is always truthy\. remove runs\.pre-if \[if-cond\]/
 /ok_all_optional/action\.yaml:11:12: constant expression "true" in runs\.post-if is always truthy\. remove runs\.post-if \[if-cond\]/
 workflows/test.yaml:7:15: "./ok" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
-workflows/test.yaml:8:15: "./ok_all_optional" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
+workflows/test.yaml:8:15: "./ok_all_optional" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/test.yaml:8:15: the runner skips the pre-hook of local action "./ok_all_optional" [local-action-pre-hook]
-workflows/test.yaml:9:15: "./missing_main" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
-workflows/test.yaml:10:15: "./all_invalid_keys" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
-workflows/test.yaml:11:15: "./missing_files" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
+workflows/test.yaml:9:15: "./missing_main" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:10:15: "./all_invalid_keys" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:11:15: "./missing_files" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/test.yaml:11:15: the runner skips the pre-hook of local action "./missing_files" [local-action-pre-hook]
-workflows/test.yaml:12:15: "./invalid_if_sections" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
+workflows/test.yaml:12:15: "./invalid_if_sections" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]

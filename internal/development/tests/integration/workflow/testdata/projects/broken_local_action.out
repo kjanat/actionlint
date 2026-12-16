@@ -10,8 +10,8 @@
 /multiple_unmarshal_errors/action\.yml:4:9: expected a mapping at "inputs" in action metadata \[syntax-check\]/
 /multiple_unmarshal_errors/action\.yml:5:10: expected a mapping at "outputs" in action metadata \[syntax-check\]/
 workflows/test.yaml:7:15: "./action/broken_input" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
-workflows/test.yaml:10:15: "./action/broken_output" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
-workflows/test.yaml:11:15: "./action/duplicate_input" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
-workflows/test.yaml:14:15: "./action/duplicate_output" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
-workflows/test.yaml:15:15: "./action/multiple_unmarshal_errors" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
-workflows/test.yaml:17:15: "./action/broken_output" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
+workflows/test.yaml:10:15: "./action/broken_output" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:11:15: "./action/duplicate_input" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:14:15: "./action/duplicate_output" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:15:15: "./action/multiple_unmarshal_errors" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:17:15: "./action/broken_output" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]

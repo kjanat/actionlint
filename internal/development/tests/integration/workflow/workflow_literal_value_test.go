@@ -84,7 +84,7 @@ runs:
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, uses, extra, want, manifest string }{
-		{"missing action metadata", "./missing-action", "", "has no action.yml, action.yaml", ""},
+		{"missing action metadata", "./missing-action", "", "", ""},
 		{"malformed metadata", "./malformed", "", "could not parse action metadata", "malformed/action.yml"},
 		{"incomplete metadata", "./incomplete", "", `"steps" is required`, "incomplete/action.yml"},
 		{"required input", "./action", "", "missing input", ""},

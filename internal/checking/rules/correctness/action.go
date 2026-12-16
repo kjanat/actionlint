@@ -10,6 +10,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/actioncheck"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/localactions"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/remote"
@@ -17,6 +18,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/parsing"
+	"actionlint.kjanat.dev/v2/internal/model/runners"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
@@ -32,7 +34,11 @@ var InvalidActionReferenceRule = &define.Rule{
 	Help:            "Use owner/repo[/path]@ref, ./path, $/path, or a valid docker:// reference.",
 	SupportsActions: true,
 	Walker: func(c define.RuleInputs, base workflowvisit.Base) workflowvisit.Rule {
-		return NewRuleAction(c.Context, base, c.Actions.Prepared(), c.RemoteActions).WithLifecycle(c.Lifecycle)
+		var localActionSources configuration.LocalActionSources
+		if c.Config != nil {
+			localActionSources = c.Config.LocalActions
+		}
+		return NewRuleAction(c.Context, base, c.Actions.Prepared(), c.RemoteActions).WithLifecycle(c.Lifecycle).WithRunnerWorkspaces(c.Runners, localActionSources)
 	},
 }
 
@@ -44,6 +50,23 @@ type ruleAction struct {
 	remote     *remote.ResolvedActions
 	context    context.Context
 	lifecycle  actionmeta.LifecycleContext
+
+	runnerKnowledge       *runners.Knowledge
+	localActionSources    configuration.LocalActionSources
+	usesBeforeAnyCheckout map[*definition.String]struct{}
+}
+
+func (rule *ruleAction) WithRunnerWorkspaces(runnerKnowledge *runners.Knowledge, localActionSources configuration.LocalActionSources) *ruleAction {
+	rule.runnerKnowledge, rule.localActionSources = runnerKnowledge, localActionSources
+	return rule
+}
+
+func (rule *ruleAction) VisitJobPre(job workflows.BoundJob) error {
+	rule.usesBeforeAnyCheckout = nil
+	if job.Present() && job.ID != nil {
+		rule.usesBeforeAnyCheckout = usesBeforeAnyCheckout(job, rule.runnerKnowledge.Job(job).Ephemeral, rule.localActionSources)
+	}
+	return nil
 }
 
 func (rule *ruleAction) WithLifecycle(context actionmeta.LifecycleContext) *ruleAction {
@@ -136,6 +159,9 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 	}
 	if err != nil {
 		if _, unresolved := errors.AsType[localactions.UnresolvedError](err); unresolved {
+			if _, beforeAnyCheckout := rule.usesBeforeAnyCheckout[action.Uses]; beforeAnyCheckout {
+				return nil
+			}
 			rule.Report(finding.At(reporting.SourcePosition(action.Uses), "missing-local-action", err.Error()))
 		} else {
 			item := finding.At(reporting.SourcePosition(action.Uses), "action-metadata-read", err.Error())
