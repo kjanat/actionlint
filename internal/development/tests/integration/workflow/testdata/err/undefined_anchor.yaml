@@ -11,3 +11,4 @@ jobs:
           FOO: BAR
       - run: env
         env: *another_env
+      - run: *missing_script

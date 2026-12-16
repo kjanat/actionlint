@@ -2,3 +2,4 @@ test.yaml:4:3: job "test" does not declare token permissions; add "permissions" 
 test.yaml:8:14: could not parse as YAML: unknown anchor 'default_env' referenced [syntax-check]
 test.yaml:10:14: anchor "default_env" is defined but not used [syntax-check]
 test.yaml:13:14: could not parse as YAML: unknown anchor 'another_env' referenced [syntax-check]
+test.yaml:14:14: could not parse as YAML: unknown anchor 'missing_script' referenced [syntax-check]

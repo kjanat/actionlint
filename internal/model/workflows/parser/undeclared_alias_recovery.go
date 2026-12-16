@@ -12,22 +12,23 @@ import (
 
 // parseYAMLPastUndeclaredAliases reads an alias to an anchor that is not declared as null and
 // returns one finding for each. The YAML reader stops at the first such alias.
-func parseYAMLPastUndeclaredAliases(source []byte) (*codec.Node, []*SyntaxError, error) {
+// The returned source holds a null in place of each such alias, and the returned tree was read from it.
+func parseYAMLPastUndeclaredAliases(source []byte) (*codec.Node, []byte, []*SyntaxError, error) {
 	var undeclared []*SyntaxError
 	remaining := source
 	for {
 		root, err := codec.ParseYAML(remaining)
 		if err == nil {
-			return root, undeclared, nil
+			return root, remaining, undeclared, nil
 		}
 		diagnostics := codec.LoadDiagnostics(err)
 		if len(diagnostics) != 1 || !strings.HasPrefix(diagnostics[0].Message(), "unknown anchor '") {
-			return nil, undeclared, err
+			return nil, nil, undeclared, err
 		}
 		mark := diagnostics[0].Mark()
 		withoutAlias, replaced := replaceAliasWithNull(remaining, mark.Line, mark.Column)
 		if !replaced {
-			return nil, undeclared, err
+			return nil, nil, undeclared, err
 		}
 		undeclared = append(undeclared, HandleYAMLUnmarshalError(err)...)
 		remaining = withoutAlias
