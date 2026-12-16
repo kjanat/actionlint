@@ -11,7 +11,7 @@ import (
 
 func TestStdinFlowMappingCompatibility(t *testing.T) {
 	t.Parallel()
-	for _, separator := range []string{":,", ": ,", ": null,"} {
+	for _, separator := range []string{": ,", ": null,"} {
 		t.Run(separator, func(t *testing.T) {
 			t.Parallel()
 			source := "name: autofix.ci\nrun-name: test\non: { pull_request" + separator + " push: { branches: [master] } }\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"

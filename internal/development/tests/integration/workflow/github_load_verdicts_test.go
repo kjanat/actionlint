@@ -205,3 +205,33 @@ jobs:
 		`test.yaml:17:16: unknown option "-Z" for bash [shell-name]`,
 	)
 }
+
+// GitHub rejects on: {pull_request:} with "(Line: 2, Col: 38): Unexpected value 'pull_request:'".
+//
+// https://github.com/kjanat/actionlint-rs/actions/runs/49687104971
+// https://github.com/kjanat/actionlint-rs/actions/runs/49687108743
+func TestFlowEventKeyWithColonAndNoValueIsAnUnknownEvent(t *testing.T) {
+	t.Parallel()
+	const job = `permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`
+	const unknownEvent = `. see https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#webhook-events for list of all Webhook event names [events]`
+	requireWorkflowFindings(t, `name: probe
+on: {push: {branches: ['probe/**']}, pull_request:}
+`+job,
+		`test.yaml:2:38: unknown Webhook event "pull_request:"`+unknownEvent,
+	)
+	requireWorkflowFindings(t, `name: probe
+on: {workflow_dispatch:, push: {branches: ['probe/**']}}
+`+job,
+		`test.yaml:2:6: unknown Webhook event "workflow_dispatch:"`+unknownEvent,
+	)
+	requireWorkflowFindings(t, `name: probe
+on: {push: {branches: ['probe/**']}, pull_request: }
+env: {A:}
+`+job)
+}
