@@ -148,3 +148,58 @@ runs:
         ${{ insert }}: ${{ fromJSON('{"KEY":"value"}') }}
 `)
 }
+
+func requireStructuralProblems(t *testing.T, source string, want ...string) {
+	t.Helper()
+	meta, _ := ParseActionMetadata("action.yml", []byte(source))
+	problems := StructuralProblems(meta)
+	got := make([]string, 0, len(problems))
+	for _, problem := range problems {
+		got = append(got, fmt.Sprintf("%d:%d: %s: %s", problem.Start.Line, problem.Start.Column, problem.Code, problem.Message))
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("structural problems differ\n got: %q\nwant: %q", got, want)
+	}
+}
+
+// The runner fails the step that uses the action with an "Unexpected value" error at the null input (GitHub run 49587897226).
+func TestActionManifestReportsANullInputBesideADuplicateInput(t *testing.T) {
+	t.Parallel()
+	requireStructuralProblems(t, `name: Example
+description: Example action
+inputs:
+  token:
+  Token:
+runs:
+  using: composite
+  steps: []
+`,
+		`4:9: invalid-field-type: expected a mapping at "inputs.token" in action metadata`,
+		`5:3: duplicate-field: duplicate key "Token" at "inputs" in action metadata`,
+	)
+}
+
+func TestActionManifestThatFailsToDecodeKeepsOnlyItsStructuralProblems(t *testing.T) {
+	t.Parallel()
+	requireStructuralProblems(t, `name: Example
+description: Example action
+outputs: invalid outputs
+runs:
+  using: docker
+  image: Dockerfile
+  args:
+    - ${{ secrets.TOKEN }}
+`,
+		`3:10: invalid-field-type: expected a mapping at "outputs" in action metadata`,
+	)
+}
+
+func TestActionManifestThatIsNoMappingNamesNoPath(t *testing.T) {
+	t.Parallel()
+	requireStructuralProblems(t, "false\n", `1:1: invalid-field-type: expected a mapping in action metadata`)
+}
+
+func TestActionManifestWithoutYAMLTreeHasNoStructuralProblems(t *testing.T) {
+	t.Parallel()
+	requireStructuralProblems(t, "name: [Example\n")
+}

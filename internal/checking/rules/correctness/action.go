@@ -154,6 +154,17 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 					item.Start = sourcetext.Position{Line: diagnostics[0].Mark().Line, Column: max(diagnostics[0].Mark().Column, 1)}
 				}
 				rule.validation.visits++
+				defects := parseError.Defects()
+				for _, defect := range defects {
+					each := *item
+					each.Message, each.Code, each.Start = defect.Message, string(defect.Code), defect.Position
+					each.Fixes = syntaxFixes(defect.Replacement)
+					each.MetadataIdentity = &finding.MetadataIdentity{Key: finding.MetadataKey{Path: each.MetadataParseSource.Document(), Message: each.Message, Start: each.Start}, Visit: rule.validation.visits}
+					rule.Report(&each)
+				}
+				if len(defects) != 0 {
+					return nil
+				}
 				item.MetadataIdentity = &finding.MetadataIdentity{Key: finding.MetadataKey{Path: item.MetadataParseSource.Document(), Message: item.Message, Start: item.Start}, Visit: rule.validation.visits}
 			}
 			rule.Report(item)

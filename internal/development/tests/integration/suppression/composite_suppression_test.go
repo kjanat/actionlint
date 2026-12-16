@@ -56,7 +56,7 @@ runs:
 					var syntaxCount, directiveCount int
 					for _, diagnostic := range result.Diagnostics {
 						switch {
-						case diagnostic.Rule == "syntax-check" && strings.Contains(diagnostic.Message, "could not parse action metadata"):
+						case diagnostic.Rule == "syntax-check" && filepath.ToSlash(diagnostic.Path) == "inner/action.yml":
 							syntaxCount++
 						case tc.want != "" && diagnostic.Rule == tc.want && filepath.ToSlash(diagnostic.Path) == "inner/action.yml" && diagnostic.Start.Line == 1:
 							directiveCount++

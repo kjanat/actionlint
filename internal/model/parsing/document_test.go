@@ -2,6 +2,7 @@ package parsing
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
@@ -49,5 +50,32 @@ func TestReferenceIdentitiesPreserveSourceLookupPaths(t *testing.T) {
 				t.Fatalf("node document identity = %q, want %q", reference.Document, want)
 			}
 		}
+	}
+}
+
+func TestActionThatFailsToDecodeListsItsStructuralDefectsAndTheOtherDecodeErrors(t *testing.T) {
+	t.Parallel()
+	document := Action("action.yml", []byte("name: test\ninputs:\n  hello:\n    required:\n      this: value\noutputs: invalid outputs\n"))
+	if document.CanAnalyze() || !document.StructureCheckedDespiteDecodeFailure() {
+		t.Fatalf("decode failure was analyzed or its structure was left unchecked: %v", document.ParseError)
+	}
+	got := make([]string, 0, len(document.SyntaxErrors))
+	for _, defect := range document.SyntaxErrors {
+		got = append(got, defect.Error()+" "+string(defect.Code))
+	}
+	want := []string{
+		"5:7: could not parse as YAML: cannot construct !!map into bool [syntax-check] yaml",
+		`6:10: expected a mapping at "outputs" in action metadata [syntax-check] invalid-field-type`,
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("defects differ\n got: %q\nwant: %q", got, want)
+	}
+}
+
+func TestActionWithYAMLSyntaxErrorKeepsItsParseError(t *testing.T) {
+	t.Parallel()
+	document := Action("action.yml", []byte("name: [test\n"))
+	if document.StructureCheckedDespiteDecodeFailure() || len(document.SyntaxErrors) != 1 {
+		t.Fatalf("YAML syntax error gained structural findings: %v", document.SyntaxErrors)
 	}
 }

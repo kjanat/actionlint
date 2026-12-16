@@ -53,3 +53,17 @@ const (
 	CodeMetadataRead                       ProblemCode = "metadata-read"
 	CodeMetadataEmpty                      ProblemCode = "metadata-empty"
 )
+
+// Structural reports whether the code describes the shape of the manifest, which the schema checks read from the YAML tree.
+func (code ProblemCode) Structural() bool {
+	switch code {
+	case CodeMissingField, CodeUnexpectedField, CodeInvalidFieldType,
+		CodeDuplicateField, CodeNestingDepth, CodeExpressionForbidden,
+		CodeInvalidStep, CodeConflictingStepKind, CodeMissingStepKind,
+		CodeYAMLAnchor, CodeYAMLAlias, CodeYAMLTag,
+		CodeMetadataParse, CodeMetadataEmpty:
+		return true
+	default:
+		return false
+	}
+}

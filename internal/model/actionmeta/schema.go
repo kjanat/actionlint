@@ -97,6 +97,10 @@ func (rule *schemaChecker) checkActionMetadataSchema(meta *Metadata) {
 }
 
 func (rule *schemaChecker) actionSchemaError(meta *Metadata, n *codec.Node, path schemaPath, code ProblemCode, message string) {
+	if path.Display() == "" {
+		rule.metadataErrorfAt(meta, n.Line, n.Column, nil, code, "%s in action metadata", message)
+		return
+	}
 	rule.metadataErrorfAt(meta, n.Line, n.Column, nil, code, "%s at \"%s\" in action metadata", message, path.Display())
 }
 
@@ -275,6 +279,7 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 			lower := strings.ToLower(*name)
 			if seen[lower] {
 				rule.actionSchemaError(meta, key, location, CodeDuplicateField, fmt.Sprintf("duplicate key %q", *name))
+				continue
 			}
 			seen[lower] = true
 			child, known := d.properties[lower]
@@ -406,6 +411,14 @@ func Validate(meta *Metadata) MetadataValidation {
 		checker.keyRenames.Resolve(meta.Root, sourcemap.NewDocument(text).Lines())
 	}
 	return MetadataValidation{Problems: checker.problems, Advisories: checker.advisories, ExpressionFields: checker.expressions, ExpressionResultTypeRequirements: checker.expressionResultTypeRequirements}
+}
+
+// StructuralProblems returns the schema findings about the shape of a manifest whose YAML parsed.
+func StructuralProblems(meta *Metadata) []MetadataProblem {
+	if meta == nil || meta.Root == nil {
+		return nil
+	}
+	return slices.DeleteFunc(Validate(meta).Problems, func(problem MetadataProblem) bool { return !problem.Code.Structural() })
 }
 
 var actionSchemaTypeExpectations = map[actionSchemaKind]string{

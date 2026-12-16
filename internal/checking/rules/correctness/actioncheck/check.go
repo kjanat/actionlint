@@ -739,14 +739,11 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 		ruleName = string(code)
 	case actionmeta.CodeMetadataRead:
 		ruleName = "action-metadata-read"
-	case actionmeta.CodeMissingField, actionmeta.CodeUnexpectedField, actionmeta.CodeInvalidFieldType,
-		actionmeta.CodeDuplicateField, actionmeta.CodeNestingDepth, actionmeta.CodeExpressionForbidden,
-		actionmeta.CodeInvalidStep, actionmeta.CodeConflictingStepKind, actionmeta.CodeMissingStepKind,
-		actionmeta.CodeYAMLAnchor, actionmeta.CodeYAMLAlias, actionmeta.CodeYAMLTag,
-		actionmeta.CodeMetadataParse, actionmeta.CodeMetadataEmpty:
-		ruleName = "syntax-check"
 	default:
-		panic(fmt.Sprintf("unclassified action metadata problem code %q", code))
+		if !code.Structural() {
+			panic(fmt.Sprintf("unclassified action metadata problem code %q", code))
+		}
+		ruleName = "syntax-check"
 	}
 	return ruleName, string(code)
 }
