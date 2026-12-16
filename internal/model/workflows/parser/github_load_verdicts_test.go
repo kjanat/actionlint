@@ -525,9 +525,9 @@ jobs:
 	}
 }
 
-func TestEveryAliasToAnUndeclaredAnchorIsReported(t *testing.T) {
+func TestReadingStopsAtTheFirstAliasToAnUndeclaredAnchor(t *testing.T) {
 	t.Parallel()
-	requireWorkflowSyntaxFindings(t, `on: push
+	workflow, findings := ParseWorkflow([]byte(`on: push
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -537,11 +537,61 @@ jobs:
       - run: echo
         env: {É: *second, B: x}
       - name: no kind
-`,
-		`7:14: could not parse as YAML: unknown anchor 'first' referenced`,
-		`9:18: could not parse as YAML: unknown anchor 'second' referenced`,
-		`10:9: step must run script with "run" section or run action with "uses" section`,
-	)
+`))
+	if workflow != nil {
+		t.Fatalf("workflow: %+v", workflow)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("findings: %v", findings)
+	}
+	first := findings[0]
+	if first.Position.Line != 7 || first.Position.Column != 14 || first.Kind != "syntax-check" ||
+		first.Message != `could not parse as YAML: unknown anchor 'first' referenced` {
+		t.Fatalf("finding: %+v", first)
+	}
+}
+
+func TestReadingStopsAtTheFirstAnchorNameWithAPlus(t *testing.T) {
+	t.Parallel()
+	workflow, findings := ParseWorkflow([]byte(`on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: &a+b echo
+      - run: *a+b
+      - run: &unused echo
+      - name: no kind
+`))
+	if workflow != nil {
+		t.Fatalf("workflow: %+v", workflow)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("findings: %v", findings)
+	}
+	first := findings[0]
+	if first.Position.Line != 6 || first.Position.Column != 14 || first.Kind != "syntax-check" ||
+		first.Message != `anchor name "a+b" contains '+' which is not allowed by GitHub Actions` {
+		t.Fatalf("finding: %+v", first)
+	}
+}
+
+func TestReusableWorkflowReadingStopsAtAnAnchorNameWithAPlus(t *testing.T) {
+	t.Parallel()
+	workflow, findings, workflowCallFindings := ParseReusableWorkflow([]byte(`on: workflow_call
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: &a+b echo
+      - name: no kind
+`))
+	if workflow != nil || len(findings) != 1 || len(workflowCallFindings) != 0 {
+		t.Fatalf("workflow: %+v, findings: %v, workflow_call findings: %v", workflow, findings, workflowCallFindings)
+	}
+	if findings[0].Position.Line != 6 || findings[0].Position.Column != 14 {
+		t.Fatalf("finding: %+v", findings[0])
+	}
 }
 
 func TestMappingUnderInsertIsRejectedInEnvAndWith(t *testing.T) {

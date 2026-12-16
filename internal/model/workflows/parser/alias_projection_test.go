@@ -111,7 +111,7 @@ func TestWorkflowParseEmptyInputs(t *testing.T) {
 
 func TestWorkflowDocumentDriverHasIndependentParserState(t *testing.T) {
 	t.Parallel()
-	const source = "on: push\nenv: &bad+name {A: value}\njobs:\n  check:\n    runs-on: ubuntu-latest\n    env: *bad+name\n    steps: [{run: echo ok}]\n"
+	const source = "on: push\nenv: &shared {A: value}\njobs:\n  check:\n    runs-on: &unused ubuntu-latest\n    env: *shared\n    steps: [{run: echo ok}]\n"
 	root, err := codec.ParseYAML([]byte(source))
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestWorkflowDocumentDriverHasIndependentParserState(t *testing.T) {
 	first, firstErrors := parseDocument([]byte(source), root)
 	second, secondErrors := parseDocument([]byte(source), root)
 	assertAliasTestSourceUnchanged(t, before)
-	if first == nil || second == nil || len(firstErrors) != 2 || !reflect.DeepEqual(firstErrors, secondErrors) || len(first.Jobs) != 1 || len(second.Jobs) != 1 {
+	if first == nil || second == nil || len(firstErrors) != 1 || !reflect.DeepEqual(firstErrors, secondErrors) || len(first.Jobs) != 1 || len(second.Jobs) != 1 {
 		t.Fatalf("driver reused parser state: first=%+v second=%+v", firstErrors, secondErrors)
 	}
 }

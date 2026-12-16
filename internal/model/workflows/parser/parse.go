@@ -2139,13 +2139,13 @@ func HandleYAMLUnmarshalError(err error) []*SyntaxError {
 }
 
 func ParseWorkflow(b []byte) (*definition.Workflow, []*SyntaxError) {
-	n, readSource, undeclaredAliases, err := parseYAMLPastUndeclaredAliases(b)
+	n, err := codec.ParseYAML(b)
 	if err != nil {
-		return nil, append(undeclaredAliases, HandleYAMLUnmarshalError(err)...)
+		return nil, HandleYAMLUnmarshalError(err)
 	}
 
-	workflow, findings := parseDocument(readSource, n)
-	return workflow, slices.Concat(documentFindings(b), undeclaredAliases, withoutFindingsAt(findings, undeclaredAliases))
+	workflow, findings := parseDocument(b, n)
+	return workflow, append(documentFindings(b), findings...)
 }
 
 func ParseReusableWorkflow(b []byte) (workflow *definition.Workflow, findings, workflowCallFindings []*SyntaxError) {
@@ -2173,7 +2173,12 @@ func parseDocument(source []byte, root *codec.Node) (*definition.Workflow, []*Sy
 func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *Parser) {
 	p := NewSourceParser(source)
 	p.IndexScalarSources(root)
+	rejectedAtAnAnchorOrAliasName := false
 	uses := inspectYAMLAliases(root, func(node *codec.Node, kind YamlAliasDiagnostic, message string) {
+		if rejectedAtAnAnchorOrAliasName {
+			return
+		}
+		rejectedAtAnAnchorOrAliasName = kind == yamlAliasDiagnosticInvalidName
 		issue := &SyntaxError{
 			Message: message, Position: sourcetext.Position{Line: node.Line, Column: node.Column}, Kind: "syntax-check", Code: CodeAlias,
 			Complete: kind == YamlAliasDiagnosticUnusedAnchor || kind == YamlAliasDiagnosticRedefinedAnchor,
@@ -2183,6 +2188,10 @@ func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *
 		}
 		p.errs = append(p.errs, issue)
 	})
+	// GitHub stops reading a workflow file at an anchor or alias name with a '+'.
+	if rejectedAtAnAnchorOrAliasName {
+		return nil, p
+	}
 	if err := admitYAMLAliasUses(root, uses); err != nil {
 		p.errs = append(p.errs, HandleYAMLUnmarshalError(err)...)
 		return nil, p
