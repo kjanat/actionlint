@@ -151,13 +151,19 @@ func (rule *workflowCallCheck) loopOfCallsReachedFrom(called string, metadata *c
 	return search(metadata)
 }
 
-func (rule *workflowCallCheck) rejectionBehind(metadata *calls.Metadata) (uses string, rejection reusableworkflows.LoadRejection, found bool) {
+func (rule *workflowCallCheck) rejectionBehind(called string, metadata *calls.Metadata) (uses string, rejection reusableworkflows.LoadRejection, found bool) {
 	visited := map[string]bool{}
-	var search func(*calls.Metadata) (string, reusableworkflows.LoadRejection, bool)
-	search = func(current *calls.Metadata) (string, reusableworkflows.LoadRejection, bool) {
+	var search func(*calls.Metadata, bool) (string, reusableworkflows.LoadRejection, bool)
+	search = func(current *calls.Metadata, remote bool) (string, reusableworkflows.LoadRejection, bool) {
 		for _, id := range slices.Sorted(maps.Keys(current.JobCacheAccess)) {
 			next := current.JobCacheAccess[id].Uses
 			if next == "" || visited[next] {
+				continue
+			}
+			_, local := callreferences.LocalWorkflow(next)
+			// A local reference in a remote workflow names a file of that remote repository and
+			// revision, not of the caller's repository, so the local cache cannot resolve it.
+			if remote && local {
 				continue
 			}
 			visited[next] = true
@@ -166,14 +172,15 @@ func (rule *workflowCallCheck) rejectionBehind(metadata *calls.Metadata) (uses s
 				return next, rejection, true
 			}
 			if err == nil && nested != nil {
-				if uses, rejection, found := search(nested); found {
+				if uses, rejection, found := search(nested, remote || !local); found {
 					return uses, rejection, true
 				}
 			}
 		}
 		return "", reusableworkflows.LoadRejection{}, false
 	}
-	return search(metadata)
+	_, local := callreferences.LocalWorkflow(called)
+	return search(metadata, !local)
 }
 
 func (rule *workflowCallCheck) checkWorkflowCall(call *definition.WorkflowCall, jobPerms *definition.Permissions, jobCacheMode *definition.CacheMode) {
@@ -190,7 +197,7 @@ func (rule *workflowCallCheck) checkWorkflowCall(call *definition.WorkflowCall, 
 	}
 	if rejection, rejected := rule.cache.RejectionAtLoad(u.Value); rejected {
 		rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:%d, column:%d: %s", u.Value, rejection.Line, rejection.Column, rejection.Message)
-	} else if uses, rejection, found := rule.rejectionBehind(m); found {
+	} else if uses, rejection, found := rule.rejectionBehind(u.Value, m); found {
 		rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q leads to %q, which has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:%d, column:%d: %s", u.Value, uses, rejection.Line, rejection.Column, rejection.Message)
 	}
 

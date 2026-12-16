@@ -1,12 +1,14 @@
 package workflow_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/fixturefiles"
+	"actionlint.kjanat.dev/v2/internal/input/references/reusableworkflows"
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 )
 
@@ -220,5 +222,59 @@ permissions: {}
 				t.Fatalf("findings differ\n got: %q\nwant: %q", got, tc.want)
 			}
 		})
+	}
+}
+
+type remoteWorkflowFiles map[string]string
+
+func (files remoteWorkflowFiles) LookupWorkflow(_ context.Context, spec string) (reusableworkflows.RemoteFile, error) {
+	return reusableworkflows.NewRemoteFile(spec, strings.Repeat("a", 40), []byte(files[spec]))
+}
+
+// A local reference in a remote workflow names a file of the remote repository, so a rejected
+// local file at the same path in the caller's repository says nothing about the remote call. The
+// local call of that file still reports the rejection.
+func TestRemoteCallIgnoresALocalFileAtTheSamePathAsItsNestedCall(t *testing.T) {
+	t.Parallel()
+	const (
+		spec   = "example/workflows/.github/workflows/remote.yml@v1"
+		caller = `on: push
+jobs:
+  local:
+    uses: ./.github/workflows/nested.yml
+  remote:
+    uses: example/workflows/.github/workflows/remote.yml@v1
+permissions: {}
+`
+	)
+	remote := remoteWorkflowFiles{spec: `on: workflow_call
+jobs:
+  nested:
+    uses: ./.github/workflows/nested.yml
+permissions: {}
+`}
+	root := t.TempDir()
+	fixturefiles.Write(t, root, ".github/workflows/nested.yml", `on: workflow_call
+bogus: 1
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+permissions: {}
+`)
+	result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: root, RemoteWorkflows: remote}, []workspace.InputFile{{Path: "caller.yml", Content: []byte(caller), Project: workspace.Identity(root)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, diagnostic := range result.Diagnostics {
+		if finding := formatDiagnostic(diagnostic.Diagnostic); strings.Contains(finding, "[workflow-call]") {
+			got = append(got, finding)
+		}
+	}
+	want := []string{`caller.yml:4:11: reusable workflow "./.github/workflows/nested.yml" has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:2, column:1: unexpected key "bogus" for "workflow" section. expected one of "cache-mode", "concurrency", "defaults", "description", "env", "jobs", "name", "on", "permissions", "run-name" [workflow-call]`}
+	if !slices.Equal(got, want) {
+		t.Fatalf("findings differ\n got: %q\nwant: %q", got, want)
 	}
 }
