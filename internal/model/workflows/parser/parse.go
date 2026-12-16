@@ -2186,6 +2186,9 @@ func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *
 		if kind == YamlAliasDiagnosticRedefinedAnchor {
 			issue.Severity = severity.Warning
 		}
+		if readingStoppedAtAnAnchorOrAlias {
+			p.errs = p.errs[:0]
+		}
 		p.errs = append(p.errs, issue)
 	})
 	// GitHub stops reading a workflow file at an anchor or alias name with a '+' and at an alias to an anchor that is still open.

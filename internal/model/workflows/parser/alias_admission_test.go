@@ -133,3 +133,15 @@ func TestWorkflowReadingStopsAtARecursiveAliasBeforeALaterAliasToTheSameAnchor(t
 		t.Fatalf("want the recursive alias alone, got %v", findings)
 	}
 }
+
+func TestWorkflowReadingStopsAtARecursiveAliasAfterARedefinedAnchor(t *testing.T) {
+	t.Parallel()
+	const source = "on: push\nenv:\n  first: &name one\n  second: &name two\n  cycle: &cycle [*cycle]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps: [{run: echo ok}]\n"
+	workflow, findings := ParseWorkflow([]byte(source))
+	if workflow != nil {
+		t.Fatalf("workflow: %+v", workflow)
+	}
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, `recursive alias "cycle"`) || findings[0].Position.Line != 5 || findings[0].Position.Column != 18 {
+		t.Fatalf("want the recursive alias alone, got %v", findings)
+	}
+}
