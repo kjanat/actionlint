@@ -42,7 +42,8 @@ func (rule *parallelCheck) checkStep(n workflows.BoundStep) {
 	// checkParallelChildren already reports a wait or cancel step inside a 'parallel' group.
 	_, insideParallel := rule.inParallel[n.Reference()]
 	if e, ok := n.Wait(); ok {
-		if !insideParallel {
+		// A step with both "wait" and "wait-all" has no kind, and the syntax check reports the two keys.
+		if !insideParallel && !e.All {
 			for _, name := range e.Names {
 				rule.checkRef(name)
 			}

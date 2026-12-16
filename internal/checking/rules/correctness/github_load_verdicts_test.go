@@ -249,3 +249,18 @@ jobs:
 		`11:13: error: constant expression "true" in condition is always truthy. remove the if: section`,
 	)
 }
+
+func TestStepWithWaitAndWaitAllGetsNoReferenceCheck(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.ParallelStepsRule, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - wait: missing
+      - wait: build
+        wait-all:
+`,
+		`6:15: error: "missing" is not the ID of a preceding background step. "wait" and "cancel" steps can only refer to an earlier step that has "background: true"`,
+	)
+}
