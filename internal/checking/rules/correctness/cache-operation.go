@@ -61,7 +61,7 @@ func CacheOperationChecks(workflow workflows.BoundWorkflow, lookup *reusablework
 func cacheOperationsOfCalledWorkflows(operations []cachepolicy.CallOperationFinding, call *definition.WorkflowCall) []reporting.StepFinding {
 	findings := make([]reporting.StepFinding, len(operations))
 	for i, operation := range operations {
-		findings[i] = reporting.StepFinding{Finding: finding.Finding{Diagnostic: operation.Diagnostic}}
+		findings[i] = reporting.StepFinding{Diagnostic: operation.Diagnostic}
 		if operation.Callee == nil {
 			continue
 		}
