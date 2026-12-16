@@ -28,10 +28,10 @@ func GlobWorkflow(n workflows.BoundWorkflow) []reporting.StepFinding {
 
 	for _, e := range n.On {
 		if webhook, ok := e.(*definition.WebhookEvent); ok {
-			rule.checkGitRefGlobs(webhook.Branches)
-			rule.checkGitRefGlobs(webhook.BranchesIgnore)
-			rule.checkGitRefGlobs(webhook.Tags)
-			rule.checkGitRefGlobs(webhook.TagsIgnore)
+			rule.checkGitRefGlobs(webhook.Branches, "branch")
+			rule.checkGitRefGlobs(webhook.BranchesIgnore, "branch")
+			rule.checkGitRefGlobs(webhook.Tags, "tag")
+			rule.checkGitRefGlobs(webhook.TagsIgnore, "tag")
 			rule.checkFilePathGlobs(webhook.Paths)
 			rule.checkFilePathGlobs(webhook.PathsIgnore)
 			rule.checkWorkflowNameGlobs(webhook.Workflows)
@@ -117,12 +117,36 @@ func (rule *globCheck) checkRefGlob(s *definition.String) {
 	rule.globErrors(problems, s.Pos, s.Quoted)
 }
 
-func (rule *globCheck) checkGitRefGlobs(filter *definition.WebhookEventFilter) {
+func (rule *globCheck) checkGitRefGlobs(filter *definition.WebhookEventFilter, filteredItem string) {
 	if filter == nil {
 		return
 	}
 	for _, v := range filter.Values {
 		rule.checkRefGlob(v)
+		rule.reportLineBreaksInGitReferencePattern(filter.Name, v, filteredItem)
+	}
+}
+
+// GitHub loads a branch or tag pattern with a line break, and a Git reference name holds no line break.
+func (rule *globCheck) reportLineBreaksInGitReferencePattern(filterName, pattern *definition.String, filteredItem string) {
+	if filterName == nil || pattern == nil {
+		return
+	}
+	position := *pattern.Pos
+	if pattern.Quoted {
+		position.Column++
+	}
+	characters := []rune(pattern.Value)
+	for i := 0; i < len(characters); i++ {
+		lineBreak := characters[i]
+		if lineBreak != '\n' && lineBreak != '\r' {
+			continue
+		}
+		if lineBreak == '\r' && i+1 < len(characters) && characters[i+1] == '\n' {
+			lineBreak = '\n'
+			i++
+		}
+		rule.Findings = append(rule.Findings, reporting.Warning("glob", "filter-pattern-that-matches-nothing", &position, "%s pattern contains the line break U+%04X, so it matches no %s", filterName.Value, lineBreak, filteredItem))
 	}
 }
 

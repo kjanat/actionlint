@@ -135,6 +135,35 @@ func TestOptionsOnAnInputOfAnotherTypeAreReportedAtTheOptions(t *testing.T) {
 	)
 }
 
+func TestLineBreakInABranchOrTagPatternIsAWarningAtThePattern(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.GlobRule, `on:
+  push:
+    branches: ["a\nb"]
+    tags-ignore:
+      - "v1\r\n"
+      - |
+        v2
+    paths: ["a\nb"]
+  workflow_run:
+    workflows: ["Build\nCI"]
+`+rulefixture.JobThatEchoes,
+		`3:17: warning: branches pattern contains the line break U+000A, so it matches no branch`,
+		`5:10: warning: tags-ignore pattern contains the line break U+000A, so it matches no tag`,
+		`6:9: warning: tags-ignore pattern contains the line break U+000A, so it matches no tag`,
+	)
+}
+
+func TestCarriageReturnInABranchPatternIsNamedByItsCodePoint(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.GlobRule, `on:
+  pull_request:
+    branches-ignore: ["a\rb"]
+`+rulefixture.JobThatEchoes,
+		`3:24: warning: branches-ignore pattern contains the line break U+000D, so it matches no branch`,
+	)
+}
+
 func TestImageVersionVersionsAreNotCheckedAsFilterPatterns(t *testing.T) {
 	t.Parallel()
 	rulefixture.Require(t, correctness.GlobRule, `on:
