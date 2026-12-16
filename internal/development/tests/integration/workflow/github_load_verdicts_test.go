@@ -236,6 +236,36 @@ env: {A:}
 `+job)
 }
 
+// GitHub reads a flow event key with a colon as a name of its own, then compares names for
+// duplicates. It rejected the first file with "(Line: 1, Col: 38): Unexpected value 'push:'",
+// rejected the second without a message, and rejected the third with "(Line: 1, Col: 6):
+// Unexpected value 'push:', (Line: 1, Col: 41): 'push:' is already defined".
+//
+// https://github.com/kjanat/actionlint-rs/actions/runs/49801510444
+// https://github.com/kjanat/actionlint-rs/actions/runs/49801504373
+// https://github.com/kjanat/actionlint-rs/actions/runs/49801507783
+func TestFlowEventKeyWithColonIsComparedForDuplicatesWithItsColon(t *testing.T) {
+	t.Parallel()
+	const job = `permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-slim
+    steps:
+      - run: echo
+`
+	const unknownEvent = `. see https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#webhook-events for list of all Webhook event names [events]`
+	requireWorkflowFindings(t, "on: {push: {branches: ['probe/**']}, push:}\n"+job,
+		`test.yaml:1:38: unknown Webhook event "push:"`+unknownEvent,
+	)
+	requireWorkflowFindings(t, "on: {push:, push: {branches: ['probe/**']}}\n"+job,
+		`test.yaml:1:6: unknown Webhook event "push:"`+unknownEvent,
+	)
+	requireWorkflowFindings(t, "on: {\"push:\": {branches: ['probe/**']}, push:}\n"+job,
+		`test.yaml:1:6: unknown Webhook event "push:"`+unknownEvent,
+		`test.yaml:1:41: key "push:" is duplicated in "on" section. previously defined at line:1,col:6 [syntax-check]`,
+	)
+}
+
 // GitHub runs a workflow with an input type "notatype" under Workflow_Call, and rejects the same
 // type under workflow_call with "(Line: 8, Col: 15): Unexpected value 'notatype'".
 //

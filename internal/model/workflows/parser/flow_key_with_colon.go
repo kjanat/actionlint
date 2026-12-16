@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"slices"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
@@ -58,16 +59,26 @@ func (p *Parser) flowKeyHoldsItsColon(key, value *codec.Node) bool {
 	return true
 }
 
-// eventKeysThatHoldTheirColon returns the position of each such key of the "on" mapping.
-func (p *Parser) eventKeysThatHoldTheirColon(on *codec.Node) map[sourcetext.Position]bool {
+// eventMappingAsGitHubReadsIt returns the "on" mapping with each such key spelled with its colon,
+// and the position of each such key.
+func (p *Parser) eventMappingAsGitHubReadsIt(on *codec.Node) (*codec.Node, map[sourcetext.Position]bool) {
+	read := on
 	var keys map[sourcetext.Position]bool
 	for i := 0; i+1 < len(on.Content); i += 2 {
-		if key := on.Content[i]; p.flowKeyHoldsItsColon(key, on.Content[i+1]) {
-			if keys == nil {
-				keys = map[sourcetext.Position]bool{}
-			}
-			keys[sourcetext.Position{Line: key.Line, Column: key.Column}] = true
+		key := on.Content[i]
+		if !p.flowKeyHoldsItsColon(key, on.Content[i+1]) {
+			continue
 		}
+		if keys == nil {
+			keys = map[sourcetext.Position]bool{}
+			copied := *on
+			copied.Content = slices.Clone(on.Content)
+			read = &copied
+		}
+		keys[sourcetext.Position{Line: key.Line, Column: key.Column}] = true
+		spelled := *key
+		spelled.Value += ":"
+		read.Content[i] = &spelled
 	}
-	return keys
+	return read, keys
 }

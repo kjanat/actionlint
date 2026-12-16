@@ -921,14 +921,12 @@ func (p *Parser) parseEvents(n *codec.Node) []definition.Event {
 		return nil
 	case codec.MappingNode:
 		ret := []definition.Event{}
-		holdTheirColon := p.eventKeysThatHoldTheirColon(n)
-		for e := range p.parseSectionMapping("on", n, true, true) {
+		on, holdTheirColon := p.eventMappingAsGitHubReadsIt(n)
+		for e := range p.parseSectionMapping("on", on, true, true) {
 			pos := e.key.Pos
 			if pos != nil && holdTheirColon[*pos] {
 				// GitHub rejects on: {pull_request:} with "Unexpected value 'pull_request:'".
-				named := *e.key
-				named.Value += ":"
-				ret = append(ret, p.parseWebhookEvent(&named, e.val))
+				ret = append(ret, p.parseWebhookEvent(e.key, e.val))
 				continue
 			}
 			if e.id != strings.ToLower(e.id) {
