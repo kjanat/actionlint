@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/constantcondition"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/identifier"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/languages/messages"
@@ -388,7 +389,11 @@ func (rule *validator) checkLifecycleConditions(meta *actionmeta.Metadata) {
 	for _, condition := range [...]struct{ key, schemaPath string }{{"pre-if", actionmeta.PreIfField}, {"post-if", actionmeta.PostIfField}} {
 		schemaPath := condition.schemaPath
 		_, node := actionmeta.FirstMappingEntryNamed(runs, condition.key)
-		if node == nil || node.Kind != codec.ScalarNode || node.Tag != "!!str" || node.Value == "" {
+		if node == nil || node.Kind != codec.ScalarNode || node.Tag == "!!null" || node.Value == "" {
+			continue
+		}
+		rule.checkConstantLifecycleCondition(meta, condition.key, node)
+		if node.Tag != "!!str" {
 			continue
 		}
 		value := &actionmeta.ExprString{Value: node.Value, Position: sourcetext.Position{Line: node.Line, Column: node.Column}}
@@ -400,6 +405,20 @@ func (rule *validator) checkLifecycleConditions(meta *actionmeta.Metadata) {
 			}
 			rule.metadataErrorfAt(meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, value, v), v.Code, "%s at %q in action metadata", message, schemaPath)
 		}
+	}
+}
+
+// The runner reads pre-if and post-if as bare conditions, and the manifest schema takes no ${{ }} there.
+func (rule *validator) checkConstantLifecycleCondition(meta *actionmeta.Metadata, key string, node *codec.Node) {
+	if strings.Contains(node.Value, "${{") {
+		return
+	}
+	verdict, text := constantcondition.Of(node.Value)
+	if verdict == constantcondition.AlwaysTruthy {
+		rule.metadataErrorfAt(meta, node.Line, node.Column, nil, actionmeta.CodeConstantCondition, "constant expression %q in runs.%s is always truthy. remove runs.%s", text, key, key)
+	}
+	if verdict == constantcondition.AlwaysFalsy {
+		rule.metadataErrorfAt(meta, node.Line, node.Column, nil, actionmeta.CodeConstantCondition, "constant expression %q in runs.%s is always falsy. the %s step of the action never runs", text, key, strings.TrimSuffix(key, "-if"))
 	}
 }
 
@@ -712,6 +731,8 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 		ruleName = string(code)
 	case actionmeta.CodeInvalidJSON, actionmeta.CodeFormatPlaceholder, actionmeta.CodeJSONMemberCollision, actionmeta.CodeExpressionCall:
 		ruleName = "expression-call"
+	case actionmeta.CodeConstantCondition:
+		ruleName = "if-cond"
 	case actionmeta.CodeExpressionSyntax:
 		ruleName = "expression-syntax"
 	case actionmeta.CodeExpressionContext:

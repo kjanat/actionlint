@@ -9,6 +9,7 @@ const (
 	CodeJoinLiteral                        ProblemCode = "join-literal"
 	CodeSwappedStartsWithEndsWithArguments ProblemCode = "swapped-startswith-endswith-arguments"
 	CodeCollectionComparison               ProblemCode = "collection-comparison"
+	CodeConstantCondition                  ProblemCode = "constant-condition"
 	CodeInvalidJSON                        ProblemCode = "invalid-json"
 	CodeFormatPlaceholder                  ProblemCode = "format-placeholder"
 	CodeMissingField                       ProblemCode = "missing-field"

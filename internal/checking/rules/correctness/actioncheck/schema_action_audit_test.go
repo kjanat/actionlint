@@ -1,6 +1,7 @@
 package actioncheck_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -183,6 +184,7 @@ runs:
 				meta.Filename = "action.yml"
 				findings = actioncheck.Check(meta, &sourcetext.Position{Line: 1, Column: 1}, actionmeta.ReferencedFiles{})
 			}
+			findings = slices.DeleteFunc(findings, func(item *finding.Finding) bool { return item.Rule == "if-cond" })
 			valid := err == nil && len(findings) == 0
 			if valid != tc.valid {
 				t.Errorf("valid=%v, want %v; parse=%v; diagnostics=%v", valid, tc.valid, err, findings)
