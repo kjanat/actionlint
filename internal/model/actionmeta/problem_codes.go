@@ -16,7 +16,7 @@ const (
 	CodeUnexpectedField                    ProblemCode = "unexpected-field"
 	CodeMisspelledActionMetadataKey        ProblemCode = "misspelled-action-metadata-key"
 	CodeExtraKey                           ProblemCode = "extra-key"
-	CodeStringForBoolean                   ProblemCode = "string-for-boolean"
+	CodeNonBooleanRequired                 ProblemCode = "non-boolean-required"
 	CodeInvalidFieldType                   ProblemCode = "invalid-field-type"
 	CodeDuplicateField                     ProblemCode = "duplicate-field"
 	CodeNestingDepth                       ProblemCode = "nesting-depth"
@@ -62,7 +62,7 @@ const (
 // Structural reports whether the code describes the shape of the manifest, which the schema checks read from the YAML tree.
 func (code ProblemCode) Structural() bool {
 	switch code {
-	case CodeMissingField, CodeUnexpectedField, CodeExtraKey, CodeStringForBoolean, CodeInvalidFieldType,
+	case CodeMissingField, CodeUnexpectedField, CodeExtraKey, CodeNonBooleanRequired, CodeInvalidFieldType,
 		CodeDuplicateField, CodeNestingDepth, CodeExpressionForbidden,
 		CodeInvalidStep, CodeConflictingStepKind, CodeMissingStepKind,
 		CodeYAMLAnchor, CodeYAMLAlias, CodeYAMLTag,

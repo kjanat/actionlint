@@ -654,7 +654,7 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 			}
 			item.Fixes = []results.Fix{results.ReplacementFix("Rename key to "+replacement.Text, kind, *replacement)}
 		}
-		if problem.Code == actionmeta.CodeExtraKey || problem.Code == actionmeta.CodeStringForBoolean {
+		if problem.Code == actionmeta.CodeExtraKey || problem.Code == actionmeta.CodeNonBooleanRequired {
 			item.Severity = severity.Warning
 		}
 		item.Source.Content = rule.content

@@ -191,7 +191,11 @@ func (d manifestDecoder) inputs(root codec.Entered) (calls.Inputs, []*KeyValue, 
 			seen[field] = true
 			switch field {
 			case "required":
-				err = fieldValue.Decode(&required)
+				var requiredNode codec.Entered
+				requiredNode, err = fieldValue.Enter()
+				if err == nil && isBoolean(requiredNode.Node()) {
+					err = requiredNode.Decode(&required)
+				}
 			case "default":
 				err = defaultNode.Decode(&defaultValue)
 			case "deprecationmessage":

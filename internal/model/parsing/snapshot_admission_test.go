@@ -243,7 +243,7 @@ func TestSnapshotAdmitsFailedAndEmptyParses(t *testing.T) {
 
 func TestActionSnapshotKeepsRecoveredStep(t *testing.T) {
 	t.Parallel()
-	content := []byte("name: recovered\ndescription: test\ninputs:\n  value:\n    required: [invalid]\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo recovered\n")
+	content := []byte("name: recovered\ndescription: test\ninputs:\n  value:\n    deprecationMessage: [invalid]\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo recovered\n")
 	metadata, parseErr := actionmeta.ParseActionMetadata("action.yml", content)
 	if parseErr == nil || len(metadata.Runs.Steps) != 1 {
 		t.Fatal("fixture must recover a declaration alongside a metadata error")

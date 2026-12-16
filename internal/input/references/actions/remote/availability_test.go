@@ -75,6 +75,25 @@ func TestEmptyAvailableManifestIsInvalidMetadata(t *testing.T) {
 	}
 }
 
+func TestManifestWithAnInputRequiredThatIsNoBooleanIsAvailableMetadata(t *testing.T) {
+	t.Parallel()
+	for _, required := range []string{`"true"`, "1", "{a: b}", "[a]"} {
+		t.Run(required, func(t *testing.T) {
+			t.Parallel()
+			service := remote.New(provider(func(_ context.Context, reference actions.Reference) (actions.Manifest, error) {
+				return manifest(t, "example/action", strings.Repeat("a", 40), "", reference.Ref(), "name: Probe\ndescription: Probe\ninputs:\n  token:\n    required: "+required+"\nruns:\n  using: node24\n  main: index.js\n"), nil
+			}))
+			result, err := service.Inspect(t.Context(), "example/action@v1")
+			if err != nil || result.Availability().State() != actions.MetadataAvailable || !result.Definition().Present() {
+				t.Fatalf("metadata = %v, %v", result.Availability(), err)
+			}
+			if required := result.Definition().RequiredInputNames(); len(required) != 0 {
+				t.Fatalf("required inputs: %q", required)
+			}
+		})
+	}
+}
+
 type checkedContext struct {
 	context.Context
 	checked chan struct{}

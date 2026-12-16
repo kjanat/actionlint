@@ -1,5 +1,5 @@
-/broken_input/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
-/broken_input/action\.yml:7:7: could not parse as YAML: cannot construct !!map into bool \[syntax-check\]/
+/broken_input/action\.yml:1:1: "runs\.using" is missing in local action "test" defined at ".+broken_input" \[syntax-check\]/
+/broken_input/action\.yml:7:7: the value at "inputs\.hello\.required" in action metadata is a mapping, and a boolean is expected\. write true or false \[syntax-check\]/
 /broken_output/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
 /broken_output/action\.yml:4:10: expected a mapping at "outputs" in action metadata \[syntax-check\]/
 /duplicate_input/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/

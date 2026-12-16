@@ -53,7 +53,7 @@ func TestLocalActionManifestThatFailsToDecodeReportsEachDefectAtItsOwnPosition(t
 		},
 		{
 			"decode error that the schema leaves to the decoder",
-			"name: inner\ndescription: test\ninputs:\n  hello:\n    required:\n      this: value\n" + compositeRuns,
+			"name: inner\ndescription: test\ninputs:\n  hello:\n    deprecationMessage:\n      this: value\n" + compositeRuns,
 			[]string{"inner/action.yml:6:7 syntax-check/yaml"},
 		},
 		{

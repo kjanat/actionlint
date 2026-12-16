@@ -117,23 +117,32 @@ func TestValidationAdvisesExtraKeysOfTheRootAnInputAndBranding(t *testing.T) {
 	}
 }
 
-func TestValidationAdvisesAStringWhereRequiredTakesABoolean(t *testing.T) {
+func TestValidationAdvisesAValueThatIsNoBooleanAtRequiredAndReadsTheInputAsOptional(t *testing.T) {
 	t.Parallel()
+	const atRequired = ` at "inputs.probe.required" in action metadata`
 	for _, tc := range []struct {
 		name, required string
+		wantRequired   bool
 		want           []string
 	}{
-		{"yes", "yes", []string{`4:15: string-for-boolean: GitHub reads "yes" as a string at "inputs.probe.required" in action metadata, and a boolean is expected. write true or false`}},
-		{"off", "off", []string{`4:15: string-for-boolean: GitHub reads "off" as a string at "inputs.probe.required" in action metadata, and a boolean is expected. write true or false`}},
-		{"true", "true", nil},
-		{"FALSE", "FALSE", nil},
-		{"no value", "", nil},
+		{"yes", "yes", false, []string{`4:15: non-boolean-required: GitHub reads "yes" as a string` + atRequired + `, and a boolean is expected. write true or false`}},
+		{"off", "off", false, []string{`4:15: non-boolean-required: GitHub reads "off" as a string` + atRequired + `, and a boolean is expected. write true or false`}},
+		{"quoted true", `"true"`, false, []string{`4:15: non-boolean-required: GitHub reads "true" as a string` + atRequired + `, and a boolean is expected. write true or false`}},
+		{"number", "1", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is a number, and a boolean is expected. write true or false`}},
+		{"mapping", "{a: b}", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is a mapping, and a boolean is expected. write true or false`}},
+		{"sequence", "[a]", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is a sequence, and a boolean is expected. write true or false`}},
+		{"true", "true", true, nil},
+		{"FALSE", "FALSE", false, nil},
+		{"no value", "", false, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			meta, err := ParseActionMetadata("action.yml", []byte("name: Probe\ninputs:\n  probe:\n    required: "+tc.required+"\nruns: {using: composite, steps: []}\n"))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if input, declared := meta.Inputs["probe"]; !declared || input.Required != tc.wantRequired {
+				t.Fatalf("input: %+v, declared %t, want required %t", input, declared, tc.wantRequired)
 			}
 			validation := Validate(meta)
 			if len(validation.Problems) != 0 {

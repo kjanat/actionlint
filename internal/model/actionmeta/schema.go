@@ -118,16 +118,31 @@ func (rule *schemaChecker) checkExtraBrandingKeys(meta *Metadata) {
 	}
 }
 
-// GitHub reads YAML 1.2, where yes, no, on and off are strings.
+// The runner reads "default" and "deprecationMessage" of an input and never reads "required".
+// https://github.com/actions/runner/blob/b48fb9722f7a73c5ccdc6701d795c34c4158d81f/src/Runner.Worker/ActionManifestManager.cs#L521-L551
 func (rule *schemaChecker) checkRequiredIsABoolean(meta *Metadata, value *codec.Node, location schemaPath) {
 	value = Node(value)
-	if value == nil || value.Kind != codec.ScalarNode || value.Tag != "!!str" {
+	if value == nil || isBoolean(value) || isNull(value) {
 		return
 	}
+	message := fmt.Sprintf("the value at %q in action metadata is a %s, and a boolean is expected. write true or false", location.Display(), nonBooleanKindName(value))
+	if value.Kind == codec.ScalarNode && value.Tag == "!!str" {
+		message = fmt.Sprintf("GitHub reads %q as a string at %q in action metadata, and a boolean is expected. write true or false", value.Value, location.Display())
+	}
 	rule.advisories = append(rule.advisories, MetadataProblem{
-		Code: CodeStringForBoolean, Path: meta.Path(), Start: sourcetext.Position{Line: value.Line, Column: value.Column},
-		Message: fmt.Sprintf("GitHub reads %q as a string at %q in action metadata, and a boolean is expected. write true or false", value.Value, location.Display()),
+		Code: CodeNonBooleanRequired, Path: meta.Path(), Start: sourcetext.Position{Line: value.Line, Column: value.Column}, Message: message,
 	})
+}
+
+func isBoolean(node *codec.Node) bool {
+	return node != nil && node.Kind == codec.ScalarNode && node.Tag == "!!bool"
+}
+
+func nonBooleanKindName(node *codec.Node) string {
+	if node.Kind == codec.ScalarNode {
+		return "number"
+	}
+	return parser.NodeKindName(node.Kind)
 }
 
 func containsKey(keys []string, name string) bool {
