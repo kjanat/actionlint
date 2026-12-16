@@ -18,6 +18,8 @@ func TestActionManifestFindingsPointAtTheDefectiveValue(t *testing.T) {
 		want         []string
 	}{
 		{"unknown runtime", "name: example\ndescription: example\nruns:\n  using: python3\n", []string{"4:10 action-runtime/runtime-unsupported"}},
+		{"unknown runtime beside keys of other runtimes", "name: example\ndescription: example\nruns:\n  using: node14\n  main: missing.js\n  pre-if: true\n  steps: []\n  env:\n    NAME: value\n", []string{"4:10 action-runtime/runtime-unsupported"}},
+		{"unknown runtime given as an expression", "name: example\ndescription: example\nruns:\n  using: ${{ inputs.runtime }}\n  main: index.js\n", []string{"4:10 action-runtime/runtime-unsupported", "4:10 syntax-check/expression-forbidden"}},
 		{"unknown branding icon", "name: example\ndescription: example\nbranding:\n  icon: bad-icon\nruns: {using: composite, steps: []}\n", []string{"4:9 action-branding/invalid-branding-icon"}},
 		{"unknown branding color", "name: example\ndescription: example\nbranding:\n  color: pink\nruns: {using: composite, steps: []}\n", []string{"4:10 action-branding/invalid-branding-color warning"}},
 		{"deprecated runtime", "name: example\ndescription: example\nruns:\n  using: node16\n", []string{"4:10 action-runtime/runtime-deprecated", "4:3 syntax-check/missing-field"}},

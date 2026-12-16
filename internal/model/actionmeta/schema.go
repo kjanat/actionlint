@@ -28,6 +28,9 @@ const (
 	actionSchemaUnion
 )
 
+// runsOfAnUnknownRuntime names the schema of a runs mapping whose using value selects no runtime, so its other keys have no known meaning.
+const runsOfAnUnknownRuntime = "runs-of-an-unknown-runtime"
+
 type actionSchemaDefinition struct {
 	kind       actionSchemaKind
 	properties map[string]string
@@ -163,6 +166,9 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 		return
 	}
 	d, ok := actionMetadataSchema[definitionName]
+	if definitionName == runsOfAnUnknownRuntime {
+		d, ok = actionSchemaDefinition{kind: actionSchemaMapping, properties: map[string]string{"using": "non-empty-string"}, loose: "any"}, true
+	}
 	if !ok && definitionName != "string" {
 		return
 	}
@@ -179,6 +185,10 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 				variant = "node-runs"
 				if meta.Runs.Plugin != "" && meta.Runs.Using == "" {
 					variant = "plugin-runs"
+				}
+				if _, known := Runtimes[strings.ToLower(meta.Runs.Using)]; !known && meta.Runs.Using != "" {
+					rule.checkActionSchemaMappingValue(meta, n, runsOfAnUnknownRuntime, location, depth, evaluated, seen)
+					return
 				}
 			}
 		case "composite-step":

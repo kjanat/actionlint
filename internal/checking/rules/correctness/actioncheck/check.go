@@ -497,7 +497,9 @@ func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, caller *s
 	default:
 		if _, ok := actionmeta.Runtimes[using]; !ok {
 			rule.metadataValueErrorf(caller, []string{"runs", "using"}, actionmeta.CodeRuntimeUnsupported, `invalid runner name %q at runs.using in %q action defined at %q. valid runners are %s. see https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#runs`, r.Using, meta.Name, meta.Dir(), actionmeta.ValidRuntimes())
-		} else if problem := actionmeta.RuntimeProblem(using, rule.lifecycle); problem.Code != "" {
+			return
+		}
+		if problem := actionmeta.RuntimeProblem(using, rule.lifecycle); problem.Code != "" {
 			rule.runtimeFinding(actionMetadataValuePosition(rule.standalone, pos, "runs", "using"), problem, fmt.Sprintf("update runs.using in local action %q to a current runtime", meta.Name))
 			item := rule.errs[len(rule.errs)-1]
 			if called := rule.calledMetadataWithSource(); called != nil {
