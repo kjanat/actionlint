@@ -80,7 +80,7 @@ func (rule *Visitor) checkExprsIn(s string, pos *sourcetext.Position, quoted, ch
 		inner := strings.TrimSuffix(s[:offsetAfter], "}}")
 		call.addExpression(inner)
 		if length := runnerExpressionLength(inner); length > maximumExpressionLength {
-			rule.lengthFinding(position, fmt.Sprintf("the expression is %d characters long, and GitHub rejects an expression longer than %d characters when it loads the workflow", length, maximumExpressionLength))
+			rule.lengthFinding(position, expressionTooLongMessage(length))
 			call.firstTooLong = call.firstTooLong || len(ts) == 0
 		}
 		ts = append(ts, typedExpr{ty: ty, semantics: result, pos: position, refinement: refinement})

@@ -374,6 +374,9 @@ func (rule *Visitor) checkIfCondition(str *definition.String, workflowKey string
 	if offset != 0 && str.Quoted {
 		base.Column++
 	}
+	if expr != nil || err != nil {
+		rule.checkConditionLength(str)
+	}
 	if err != nil {
 		rule.syntaxError(err, base)
 		return
@@ -384,6 +387,16 @@ func (rule *Visitor) checkIfCondition(str *definition.String, workflowKey string
 	}
 	if result := rule.checkSemanticsOfExprNode(expr, base, false, workflowKey); result.Valid && !exprtypes.BoolType().Assignable(result.Type) {
 		rule.Errorf(scalarPosition(str), "\"if\" condition should be type \"bool\" but got type %q", result.Type.String())
+	}
+}
+
+func (rule *Visitor) checkConditionLength(condition *definition.String) {
+	text := strings.TrimSpace(condition.Value)
+	if strings.HasPrefix(text, "${{") && strings.HasSuffix(text, "}}") {
+		text = text[3 : len(text)-2]
+	}
+	if length := runnerExpressionLength(text); length > maximumExpressionLength {
+		rule.lengthFinding(sourcetext.ZeroIfNil(scalarPosition(condition)), expressionTooLongMessage(length))
 	}
 }
 

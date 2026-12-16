@@ -96,3 +96,37 @@ func TestExpressionLengthAroundSeveralExpressions(t *testing.T) {
 		})
 	}
 }
+
+func TestExpressionLengthInConditions(t *testing.T) {
+	t.Parallel()
+	comparison := func(length int) string {
+		return "github.ref == '" + strings.Repeat("x", length-len("github.ref == ''")) + "'"
+	}
+	for _, tc := range []struct {
+		name, condition string
+		want            []string
+	}{
+		{"job condition of 21001 characters", "    if: " + comparison(21001) + "\n", []string{"4:9 the expression is 21001 characters long"}},
+		{"step condition of 21001 characters", "    steps:\n      - if: " + comparison(21001) + "\n        run: echo\n", []string{"5:13 the expression is 21001 characters long"}},
+		{"step condition of 21001 characters in an expression", "    steps:\n      - if: ${{ " + comparison(21001) + " }}\n        run: echo\n", []string{"5:13 the expression is 21001 characters long"}},
+		{"job condition of 21000 characters", "    if: " + comparison(21000) + "\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := "on: push\njobs:\n  test:\n" + tc.condition + "    runs-on: ubuntu-latest\n"
+			if !strings.Contains(tc.condition, "steps:") {
+				source += "    steps:\n      - run: echo\n"
+			}
+			got := expressionLengthFindings(t, source)
+			if len(got) != len(tc.want) {
+				t.Fatalf("findings differ\n got: %q\nwant: %q", got, tc.want)
+			}
+			for i := range got {
+				position, message, _ := strings.Cut(tc.want[i], " ")
+				if !strings.HasPrefix(got[i], position+" expression-syntax/expression-exceeds-maximum-length "+message) {
+					t.Fatalf("finding %d = %q, want %q", i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}

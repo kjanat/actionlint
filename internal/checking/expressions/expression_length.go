@@ -19,6 +19,10 @@ import (
 // [ExpressionConstants.cs, line 32]: https://github.com/actions/runner/blob/4f3a1023d8715cf4e18d94a16429ba99901182ac/src/Sdk/Expressions/ExpressionConstants.cs#L32
 const maximumExpressionLength = 21000
 
+func expressionTooLongMessage(length int) string {
+	return fmt.Sprintf("the expression is %d characters long, and GitHub rejects an expression longer than %d characters when it loads the workflow", length, maximumExpressionLength)
+}
+
 func runnerExpressionLength(text string) int {
 	return len(utf16.Encode([]rune(strings.TrimSpace(text))))
 }
