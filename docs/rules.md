@@ -766,7 +766,7 @@ jobs:
 
 ## misspelled-action-metadata-key
 
-The runner accepts extra keys at the top level of action metadata and in each input declaration, and GitHub ignores them. The rule reports an extra key when it is one edit away from a documented key that the same mapping lacks, for example outputz in metadata without outputs. Extra keys that match no absent documented key pass.
+The runner accepts extra keys at the top level of action metadata and in each input declaration, and GitHub ignores them. The rule reports an extra key when it is one edit away from a documented key that the same mapping lacks, for example outputz in metadata without outputs. The syntax-check rule reports every other extra key as a warning.
 
 Rename the key to the suggested documented key. To keep an extension key, rename it or suppress the finding.
 

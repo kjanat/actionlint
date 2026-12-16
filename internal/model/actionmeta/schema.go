@@ -94,6 +94,40 @@ func (rule *schemaChecker) checkActionMetadataSchema(meta *Metadata) {
 		return
 	}
 	rule.checkActionSchemaValue(meta, meta.Root, "action-root", schemaPath{}, 0, false)
+	rule.checkExtraBrandingKeys(meta)
+}
+
+// https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#branding
+var documentedBrandingKeys = []string{"color", "icon"}
+
+func (rule *schemaChecker) checkExtraBrandingKeys(meta *Metadata) {
+	_, branding := FirstMappingEntryNamed(Node(meta.Root), "branding")
+	if branding == nil || branding.Kind != codec.MappingNode {
+		return
+	}
+	for i := 0; i+1 < len(branding.Content); i += 2 {
+		key := branding.Content[i]
+		name := Scalar(key)
+		if name == nil || containsKey(documentedBrandingKeys, *name) {
+			continue
+		}
+		rule.extraKeyAdvisory(meta, key, *name, "branding")
+	}
+}
+
+func containsKey(keys []string, name string) bool {
+	return slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, name) })
+}
+
+func (rule *schemaChecker) extraKeyAdvisory(meta *Metadata, key *codec.Node, name, mapping string) {
+	at := ""
+	if mapping != "" {
+		at = fmt.Sprintf(" at %q", mapping)
+	}
+	rule.advisories = append(rule.advisories, MetadataProblem{
+		Code: CodeExtraKey, Path: meta.Path(), Start: sourcetext.Position{Line: key.Line, Column: key.Column},
+		Message: fmt.Sprintf("GitHub ignores key %q%s in action metadata", name, at),
+	})
 }
 
 func (rule *schemaChecker) actionSchemaError(meta *Metadata, n *codec.Node, path schemaPath, code ProblemCode, message string) {
@@ -301,8 +335,8 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 					}, editableKeyPosition(key, evaluated), *name, suggestion)
 					continue
 				}
-				if documented := documentedLooseMappingKeys[definitionName]; documented != nil {
-					rule.checkLooseKeySpelling(meta, n, key, *name, documented, location, evaluated, scalar)
+				if documented := documentedLooseMappingKeys[definitionName]; documented != nil && !containsKey(documented, *name) && !rule.checkLooseKeySpelling(meta, n, key, *name, documented, location, evaluated, scalar) {
+					rule.extraKeyAdvisory(meta, key, *name, location.Display())
 				}
 			}
 			rule.checkActionSchemaValue(meta, value, child, childPath, depth+1, evaluated)
@@ -523,7 +557,7 @@ var documentedLooseMappingKeys = map[string][]string{
 	"input":       {"default", "deprecationMessage", "description", "required"},
 }
 
-func (rule *schemaChecker) checkLooseKeySpelling(meta *Metadata, mapping, key *codec.Node, name string, documented []string, location schemaPath, evaluated bool, scalar func(*codec.Node) *string) {
+func (rule *schemaChecker) checkLooseKeySpelling(meta *Metadata, mapping, key *codec.Node, name string, documented []string, location schemaPath, evaluated bool, scalar func(*codec.Node) *string) (advised bool) {
 	absent := slices.DeleteFunc(slices.Clone(documented), func(candidate string) bool {
 		for i := 0; i+1 < len(mapping.Content); i += 2 {
 			if declared := scalar(mapping.Content[i]); declared != nil && strings.EqualFold(*declared, candidate) {
@@ -534,7 +568,7 @@ func (rule *schemaChecker) checkLooseKeySpelling(meta *Metadata, mapping, key *c
 	})
 	suggestion := messages.CloseKey(name, absent)
 	if suggestion == "" {
-		return
+		return false
 	}
 	at := ""
 	if display := location.Display(); display != "" {
@@ -544,6 +578,7 @@ func (rule *schemaChecker) checkLooseKeySpelling(meta *Metadata, mapping, key *c
 		Code: CodeMisspelledActionMetadataKey, Path: meta.Path(), Start: sourcetext.Position{Line: key.Line, Column: key.Column},
 		Message: fmt.Sprintf("GitHub ignores key %q%s in action metadata%s", name, at, keycheck.Hint(suggestion)),
 	}, editableKeyPosition(key, evaluated), name, suggestion)
+	return true
 }
 
 func (rule *schemaChecker) expressionFindings(value *ExprString, field, location string, key bool, inputs calls.Inputs) []ExpressionProblem {

@@ -616,6 +616,9 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 			}
 			item.Fixes = []results.Fix{results.ReplacementFix("Rename key to "+replacement.Text, kind, *replacement)}
 		}
+		if problem.Code == actionmeta.CodeExtraKey {
+			item.Severity = severity.Warning
+		}
 		item.Source.Content = rule.content
 		item.IgnoreOrigin = &workflows.IgnoreOrigin{Metadata: true}
 		if problem.StepIndex != nil {
