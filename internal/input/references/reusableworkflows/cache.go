@@ -37,8 +37,9 @@ type LoadRejection struct {
 	Message      string
 }
 
-// LoadCheck returns the first defect of a parsed workflow file that GitHub rejects at load.
-type LoadCheck func(content []byte) (LoadRejection, bool)
+// LoadCheck returns the first defect of a parsed workflow file that GitHub rejects at load. An
+// error means that the check could not finish.
+type LoadCheck func(content []byte) (LoadRejection, bool, error)
 
 type reusableWorkflowMetadataResult struct {
 	metadata *calls.Metadata
@@ -164,7 +165,10 @@ func (c *MetadataCache) Seed(snapshot parsing.SourceSnapshot) error {
 	if metadata, err := calls.ParseMetadata(captured.Bytes()); err != nil {
 		result.failure = parseFailure(spec, err)
 	} else {
-		result.metadata, result.rejection = metadata, c.rejectionAtLoad(captured.Bytes())
+		result.metadata = metadata
+		if result.rejection, err = rejectionAtLoad(c.loadCheck, captured.Bytes()); err != nil {
+			return err
+		}
 	}
 	c.mu.Lock()
 	if _, exists := c.cache[spec]; !exists {
@@ -206,7 +210,11 @@ func (c *MetadataCache) LoadWorkflowMetadata(ctx context.Context, spec string) (
 	}
 
 	c.debug("New reusable workflow metadata at %s: %v", file, m)
-	result := reusableWorkflowMetadataResult{metadata: m, captured: captured, rejection: c.rejectionAtLoad(captured.Bytes())}
+	rejection, err := rejectionAtLoad(c.loadCheck, captured.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	result := reusableWorkflowMetadataResult{metadata: m, captured: captured, rejection: rejection}
 	c.mu.Lock()
 	if _, exists := c.cache[spec]; !exists {
 		c.cache[spec] = result
@@ -216,18 +224,15 @@ func (c *MetadataCache) LoadWorkflowMetadata(ctx context.Context, spec string) (
 	return m, err
 }
 
-func (c *MetadataCache) rejectionAtLoad(content []byte) *LoadRejection {
-	return rejectionAtLoad(c.loadCheck, content)
-}
-
-func rejectionAtLoad(check LoadCheck, content []byte) *LoadRejection {
+func rejectionAtLoad(check LoadCheck, content []byte) (*LoadRejection, error) {
 	if check == nil {
-		return nil
+		return nil, nil
 	}
-	if rejection, rejected := check(content); rejected {
-		return &rejection
+	rejection, rejected, err := check(content)
+	if err != nil || !rejected {
+		return nil, err
 	}
-	return nil
+	return &rejection, nil
 }
 
 func (c *MetadataCache) LoadForCall(ctx context.Context, sourceSpec string) (*calls.Metadata, error) {

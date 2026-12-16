@@ -3,6 +3,7 @@ package checking
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -127,7 +128,11 @@ jobs:
 				if err != nil {
 					t.Fatal(err)
 				}
-				check(errs, 1)
+				index := slices.IndexFunc(errs, func(err *finding.Finding) bool { return filepath.Base(err.Path) == "callee.yaml" })
+				if index < 0 {
+					t.Fatalf("no duplicate-key diagnostic in the callee: %v", errs)
+				}
+				check(withoutTheCallerLoadRejection(t, errs, errs[index].Start.Line, errs[index].Start.Column), 1)
 			}
 		})
 	}

@@ -770,3 +770,63 @@ jobs:
       - run: echo
 `)
 }
+
+func TestEachSyntaxFindingRecordsWhetherGitHubLoadsTheFile(t *testing.T) {
+	t.Parallel()
+	_, findings := ParseWorkflow([]byte(`on:
+  push:
+    bogus: [a]
+  schedule:
+    - cron: '0 0 * * *'
+      bogus: 1
+  workflow_dispatch:
+    bogus: 1
+    inputs:
+      name:
+        bogus: 1
+  repository_dispatch:
+    bogus: 1
+  image_version:
+    bogus: 1
+  workflow_call:
+    bogus: 1
+bogus: 1
+jobs:
+  test:
+    runs-on: &runner ubuntu-latest
+    bogus: 1
+    strategy:
+      matrix:
+        os: [a]
+        ${{ insert }}: '${{ fromJSON(''{"os": ["b"]}'') }}'
+    steps:
+      - run: echo
+        bogus: 1
+---
+bogus: 1
+`))
+	verdicts := map[LoadVerdict]string{GitHubRejectsTheFile: "rejects", GitHubLoadsTheFile: "loads"}
+	got := make([]string, 0, len(findings))
+	for _, finding := range findings {
+		got = append(got, fmt.Sprintf("%d:%d %s %s", finding.Position.Line, finding.Position.Column, finding.Code, verdicts[finding.LoadVerdict]))
+	}
+	slices.Sort(got)
+	want := []string{
+		"11:9 unknown-key loads",
+		"13:5 unknown-key loads",
+		"15:5 unknown-key loads",
+		"17:5 unknown-key rejects",
+		"18:1 unknown-key rejects",
+		"21:14 alias loads",
+		"22:5 unknown-key rejects",
+		"26:24 duplicate-key loads",
+		"29:9 unknown-key rejects",
+		"30:1 multiple-documents loads",
+		"3:5 unknown-key loads",
+		"6:7 unknown-key loads",
+		"8:5 unknown-key loads",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("verdicts differ\n got: %q\nwant: %q", got, want)
+	}
+}

@@ -158,7 +158,9 @@ func (r *Remote) fetch(ctx context.Context, spec string) (reusableWorkflowMetada
 	}
 	result := parsed.resultFor(spec)
 	if result.metadata != nil {
-		result.rejection = rejectionAtLoad(r.loadCheck, []byte(file.content))
+		if result.rejection, err = rejectionAtLoad(r.loadCheck, []byte(file.content)); err != nil {
+			return reusableWorkflowMetadataResult{}, err
+		}
 	}
 	result.revision = file.revision
 	if result.revision.ObservedAt == "" {

@@ -3,6 +3,7 @@ package reusableworkflows
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,8 +22,14 @@ const (
 
 var rejectionOfTheTestCheck = LoadRejection{Line: 5, Column: 20, Message: `undefined variable "outputs"`}
 
-func rejectingOutputsContext(content []byte) (LoadRejection, bool) {
-	return rejectionOfTheTestCheck, bytes.Contains(content, []byte("${{ outputs.version }}"))
+func rejectingOutputsContext(content []byte) (LoadRejection, bool, error) {
+	return rejectionOfTheTestCheck, bytes.Contains(content, []byte("${{ outputs.version }}")), nil
+}
+
+var errUnfinishedLoadCheck = errors.New("load check did not finish")
+
+func unfinishedLoadCheck([]byte) (LoadRejection, bool, error) {
+	return LoadRejection{}, false, errUnfinishedLoadCheck
 }
 
 func capturedWorkflowCacheOverFiles(t *testing.T, files map[string]string) (*MetadataCache, *capture.Store) {
@@ -163,5 +170,48 @@ func TestRemoteCalleeRejectedAtLoad(t *testing.T) {
 				t.Fatalf("rejection=%+v rejected=%v, want rejected=%v", rejection, rejected, tc.rejected)
 			}
 		})
+	}
+}
+
+func TestUnfinishedLoadCheckFailsTheLocalLookup(t *testing.T) {
+	t.Parallel()
+	cache, _ := capturedWorkflowCacheOverFiles(t, map[string]string{".github/workflows/callee.yml": calleeGitHubLoads})
+	cache.SetLoadCheck(unfinishedLoadCheck)
+	if metadata, err := cache.LoadForCall(t.Context(), "./.github/workflows/callee.yml"); metadata != nil || !errors.Is(err, errUnfinishedLoadCheck) {
+		t.Fatalf("metadata=%+v error=%v, want the error of the check", metadata, err)
+	}
+}
+
+func TestUnfinishedLoadCheckFailsTheSeed(t *testing.T) {
+	t.Parallel()
+	cache, store := capturedWorkflowCacheOverFiles(t, map[string]string{".github/workflows/callee.yml": calleeGitHubLoads})
+	cache.SetLoadCheck(unfinishedLoadCheck)
+	captured, err := store.Read(t.Context(), filepath.Join(cache.sourceRoot, ".github", "workflows", "callee.yml"), sourcetext.YAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := parsing.NewSourceSnapshots(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := registry.Admit(captured, parsing.Workflow(captured.Bytes()).Parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Seed(snapshot); !errors.Is(err, errUnfinishedLoadCheck) {
+		t.Fatalf("seed error=%v, want the error of the check", err)
+	}
+}
+
+func TestUnfinishedLoadCheckFailsTheRemoteLookup(t *testing.T) {
+	t.Parallel()
+	const spec = "example/workflows/.github/workflows/build.yml@v1"
+	remote := NewRemote(workflowProviderFunc(func(_ context.Context, got string) (RemoteFile, error) {
+		return NewRemoteFile(got, strings.Repeat("a", 40), []byte(calleeGitHubLoads))
+	}))
+	remote.SetLoadCheck(unfinishedLoadCheck)
+	// The remote store keeps the message of a failure, and drops its type.
+	if metadata, err := remote.LoadWorkflowMetadata(t.Context(), spec); metadata != nil || err == nil || err.Error() != errUnfinishedLoadCheck.Error() {
+		t.Fatalf("metadata=%+v error=%v, want the error of the check", metadata, err)
 	}
 }

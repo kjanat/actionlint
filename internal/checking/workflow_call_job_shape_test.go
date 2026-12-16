@@ -108,7 +108,7 @@ jobs:
 					if err != nil {
 						t.Fatal(err)
 					}
-					check(diagnostics, true)
+					check(withoutTheCallerLoadRejection(t, diagnostics, 5, 5), true)
 				}
 				cache := newCapturedWorkflowCache(t, project.RootDir(), root, nil)
 				seedCapturedWorkflow(t, cache, filepath.Join(workflowsDirectory, "callee.yaml"), callee)

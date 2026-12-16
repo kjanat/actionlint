@@ -149,8 +149,26 @@ jobs:
 				if err != nil {
 					t.Fatal(err)
 				}
-				checkDiagnostics(diagnostics, true)
+				checkDiagnostics(withoutTheCallerLoadRejection(t, diagnostics, 4, 5), true)
 			}
 		})
 	}
+}
+
+// withoutTheCallerLoadRejection checks the one finding at the caller for a callee that GitHub
+// rejects at load because of its defect at line:column, and returns the other findings.
+func withoutTheCallerLoadRejection(t *testing.T, diagnostics []*finding.Finding, line, column int) []*finding.Finding {
+	t.Helper()
+	var rest, rejections []*finding.Finding
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Rule == "workflow-call" && filepath.Base(diagnostic.Path) == "caller.yaml" && strings.Contains(diagnostic.Message, "has an error that GitHub rejects at load") {
+			rejections = append(rejections, diagnostic)
+			continue
+		}
+		rest = append(rest, diagnostic)
+	}
+	if len(rejections) != 1 || !strings.Contains(rejections[0].Message, fmt.Sprintf("line:%d, column:%d:", line, column)) {
+		t.Fatalf("want one load rejection at the caller for the callee defect at %d:%d, got %v", line, column, rejections)
+	}
+	return rest
 }

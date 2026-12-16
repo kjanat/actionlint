@@ -150,6 +150,16 @@ func (p *Parser) kindErrorf(n *codec.Node, code Code, format string, args ...any
 }
 
 func (p *Parser) unexpectedKey(s *definition.String, sec string, expected []string) {
+	p.unknownKey(s, sec, expected, GitHubRejectsTheFile)
+}
+
+// unexpectedEventKey reports an unknown key under an event. GitHub loads the workflow file and
+// ignores the key.
+func (p *Parser) unexpectedEventKey(s *definition.String, sec string, expected []string) {
+	p.unknownKey(s, sec, expected, GitHubLoadsTheFile)
+}
+
+func (p *Parser) unknownKey(s *definition.String, sec string, expected []string, verdict LoadVerdict) {
 	if !strings.ContainsRune(sec, ' ') {
 		sec = fmt.Sprintf("%q section", sec)
 	}
@@ -166,7 +176,7 @@ func (p *Parser) unexpectedKey(s *definition.String, sec string, expected []stri
 	if suggestion != "" {
 		m = fmt.Sprintf("unexpected key %q for %s", s.Value, sec) + keycheck.Hint(suggestion)
 	}
-	issue := &SyntaxError{Position: *s.Pos, Kind: "syntax-check", Code: CodeUnknownKey, Message: m}
+	issue := &SyntaxError{Position: *s.Pos, Kind: "syntax-check", Code: CodeUnknownKey, Message: m, LoadVerdict: verdict}
 	p.errs = append(p.errs, issue)
 	p.keyRenames.Add(*s.Pos, s.Value, suggestion, func(replacement sourcetext.Replacement) {
 		issue.Replacement = &replacement
@@ -515,7 +525,11 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 				for _, name := range slices.Sorted(maps.Keys(insertedKeys)) {
 					inserted := insertedKeys[name]
 					if previous, duplicate := keys[name]; duplicate {
-						p.errorfAt(inserted.Pos, CodeDuplicateKey, "key %q is duplicated in %s. previously defined at %s. note that this key is case insensitive", inserted.Value, where.String(), previous.pos.String())
+						// GitHub loads the workflow file and fails the run at startup.
+						p.errs = append(p.errs, &SyntaxError{
+							Message:  fmt.Sprintf("key %q is duplicated in %s. previously defined at %s. note that this key is case insensitive", inserted.Value, where.String(), previous.pos.String()),
+							Position: *inserted.Pos, Kind: "syntax-check", Code: CodeDuplicateKey, LoadVerdict: GitHubLoadsTheFile,
+						})
 					} else {
 						keys[name] = declaredMappingKey{pos: inserted.Pos, spelling: inserted.Value}
 					}
@@ -592,7 +606,7 @@ func (p *Parser) parseScheduleEvent(pos *sourcetext.Position, n *codec.Node) *de
 					entry.Timezone = s
 				}
 			default:
-				p.unexpectedKey(e.key, "element of \"schedule\" section", []string{"cron", "timezone"})
+				p.unexpectedEventKey(e.key, "element of \"schedule\" section", []string{"cron", "timezone"})
 			}
 		}
 		if entry.Cron != nil {
@@ -643,7 +657,7 @@ func (p *Parser) parseWorkflowDispatchEventInput(name *definition.String, n *cod
 				}
 			}
 		default:
-			p.unexpectedKey(e.key, "inputs", []string{"description", "required", "default", "type", "options"})
+			p.unexpectedEventKey(e.key, "inputs", []string{"description", "required", "default", "type", "options"})
 		}
 	}
 
@@ -655,7 +669,7 @@ func (p *Parser) parseWorkflowDispatchEvent(pos *sourcetext.Position, n *codec.N
 
 	for e := range p.parseSectionMapping("workflow_dispatch", n, true, true) {
 		if e.id != "inputs" {
-			p.unexpectedKey(e.key, "workflow_dispatch", []string{"inputs"})
+			p.unexpectedEventKey(e.key, "workflow_dispatch", []string{"inputs"})
 			continue
 		}
 
@@ -676,7 +690,7 @@ func (p *Parser) parseRepositoryDispatchEvent(pos *sourcetext.Position, n *codec
 		if e.id == "types" {
 			ret.Types = p.parseStringOrStringSequence("types", e.val, true)
 		} else {
-			p.unexpectedKey(e.key, "repository_dispatch", []string{"types"})
+			p.unexpectedEventKey(e.key, "repository_dispatch", []string{"types"})
 		}
 	}
 
@@ -712,7 +726,7 @@ func (p *Parser) parseWebhookEvent(name *definition.String, n *codec.Node) *defi
 			ret.WorkflowsPos = PosAt(e.val)
 			ret.Workflows = p.parseStringOrStringSequence(e.key.Value, e.val, true)
 		default:
-			p.unexpectedKey(e.key, name.Value, []string{
+			p.unexpectedEventKey(e.key, name.Value, []string{
 				"types",
 				"branches",
 				"branches-ignore",
@@ -845,7 +859,7 @@ func (p *Parser) parseImageVersionEvent(pos *sourcetext.Position, n *codec.Node)
 		case "versions":
 			ret.Versions = p.parseStringOrStringSequence("versions", e.val, true)
 		default:
-			p.unexpectedKey(e.key, "image_version", []string{"types", "names", "versions"})
+			p.unexpectedEventKey(e.key, "image_version", []string{"types", "names", "versions"})
 		}
 	}
 
@@ -2160,7 +2174,7 @@ func ParseReusableWorkflow(b []byte) (workflow *definition.Workflow, findings, w
 func documentFindings(b []byte) []*SyntaxError {
 	var findings []*SyntaxError
 	if mark, ok := codec.FollowingDocument(b); ok {
-		findings = append(findings, &SyntaxError{Message: "GitHub Actions reads one YAML document; remove the document starting here", Position: sourcetext.Position{Line: mark.Line, Column: mark.Column}, Kind: "syntax-check", Code: CodeMultipleDocuments})
+		findings = append(findings, &SyntaxError{Message: "GitHub Actions reads one YAML document; remove the document starting here", Position: sourcetext.Position{Line: mark.Line, Column: mark.Column}, Kind: "syntax-check", Code: CodeMultipleDocuments, LoadVerdict: GitHubLoadsTheFile})
 	}
 	return findings
 }
@@ -2185,6 +2199,9 @@ func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *
 		}
 		if kind == YamlAliasDiagnosticRedefinedAnchor {
 			issue.Severity = severity.Warning
+		}
+		if issue.Complete {
+			issue.LoadVerdict = GitHubLoadsTheFile
 		}
 		if readingStoppedAtAnAnchorOrAlias {
 			p.errs = p.errs[:0]
