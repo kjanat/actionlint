@@ -1,0 +1,30 @@
+on:
+  push:
+    branches:
+      - '?q-target'
+      - '+q-target'
+      - 'feature/**/'
+      - '**/'
+    tags:
+      - '?v1'
+    paths:
+      - '?w.txt'
+      - '+w.txt'
+      - '**/'
+      - 'docs/**/'
+      - 'x**/y.txt'
+      - '!?w.txt'
+      - '!+w.txt'
+  workflow_run:
+    workflows:
+      - '?Build'
+      - '+Build'
+    branches:
+      - '?main'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ...
+permissions: {}

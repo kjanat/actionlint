@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/biome/configuration_schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -8,17 +8,24 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**", "!!**/testdata"]
+    "includes": ["**", "!!**/*.{yml,yaml}", "!!**/testdata", "!internal/model/contexts/events/payload_catalogue.json"]
   },
   "formatter": {
     "enabled": false,
   },
   "linter": {
+    "includes": ["**", "!**/*.svg"],
     "enabled": true,
     "rules": {
       "preset": "recommended",
       "complexity": {
         "useLiteralKeys": "off"
+      },
+      "suspicious": {
+        "noControlCharactersInRegex": "off",
+        "noTemplateCurlyInString": "off"
+      },
+      "style": {
       }
     },
     "domains": {
@@ -27,6 +34,29 @@
       "types": "recommended"
     }
   },
+  "overrides": [
+    {
+      "includes": ["internal/model/contexts/events/payload_catalogue.json"],
+      "files": {
+        "maxSize": 3145728
+      }
+    },
+    {
+      "includes": [
+        "applications/playground/src/test.ts",
+        "applications/playground/src/**/*.test.ts",
+        "applications/playground/src/**/*.spec.ts"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            // Workflow fixtures deliberately contain literal GitHub Actions expressions.
+            "noTemplateCurlyInString": "off"
+          }
+        }
+      }
+    }
+  ],
   "javascript": {
     "formatter": {
       "quoteStyle": "single"

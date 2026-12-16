@@ -1,4 +1,5 @@
 name: Changelog npm release
+env: { MISE_CACHE_DIR: "${{ github.workspace }}-mise/cache", MISE_LOCKED: "1", MISE_TASK_RUN_AUTO_INSTALL: "false" }
 run-name: ${{ case(inputs.dry-run, 'Check changelog npm package', 'Publish changelog npm package') }}
 on:
   workflow_dispatch:
@@ -14,18 +15,24 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: read, id-token: write }
     environment: { name: npm, url: "${{ steps.publish.outputs.url }}" }
-    env: { NPM_CONFIG_PROVENANCE: "${{ !inputs.dry-run }}" }
+    env: { NPM_CONFIG_PROVENANCE: "${{ !inputs.dry-run }}", MISE_ENABLE_TOOLS: "bun,runner-run" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version, registry-url: https://registry.npmjs.org/, package-manager-cache: false }
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
-      - name: Check types and test the changelog package
-        run: |
-          npm run typecheck --workspace @kjlint/changelog-rss
-          npm test --workspace @kjlint/changelog-rss
+      - name: Install Bun
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.10
+          mise_dir: "${{ github.workspace }}-mise"
+          cache: true
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
+          monorepo: false
+          add_shims_to_path: false
+        env: { MISE_ENABLE_TOOLS: "bun,runner-run" }
+      - name: Install dependencies, check types and test the changelog package
+        run: runner i --no-tools -fs @kjlint/changelog-rss:typecheck @kjlint/changelog-rss:test
       - name: Build and pack the changelog package
         id: pack
         shell: bash

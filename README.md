@@ -1,336 +1,280 @@
 # actionlint
 
 [![CI Status][ci-badge]][ci]
-[![API Document][apidoc-badge]][apidoc]
+[![Latest release][release-badge]][releases]
+[![NPM Version][npm-badge]][npm-package]
+[![PyPI version][pypi-badge]][pypi-package]
+[![pkg.pr.new][preview-badge]][previews]
+[![Docker latest][docker-badge]][docker-latest]
 [![Sponsor this project][sponsor-badge]][sponsor]
 
-[actionlint][repo] is a static checker for GitHub Actions workflow files. [Try it online!][playground]
+[![UPCOMING: actionlint v2. Try the master preview.](docs/assets/brand/upcoming-v2.svg)](#get-actionlint)
 
-This is an actively maintained fork of [rhysd/actionlint][upstream]. It carries the upstream checks plus cache safety policies enabled by default, configurable opt-in [policy checks][config], composite action step validation, shell completion, and a first-party GitHub Action, and it ships attested binaries, a Docker image on [GHCR][ghcr] and [Docker Hub][dockerhub], and a Go module at `actionlint.kjanat.dev`. Report problems through [this fork's issue tracker][issue-form].
+actionlint checks GitHub Actions workflows, action manifests and the scripts inside them.
 
-## Fork provenance and versioning
+[![Watch actionlint check workflows, scripts, and action metadata](docs/assets/actionlint-v2.gif)](docs/assets/actionlint-v2.mp4?raw=true)
 
-This fork builds on upstream [v1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12) ([`rhysd/actionlint@914e7df`]). Its independent release series starts at v1.8.0. Tags published by `kjanat/actionlint` identify this fork's releases; a matching tag need not exist in `rhysd/actionlint`.
+[Try the playground](https://kjanat.github.io/actionlint) · [Install](#get-actionlint) · [Browse the rules](docs/rules.md)
 
-The [changelog] separates fork releases from inherited upstream history. Releases follow [Semantic Versioning for the supported CLI and configuration contracts], with [CLI compatibility] maintained for existing integrations. New or corrected lint findings can affect CI results; the [Go library API remains unstable].
+```sh
+# Try the preview!
+npx -y --allow-remote=all https://pkg.pr.new/@kjanat/actionlint@master check
+```
 
-## Features
+## One command checks workflows, actions, and scripts
 
-- **Syntax check for workflow files** to check unexpected or missing keys following [workflow syntax][syntax-doc]
-- **Strong type check for `${{ }}` expressions** to catch several semantic errors like access to not existing property,
-  type mismatches, ...
-- **Actions usage check** to check that inputs at `with:` and outputs in `steps.{id}.outputs` are correct
-- **Reusable workflow check** to check inputs/outputs/secrets of reusable workflows and workflow calls
-- **[shellcheck][shellcheck] and [pyflakes][pyflakes] integrations** for scripts at `run:`
-- **Security checks**; [script injection][script-injection-doc] by untrusted inputs, hard-coded credentials
-- **Other several useful checks**; [glob syntax][filter-pattern-doc] validation, dependencies check for `needs:`, runner label validation, cron syntax validation, ...
+```sh
+actionlint check
+```
 
-See the [full list][checks] of checks done by actionlint.
+actionlint discovers workflows and action manifests in a Git repository and follows local action and reusable-workflow dependencies.
 
-<picture>
-  <source
-    media="(prefers-color-scheme: dark)"
-    srcset="docs/screenshots/actionlint-dark.gif"
-  >
-  <source
-    media="(prefers-color-scheme: light)"
-    srcset="docs/screenshots/actionlint-light.gif"
-  >
-  <img
-    alt="A terminal running actionlint on a workflow file, reporting each problem with the offending line underlined"
-    src="docs/screenshots/actionlint-light.gif"
-  >
-</picture>
+| What you wrote                                    | What actionlint checks                                              |
+| ------------------------------------------------- | ------------------------------------------------------------------- |
+| `${{ matrix.platform }}`                          | Whether `platform` exists and has the expected type.                |
+| `needs: [build]`                                  | Whether the job exists and whether the dependencies form a cycle.   |
+| `uses: ./actions/deploy`                          | Required inputs, declared outputs and composite steps.              |
+| A reusable-workflow call                          | Inputs, secrets, outputs and permission constraints.                |
+| `run: ...`                                        | ShellCheck findings for shell and Ruff findings for Python.         |
+| `${{ github.event.issue.title }}` inside a script | Whether untrusted text reaches executable script text.              |
+| `runs-on`, trigger filters, or a schedule         | Runner compatibility, glob syntax, cron expressions and time zones. |
 
-<details><summary><h3>Example of a broken workflow</h3></summary>
+## See the mistake before you push it
 
-The same files the animation above records, run through both linters. This section is generated from them by [`scripts/check-readme`].
+Save this workflow as `.github/workflows/ci.yml` and run `actionlint check --output-format=pretty .github/workflows/ci.yml`:
 
 <!-- BEGIN generated demo -->
 
-`docs/screenshots/demo-workflow.yaml`:
-
 ```yaml
-name: Release
-on:
-  push:
-    branches: [main]
+name: CI
+on: push
+permissions: {}
 jobs:
-  build:
+  test:
     strategy:
       matrix:
-        node: ["20", "22"]
-    runs-on: ubuntu-26.04
-    timeout-minutes: ${{ matrix.node }}
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v7
-      - run: npm run mock-api
-        id: mock
-        background: true
-      - run: npm test
-      - wait: api
+      - run: echo "Testing"
 ```
-
-`docs/screenshots/actionlint.yaml`:
-
-```yaml
-# yaml-language-server: $schema=https://cdn.jsdelivr.net/npm/@kjanat/actionlint/actionlint.schema.json
----
-policy:
-  require-commit-hash: true
-```
-
-**Upstream actionlint 1.7.12 reports 3: `runner-label`, `syntax-check` ×2**
 
 ```console
-demo-workflow.yaml:10:14: label "ubuntu-26.04" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "macos-14-xlarge", "macos-14-large", "macos-14", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for self-hosted runner, set list of labels in actionlint.yaml config file [runner-label]
-   |
-10 |     runs-on: ubuntu-26.04
-   |              ^~~~~~~~~~~~
-demo-workflow.yaml:16:9: unexpected key "background" for step to run shell command. expected one of "continue-on-error", "env", "id", "if", "name", "run", "shell", "timeout-minutes", "working-directory" [syntax-check]
-   |
-16 |         background: true
-   |         ^~~~~~~~~~~
-demo-workflow.yaml:18:9: step must run script with "run" section or run action with "uses" section [syntax-check]
-   |
-18 |       - wait: api
-   |         ^~~~~
-```
-
-**This fork 1.17.0 reports 3: `expression`, `require-commit-hash`, `parallel-steps`**
-
-```console
-demo-workflow.yaml:11:22: type of expression at "float number value" must be number but found type string [expression]
-   |
-11 |     timeout-minutes: ${{ matrix.node }}
-   |                      ^~~
-demo-workflow.yaml:13:15: the ref "v7" of action "actions/checkout@v7" is not a commit SHA. actions must be pinned to a full-length commit SHA (40 or 64 hexadecimal digits) because "require-commit-hash" is enabled in the "policy" configuration. see https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions for more details [require-commit-hash]
-   |
-13 |       - uses: actions/checkout@v7
-   |               ^~~~~~~~~~~~~~~~~~~
-demo-workflow.yaml:18:15: "api" is not the ID of a preceding background step. "wait" and "cancel" steps can only refer to an earlier step that has "background: true" [parallel-steps]
-   |
-18 |       - wait: api
-   |               ^~~
+error[expression-reference] unknown-property
+  property "platform" is not defined in matrix
+  --> .github/workflows/ci.yml:9:18
+  |
+9 |     runs-on: ${{ matrix.platform }}
+  |                  ^^^^^^^^^^^^^^^
+  = config: lint.rules.correctness.expression-reference
 ```
 
 <!-- END generated demo -->
 
-</details>
+## GitHub Actions features GitHub doesn't even know about
 
-## Quick start
+Build an action's inputs or `env:` entries with `${{ insert }}`:
 
-Install with [npm], [Homebrew], [AUR],
-[Scoop], or [mise], or download [a release archive][releases].
-See [the installation document][install] for all options. To run it through npm:
+```yaml
+with:
+  ${{ insert }}: >-
+    ${{ fromJSON('{"fetch-depth": 0, "persist-credentials": false}') }}
+```
+
+actionlint checks the inserted names and values.
+
+## Use the weird parts of GitHub Actions
+
+GitHub accepts comments inside JSON, unquoted keys, trailing text after the closing brace and mixed-case function names. actionlint understands them. The [actions-rs CI workflow](https://github.com/kjanat/actions-rs/blob/master/.github/workflows/ci.yml) uses all of them:
+
+```yaml
+runs-on: ${{ matrix.os }}
+strategy:
+  matrix: |-
+    ${{
+      FrOmJsOn(
+        tOjSoN(
+          fRoMjSoN(
+            '{
+              // load-bearing newline
+              os:
+              [
+                ''ubuntu-latest'',
+                "windows-latest"
+                ,''macos-latest'',
+              ],
+              octal: [010], hex: ["0xFF"]
+              /*,array_hole: [,]*/ , empty_string: [""]
+              ,null_value: [null],undefined_value: ["undefined"],
+              not_a_number: ["NaN"], positive_infinity: ["Infinity"]
+              ,constructor: ["new Date()"],
+            }
+            this trailing sentence is apparently fine'
+          )
+        )
+      )
+    }}
+```
+
+actionlint resolves the matrix and reports the loose JSON as information. In the same workflow it catches `if: ${{ format('{0}', false) }}`. That expression yields the string `"false"`, and the job runs.
+
+The [expression behavior guide](docs/expression-behavior.md) explains why `'017' == 17` and `fromJSON('017') == 15` can both be true.
+
+## ShellCheck and Ruff belong in the same report
+
+Initialize a project once:
 
 ```sh
-npx @kjanat/actionlint
+actionlint config init --toml
+actionlint check
 ```
 
-With a Go toolchain, install it from source:
+`config init` installs the [ShellCheck](https://github.com/kjanat/shellcheck-rs) and Ruff WebAssembly plugins and pins their versions in `.github/actionlint.toml`. See [script-linter configuration](docs/config.md#ruff).
+
+## Preview the fix, then apply it
 
 ```sh
-go install actionlint.kjanat.dev/cmd/actionlint@latest
+actionlint fix --diff
+actionlint fix
 ```
 
-<sub><em><code>actionlint.kjanat.dev</code> is a <a href="https://pkg.go.dev/cmd/go#hdr-Fully_qualified_import_paths" title="Fully-qualified import paths">Go vanity import path</a>. The Go toolchain resolves it to <a href="https://github.com/kjanat/actionlint" title="https://github.com/kjanat/actionlint">this GitHub repository</a>, where the source, releases, and issue tracker live. Further reading available here: <a href="https://go.dev/ref/mod#goproxy-protocol" title="GOPROXY protocol">GOPROXY protocol</a>. Check for yourself: </em><code>curl https://proxy.golang.org/actionlint.kjanat.dev/@latest</code></sub>
+The first command prints safe edits as a unified diff. The second writes them and lists the fixes it skipped. Add `--include-suggested` to include fixes that need review.
 
-Basically all you need to do is run the `actionlint` command in your repository. actionlint automatically detects workflows and checks errors. actionlint focuses on finding out mistakes. It tries to catch errors as much as possible and make false positives as minimal as possible.
+## Get diagnostics and fixes while you edit
+
+Run the language server over standard input and output:
 
 ```sh
-actionlint
+actionlint lsp
 ```
 
-Another option to try actionlint is [the online playground][playground]. Your browser can run actionlint through WebAssembly.
+The server checks unsaved buffers and offers quick fixes, suppressions and expression completion. See [editor support](docs/lsp.md). The [browser playground](https://kjanat.github.io/actionlint) runs the same server.
 
-See [the usage document][usage] for more details.
+## Check the actions your workflow calls
 
-## GitHub Action
+actionlint fetches remote action and reusable-workflow metadata to check inputs, outputs, secrets and permissions. Warm the cache before working offline:
 
-This repository can be used directly as a Docker action. The prebuilt image includes actionlint, ShellCheck, and pyflakes, and reports problems as GitHub annotations by default. Docker container actions run only on Linux, and this action also needs a reachable Docker daemon. `ubuntu-slim` is not supported: its job runs in an unprivileged container with the Docker client but no daemon or Docker socket. Standard Ubuntu runners, including `ubuntu-24.04-arm` and `ubuntu-26.04-arm`, are supported by the published `linux/amd64` and `linux/arm64` image.
-
-```yaml
-name: Lint GitHub Actions workflows
-on: [push, pull_request]
-
-jobs:
-  actionlint:
-    runs-on: ubuntu-latest
-    steps:
-      - { uses: actions/checkout@v7, with: { persist-credentials: false } }
-      - uses: kjanat/actionlint@v1
+```sh
+actionlint cache warm .github/workflows
+actionlint check --offline .github/workflows
 ```
 
-On a daemon-less runner such as `ubuntu-slim`, download and run the binary instead:
+See [remote dependency checks](docs/remote-actions.md).
 
-```yaml
-- uses: actions/checkout@v7
-  with: { persist-credentials: false }
-- name: Download and run actionlint
-  env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "kjanat/actionlint" }
-  run: |
-    case "${RUNNER_ARCH}" in
-      X64) asset_arch=amd64 ;;
-      ARM64) asset_arch=arm64 ;;
-      ARM) asset_arch=armv6 ;;
-      X86) asset_arch=386 ;;
-      *) echo "Unsupported runner architecture: ${RUNNER_ARCH}" >&2; exit 1 ;;
-    esac
-    gh release download --pattern "actionlint_*_${RUNNER_OS,,}_${asset_arch}.tar.gz" --output - | tar -xzf - actionlint
-    ./actionlint -color
+## Configure rules in TOML, with editor completion
+
+Add rule settings to `.github/actionlint.toml`:
+
+```toml
+#:schema https://cdn.jsdelivr.net/gh/kjanat/actionlint@2/actionlint.schema.json
+
+[lint.rules]
+preset                            = "recommended"
+security                          = "error"
+suspicious.mixed-type-comparisons = "error"
+conventions.job-timeout           = { level = "error", options = { max-minutes = 30 } }
+
+[[overrides]]
+includes                                   = [".github/workflows/legacy.yml"]
+lint.rules.correctness.deprecated-commands = "off"
 ```
 
-The moving `v1` tag follows compatible v1 releases, and `v1.16` follows v1.16 patch releases. These tags point to a
-commit immediately after the release that pins the published container image by digest. `v1.17.0` is a versioned release tag.
-For an immutable action reference with a pinned image, use the full commit SHA resolved from a
-floating tag.
+[Tombi](https://github.com/tombi-toml/tombi) reads the schema directive for [validation](https://tombi-toml.github.io/tombi/docs/json-schema/) and [completion](https://tombi-toml.github.io/tombi/docs/language-server/completion/).
 
-<details><summary><h3>Inputs</h3></summary>
-
-| Input               | Default       | Description                                                                                  |
-| ------------------- | ------------- | -------------------------------------------------------------------------------------------- |
-| `files`             | all workflows | Newline-separated workflow paths. Empty checks every workflow in the repository.             |
-| `format`            | `github`      | Output format: `github`, `default`, `oneline`, `json`, `json-lines`, `markdown`, or `sarif`. |
-| `ignore`            | none          | Newline-separated regular expressions for actionlint errors to ignore.                       |
-| `config-file`       | automatic     | Configuration file path relative to `working-directory`.                                     |
-| `shellcheck`        | `true`        | Run ShellCheck for shell scripts in workflow steps.                                          |
-| `pyflakes`          | `true`        | Run pyflakes for Python scripts in workflow steps.                                           |
-| `working-directory` | `.`           | Directory to lint, relative to the repository workspace.                                     |
-| `output-file`       | none          | Repository-relative file to receive the selected output format.                              |
-| `fail-on-error`     | `true`        | Fail when problems are found. Invalid options and fatal errors always fail.                  |
-
-</details>
-<details><summary><h3>Outputs</h3></summary>
-
-| Output           | Description                                                                                         |
-| ---------------- | --------------------------------------------------------------------------------------------------- |
-| `exit-code`      | actionlint exit code: `0` for clean, `1` for problems, `2` for invalid options, or `3` for failure. |
-| `result`         | `success`, `problems-found`, `invalid-options`, or `failure`.                                       |
-| `problems-found` | Whether actionlint found one or more problems.                                                      |
-| `problem-count`  | Number of problems, or an empty string if actionlint could not complete.                            |
-| `output`         | Complete actionlint output in the selected format.                                                  |
-| `output-file`    | Repository-relative output path, or an empty string when no file was requested.                     |
-
-Give the step an `id` to consume its outputs. For example, this writes JSON Lines without failing the lint step:
-
-```yaml
-- name: Check workflows
-  id: actionlint
-  uses: kjanat/actionlint@v1
-  with:
-    format: json-lines
-    output-file: actionlint-results.jsonl
-    fail-on-error: false
-- name: Report result
-  if: always()
-  env:
-    RESULT: ${{ steps.actionlint.outputs.result }}
-    PROBLEM_COUNT: ${{ steps.actionlint.outputs.problem-count }}
-  run: echo "${RESULT} (${PROBLEM_COUNT} problems)"
+```sh
+actionlint rules
+actionlint rules matrix
+actionlint check --strict
 ```
 
-</details>
+YAML, JSON and JSONC also work. `extends` shares local or HTTPS configuration files.
 
-See [the usage document][usage] for additional examples and output behavior.
+Inspect the effective settings and their sources:
 
-## pre-commit
-
-Workflow files can be checked on every commit with [pre-commit][pre-commit]. Add this to `.pre-commit-config.yaml`:
-
-```yaml
----
-repos:
-  - repo: https://github.com/kjanat/actionlint
-    rev: v1.17.0
-    hooks: [id: actionlint]
+```sh
+actionlint config show --origin
+actionlint config validate
+actionlint doctor
 ```
 
-<details><summary><h3>Choosing a hook</h3></summary>
+Migrate an existing configuration:
 
-Four hooks check `.github/workflows/` the same way and differ only in where the `actionlint` executable comes from.
+```sh
+actionlint config migrate
+actionlint config migrate --write
+```
 
-| Hook ID                 | Where the executable comes from                           | Requires                    |
-| ----------------------- | --------------------------------------------------------- | --------------------------- |
-| `actionlint`            | Built from this repository into an isolated `$GOPATH`.    | Go toolchain                |
-| `actionlint-shellcheck` | Same, plus a Go build of ShellCheck installed next to it. | Go toolchain                |
-| `actionlint-docker`     | Pulls this repository's image from `ghcr.io`.             | Docker                      |
-| `actionlint-system`     | Runs the `actionlint` already on `PATH`.                  | [A manual install][install] |
+See [configuration](docs/config.md), the [rule reference](docs/rules.md) and the [migration guide](docs/config-migration.md).
 
-The `actionlint` hook installs into an isolated `$GOPATH`, so [the ShellCheck integration][checks] finds a `shellcheck` executable only when one is already on `PATH`. `actionlint-shellcheck` supplies one itself, which is the option to pick when contributors should not have to install ShellCheck.
+## Add your own checks
 
-</details>
+WebAssembly plugins can analyze documents, check embedded languages or provide runner inventory.
 
-See [the usage document][usage] for the pinned ShellCheck build and how to choose a different one.
+```sh
+actionlint plugin search shellcheck
+actionlint plugin list
+actionlint plugin sync
+actionlint plugin update
+```
 
-## Documents
+`sync` restores the pinned versions. `update` resolves newer releases. The [plugin guide](docs/plugins.md) has SDKs and examples.
 
-- [AI usage and policy] and [CLI compatibility]: How this fork uses AI and approaches compatibility for existing workflows and CI integrations.
-- [Checks][checks]: Full list of all checks done by actionlint with example inputs, outputs, and playground links.
-- [Installation][install]: Install with npm, Homebrew, AUR, Scoop, aqua, mise, the community pip/uv wrapper, release archives, the download script, Docker, or Go. Includes the status of WinGet and upstream-only package names.
-- [Usage][usage]: How to use `actionlint` command locally or on GitHub Actions, the online playground, an official Docker image, and integrations with reviewdog, Problem Matchers, super-linter, pre-commit, VS Code.
-- [Configuration][config]: Runner labels, variables, secrets, default permissions, error filters, and opt-in policy checks, with YAML Language Server schema support.
-- [Go API][api]: How to use actionlint as Go library.
-- [Schema audit]: Pinned upstream definitions, compatibility fixes, validation evidence, and retained differences.
-- [Expression behavior]: Reproduce GitHub's runtime behavior, understand parser differences, and avoid surprising workflow decisions.
-- [References][refs]: Links to resources.
-- [GitHub Actions changelog][github-changelog]: Browse and search the latest entries from GitHub's Actions changelog feed.
+## Send results where you work
 
-## Bug reporting
+```sh
+actionlint check --json
+actionlint check --output-format=jsonl
+actionlint check --output-format=github
+actionlint check --output-format=sarif --output-file=actionlint.sarif
+```
 
-When you see some bugs or false positives, it is helpful to [file a new issue][issue-form] with a minimal example of input. Feature requests and ideas for additional checks are welcome too.
+See [result formats](docs/results.md) before you build a report consumer.
 
-See the [contribution guide] for more details.
+The [GitHub Action](docs/action.md) adds annotations, job summaries, SARIF output and pull-request reviews. The [integration guide](docs/usage.md#tools-integration) covers pre-commit, Git hooks, reviewdog and editors.
+
+## Get actionlint
+
+See the [installation guide](docs/install.md). Try the latest preview from `master`:
+
+```sh
+npx https://pkg.pr.new/kjanat/actionlint/@kjanat/actionlint@master
+```
+
+Or build from source with Go 1.27 or newer:
+
+```sh
+go install ./cmd/actionlint
+```
+
+Add Go's installation directory to `PATH` and keep `git` available. See [usage](docs/usage.md) and the [v2 migration notes](docs/releases/v2.0.0.md).
+
+## Build and contribute
+
+Read the [contributing guide](CONTRIBUTING.md), then use the project tools through mise:
+
+```sh
+mise exec -- runner install
+mise exec -- go build ./cmd/actionlint
+mise exec -- run test
+mise exec -- run fmt
+```
 
 ## License
 
-actionlint is distributed under [the MIT license].
+actionlint uses the [MIT license](LICENSE.txt). The [identity artwork](docs/assets/brand/LICENSE.md) is by Kaj Kowalski and licensed under CC BY 4.0.
 
-[AI usage and policy]: CONTRIBUTING.md#ai-usage-and-policy
-[AUR]: docs/install.md#arch-linux
-[CLI compatibility]: CONTRIBUTING.md#cli-compatibility
-[Expression behavior]: docs/expression-behavior.md
-[Go library API remains unstable]: CONTRIBUTING.md#go-library-api
-[Homebrew]: docs/install.md#homebrew
-[Schema audit]: docs/schema-audit.md
-[Scoop]: docs/install.md#scoop
-[Semantic Versioning for the supported CLI and configuration contracts]: CONTRIBUTING.md#release-versioning
-[`scripts/check-readme`]: scripts/check-readme
-[apidoc-badge]: https://pkg.go.dev/badge/actionlint.kjanat.dev.svg
-[apidoc]: https://pkg.go.dev/actionlint.kjanat.dev
-[changelog]: CHANGELOG.md#upstream-history
+[docker-badge]: https://img.shields.io/badge/Docker-latest-black?logo=docker&logoColor=white&labelColor=2496ED
+[docker-latest]: https://hub.docker.com/r/kjanat/actionlint/tags?name=latest
 [ci-badge]: https://github.com/kjanat/actionlint/actions/workflows/ci.yml/badge.svg
 [ci]: https://github.com/kjanat/actionlint/actions/workflows/ci.yml
-[config]: docs/config.md
-[contribution guide]: ./CONTRIBUTING.md
-[dockerhub]: https://hub.docker.com/r/kjanat/actionlint
-[filter-pattern-doc]: https://docs.github.com/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet
-[ghcr]: https://github.com/kjanat/actionlint/pkgs/container/actionlint
-[github-changelog]: https://actionlint.kjanat.dev/github-changelog/
-[issue-form]: https://github.com/kjanat/actionlint/issues/new
-[mise]: docs/install.md#mise
-[npm]: docs/install.md#npm
-[playground]: https://kjanat.github.io/actionlint/
-[pre-commit]: https://pre-commit.com
-[pyflakes]: https://github.com/PyCQA/pyflakes
+[npm-badge]: https://img.shields.io/npm/v/@kjanat/actionlint?logo=npm&labelColor=CB3837&color=black
+[npm-package]: https://npm.im/@kjanat/actionlint
+[preview-badge]: https://pkg.pr.new/badge/kjanat/actionlint
+[previews]: https://pkg.pr.new/~/kjanat/actionlint
+[release-badge]: https://img.shields.io/github/v/release/kjanat/actionlint?logo=github&logoColor=white&label=release&labelColor=181717&color=black
 [releases]: https://github.com/kjanat/actionlint/releases
-[repo]: https://github.com/kjanat/actionlint
-[script-injection-doc]: https://docs.github.com/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks
-[shellcheck]: https://github.com/koalaman/shellcheck
 [sponsor-badge]: https://img.shields.io/badge/Sponsor-ea4aaa?logo=githubsponsors&logoColor=white
 [sponsor]: https://github.com/sponsors/kjanat
-[syntax-doc]: https://docs.github.com/actions/reference/workflow-syntax-for-github-actions
-[the MIT license]: ./LICENSE.txt
-[upstream]: https://github.com/rhysd/actionlint
 
-<!-- versioned links -->
-
-[api]: https://github.com/kjanat/actionlint/blob/v1.17.0/docs/api.md
-[checks]: https://github.com/kjanat/actionlint/blob/v1.17.0/docs/checks.md
-[install]: https://github.com/kjanat/actionlint/blob/master/docs/install.md
-[refs]: https://github.com/kjanat/actionlint/blob/v1.17.0/docs/reference.md
-[usage]: https://github.com/kjanat/actionlint/blob/v1.17.0/docs/usage.md
-
-<!-- specific commit refs -->
-
-[`rhysd/actionlint@914e7df`]: https://github.com/rhysd/actionlint/commit/914e7df21a07ef503a81201c76d2b11c789d3fca
+[pypi-badge]: https://img.shields.io/pypi/v/actionlint-kjanat?logo=python&logoColor=white&labelColor=3776AB&color=black
+[pypi-package]: https://pypi.org/project/actionlint-kjanat/

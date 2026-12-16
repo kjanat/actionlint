@@ -1,0 +1,51 @@
+{
+  "revision": "a5af204a857807848fd3e6c2a52da83ede3095d9",
+  "caller": {
+    "entrypoint": "caller-executable",
+    "args": "caller arguments"
+  },
+  "observations": [
+    {
+      "name": "caller command",
+      "manifest": "name: fixture\ndescription: fixture\nruns: {using: docker, image: 'docker://alpine'}\n",
+      "hasPre": false,
+      "entrypoint": "caller-executable",
+      "args": "caller arguments"
+    },
+    {
+      "name": "manifest executable",
+      "manifest": "name: fixture\ndescription: fixture\nruns: {using: docker, image: 'docker://alpine', entrypoint: /bin/sh}\n",
+      "hasPre": false,
+      "entrypoint": "/bin/sh",
+      "args": "caller arguments"
+    },
+    {
+      "name": "empty manifest args",
+      "manifest": "name: fixture\ndescription: fixture\nruns: {using: docker, image: 'docker://alpine', args: []}\n",
+      "hasPre": false,
+      "entrypoint": "caller-executable",
+      "args": ""
+    },
+    {
+      "name": "manifest args and pre",
+      "manifest": "name: fixture\ndescription: fixture\nruns: {using: docker, image: 'docker://alpine', args: ['${{ inputs.args }}'], pre-entrypoint: init.sh}\n",
+      "hasPre": true,
+      "entrypoint": "caller-executable",
+      "args": " \"caller arguments\""
+    },
+    {
+      "name": "node pre with condition",
+      "manifest": "name: fixture\ndescription: fixture\nruns: {using: node24, main: main.js, pre: init.js, pre-if: 'false'}\n",
+      "hasPre": true,
+      "entrypoint": null,
+      "args": null
+    },
+    {
+      "name": "node post only",
+      "manifest": "name: fixture\ndescription: fixture\nruns: {using: node24, main: main.js, post: cleanup.js}\n",
+      "hasPre": false,
+      "entrypoint": null,
+      "args": null
+    }
+  ]
+}

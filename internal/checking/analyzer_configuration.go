@@ -1,0 +1,30 @@
+package checking
+
+import (
+	"errors"
+
+	"actionlint.kjanat.dev/v2/internal/input/configuration/rulebinding"
+	"actionlint.kjanat.dev/v2/internal/results"
+)
+
+// Library registration options take precedence over repository options.
+func configureAnalyzers(scope *rulebinding.Scope, registrations []results.AnalyzerRegistration) ([]results.AnalyzerRegistration, error) {
+	selected := make([]results.AnalyzerRegistration, 0, len(registrations))
+	for _, registration := range registrations {
+		if results.IsNilAnalyzer(registration.Analyzer) {
+			return nil, errors.New("nil analyzer registration")
+		}
+		name := registration.Analyzer.Descriptor().Name
+		config := scope.Rule(name).Config()
+		if config.RuleSet().DiagnosticLevel(config, name) == "off" {
+			continue
+		}
+		options, err := scope.Rule(name).Options(registration.Options)
+		if err != nil {
+			return nil, err
+		}
+		registration.Options = options
+		selected = append(selected, registration)
+	}
+	return selected, nil
+}

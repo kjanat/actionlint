@@ -11,213 +11,125 @@ concurrency:
 
 permissions: { contents: read }
 
+env:
+  MISE_CACHE_DIR: "${{ github.workspace }}-mise/cache"
+  MISE_LOCKED: "1"
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
 jobs:
   generate:
     name: Regenerate the Go tables
     if: github.event_name != 'workflow_run' && github.repository_owner == 'kjanat'
     runs-on: ubuntu-latest
-    permissions: { contents: write, pull-requests: write }
+    permissions: { contents: read, id-token: write }
+    env: { MISE_ENABLE_TOOLS: "kprint,bun" }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - &Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - &SetupGo
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
-      - name: Check new release on GitHub
-        run: |
-          set -euo pipefail
-          # The detector exits 2 when a tracked action has a new major.
-          status=0
-          releases="$(go run ./scripts/generate-popular-actions -d)" || status=$?
-          if [[ -n "${releases}" ]]; then
-            printf '%s\n' "${releases}"
-          fi
-          if [[ "${status}" -eq 2 ]]; then
-            echo '::notice title=New major releases::A tracked action has a new major. See the job summary.'
-            cat >> "${GITHUB_STEP_SUMMARY}" <<'SUMMARY'
-          ## New major releases
-
-          Move each version into the tags list and bump next in
-          scripts/generate-popular-actions/popular_actions.json.
-
-          SUMMARY
-            printf '%s\n' "${releases}" >> "${GITHUB_STEP_SUMMARY}"
-          elif [[ "${status}" -ne 0 ]]; then
-            exit "${status}"
-          fi
-      - run: go generate
-        env: { GH_TOKEN: "${{ github.token }}" }
-      - name: Warn when the pull request will carry no CI
-        env: { UPKEEP_TOKEN: "${{ secrets.UPKEEP_TOKEN }}" }
-        run: |
-          if [[ -z "${UPKEEP_TOKEN}" ]]; then
-            echo '::warning title=No UPKEEP_TOKEN::GITHUB_TOKEN opens the pull request, and GitHub runs no workflows on it. Store a fine-grained token with contents and pull-requests write as the UPKEEP_TOKEN secret.'
-          fi
-      - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .node-version, package-manager-cache: false }
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          token: ${{ secrets.UPKEEP_TOKEN || github.token }}
+          version: 2026.12.10
+          mise_dir: "${{ github.workspace }}-mise"
+          cache: true
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
+          install: true
+          env: true
+          monorepo: false
+          add_shims_to_path: false
+      - name: Install catalogue generator dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Refresh upstream action and workflow metadata
+        run: |
+          mise run --force generate:rules ::: generate:contexts ::: generate:events ::: generate:permission-scopes ::: generate:actions
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - uses: &PullRequest kjanat/beepboop/actions/pull-request@v1
+        with:
           branch: ci/go-generate
-          delete-branch: true
           add-paths: |
-            popular_actions.go
-            all_webhooks.go
-            availability.go
-            action_metadata_availability.go
-            action_runtimes.go
+            internal/model/contexts/events/payload_catalogue.json
+            :(glob)internal/**/*.gen.go
           commit-message: "Update the generated Go tables"
           title: "Update the generated Go tables"
           body: |
-            `go generate` refreshed the popular actions, webhook events, workflow availability, runner action-metadata tables, or JavaScript runtime lifecycle.
+            `go generate` refreshed webhook events, workflow availability, token permission scopes, runner action-metadata tables, or JavaScript runtime lifecycle.
 
             Created by [this Upkeep run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
           labels: |
             area:codegen
             type:maintenance
           assignees: ${{ github.repository_owner }}
+
   readme:
     name: Refresh the README demo section
     if: github.repository_owner == 'kjanat' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
-    permissions: { contents: write, pull-requests: write }
+    permissions: { contents: read, id-token: write }
+    env: { MISE_ENABLE_TOOLS: "node" }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with: { go-version-file: go.mod }
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
-        with: { cache: false }
-      - run: go run ./scripts/check-readme -fix ./README.md
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-      - name: Read the versions the section now describes
-        id: versions
-        run: |
-          set -euo pipefail
-          fork="$(awk '/^\*\*This fork / { print $3; exit }' README.md)"
-          upstream="$(awk '/^\*\*Upstream actionlint / { print $3; exit }' README.md)"
-          test -n "${fork}" && test -n "${upstream}"
-          {
-            echo "fork=${fork}"
-            echo "upstream=${upstream}"
-          } >> "${GITHUB_OUTPUT}"
-      - name: Warn when the pull request will carry no CI
-        env: { UPKEEP_TOKEN: "${{ secrets.UPKEEP_TOKEN }}" }
-        run: |
-          if [[ -z "${UPKEEP_TOKEN}" ]]; then
-            echo '::warning title=No UPKEEP_TOKEN::GITHUB_TOKEN opens the pull request, and GitHub runs no workflows on it. Store a fine-grained token with contents and pull-requests write as the UPKEEP_TOKEN secret.'
-          fi
-      - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+      - *Checkout
+      - *SetupGo
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          token: ${{ secrets.UPKEEP_TOKEN || github.token }}
+          version: 2026.12.10
+          mise_dir: "${{ github.workspace }}-mise"
+          cache: true
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
+          cache_save_post: true
+          monorepo: false
+          add_shims_to_path: false
+        env:
+          MISE_ENABLE_TOOLS: node
+      - run: node tools/docs/readme-demo.mjs --fix ./README.md
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - uses: *PullRequest
+        with:
           branch: ci/readme-demo
-          delete-branch: true
           add-paths: README.md
-          commit-message: "Refresh the README demo for fork ${{ steps.versions.outputs.fork }} and upstream ${{ steps.versions.outputs.upstream }}"
-          title: "Refresh the README demo for fork ${{ steps.versions.outputs.fork }} and upstream ${{ steps.versions.outputs.upstream }}"
+          commit-message: "Refresh the README example"
+          title: "Refresh the README example"
           body: |
-            `scripts/check-readme -fix` regenerated the demo section with fork `${{ steps.versions.outputs.fork }}` and upstream `${{ steps.versions.outputs.upstream }}`, the latest releases mise resolves.
+            `node tools/docs/readme-demo.mjs --fix` rebuilt actionlint and refreshed the diagnostics for the README example.
 
             Created by [this Upkeep run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
           labels: |
             documentation
             type:maintenance
           assignees: ${{ github.repository_owner }}
+
   go-toolchain:
-    name: Bump Go toolchain
+    name: Retry Renovate's Go toolchain sync
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository_owner == 'kjanat'
     runs-on: ubuntu-latest
-    permissions: { contents: write, pull-requests: write }
+    permissions: { actions: write, pull-requests: read }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with: { go-version-file: go.mod }
-      - name: Check the latest stable Go toolchain
-        id: version
+      - name: Rerun Autofix for the open Renovate Go toolchain PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GO_TOOLCHAIN_BRANCH: renovate/go-toolchain
+        shell: bash -euo pipefail {0}
         run: |
-          set -euo pipefail
-          version="$(curl --fail --silent --show-error --location 'https://go.dev/VERSION?m=text' | sed -n '1p')"
-          if [[ ! "${version}" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error title=Invalid Go version::go.dev returned '${version}'"
+          pull="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/pulls" \
+            -f state=open -f "head=${GITHUB_REPOSITORY_OWNER}:${GO_TOOLCHAIN_BRANCH}" \
+            --jq '.[] | select(.user.login == "renovate[bot]" and .head.repo.full_name == .base.repo.full_name) | [.number, .head.sha] | @tsv')"
+          if [[ -z "${pull}" ]]; then exit 0; fi
+          IFS=$'\t' read -r number sha <<< "${pull}"
+          if ! [[ "${number}" =~ ^[0-9]+$ && "${sha}" =~ ^[0-9a-f]{40}$ && "${pull}" == "${number}"$'\t'"${sha}" ]]; then
+            echo '::error::The Renovate PR lookup must return exactly one PR number and head SHA.' >&2
             exit 1
           fi
-          go mod edit -toolchain="${version}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-      - name: Warn when the pull request will carry no CI
-        env: { UPKEEP_TOKEN: "${{ secrets.UPKEEP_TOKEN }}" }
-        run: |
-          if [[ -z "${UPKEEP_TOKEN}" ]]; then
-            echo '::warning title=No UPKEEP_TOKEN::GITHUB_TOKEN opens the pull request, and GitHub runs no workflows on it. Store a fine-grained token with contents and pull-requests write as the UPKEEP_TOKEN secret.'
+          # Retry the original read-only pull_request run. Upkeep needs no checkout.
+          run_id="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/autofix.yml/runs" \
+            -f event=pull_request -f "branch=${GO_TOOLCHAIN_BRANCH}" -f "head_sha=${sha}" -F per_page=1 \
+            --jq ".workflow_runs[] | select(.status == \"completed\" and any(.pull_requests[]; .number == ${number})) | .id")"
+          if [[ -z "${run_id}" ]]; then exit 0; fi
+          if ! [[ "${run_id}" =~ ^[0-9]+$ ]]; then
+            echo '::error::The Autofix lookup returned an invalid run ID.' >&2
+            exit 1
           fi
-      - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
-        with:
-          token: ${{ secrets.UPKEEP_TOKEN || github.token }}
-          branch: ci/go-toolchain-version
-          delete-branch: true
-          add-paths: go.mod
-          commit-message: "Bump Go toolchain to ${{ steps.version.outputs.version }}"
-          title: "Bump Go toolchain to ${{ steps.version.outputs.version }}"
-          body: |
-            Updates the preferred Go toolchain in `go.mod` to `${{ steps.version.outputs.version }}`. The minimum supported Go version remains unchanged.
-
-            Created by [this Upkeep run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
-          labels: |
-            area:toolchain
-            type:maintenance
-          assignees: ${{ github.repository_owner }}
-  shellcheck:
-    name: Bump go-shellcheck
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.repository_owner == 'kjanat'
-    runs-on: ubuntu-latest
-    permissions: { contents: write, issues: write, pull-requests: write }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
-      - name: Check ShellCheck versions
-        id: versions
-        uses: $/.github/actions/shellcheck-versions
-        with: { update-files: true }
-      - name: Warn when the pull request will carry no CI
-        env: { UPKEEP_TOKEN: "${{ secrets.UPKEEP_TOKEN }}" }
-        run: |
-          if [[ -z "${UPKEEP_TOKEN}" ]]; then
-            echo '::warning title=No UPKEEP_TOKEN::GITHUB_TOKEN opens the pull request, and GitHub runs no workflows on it. Store a fine-grained token with contents and pull-requests write as the UPKEEP_TOKEN secret.'
-          fi
-      - name: Create or update the go-shellcheck bump
-        id: bump
-        if: steps.versions.outputs.files-updated == 'true'
-        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
-        with:
-          token: ${{ secrets.UPKEEP_TOKEN || github.token }}
-          branch: ci/go-shellcheck-version
-          delete-branch: true
-          add-paths: |
-            .pre-commit-hooks.yaml
-            docs/usage.md
-            scripts/bump-version/targets.go
-          commit-message: "Bump go-shellcheck to ${{ steps.versions.outputs.go-shellcheck-version }}"
-          title: "Bump go-shellcheck to ${{ steps.versions.outputs.go-shellcheck-version }}"
-          body: |
-            Updates the pinned go-shellcheck dependency from `${{ steps.versions.outputs.pinned-go-shellcheck-version }}` to `${{ steps.versions.outputs.go-shellcheck-version }}`.
-
-            The new go-shellcheck release embeds ShellCheck `${{ steps.versions.outputs.embedded-shellcheck-version }}`. Latest upstream ShellCheck: `${{ steps.versions.outputs.shellcheck-version }}`.
-
-            Created by [this Upkeep run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
-          labels: |
-            area:ci
-            dependencies
-          assignees: ${{ github.repository_owner }}
-      - name: Reconcile upstream ShellCheck tracking issue
-        if: ${{ always() && steps.versions.outcome == 'success' && steps.bump.outcome != 'failure' && steps.bump.outcome != 'cancelled' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          BUMP_PR_URL: ${{ steps.bump.outputs.pull-request-url }}
-          EMBEDDED_SHELLCHECK_VERSION: ${{ steps.versions.outputs.embedded-shellcheck-version }}
-          GO_SHELLCHECK_LAGGING: ${{ steps.versions.outputs.wrapper-lagging }}
-          GO_SHELLCHECK_VERSION: ${{ steps.versions.outputs.go-shellcheck-version }}
-          SHELLCHECK_VERSION: ${{ steps.versions.outputs.shellcheck-version }}
-        with:
-          github-token: ${{ github.token }}
-          retries: 3
-          script: |
-            const modulePath = `${process.env.GITHUB_WORKSPACE}/.github/actions/shellcheck-versions/reconcile-shellcheck-tracking-issue.mjs`
-            const { default: run } = await import(modulePath)
-            await run({ github, context, core, exec, glob, io })
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/rerun"

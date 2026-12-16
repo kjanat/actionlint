@@ -1,0 +1,494 @@
+package tools_test
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/base/files"
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis"
+	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/backends"
+	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/contract"
+	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/registry"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/fixturefiles"
+	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/input/workspace"
+	"actionlint.kjanat.dev/v2/internal/integrations/hostprocess"
+	"actionlint.kjanat.dev/v2/internal/model/toolmanifest"
+	"actionlint.kjanat.dev/v2/internal/results"
+	"actionlint.kjanat.dev/v2/internal/results/report"
+	gocmp "github.com/google/go-cmp/cmp"
+)
+
+// The snapshots hold raw output of the ShellCheck 0.11.0 and Ruff 0.17.0
+// adapters at commit 6be5c7ab, the last commit that has them.
+
+type parityDiagnostics struct {
+	Findings []results.Diagnostic     `json:"findings"`
+	Sources  []paritySource           `json:"sources,omitempty"`
+	Reported []parityReport           `json:"reported,omitempty"`
+	Captured map[string]parityCapture `json:"captured,omitempty"`
+	Error    string                   `json:"error,omitempty"`
+}
+
+type paritySource struct {
+	Content     string `json:"content,omitempty"`
+	RawScript   bool   `json:"raw_script,omitempty"`
+	Unavailable bool   `json:"unavailable,omitempty"`
+}
+
+type parityReport struct {
+	Rule        string              `json:"rule"`
+	Code        string              `json:"code,omitempty"`
+	Path        string              `json:"path"`
+	Start       sourcetext.Position `json:"start"`
+	Content     string              `json:"content,omitempty"`
+	RawScript   bool                `json:"raw_script,omitempty"`
+	Unavailable *parityUnavailable  `json:"unavailable,omitempty"`
+	Suppression *paritySuppression  `json:"suppression,omitempty"`
+}
+
+type parityUnavailable struct {
+	Reason  string `json:"reason"`
+	Address string `json:"address"`
+}
+
+type paritySuppression struct {
+	Path        string `json:"path"`
+	First, Last int
+}
+
+type parityCapture struct {
+	Revision             sourcetext.Revision    `json:"revision"`
+	Coordinates          sourcetext.Coordinates `json:"coordinates"`
+	CoordinatesAvailable bool                   `json:"coordinates_available,omitempty"`
+}
+
+func contentHash(content []byte) string {
+	if content == nil {
+		return ""
+	}
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}
+
+type parityRecorder struct {
+	mu       sync.Mutex
+	findings []contract.ToolFinding
+}
+
+func (r *parityRecorder) wrap(registrations []contract.Registration) []contract.Registration {
+	out := slices.Clone(registrations)
+	for i := range out {
+		build := out[i].Build
+		out[i].Build = func(c contract.Context) (contract.Runner, error) {
+			runner, err := build(c)
+			if err != nil || runner == nil {
+				return runner, err
+			}
+			return recordingRunner{runner: runner, recorder: r}, nil
+		}
+	}
+	return out
+}
+
+type recordingRunner struct {
+	runner   contract.Runner
+	recorder *parityRecorder
+}
+
+func (r recordingRunner) Analyze(ctx context.Context, batch scriptanalysis.Batch) ([]contract.ToolFinding, error) {
+	findings, err := r.runner.Analyze(ctx, batch)
+	r.recorder.mu.Lock()
+	r.recorder.findings = append(r.recorder.findings, findings...)
+	r.recorder.mu.Unlock()
+	return findings, err
+}
+
+func loadParitySnapshots(t *testing.T, name string) paritySnapshots {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("internal", "development", "tests", "integration", "tools", "testdata", "provider-parity", name+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshots paritySnapshots
+	if err := json.Unmarshal(data, &snapshots); err != nil {
+		t.Fatal(err)
+	}
+	return snapshots
+}
+
+type paritySnapshots map[string]parityDiagnostics
+
+type parityRun func(registrations []contract.Registration, recorder *parityRecorder) parityDiagnostics
+
+func (s paritySnapshots) assertParity(t *testing.T, key string, run parityRun, shellcheck, ruff string, arguments ...string) {
+	t.Helper()
+	want, ok := s[key]
+	if !ok {
+		t.Fatalf("no parity snapshot for %q", key)
+	}
+	want = hostSeverities(t, want)
+	var options *hostprocess.CommandOptions
+	if len(arguments) != 0 {
+		options = &hostprocess.CommandOptions{Arguments: arguments}
+	}
+	got := run(registry.Registrations(registry.ToolSelections{"shellcheck": {Command: shellcheck, Process: options}, "ruff": {Command: ruff}}), &parityRecorder{})
+	compareParity(t, want, got)
+	t.Logf("%d identical findings, %d runner findings, error %q", len(got.Findings), len(got.Reported), got.Error)
+}
+
+func hostSeverities(t *testing.T, snapshot parityDiagnostics) parityDiagnostics {
+	t.Helper()
+	manifests, err := toolmanifest.Bundled()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Findings = slices.Clone(snapshot.Findings)
+	for i, finding := range snapshot.Findings {
+		for _, manifest := range manifests {
+			if manifest.Rule.Name == finding.Rule {
+				snapshot.Findings[i].Severity, _ = manifest.Capabilities.HostSeverity(string(finding.Severity))
+			}
+		}
+	}
+	return snapshot
+}
+
+func compareParity(t *testing.T, want, got parityDiagnostics) {
+	t.Helper()
+	want, got = normalizeParity(want), normalizeParity(got)
+	wantJSON, _ := json.MarshalIndent(want, "", "  ")
+	gotJSON, _ := json.MarshalIndent(got, "", "  ")
+	if string(wantJSON) != string(gotJSON) {
+		t.Fatalf("manifest route differs from the adapters' snapshot (-snapshot +manifest):\n%s", gocmp.Diff(string(wantJSON), string(gotJSON)))
+	}
+}
+
+func toolFindings(t *testing.T, result *report.Analysis, err error, recorder *parityRecorder, roots map[string]string) parityDiagnostics {
+	t.Helper()
+	var out parityDiagnostics
+	if err != nil {
+		out.Error = err.Error()
+	}
+	if result != nil {
+		for _, d := range result.Diagnostics {
+			if d.Rule == "shellcheck" || d.Rule == "ruff" {
+				out.Findings = append(out.Findings, d.Diagnostic)
+				evidence := d.Source
+				out.Sources = append(out.Sources, paritySource{Content: contentHash(evidence.Content), RawScript: evidence.RawScript, Unavailable: evidence.Unavailable.Present()})
+			}
+		}
+		for alias, captured := range result.CapturedSources {
+			if out.Captured == nil {
+				out.Captured = map[string]parityCapture{}
+			}
+			out.Captured[alias] = parityCapture{Revision: captured.Revision, Coordinates: captured.Coordinates, CoordinatesAvailable: captured.CoordinatesAvailable}
+		}
+	}
+	recorder.mu.Lock()
+	for _, finding := range recorder.findings {
+		if finding.Source.Unavailable.Present() && finding.Source.Unavailable.Provider() != finding.Rule {
+			t.Errorf("unavailable source of a %s finding names provider %q", finding.Rule, finding.Source.Unavailable.Provider())
+		}
+		report := parityReport{Rule: finding.Rule, Code: finding.Code, Path: finding.Path, Start: finding.Start, Content: contentHash(finding.Source.Content), RawScript: finding.Source.RawScript}
+		if finding.Source.Unavailable.Present() {
+			report.Unavailable = &parityUnavailable{Reason: finding.Source.Unavailable.Reason(), Address: finding.Source.Unavailable.Address()}
+		}
+		if finding.Suppression != nil {
+			report.Suppression = &paritySuppression{Path: finding.Suppression.Path, First: finding.Suppression.Lines.First, Last: finding.Suppression.Lines.Last}
+		}
+		out.Reported = append(out.Reported, report)
+	}
+	recorder.mu.Unlock()
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(encoded)
+	for root, placeholder := range roots {
+		for _, spelling := range []string{root, filepath.ToSlash(root)} {
+			quoted, _ := json.Marshal(spelling)
+			text = strings.ReplaceAll(text, strings.Trim(string(quoted), `"`), placeholder)
+		}
+	}
+	var normalized parityDiagnostics
+	if err := json.Unmarshal([]byte(text), &normalized); err != nil {
+		t.Fatal(err)
+	}
+	return normalizeParity(normalized)
+}
+
+func normalizeParity(snapshot parityDiagnostics) parityDiagnostics {
+	type pair struct {
+		finding results.Diagnostic
+		source  *paritySource
+	}
+	pairs := make([]pair, len(snapshot.Findings))
+	for i := range snapshot.Findings {
+		finding := snapshot.Findings[i]
+		finding.Path = filepath.ToSlash(finding.Path)
+		if finding.Reference != nil {
+			finding.Reference.Document = filepath.ToSlash(finding.Reference.Document)
+			finding.Reference.Node = ""
+		}
+		finding.Fixes = slices.Clone(finding.Fixes)
+		for j := range finding.Fixes {
+			fix := &finding.Fixes[j]
+			if fix.Revisions != nil {
+				revisions := make(map[string]string, len(fix.Revisions))
+				for path, digest := range fix.Revisions {
+					revisions[strings.ReplaceAll(path, `\`, "/")] = digest
+				}
+				fix.Revisions = revisions
+			}
+			for k := range finding.Fixes[j].Edits {
+				finding.Fixes[j].Edits[k].Path = filepath.ToSlash(finding.Fixes[j].Edits[k].Path)
+			}
+		}
+		for j := range finding.Related {
+			finding.Related[j].Path = filepath.ToSlash(finding.Related[j].Path)
+		}
+		pairs[i].finding = finding
+		if i < len(snapshot.Sources) {
+			pairs[i].source = &snapshot.Sources[i]
+		}
+	}
+	slices.SortStableFunc(pairs, func(a, b pair) int {
+		return cmp.Or(
+			strings.Compare(a.finding.Path, b.finding.Path),
+			cmp.Compare(a.finding.Start.Line, b.finding.Start.Line),
+			cmp.Compare(a.finding.Start.Column, b.finding.Start.Column),
+			strings.Compare(a.finding.Rule, b.finding.Rule),
+			strings.Compare(a.finding.Code, b.finding.Code),
+			strings.Compare(a.finding.Message, b.finding.Message),
+		)
+	})
+	out := parityDiagnostics{Error: snapshot.Error}
+	for _, p := range pairs {
+		out.Findings = append(out.Findings, p.finding)
+		if p.source != nil {
+			out.Sources = append(out.Sources, *p.source)
+		}
+	}
+	for _, report := range snapshot.Reported {
+		report.Path = filepath.ToSlash(report.Path)
+		if report.Unavailable != nil {
+			report.Unavailable.Address = filepath.ToSlash(report.Unavailable.Address)
+		}
+		if report.Suppression != nil {
+			report.Suppression.Path = filepath.ToSlash(report.Suppression.Path)
+		}
+		out.Reported = append(out.Reported, report)
+	}
+	slices.SortStableFunc(out.Reported, func(a, b parityReport) int {
+		encodedA, _ := json.Marshal(a)
+		encodedB, _ := json.Marshal(b)
+		return bytes.Compare(encodedA, encodedB)
+	})
+	for alias, captured := range snapshot.Captured {
+		if out.Captured == nil {
+			out.Captured = map[string]parityCapture{}
+		}
+		out.Captured[filepath.ToSlash(alias)] = captured
+	}
+	return out
+}
+
+func TestParityRevisionPathsPortable(t *testing.T) {
+	t.Parallel()
+	fixture := func(path string) parityDiagnostics {
+		return parityDiagnostics{Findings: []results.Diagnostic{{
+			Rule: "shellcheck", Path: "workflows/check.yml", Message: "message",
+			Fixes: []results.Fix{{Revisions: map[string]string{path: "captured digest"}}},
+		}}}
+	}
+	windows := fixture(`workflows\check.yml`)
+	linux := fixture("workflows/check.yml")
+	compareParity(t, windows, linux)
+	if windows.Findings[0].Fixes[0].Revisions[`workflows\check.yml`] != "captured digest" {
+		t.Fatal("normalization mutated the historical snapshot")
+	}
+}
+
+func TestProviderParityFixtures(t *testing.T) {
+	t.Parallel()
+	shellcheck, ruff := testutil.RequireTool(t, "shellcheck"), testutil.RequireTool(t, "ruff")
+	snapshots := loadParitySnapshots(t, "fixtures")
+	repository, err := filepath.Abs(filepath.Join("internal", "development", "tests", "integration", "tools", "testdata", "provider-parity", "fixtures"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, subdir := range []string{"examples", "err", "ok"} {
+		dir := filepath.Join("testdata", subdir)
+		entries, err := os.ReadDir(filepath.Join(repository, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".yaml") && !strings.HasSuffix(name, ".yml") {
+				continue
+			}
+			path := filepath.Join(dir, name)
+			t.Run(subdir+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				snapshots.assertParity(t, subdir+"/"+name, func(registrations []contract.Registration, recorder *parityRecorder) parityDiagnostics {
+					content, err := os.ReadFile(filepath.Join(repository, path))
+					if err != nil {
+						t.Fatal(err)
+					}
+					sources := []workspace.InputFile{{Path: path, InputPath: filepath.Join(repository, path), Content: content, Project: workspace.Identity(filepath.Join(repository, dir)), Config: &configuration.Config{}}}
+					result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: repository, Tools: recorder.wrap(registrations)}, sources)
+					return toolFindings(t, result, err, recorder, map[string]string{repository: "<repository>"})
+				}, shellcheck, ruff)
+			})
+		}
+	}
+}
+
+func TestProviderParityCases(t *testing.T) {
+	t.Parallel()
+	shellcheck, ruff := testutil.RequireTool(t, "shellcheck"), testutil.RequireTool(t, "ruff")
+	snapshots := loadParitySnapshots(t, "cases")
+	for _, tc := range []struct {
+		name, config, steps string
+		files               map[string]string
+		// arguments are added to ShellCheck's command line.
+		arguments []string
+	}{
+		{
+			name:  "ruff findings and templates",
+			steps: "- run: |\n    import os, sys\n    print(${{ github.event.number }}, missing)\n    x = 'a very long line that keeps going and going and going past the limit of characters'",
+		},
+		{
+			name:   "ruff selection and target version",
+			config: "tools: {ruff: {select: [F, E501], ignore: [F401], target-version: py38}}\n",
+			steps:  "- shell: python3.12\n  run: |\n    import os\n    print(missing)\n    match x:\n        case 1: pass",
+		},
+		{
+			name:  "ruff syntax error",
+			steps: "- run: |\n    def broken(:\n        pass",
+		},
+		{
+			name:  "ruff composite action",
+			steps: "- uses: ./python-action",
+			files: map[string]string{"python-action/action.yml": "name: Python\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: python\n      run: |\n        import os\n        print(missing)\n"},
+		},
+		{
+			name:  "shellcheck findings, fixes and startup",
+			steps: "- shell: bash\n  run: |\n    echo $1\n    cd /tmp\n    ls *.txt | grep x\n    [ $X == 1 ] && echo ${{ github.sha }}",
+		},
+		{
+			name:  "shellcheck dialect directive and implicit shell",
+			steps: "- shell: sh\n  run: |\n    # shellcheck shell=bash\n    echo ${ARR[@]}\n    [[ -n $Y ]]\n- run: echo $Z",
+		},
+		{
+			name:   "shellcheck inline directives",
+			config: "tools: {shellcheck: {config: {disable: [SC2086], enable: all, shell: dash}}}\n",
+			steps:  "- shell: bash\n  run: |\n    echo $1\n    local x=1\n    test -n \"$(echo $Y)\"",
+		},
+		{
+			name:   "shellcheck configuration file",
+			config: "tools: {shellcheck: {config: shellcheckrc}}\n",
+			steps:  "- shell: bash\n  run: |\n    echo $1\n    echo `date`",
+			files:  map[string]string{".github/shellcheckrc": "disable=SC2006\n"},
+		},
+		{
+			name:   "shellcheck invalid directive",
+			config: "tools: {shellcheck: {config: {enable: [no-such-check]}}}\n",
+			steps:  "- shell: bash\n  run: echo $1",
+		},
+		{
+			name:  "shellcheck sourced file",
+			steps: "- uses: ./local",
+			files: map[string]string{
+				"app/lib/check.sh": "echo $VALUE\n",
+				"local/action.yml": "name: test\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      working-directory: app\n      run: . ./lib/check.sh\n",
+			},
+			arguments: []string{"--check-sourced"},
+		},
+		{
+			name:  "shellcheck sourced file suppressed at the script",
+			steps: "- uses: ./local",
+			files: map[string]string{
+				"app/lib/check.sh": "echo $VALUE\n",
+				"local/action.yml": "name: test\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      working-directory: app\n      run: . ./lib/check.sh # actionlint:ignore shellcheck -- sourced helper\n",
+			},
+			arguments: []string{"--check-sourced"},
+		},
+		{
+			name:  "shellcheck sourced file suppressed at another line",
+			steps: "- uses: ./local",
+			files: map[string]string{
+				"app/lib/check.sh": "echo $VALUE\n",
+				"local/action.yml": "name: test\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      working-directory: app\n      run: |\n        echo ready # actionlint:ignore shellcheck -- not the source line\n        . ./lib/check.sh\n",
+			},
+			arguments: []string{"--check-sourced"},
+		},
+		{
+			name:   "tools disabled by override",
+			config: "overrides:\n  - includes: ['local/**']\n    tools: {shellcheck: false}\n",
+			steps:  "- uses: ./local\n- shell: bash\n  run: echo $1",
+			files:  map[string]string{"local/action.yml": "name: test\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo $2\n"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			run := func(registrations []contract.Registration, recorder *parityRecorder) parityDiagnostics {
+				root, _ := testutil.ExecutableFixture(t, "shellcheck")
+				root = files.PhysicalPath(root)
+				config := "tools: {shellcheck: true, ruff: true}\n"
+				if tc.config != "" {
+					config = tc.config
+				}
+				fixturefiles.Write(t, root, ".github/actionlint.yaml", config)
+				for path, content := range tc.files {
+					fixturefiles.Write(t, root, path, content)
+				}
+				if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        shell: python\n    steps:\n      "+strings.ReplaceAll(tc.steps, "\n", "\n      ")+"\n")
+				result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root, Tools: recorder.wrap(registrations)}, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{workflow}})
+				return toolFindings(t, result, err, recorder, map[string]string{root: "<root>"})
+			}
+			snapshots.assertParity(t, tc.name, run, shellcheck, ruff, tc.arguments...)
+			alone, ok := snapshots[tc.name+" (ruff alone)"]
+			if !ok {
+				t.Fatalf("no Ruff-alone parity snapshot for %q", tc.name)
+			}
+			compareParity(t, hostSeverities(t, alone), run(registry.Registrations(registry.ToolSelections{"ruff": {Command: ruff}}), &parityRecorder{}))
+		})
+	}
+}
+
+func TestProviderEmbeddedRunnerArguments(t *testing.T) {
+	t.Parallel()
+	var args []string
+	registrations := registry.Registrations(registry.ToolSelections{"shellcheck": backends.ToolSelection{Runner: func(received []string, _ string) ([]byte, error) {
+		args = received
+		return []byte(`{"comments":[]}`), nil
+	}}})
+	source := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        run: echo $1\n"
+	if _, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: "/", Tools: registrations}, []workspace.InputFile{{Path: "test.yaml", Content: []byte(source)}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--norc", "-f", "json1", "--shell", "bash", "-e", "SC1091,SC2194,SC2050,SC2157,SC2043,SC2153,SC2154", "-"}
+	if !slices.Equal(args, want) {
+		t.Fatalf("embedded command line: got %q, want %q", args, want)
+	}
+}

@@ -1,66 +1,82 @@
 {
   "name": "actionlint",
+  "version": "0.0.0",
   "private": true,
   "description": "Static checker for GitHub Actions workflow files",
   "homepage": "https://actionlint.kjanat.dev",
-  "repository": "https://github.com/kjanat/actionlint",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kjanat/actionlint.git"
+  },
   "funding": {
     "type": "github",
     "url": "https://github.com/sponsors/kjanat"
   },
   "license": "MIT",
   "type": "module",
-  "workspaces": [
-    "distribution/npm/facade",
-    "packages/*",
-    "playground"
-  ],
-  "scripts": {
-    "build": "npm run build --workspace playground",
-    "comment-cop": "node .github/actions/comment-cop/comment-cop.mjs",
-    "dev": "npm run dev --workspace playground",
-    "lint": "npm run lint:biome && npm run lint --workspace playground",
-    "lint:biome": "biome check . --error-on-warnings",
-    "matcher:generate": "node ./scripts/generate-actionlint-matcher/main.mjs .github/actionlint-matcher.json",
-    "preview": "npm run preview --workspace playground",
-    "test": "run -p test:comment-cop test:feed test:matcher test:npm-facade test:shellcheck-versions typecheck",
-    "test:comment-cop": "node --test ./.github/actions/comment-cop/comment-cop.test.mjs",
-    "test:feed": "npm run typecheck --workspace @kjlint/changelog-rss && npm run test --workspace @kjlint/changelog-rss",
-    "test:matcher": "node --test ./scripts/generate-actionlint-matcher/test.mjs",
-    "test:npm-facade": "node --test ./distribution/npm/facade/test/*.test.mjs",
-    "test:shellcheck-versions": "node --test ./.github/actions/shellcheck-versions/shellcheck-version-lifecycle.test.mjs",
-    "test:workspaces": "npm run test --workspaces",
-    "typecheck": "run -q @typescript/native --noEmit"
+  "imports": {
+    "#release/*": "./tools/release/*",
+    "#schemas/*": "./schemas/*"
   },
+  "workspaces": [
+    "distribution/npm",
+    "distribution/npm/facade",
+    "distribution/pypi",
+    "distribution/winget",
+    "plugins/examples/external-linters",
+    "plugins/examples/external-linters/*",
+    "plugins/examples/psscriptanalyzer",
+    "plugins/examples/typescript",
+    "libraries/*",
+    "applications/github-action",
+    "plugins/sdk/typescript",
+    "applications/playground"
+  ],
   "overrides": {
-    "undici": ">=6.28.0"
+    "fast-xml-parser": "^5.12.0",
+    "minimatch@>=7 <11": "^11.0.8",
+    "undici@<8.11.2": ">=8.11.2"
   },
   "dependencies": {
-    "feather-icons": "4.29.2"
+    "feather-icons": "4.28.0"
   },
   "devDependencies": {
     "@actions/github-script": "github:actions/github-script",
-    "@types/node": "^26.4.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "biome": "npm:@biomejs/biome@^2.5.14",
-    "runner-run": "^0.26.1",
-    "typescript": "npm:@typescript/typescript6@^6.0.2"
+    "@octokit/openapi-webhooks-types": "latest",
+    "@types/bun": "^1.4.4",
+    "@types/node": "^26",
+    "@typescript/native": "npm:typescript@^7",
+    "biome": "npm:@biomejs/biome@2.6.11",
+    "pkg-pr-new": "0.0.95",
+    "runner-run": "^0.28",
+    "tsrs": "catalog:",
+    "typescript": "npm:@typescript/typescript6@^6",
+    "vscode-languageserver-textdocument": "^1",
+    "yaml-language-server": "https://pkg.pr.new/kjanat/yaml-language-server/yaml-language-server@a438106"
   },
-  "packageManager": "npm@12.0.2",
+  "packageManager": "bun@1.4.5",
   "devEngines": {
     "packageManager": [
       {
-        "name": "npm",
-        "version": "12.0.2",
+        "name": "bun",
         "onFail": "warn"
+      }
+    ],
+    "runtime": [
+      {
+        "name": "node",
+        "version": ">=26",
+        "onFail": "ignore"
       }
     ]
   },
-  "volta": {
-    "node": "26.9.0",
-    "npm": "12.0.2"
-  },
   "allowScripts": {
+    "@actions/github-script": false,
     "core-js": false
+  },
+  "catalog": {
+    "@kjanat/dreamcli": "^5.6.0",
+    "ansispeck": "^0.4.3",
+    "tsrs": "7.1.0-rc.5"
   }
 }

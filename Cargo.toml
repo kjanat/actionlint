@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members  = [
+  "internal/plugins/pluginexecution/component/testdata/sources/*",
+  "internal/plugins/pluginexecution/module/testdata/sources/*",
+  "plugins/examples/buildkite-runners",
+  "plugins/examples/pinned-actions",
+  "plugins/examples/pipe-to-shell",
+  "plugins/examples/source-annotations",
+  "plugins/sdk/rust",
+  "plugins/sdk/rust/tests/script-engine-consumer",
+  "plugins/sdk/rust/tests/wit-consumer"
+]
+
+[workspace.package]
+edition = "2024"
+
+[workspace.dependencies]
+wit-bindgen = "0.64"
+
+[profile.release]
+codegen-units = 1
+
+[profile.wasm]
+inherits      = "release"
+opt-level     = "s"
+strip         = true
+lto           = true
+panic         = "abort"
+codegen-units = 1

@@ -1,0 +1,153 @@
+#!/bin/bash
+
+set -e -o pipefail
+
+function usage() {
+	echo 'USAGE:' >&2
+	echo '  bash download-actionlint.bash [[VERSION] DIR]' >&2
+	echo >&2
+	echo 'This script downloads actionlint binary from the following release page. curl' >&2
+	echo 'command is required as dependency' >&2
+	echo 'https://github.com/kjanat/actionlint/releases' >&2
+	echo >&2
+	echo 'DIR:' >&2
+	echo '  Directory to put the downloaded binary (e.g. /path/to/dir). When this value is' >&2
+	echo '  omitted, the binary will be put in the current directory.' >&2
+	echo >&2
+	echo 'VERSION:' >&2
+	echo '   Version of actionlint to download. Version must be a specific version' >&2
+	echo '   "{major}.{minor}.{patch}" such as "1.6.9" or "latest". When "latest" is' >&2
+	echo '   specified or this argument is omitted, the latest version will be selected.' >&2
+	echo >&2
+	echo 'EXAMPLE:' >&2
+	echo '  - Download the latest binary to the current directory' >&2
+	echo >&2
+	echo '      $ bash download-actionlint.bash' >&2
+	echo >&2
+	echo '  - Download the latest binary to /usr/bin' >&2
+	echo >&2
+	echo '      $ bash download-actionlint.bash latest /usr/bin' >&2
+	echo >&2
+	echo '  - Download version 1.6.9 to the current directory' >&2
+	echo >&2
+	echo '      $ bash download-actionlint.bash 1.6.9' >&2
+	echo >&2
+	echo '  - Download version 1.6.9 to /usr/bin' >&2
+	echo >&2
+	echo '      $ bash download-actionlint.bash 1.6.9 /usr/bin' >&2
+}
+
+if [[ "$1" == "-h" || "$1" == "--help" ]]; then
+	usage
+	exit
+fi
+
+requested="${1:-latest}"
+if [[ "${requested}" == 'latest' || "${requested}" == 'LATEST' ]]; then
+	latest_url="$(curl --fail --silent --show-error --location --head --output /dev/null --write-out '%{url_effective}' https://github.com/kjanat/actionlint/releases/latest)"
+	version="${latest_url##*/v}"
+	if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+		echo "Could not determine the latest version from '${latest_url}'" >&2
+		exit 1
+	fi
+elif [[ "${requested}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+	version="${requested}"
+else
+	echo "Given version '${requested}' does not match to regex '^[0-9]+\.[0-9]+\.[0-9]+$' nor equal to 'latest'" >&2
+	echo >&2
+	usage
+	exit 1
+fi
+
+target_dir="$(pwd)"
+if [[ -n "$2" ]]; then
+	if [[ -d "$2" ]]; then
+		target_dir="${2%/}"
+	else
+		echo "Directory '$2' does not exist" >&2
+		echo >&2
+		usage
+		exit 1
+	fi
+fi
+
+echo "Start downloading actionlint v${version} to ${target_dir}"
+
+case "${OSTYPE}" in
+	linux-*)
+		os=linux
+		ext=tar.gz
+		;;
+	darwin*)
+		os=darwin
+		ext=tar.gz
+		;;
+	freebsd*)
+		os=freebsd
+		ext=tar.gz
+		;;
+	msys | cygwin | win32)
+		os=windows
+		ext=zip
+		;;
+	*)
+		echo "OS '${OSTYPE}' is not supported. Note: If you're using Windows, please ensure bash is used to run this script" >&2
+		exit 1
+		;;
+esac
+
+machine="$(uname -m)"
+case "${machine}" in
+	x86_64) arch=amd64 ;;
+	i?86) arch=386 ;;
+	aarch64 | arm64) arch=arm64 ;;
+	arm*) arch=armv6 ;;
+	*)
+		echo "Could not determine arch from machine hardware name '${machine}'" >&2
+		exit 1
+		;;
+esac
+
+echo "Detected OS=${os} ext=${ext} arch=${arch}"
+
+file="actionlint_${version}_${os}_${arch}.${ext}"
+url="https://github.com/kjanat/actionlint/releases/download/v${version}/${file}"
+
+echo "Downloading ${url} with curl"
+
+tempdir="$(mktemp -d actionlint.XXXXXXXXXXXXXXXX)"
+trap 'rm -rf "$tempdir"' EXIT
+archive="${tempdir}/${file}"
+curl --fail --location --output "${archive}" "${url}"
+
+if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+	echo "Verifying ${file} against its build provenance attestation"
+	gh attestation verify "${archive}" --repo kjanat/actionlint
+else
+	echo "Skipping attestation verification of ${file}: gh is not installed or not authenticated" >&2
+fi
+
+if [[ "${os}" == "windows" ]]; then
+	unzip "${archive}" actionlint.exe -d "${target_dir}"
+	exe="${target_dir}/actionlint.exe"
+else
+	tar xvz -f "${archive}" -C "${target_dir}" actionlint
+	exe="${target_dir}/actionlint"
+fi
+
+rm -rf "${tempdir}"
+trap - EXIT
+
+echo "Downloaded and unarchived executable: ${exe}"
+
+installed_version="$("${exe}" -version)"
+echo "Done: ${installed_version}"
+
+if [[ -n "${GITHUB_ACTION}" ]]; then
+	if [[ -n "${GITHUB_OUTPUT}" ]]; then
+		echo "executable=${exe}" >>"${GITHUB_OUTPUT}"
+	else
+		# Older GitHub Enterprise instances may not support the output file (see #240).
+		echo "::set-output name=executable::${exe}"
+	fi
+fi

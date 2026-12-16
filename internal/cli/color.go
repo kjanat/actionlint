@@ -5,17 +5,20 @@ import (
 	"io"
 	"os"
 
-	"actionlint.kjanat.dev"
+	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
+	"actionlint.kjanat.dev/v2/internal/model/outputformat"
+
+	"actionlint.kjanat.dev/v2/internal/output"
 )
 
-func parseColorMode(mode string) (actionlint.ColorOptionKind, error) {
+func parseColorMode(mode string) (output.Color, error) {
 	switch mode {
 	case "auto":
-		return actionlint.ColorOptionKindAuto, nil
+		return output.ColorAuto, nil
 	case "always":
-		return actionlint.ColorOptionKindAlways, nil
+		return output.ColorAlways, nil
 	case "never":
-		return actionlint.ColorOptionKindNever, nil
+		return output.ColorNever, nil
 	default:
 		return 0, fmt.Errorf("invalid color mode %q: choose auto, always or never", mode)
 	}
@@ -23,17 +26,17 @@ func parseColorMode(mode string) (actionlint.ColorOptionKind, error) {
 
 func (a *commandApp) prepareColor() error {
 	if a.opts.color {
-		a.inv.Render.Color = actionlint.ColorOptionKindAlways
+		a.inv.Render.Color = output.ColorAlways
 	}
 	if a.set["modern-color"] {
 		color, err := parseColorMode(a.opts.colorMode)
 		if err != nil {
-			return commandUsageError{err}
+			return exitcode.UsageError{Cause: err}
 		}
 		a.inv.Render.Color = color
 	}
 	if a.opts.noColor {
-		a.inv.Render.Color = actionlint.ColorOptionKindNever
+		a.inv.Render.Color = output.ColorNever
 	}
 	return nil
 }
@@ -51,16 +54,17 @@ func githubActionsColor(out io.Writer) bool {
 	return true
 }
 
-func (r *renderOptions) resolveGitHubActionsColor(out io.Writer) {
-	if r.Color != actionlint.ColorOptionKindAuto || os.Getenv("GITHUB_ACTIONS") != "true" {
+func (r *renderOptions) resolveGitHubActionsColor(out io.Writer, format outputformat.Format) {
+	if r.Color != output.ColorAuto || os.Getenv("GITHUB_ACTIONS") != "true" {
 		return
 	}
-	r.Color = actionlint.ColorOptionKindNever
+	r.Color = output.ColorNever
 	if r.Template != "" || !githubActionsColor(out) {
 		return
 	}
-	switch r.Format {
-	case "", actionlint.OutputFormatText, actionlint.OutputFormatOneline:
-		r.Color = actionlint.ColorOptionKindAlways
+	switch format {
+	case "", outputformat.Text, outputformat.Pretty, outputformat.Oneline:
+		r.Color = output.ColorAlways
+	case outputformat.GCC, outputformat.JSON, outputformat.JSONL, outputformat.SARIF, outputformat.GitHub:
 	}
 }

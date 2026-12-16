@@ -1,0 +1,8 @@
+[lint]
+[lint.rules]
+[lint.rules.correctness]
+[lint.rules.correctness.invalid-action-reference]
+level = 'on'
+
+[lint.rules.correctness.invalid-action-reference.options]
+foo = true

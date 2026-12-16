@@ -1,0 +1,401 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "github>kjanat/beepboop:actions"
+  ],
+  "forkProcessing": "enabled",
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
+  "gitIgnoredAuthors": [
+    "114827586+autofix-ci[bot]@users.noreply.github.com"
+  ],
+  "customDatasources": {
+    "github-actions-feather": {
+      "defaultRegistryUrlTemplate": "https://docs.github.com/api/article/body?pathname=/en/actions/reference/workflows-and-actions/metadata-syntax",
+      "format": "plain",
+      "transformTemplates": [
+        "($matches := $match($join(releases.version, \"\\n\"), /^### `branding\\.icon`\\n\\s*The name of the v([0-9]+\\.[0-9]+\\.[0-9]+) \\[Feather\\]\\(https:\\/\\/feathericons\\.com\\/\\) icon to use\\.$/m); {\"releases\": $count($matches) = 1 ? [{\"version\": $matches[0].groups[0]}] : []})"
+      ]
+    }
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^docs\\/go-forks\\.md$/"
+      ],
+      "matchStrings": [
+        "%% renovate: depName=(?<depName>[^\\s]+)\\r?\\n[^\\r\\n]*?<br/>(?<currentValue>v[0-9][0-9A-Za-z.+-]*)"
+      ],
+      "datasourceTemplate": "go",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/(?:workflows|actions)/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "uses: &[\\w-]+ (?<depName>[\\w.-]+/[\\w.-]+)(?:/[^\\s@]+)?@(?<currentDigest>[a-f0-9]{40}) # (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "github-actions"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Follow the Feather version supported by GitHub Actions branding.",
+      "matchManagers": [
+        "bun",
+        "npm"
+      ],
+      "matchFileNames": [
+        "/^package\\.json$/"
+      ],
+      "matchPackageNames": [
+        "feather-icons"
+      ],
+      "overrideDatasource": "custom.github-actions-feather"
+    },
+    {
+      "groupName": "Go module updates",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDatasources": [
+        "go"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "Rust crate updates",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "JavaScript dependency updates",
+      "matchManagers": [
+        "bun",
+        "npm"
+      ],
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "GitHub Actions updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "GitHub Actions updates",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "mise tool updates",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "description": "Update Go toolchain directives and the mise Go lock together.",
+      "matchManagers": [
+        "gomod",
+        "mise"
+      ],
+      "matchDepTypes": [
+        "toolchain",
+        "tools"
+      ],
+      "matchDepNames": [
+        "go"
+      ],
+      "groupName": "Go toolchain",
+      "groupSlug": "go-toolchain",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Update the Docker Go builder with the Go toolchain.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDepTypes": [
+        "stage"
+      ],
+      "matchPackageNames": [
+        "golang"
+      ],
+      "matchFileNames": [
+        "distribution/docker/Dockerfile"
+      ],
+      "groupName": "Go toolchain",
+      "groupSlug": "go-toolchain",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Update the Node.js version file and the mise Node.js lock together.",
+      "matchManagers": [
+        "nodenv",
+        "mise"
+      ],
+      "matchFileNames": [
+        "/^\\.node-version$/",
+        "/^mise\\.toml$/"
+      ],
+      "matchDepNames": [
+        "node"
+      ],
+      "groupName": "Node.js",
+      "groupSlug": "nodejs",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Update the Bun package-manager pins and the mise Bun tool together.",
+      "matchManagers": [
+        "bun",
+        "npm",
+        "mise"
+      ],
+      "matchDepTypes": [
+        "packageManager",
+        "tools"
+      ],
+      "matchDepNames": [
+        "bun"
+      ],
+      "groupName": "Bun",
+      "groupSlug": "bun",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Update the Biome npm package and the mise Biome tool together.",
+      "matchManagers": [
+        "bun",
+        "npm",
+        "mise"
+      ],
+      "matchPackageNames": [
+        "@biomejs/biome",
+        "biomejs/biome"
+      ],
+      "groupName": "Biome",
+      "groupSlug": "biome",
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Read Biome's GitHub tags with their release prefix.",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchPackageNames": [
+        "biomejs/biome"
+      ],
+      "extractVersion": "^@biomejs/biome@(?<version>.+)$",
+      "versioning": "semver"
+    },
+    {
+      "groupName": "mise runtime and action",
+      "matchPackageNames": [
+        "jdx/mise",
+        "jdx/mise-action",
+        "mise"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ]
+    },
+    {
+      "groupName": "Wasmtime runtime",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "wasmtime",
+        "wasmtime-wasi"
+      ]
+    },
+    {
+      "groupName": "WebAssembly tooling",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "wasm-encoder",
+        "wasmparser",
+        "wit-bindgen"
+      ]
+    },
+    {
+      "groupName": "WebAssembly tooling",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchDepNames": [
+        "wasm-tools",
+        "wit-bindgen"
+      ]
+    },
+    {
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackageNames": [
+        "github.com/kjanat/go-yaml/v4"
+      ],
+      "enabled": true,
+      "groupName": "github.com/kjanat/go-yaml/v4",
+      "minimumGroupSize": 2
+    },
+    {
+      "matchPackageNames": [
+        "github.com/kjanat/wacogo",
+        "kjanat/wacogo"
+      ],
+      "enabled": true,
+      "groupName": "wacogo runtime and WIT generator",
+      "groupSlug": "wacogo",
+      "separateMajorMinor": false,
+      "minimumGroupSize": 3
+    },
+    {
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackageNames": [
+        "github.com/kjanat/wazero"
+      ],
+      "enabled": true,
+      "groupName": "github.com/kjanat/wazero",
+      "minimumGroupSize": 2
+    },
+    {
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackageNames": [
+        "github.com/kjanat/go-modules",
+        "github.com/kjanat/go-modules/cm"
+      ],
+      "enabled": true,
+      "groupName": "github.com/kjanat/go-modules",
+      "separateMajorMinor": false
+    },
+    {
+      "matchDepNames": [
+        "go.bytecodealliance.org/cm"
+      ],
+      "enabled": true,
+      "overrideDatasource": "github-tags",
+      "overridePackageName": "bytecodealliance/go-modules",
+      "extractVersion": "^cm/(?<version>v.+)$",
+      "groupName": "go.bytecodealliance.org/cm",
+      "minimumGroupSize": 2
+    },
+    {
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackageNames": [
+        "github.com/invopop/jsonschema"
+      ],
+      "enabled": true,
+      "groupName": "github.com/invopop/jsonschema",
+      "minimumGroupSize": 2
+    },
+    {
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackageNames": [
+        "github.com/pb33f/ordered-map/v2"
+      ],
+      "enabled": true,
+      "groupName": "github.com/pb33f/ordered-map/v2",
+      "minimumGroupSize": 2
+    },
+    {
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackageNames": [
+        "github.com/pb33f/go-yaml"
+      ],
+      "enabled": true,
+      "groupName": "github.com/pb33f/go-yaml",
+      "minimumGroupSize": 2
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepNames": [
+        "/^&/"
+      ],
+      "enabled": false
+    },
+    {
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "actionlint.kjanat.dev/v2/plugins/sdk/go"
+      ],
+      "enabled": false
+    }
+  ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/.mise/locks/**",
+    "**/testdata/**"
+  ]
+}

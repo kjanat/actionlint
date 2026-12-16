@@ -1,7 +1,44 @@
 name: Pages
+env: { MISE_CACHE_DIR: "${{ github.workspace }}-mise/cache", MISE_LOCKED: "1", MISE_TASK_RUN_AUTO_INSTALL: "false" }
 
 on:
-  push: { branches: [master] }
+  push:
+    branches: [master]
+    paths:
+      - "*.go"
+      - ".github/workflows/pages.yml"
+      - "mise.toml"
+      - ".node-version"
+      - "tasks.toml"
+      - "analysis/**"
+      - "analyzer/**"
+      - "bun.lock"
+      - "cmd/**"
+      - "config/**"
+      - "diagnostic/**"
+      - "document/**"
+      - "go.mod"
+      - "go.sum"
+      - "internal/**"
+      - "internal/input/configuration/config_default.yaml"
+      - "man/**"
+      - "package.json"
+      - "libraries/github-changelog/**"
+      - "libraries/browser-lsp/**"
+      - "applications/playground/**"
+      - "runner/**"
+      - "syntax/**"
+      - "tasks.toml"
+      - "tools/toolchain/update-go-toolchain.mjs"
+      - "tsconfig.json"
+      # Later patterns exclude files, then include the browser command and manual source.
+      - "!cmd/**"
+      - "cmd/actionlint-lsp-wasm/**"
+      - "!internal/cli/**"
+      - "!internal/cli/githubaction/**"
+      - "!**/*_test.go"
+      - "!**/*.md"
+      - "man/actionlint.1.md"
   workflow_run: { workflows: [Release], types: [completed] }
   workflow_dispatch: null
 
@@ -15,39 +52,51 @@ jobs:
   build:
     if: >-
       github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'release' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    env: { MISE_ENABLE_TOOLS: "go,node,npm,bun,pandoc,runner-run" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false, fetch-depth: 0, ref: "${{ github.event.workflow_run.head_sha || github.sha }}" }
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with: { go-version-file: go.mod }
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with: { node-version-file: .node-version, package-manager-cache: false }
-      - uses: $/.github/actions/setup-pandoc
-      - uses: kjanat/runner@8baa9ee978cfed038b98741749673c788ff161d1 # v0.26.2
-      - name: Install JavaScript dependencies
-        run: runner install --frozen
-      - name: Build command manual
-        run: run make:man
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: "${{ github.event_name == 'workflow_run' && github.event.repository.default_branch || github.sha }}"
+      - name: Install project tools
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.10
+          mise_dir: "${{ github.workspace }}-mise"
+          cache: true
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
+          monorepo: false
+          add_shims_to_path: false
+        env: { MISE_ENABLE_TOOLS: "go,node,npm,bun,pandoc,runner-run" }
+      - parallel:
+          - name: Install JavaScript dependencies
+            run: runner install --pm bun --no-tools --frozen
+          - name: Build command manual
+            run: mise run man
+      - name: Install browser test runtime
+        working-directory: libraries/browser-lsp
+        run: bunx playwright install --with-deps chromium
       - name: Build and test playground
-        run: run --dir playground -s make:build make:test
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          if latest_release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"; then
+            export ACTIONLINT_LATEST_RELEASE="${latest_release}"
+          fi
+          run -s actionlint-playground:build actionlint-playground:test
+          run -s @kjanat-actionlint/language-server:test actionlint-playground:test:browser
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
-        with: { path: playground/dist }
+        with: { path: applications/playground/dist }
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
     permissions: { pages: write, id-token: write }
-    environment: {
-      name: github-pages,
-      url: "${{ steps.deployment.outputs.page_url }}",
-    }
-    steps: [
-      {
-        name: Deploy to GitHub Pages,
-        id: deployment,
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346, # v5.0.1
-      },
-    ] # v5
+    environment: { name: github-pages, url: "${{ steps.deployment.outputs.page_url }}" }
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,107 +1,127 @@
 package cli
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
+	"slices"
 
-	"actionlint.kjanat.dev"
-	"github.com/fatih/color"
-	"github.com/mattn/go-colorable"
+	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
+
+	"actionlint.kjanat.dev/v2/internal/assembly"
+	"actionlint.kjanat.dev/v2/internal/base/files"
+	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
+	"actionlint.kjanat.dev/v2/internal/integrations/network"
+	"actionlint.kjanat.dev/v2/internal/model/availability"
+	"actionlint.kjanat.dev/v2/internal/model/pluginreference"
+	"actionlint.kjanat.dev/v2/internal/output"
+	"actionlint.kjanat.dev/v2/internal/plugins/pluginexecution"
+	"actionlint.kjanat.dev/v2/internal/results"
+	"actionlint.kjanat.dev/v2/internal/results/edits"
+	"actionlint.kjanat.dev/v2/internal/results/policy"
+	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
 func executeCheck(ctx context.Context, streams Command, inv checkRequest) (status int, err error) {
 	c, r := inv.Check, inv.Render
+	ignoreSelectors, err := policy.CompileIgnoreSelectors(c.IgnoreSelectors)
+	if err != nil {
+		return 0, exitcode.UsageError{Cause: err}
+	}
+	overwrite, err := selectReportDestination(ctx, streams, r.OutputFile, inv.Yes, slices.Contains(c.Paths, "-"))
+	if err != nil {
+		return 0, err
+	}
 	r, err = resolveTemplate(r)
 	if err != nil {
 		return 0, err
 	}
 
-	// A completed analysis replaces the previous report atomically.
-	out := streams.Stdout
-	if r.OutputFile != "" && r.OutputFile != "-" {
-		file, e := os.CreateTemp(filepath.Dir(r.OutputFile), ".actionlint-report-*")
-		if e != nil {
-			return 0, e
-		}
-		if info, statErr := os.Stat(r.OutputFile); statErr == nil {
-			if modeErr := file.Chmod(info.Mode().Perm()); modeErr != nil {
-				file.Close()
-				os.Remove(file.Name())
-				return 0, modeErr
-			}
-		}
-		out = file
-		defer func() {
-			closeErr := file.Close()
-			if err == nil {
-				err = closeErr
-			}
-			if err == nil {
-				err = os.Rename(file.Name(), r.OutputFile)
-			}
-			_ = os.Remove(file.Name())
-		}()
-		if r.Color == actionlint.ColorOptionKindAuto {
-			r.Color = actionlint.ColorOptionKindNever
-		}
+	destination, err := openReportDestination(streams.Stdout, r.OutputFile, overwrite)
+	if err != nil {
+		return 0, err
 	}
-	jsonColor := r.Color
-	r.resolveGitHubActionsColor(out)
-	jsonDestination := out
-	_, terminal := terminalFile(out)
-	prettyJSON := terminal && r.PrettyJSON && r.Template == "" && (r.Format == actionlint.OutputFormatJSON || r.Format == actionlint.OutputFormatSARIF)
+	defer func() { err = destination.finish(err) }()
+	out := destination.writer
+	if destination.file != nil && r.Color == output.ColorAuto {
+		r.Color = output.ColorNever
+	}
 	log := streams.Stderr
 	if inv.JSON {
 		log = &commandJSONLogWriter{out: log}
 	}
-	options := actionlint.LinterOptions{
-		Context: ctx, LogWriter: log, Color: r.Color, Oneline: r.Oneline,
-		Shellcheck: c.ShellCheck, Pyflakes: c.Pyflakes, ConfigFile: c.Config.Path,
-		IgnorePatterns: c.IgnoreRegex, StdinFileName: c.StdinFilename,
-		Format: r.Template, OutputFormat: r.Format,
-		Verbose: c.Verbose && !r.Quiet, Debug: c.Debug && !r.Quiet,
+	log = &synchronizedLogWriter{out: log}
+	writeCheckBuildIdentity(log, c, r)
+	for _, warning := range c.Deprecations {
+		_, _ = fmt.Fprintln(log, "warning: "+warning)
 	}
-	if inv.Legacy {
-		out = actionlint.LegacyColorOutput(out, r.Color)
-	} else {
-		options.WorkingDir, err = os.Getwd()
+	workingDir, err := os.Getwd()
+	if err != nil {
+		return 0, err
+	}
+	options, err := c.checkingOptions(workingDir, streams.Acquisition, log, inv.Legacy)
+	if err != nil {
+		return 0, err
+	}
+	options.NoIgnore = c.NoIgnore
+	options.IgnorePatterns, options.IgnoreSelectors = c.IgnoreRegex, ignoreSelectors
+	options.Verbose, options.Debug = c.Verbose && !r.Quiet, c.Debug && !r.Quiet
+	options.LogSelection, options.LegacyErrors = inv.Legacy, inv.Legacy
+	options.Presets = configuration.Presets{Strict: c.Strict}
+	if c.ExperimentalSet {
+		options.Presets.Experimental = &c.Experimental
+	}
+	renderers, err := newResultRenderers(r)
+	if err != nil {
+		return 0, err
+	}
+	input := checkrequest.Request{Kind: checkrequest.Files, Paths: c.Paths}
+	if len(c.Paths) == 0 {
+		input.Kind, input.AllowEmptyRepository = checkrequest.Repository, c.PreCommit
+	} else if len(c.Paths) == 1 && c.Paths[0] == "-" {
+		input.Kind, input.Reader, input.Name, input.NormalizePath = checkrequest.Stdin, streams.Stdin, c.StdinFilename, !inv.Legacy
+	}
+	var baseRevision assembly.BaseRevision
+	if c.NewFromRevision != "" {
+		if input.Kind == checkrequest.Stdin {
+			return 0, exitcode.UsageError{Cause: errors.New("--new-from-rev requires files from a Git work tree; stdin has no base revision")}
+		}
+		baseRevision, err = assembly.ResolveBaseRevision(ctx, workingDir, c.NewFromRevision)
+		if errors.Is(err, gitcommand.ErrDirectoryOutsideWorkTree) || errors.Is(err, gitcommand.ErrRevisionDoesNotNameACommit) {
+			return 0, exitcode.UsageError{Cause: fmt.Errorf("--new-from-rev: %w", err)}
+		}
 		if err != nil {
 			return 0, err
 		}
 	}
-	app, err := actionlint.NewAnalysisSession(actionlint.AnalysisOptions{
-		Context: ctx, WorkingDir: options.WorkingDir, StdinFileName: options.StdinFileName,
-		ConfigFile: options.ConfigFile, Shellcheck: options.Shellcheck, Pyflakes: options.Pyflakes,
-		ShellcheckOptions: c.ShellcheckOptions, PyflakesOptions: c.PyflakesOptions,
-		IgnorePatterns: options.IgnorePatterns, Verbose: options.Verbose, Debug: options.Debug, LogWriter: log,
-		SkipProjectConfig: c.Config.Disabled || (!inv.Legacy && c.Config.Path != ""), QuietSelection: !inv.Legacy,
-	})
+	result, err := assembly.CheckProjects(ctx, options, input, c.pluginSelection(streams.Acquisition))
 	if err != nil {
+		if _, ok := errors.AsType[*pluginexecution.LoadError](err); ok && len(c.Plugins) != 0 {
+			return 0, exitcode.UsageError{Cause: err}
+		}
+		if _, ok := errors.AsType[*assembly.UnknownToolError](err); ok {
+			return 0, exitcode.UsageError{Cause: err}
+		}
+		if result != nil {
+			err = &checkAnalysisError{result: result, err: err}
+		}
 		return 0, err
 	}
-	var renderer *actionlint.AnalysisRenderer
-	if inv.Legacy {
-		// Root invocations validate templates before reading any workflow input.
-		renderer, err = actionlint.NewAnalysisRenderer(r.Format, r.Template, r.Oneline)
+	inputs := append([]string{c.Config.Path, r.TemplateFile, c.RunnerSnapshot}, result.Inputs...)
+	for _, source := range c.Plugins {
+		_, local, err := pluginreference.NormalizeSource(source, workingDir)
 		if err != nil {
-			return 0, err
+			return 0, exitcode.UsageError{Cause: err}
 		}
-		if options.Debug && !options.Verbose {
-			_, _ = fmt.Fprintf(log, "[Linter] Create a Linter instance with option %#v\n", &options)
+		if local != "" {
+			inputs = append(inputs, local)
 		}
 	}
-	result, err := analyzeCommand(app, streams.Stdin, c.Paths, !inv.Legacy)
-	if err != nil {
-		if inv.Legacy {
-			err = actionlint.LegacyAnalysisError(err)
-		}
-		return 0, err
-	}
-	inputs := append([]string{c.Config.Path, r.TemplateFile}, result.Inputs...)
+	inputs = append(inputs, c.Paths...)
 	if len(c.Paths) == 1 && c.Paths[0] == "-" {
 		inputs = append(inputs, c.StdinFilename)
 	}
@@ -112,80 +132,134 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 			}
 		}
 	}
-	if !inv.Legacy {
-		renderer, err = actionlint.NewAnalysisRenderer(r.Format, r.Template, r.Oneline)
-		if err != nil {
-			return 0, err
+	if result.FileCount == 0 && !c.PreCommit {
+		return 0, errors.New("no workflow or action files were selected; check files.includes and files.excludes")
+	}
+	for _, item := range result.ActionMetadata {
+		reason := item.Availability.Reason()
+		if c.Offline && (reason == availability.OfflineReason || reason == availability.CacheMissReason) {
+			network.Warn(ctx, "Skipping unavailable metadata for "+item.Reference+" because it is not cached. Run actionlint cache warm while online.")
 		}
-		previous := color.NoColor
-		defer func() { color.NoColor = previous }()
-		switch r.Color {
-		case actionlint.ColorOptionKindNever:
-			color.NoColor = true
-		case actionlint.ColorOptionKindAlways:
-			color.NoColor = false
-		}
-		if file, ok := out.(*os.File); ok && !color.NoColor {
-			out = colorable.NewColorable(file)
+		if c.WarmCache && item.Availability.State() != "available" && reason != availability.DockerfileOnlyReason {
+			return 0, &checkAnalysisError{result: result, err: fmt.Errorf("could not load metadata for %s: %s", item.Reference, reason)}
 		}
 	}
-	var writes *commandResultWriter
-	if !inv.Legacy || r.OutputFile != "" {
-		writes = &commandResultWriter{Writer: out}
-		out = writes
-	}
-	if prettyJSON {
-		var data bytes.Buffer
-		if err := renderer.Render(&data, result); err != nil {
-			return 0, err
+	if c.WarmCache {
+		if err := network.CacheError(ctx); err != nil {
+			return 0, &checkAnalysisError{result: result, err: err}
 		}
-		if err := writeTerminalJSON(ctx, jsonDestination, jsonColor, data.Bytes()); err != nil {
-			return 0, err
+		if inv.JSON {
+			return 0, output.WriteJSONRecord(out, struct {
+				CacheDirectory string `json:"cache_directory"`
+			}{network.Settings(ctx).CacheDirectory})
 		}
-	} else if err := renderer.Render(out, result); err != nil {
+		_, err := fmt.Fprintln(out, "Dependencies cached in "+network.Settings(ctx).CacheDirectory)
 		return 0, err
 	}
-	if writes != nil && writes.err != nil {
-		return 0, writes.err
+	var fixes fixOutcome
+	if c.Fix {
+		if input.Kind == checkrequest.Stdin {
+			return 0, exitcode.UsageError{Cause: errors.New("fix requires files; stdin is read-only")}
+		}
+		reader := fixTargetReader(ctx, result.Inputs)
+		plan, planErr := edits.Build(ctx, results.Diagnostics(result.Diagnostics), reader, c.IncludeSuggestedFixes)
+		if planErr != nil {
+			return 0, planErr
+		}
+		if c.PreviewFixes {
+			return exitcode.AnalysisResult(*result, c.Strict).ExitCode, previewFixes(out, streams.Stderr, workingDir, plan, inv.JSON, r.Quiet)
+		}
+		if err := checkFixTargets(plan); err != nil {
+			return 0, err
+		}
+		written, applyErr := output.ApplyEdits(ctx, plan, reader)
+		if applyErr != nil {
+			return 0, fmt.Errorf("fix stopped after writing %d files: %w", len(written), applyErr)
+		}
+		for _, change := range plan.Changes[:len(written)] {
+			fixes.Written = append(fixes.Written, change.Path)
+		}
+		if len(written) > 0 {
+			result, err = assembly.CheckProjects(ctx, options, input, c.pluginSelection(streams.Acquisition))
+			if err != nil {
+				return 0, err
+			}
+			plan, planErr = edits.Build(ctx, results.Diagnostics(result.Diagnostics), fixTargetReader(ctx, result.Inputs), c.IncludeSuggestedFixes)
+			if planErr != nil {
+				return 0, planErr
+			}
+		}
+		fixes.Skipped = plan.Skipped
 	}
-	app.Completed(result)
-	if len(result.Diagnostics) > 0 {
-		status = actionlint.ExitStatusSuccessProblemFound
+	if c.NewFromRevision != "" {
+		removed, err := assembly.RemoveFindingsPresentAtBaseRevision(ctx, baseRevision, options, c.pluginSelection(streams.Acquisition), result)
+		if err != nil {
+			return 0, fmt.Errorf("check base revision %s: %w", baseRevision.Commit, err)
+		}
+		if options.Verbose || options.Debug {
+			_, _ = fmt.Fprintf(log, "verbose: base revision %s: %d existing findings not reported\n", baseRevision.Commit, removed)
+		}
+	}
+	if options.Verbose || options.Debug {
+		run := assembly.NewRunContext(ctx, assembly.RunContextInputs{Options: options, IgnoreSelectors: c.IgnoreSelectors, Getenv: os.Getenv, Result: result})
+		if err := writeRunContext(log, run); err != nil {
+			return 0, err
+		}
+	}
+	presentation := output.FromAnalysis(*result)
+	presentation.CheckResult = exitcode.AnalysisResult(*result, c.Strict)
+	if err := renderCheckResult(ctx, out, r, inv.Legacy, renderers, presentation); err != nil {
+		return 0, err
+	}
+	if inv.Legacy && options.Verbose && result.FileCount > 1 {
+		counts := report.NewCheckSummary(*result)
+		_, _ = fmt.Fprintf(log, "verbose: Found %d project findings and %d dependency findings in %d files\n", counts.ProjectFindings, counts.DependencyFindings, result.FileCount)
+	}
+	status = presentation.ExitCode
+	if c.Fix && !r.Quiet {
+		if err := writeFixOutcome(streams.Stderr, workingDir, fixes, inv.JSON); err != nil {
+			return status, err
+		}
 	}
 	if r.Summary && !r.Quiet {
-		summary := actionlint.CheckSummary{Files: result.FileCount(), Findings: len(result.Diagnostics)}
+		summary := report.NewCheckSummary(*result)
 		if inv.JSON {
-			err = writeCommandJSON(streams.Stderr, map[string]actionlint.CheckSummary{"summary": summary})
+			err = output.WriteJSONRecord(streams.Stderr, map[string]report.CheckSummary{"summary": summary})
 		} else {
-			_, err = fmt.Fprintf(streams.Stderr, "Checked %d workflows; %d findings.\n", summary.Files, summary.Findings)
+			err = writeCheckSummary(streams.Stderr, inv.Render.Color, summary)
 		}
 	}
 	return status, err
 }
 
-func analyzeCommand(app *actionlint.AnalysisSession, stdin io.Reader, paths []string, normalizeStdin bool) (*actionlint.AnalysisResult, error) {
-	switch {
-	case len(paths) == 0:
-		return app.Repository("")
-	case len(paths) == 1 && paths[0] == "-":
-		return app.ReadStdin(stdin, normalizeStdin)
-	default:
-		return app.Files(paths, nil)
+func fixTargetReader(ctx context.Context, inputs []string) *files.Reader {
+	allowed := newCommandFiles(inputs)
+	disk := files.New(ctx, nil, nil)
+	return files.New(ctx, func(path string) ([]byte, error) {
+		if !allowed.contains(path) {
+			return nil, fmt.Errorf("fix target %s was not an analysis input", path)
+		}
+		return disk.ReadFile(path)
+	}, nil)
+}
+
+func writeCheckBuildIdentity(log io.Writer, c checkInvocation, r renderOptions) {
+	if (c.Verbose || c.Debug) && !r.Quiet {
+		build := commandBuild()
+		_, _ = fmt.Fprintf(log,
+			"verbose: actionlint version: %s\n"+
+				"verbose: installed: %s\n"+
+				"verbose: Go version: %s\n"+
+				"verbose: operating system: %s\n"+
+				"verbose: architecture: %s\n",
+			build.Version, build.InstalledFrom, build.GoVersion, build.OS, build.GOARCH)
 	}
 }
 
-func sameCommandFile(a, b string) bool {
-	if absPath(a) == absPath(b) {
-		return true
-	}
-	aInfo, aErr := os.Stat(a)
-	bInfo, bErr := os.Stat(b)
-	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
+type checkAnalysisError struct {
+	result *report.Analysis
+	err    error
 }
 
-func absPath(path string) string {
-	if p, err := filepath.Abs(path); err == nil {
-		return p
-	}
-	return path
-}
+func (e *checkAnalysisError) Error() string { return e.err.Error() }
+func (e *checkAnalysisError) Unwrap() error { return e.err }

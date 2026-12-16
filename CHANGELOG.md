@@ -2,14 +2,116 @@
 
 # Unreleased
 
+*See the [v2 release and migration notes](docs/releases/v2.0.0.md) before upgrading.*
+
+- Read Git references and objects from `github.com` over the Git protocol with [git-remote-refs](https://github.com/kjanat/git-remote-refs). A tag that points to a commit outside every branch, such as `actions/setup-go@v7`, cost at least four GitHub REST API requests before and costs none now. An unauthenticated run keeps its 60 REST requests an hour for other reads. When `github.com` serves no reference list, a named ref is unavailable and a full commit SHA still falls back to the REST API. (kjanat/actionlint#709)
+
+- Retry a required Git reference listing or a GitHub REST API read once after HTTP 500, 502, 503 or 504, or after a transport error other than a timeout. One such failure made `missing-action-metadata` report `could not inspect metadata for actions/setup-go@v7 (failed)` before. `--verbose` and `--network-stats` list the cause of every failed request. (kjanat/actionlint#709)
+
+- Send the hostname of a plugin, registry or configuration download to the proxy from `HTTP_PROXY` or `HTTPS_PROXY`. actionlint sent the resolved IP address before, and proxies that allow destinations by hostname dropped the connection. HTTPS and SOCKS proxies now work, and plain HTTP downloads pass through a proxy. A download whose URL holds a private IP address still fails. `--trust-default-plugin-registry` remains for a built-in registry hostname that resolves to a private address.
+
+- Reject unknown keys in the `network` configuration section, such as `network.unexpected`. A file with such a key stops the run with exit status 3. (kjanat/actionlint#579)
+
+- Add `actionlint check --new-from-rev REV` to report only the findings that the commit `REV` lacks. Findings match by rule, file, job, step `id` or `name`, message subject, line text and column. A finding that moves with its line stays hidden. Files renamed since `REV` keep their matches. `--log-level info` prints how many findings `REV` already has. See [Report only new findings](docs/usage.md#report-only-new-findings). (kjanat/actionlint#453)
+
+- List the selected plugins and tools in JSON results under `providers`, with each idle provider's reason and incomplete checks. List every rule that ran under `rules`, with the findings it collected, the findings from suppression evaluation and the documents it finished. Failed checks keep both lists and `incomplete_checks` in their JSON result. A tool that fails or finishes no document is idle, and its error appears in its `incomplete` reasons and in `incomplete_checks`. See [Analyzer coverage](docs/results.md#analyzer-coverage). (kjanat/actionlint#189)
+
+- Log what determined a check's findings with `--verbose` or `--debug`: each repository's HEAD and uncommitted linted files, a digest of every linted and configuration file, settings that differ from the defaults, ignore entries and where each was declared, active and inactive plugins and tools, network mode, token source, metadata cache hits and misses, result flags and, per rule, the findings collected and reported. `--network-stats` adds `cache_misses` and `cache` request groups for metadata cache lookups. See [Logging](docs/usage.md).
+
+- Make `--offline` block all network requests, including plugin and configuration downloads. Use cached remote configuration, plugin artifacts and tag resolutions. Missing dependencies produce warnings. Skip native tools and resolver processes offline. Add `actionlint cache warm` to download dependencies for selected workflows before disconnecting.
+
+- Compare `env` variable names the way the runner does. Linux and macOS runners treat `env.FILE` and `env.file` as different variables, and Windows runners treat them as one. `script-interpolation` matches `allow-expressions` entries under `env.` by exact spelling, and it reads step `env` values with the comparison of the job's runner. `step-local-env-reference` also follows the job's runner: on Linux and macOS, a job `env` entry named `file` leaves `env.FILE` reported, and on Windows the rule matches names in any case.
+
+- Accept `plugins` as an alias for `plugin` and `plugin add` as an alias for `plugin install`. Help and shell completion list only the canonical names.
+
+- Remove the retired GitHub-hosted `macos-14`, `macos-14-large`, and `macos-14-xlarge` labels. Custom self-hosted labels can still be configured explicitly. (kjanat/actionlint#216)
+
+- Report `paths` and `paths-ignore` entries that start or end with `/`, contain `//`, or contain a `.` or `..` directory, including negated entries. GitHub accepts these entries and matches nothing with them. Write `docs/**` for `/docs/**` and `docs/`. GitHub reads `**/` as `**`, so `docs/**/`, `**//a.txt` and `**/./a.txt` stay valid. `**//a.txt` matches `d/a.txt`, and `**/./a.txt` matches `x./a.txt`.
+
+- Accept branch, tag, path and `workflow_run` workflow-name filters that start with `?` or `+`, as GitHub does. A leading `?` matches every value that ends with the rest of the filter, so `?w.txt` matches `w.txt`, `xw.txt` and `d/w.txt`. A leading `+` changes nothing, and a filter of only `+` matches nothing and is reported. Match `**/` like `**` everywhere: `docs/**/` matches `docs/a.md`, `**/R.md` matches `xR.md`, and `a/**/b.txt` matches `a/xb.txt`.
+
+- Report branch and tag filters that only invalid Git ref names could match: `..`, `@{`, `//`, `\`, ASCII control characters, a `/`-separated part that starts with `.` or ends with `.lock`, and negated filters that start with `/`.
+
+- Validate character matches in branch, tag, path and `workflow_run` workflow-name filters the way GitHub does. `[A-z]` and `[^a-z]` are valid. Inside `[]`, actionlint reports every character outside `a-z`, `A-Z` and `0-9` except a leading `^`. An error for an escaped `\[`, `\?` or `\*` in a ref filter now names that character.
+
+- Name larger runners in the `runner-label` message for unknown labels. A larger runner's label is the runner name chosen in organization settings, including for Red Hat Enterprise Linux images. Add those names to `repository.runners`. (kjanat/actionlint#496)
+
+- Add the nursery rule `excessive-macos-runner-usage`. It warns when a pull request workflow starts two or more macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. It reports an error when one job matrix starts more macOS jobs than `max-macos-jobs-per-matrix`, which defaults to 5. (kjanat/actionlint#545)
+
+- **Breaking:** The browser language server's `client.discover(uris)` rejects when Git ignore rules apply and the host provides no `gitQuery`. Hosts without Git access pass `noIgnore`.
+- Fail browser discovery when a host's `filesystem` response has a `kind` or fields that do not match the operation, or a directory entry name with more than one path element.
+- Leave `GITHUB_SERVER_URL` unread in `check` and `lsp` when `--runner-service` or `--runner-service-version` selects the service.
+- Name `repository.runners` in the `runner-label` messages for unknown labels and invalid label patterns.
+
+- **Breaking:** `actionlint fix` writes safe fixes, checks the files again and exits with status 1 when findings remain. stderr lists each skipped fix with its location, edits, reason and the command that applies it. `--diff` prints a unified diff and writes no files. `--diff --json` prints the edit plan, and its `skipped` field is now a list of fixes. `--apply` is deprecated. (kjanat/actionlint#546)
+- **Breaking:** Exit with status 2 when `--stdin-filename` is set and `-` is missing from the inputs. The error prints the corrected command. (kjanat/actionlint#534)
+- **Breaking:** Report `error while parsing reusable workflow` at every call site when the callee's `on.workflow_call` declarations are invalid. Callers previously got no error for: an input without `type`, a `type` other than `boolean`, `number` or `string`, an output without `value`, `required` written as a string such as `'yes'`, unknown or duplicate keys, YAML `<<:` merge keys, and a misspelled `Workflow_Call` event. GitHub rejects these workflows, so fix the callee. (kjanat/actionlint#417)
+- **Breaking:** Remove the `required-actions` rule and configuration. Remove its entries before migrating configuration.
+- With no arguments, check the current Git repository, or print help on stdout and exit 0 outside a repository. Use `actionlint check` to request repository discovery explicitly; it exits 3 when no workflow or action inputs are found.
+- Download the newest release when `download-actionlint.bash` runs without a version argument. Pass a version to pin the download.
+- **Breaking:** Move source installation to `actionlint.kjanat.dev/v2` and make the Go host implementation private. Programs that embedded the former library can use the [CLI, language server or plugin interfaces](docs/api.md).
+- **Breaking:** Migrate legacy configuration into `lint.rules` and root `plugins` declarations. When initializing configuration or migrating an omitted plugin selection, install and pin the default ShellCheck and Ruff Wasm plugins while preserving explicit disables and native backends. Commit the configuration with its exact plugin versions; direct HTTPS dependencies require a SHA-256 pin. Migration retires the old project lock after verifying the dependencies. ([`bb10ea0d`](https://github.com/kjanat/actionlint/commit/bb10ea0d), [`0617342b`](https://github.com/kjanat/actionlint/commit/0617342b))
+- Add registry search, version selection, installation, explicit updates and synchronization, with registry-assigned short names and local withdrawal/revocation status. Checking restores the exact configured artifacts without upgrading them. ([`bb10ea0d`](https://github.com/kjanat/actionlint/commit/bb10ea0d))
+- Add typed WIT script engines alongside document analyzers and runner providers; retain the core script-engine ABI for existing artifacts. Runner-dependent checks share provider answers before diagnostic evaluation. ([`d56f6e89`](https://github.com/kjanat/actionlint/commit/d56f6e89), [plugin interfaces](docs/plugins.md))
+- Run configured Wasm plugins in the JavaScript Action and cache verified artifact bytes by operating system and exact digests; stop provisioning native Ruff and ShellCheck executables in the Action. ([`bb10ea0d`](https://github.com/kjanat/actionlint/commit/bb10ea0d))
+
+- Load Wasm plugins and script engines from file URIs and HTTP(S) URLs, with mandatory SHA-256 pins for remote execution and verified download caching. Read the `actionlint.plugin` custom section with `actionlint plugin inspect` without executing the artifact; core engine loading checks that static and runtime metadata agree. Bound downloads and decompression independently of execution limits.
+
+- Separate repository and configuration preparation from analysis execution. Apply diagnostic policy after analyzers complete. Preserve per-batch input provenance and cleanup on early failures.
+- Separate CLI presentation from application execution. CLI and Go file-analysis entry points share runtime cleanup and partial-result handling; terminal rendering and atomic report publication stay in the CLI. Build recipes now stamp `internal/integrations/buildinfo.ReleaseVersion` and `internal/integrations/buildinfo.InstallOrigin`.
+- Require Go 1.27 or later for source builds and library consumers. Decode core WebAssembly engine metadata and responses with `encoding/json/v2`, rejecting duplicate object keys and invalid UTF-8 and matching protocol fields case-sensitively. Keep unknown fields extensible and preserve existing JSON output formats.
+- Keep execution, traversal rules and caches in private host packages. Supply analyzers with explicit facts and results, and finish document-scoped resources even after traversal failures. Run Ruff, ShellCheck and deprecated-command checks from prepared script inputs, with isolated per-script results.
+- Supply analyzers with invocation context for scripts reached through composite actions, including their declaring source, calling step, `uses` reference and nesting depth. The host maps script positions to documents and supplies known shell and working-directory facts.
+- Emit SARIF from a typed document.
+- Load WebAssembly component plugins with `--plugin`. Document analyzers implement the `kjanat:actionlint/analyzer@0.2.0` WIT interface and run in a fresh instance per document with memory and time limits. Traps, exits and exceeded limits fail analysis. An analyzer declares its rule metadata and required inputs, and can return findings and revision-bound fixes. `actionlint rules --plugin PATH` lists its metadata, and `lint.rules.plugins` configures its level and options against its bundled JSON schema. Rust, C and TinyGo examples live under `plugins/examples`. See [Plugins](docs/plugins.md).
+- Run core WebAssembly script engines in-process. `tools.<name>.backend.wasm.path` selects a raw or gzip-compressed module that follows the version 1 core JSON ABI. actionlint checks its exports and metadata, caches the compiled code under the user cache directory, pools instances, and fails a document's analysis on a trap or an exceeded limit. `--plugin` also accepts a core engine and selects the host from the module header; Ruff retains the host's expression masking and position mapping.
+- Describe every rule with shared metadata: category, subcategory, maturity, provider, explanation, help, documentation URL and examples. Built-in and registered descriptors share one namespace and duplicate names are rejected. `actionlint rules RULE` prints the explanation, help and configuration path. The catalogue generates [`docs/rules.md`](docs/rules.md).
+- Identify sources and nodes with document paths, content digests, node identities and structural addresses. Named jobs and steps keep their identity across edits; anonymous steps are identified by content and occurrence. Facts and diagnostics carry references. JSON can include `reference`, `explanation`, `help`, `documentation_url` and `related`; SARIF carries rule descriptions, help and related locations in its own fields. Fixes declare `applicability` and the `revisions` of the sources they edit.
+- Add `actionlint fix`. It previews the safe edits of a check as JSON; `--include-suggested` adds edits that need review, and `--apply` writes the validated edits atomically per file and checks the files again. Conflicting edits and stale sources abort before any write. See [Editor, fixes and remote resolution](docs/usage.md#editor-fixes-and-remote-resolution).
+- Add `actionlint lsp`, a language server over stdin and stdout with UTF-16 positions, versioned buffers, ranged changes, diagnostics with help and related locations, and versioned quick-fix code actions. Open buffers overlay the files they shadow for dependency reads.
+- Resolve remote action and reusable-workflow references on request. `--resolve-with EXECUTABLE` and repeatable `--resolver-arg VALUE` select a provider that returns an immutable commit or tree, evidence and, when known, the repository ID; the `remote-resolution` rule reports the resolved commit and suggests a reviewable pin. The separate `actionlint-plugin-commitish` project is a provider built on `commitish` and `commitish-github`; it reads a token only through an explicit `--token-env NAME`. Remote action metadata is acquired online by default; use `--offline` to check cached metadata without fetching missing dependencies. `--online` selects the default explicitly. These flags replace `--action-metadata`.
+- Move generators and release, CI, conformance and probe tooling under `internal/`, the install script to `distribution/install/download-actionlint.bash`, and the playground helper under `applications/playground/tooling`. Commit-pinned download URLs keep working.
+- Validate action metadata mappings across `${{ insert }}` boundaries: a key duplicated between a literal entry and an inserted mapping is reported once, and an inserted unknown matrix axis no longer hides the known axes.
+- Read `.github/actionlint.json` and `.github/actionlint.toml` after the YAML names, and accept `--config` files and `extends` entries in any of the three formats. Errors and warnings name the line and column in the file as written. See [JSON and TOML](docs/config.md#json-and-toml).
+- Support `${{ insert }}` in action `with:` mappings and matrix axes, retaining input validation, matrix filtering and runner-label checks. Preserve one-level matrix sequence splicing. Check `case()` predicates as booleans and skip evaluation-dependent diagnostics in branches that cannot execute.
+- Recognize `${{ insert }}` in workflow environment mappings. Validate inserted object expressions and literal mappings without treating the directive as a variable, and retain context, value-type, environment-name and invocation-safety checks.
+- Accept root CLI flags before or after filenames, matching `check`. Use `--` to treat subsequent arguments as filenames.
+- Refresh CLI help with terminal-width wrapping, explicit `[--]` usage and focused completion guidance. Fix command completion in Zsh, accept `completions` and init aliases, and generate a current configuration reference with relative, optionally clickable paths. Ask for confirmation before replacing an existing report, with `-y`/`--yes` to skip the prompt, retaining the previous report when analysis fails.
+- Build the `actionlint-kjanat` and `actionlint-kjanat-git` AUR packages without reading the repository's mise configuration, so mise shims on the builder's `PATH` no longer ask to trust it. (kjanat/actionlint#195)
+- Acquire remote action metadata for enabled checks and report whether each requested reference was available, unavailable or invalid. Cached metadata can be used offline. Online lookups read the cache first, list each repository's references once per analysis over the Git protocol and download manifests from `raw.githubusercontent.com`. If that host fails, actionlint can request the same file from jsDelivr when the mirror settings allow it. By default, only repositories known to be public qualify. Requests to jsDelivr contain no credentials. Any raw-host `404` prevents a jsDelivr request, but later failures can still lead to GitHub REST. REST also verifies object types that the Git reference listing cannot establish. Lookups for different repositories run concurrently. See [Remote action metadata](docs/remote-actions.md).
+- **Breaking:** Move pre-commit hooks to `kjanat/actionlint-pre-commit`; change the configured repository URL and select a published hook tag. The default hook installs the exact native host wheel, while project configuration supplies ShellCheck and Ruff Wasm plugins; remove old Go `additional_dependencies`. ([`6e394c88`](https://github.com/kjanat/actionlint/commit/6e394c88), [hook migration](docs/migration-v2.md))
+- Honour `.gitignore`, `.git/info/exclude` and the global Git excludes file when discovering `action.yml` and `action.yaml` manifests inside a repository, including Git worktrees. Discovery asks `git` 2.8 or newer which paths its ignore rules exclude. Tracked manifests inside ignored directories stay discovered. Discovery fails when `git` is missing or warns about an incomplete listing. Discovery walks the directory tree outside a repository. `files.excludes` remains the explicit override. The Docker image now includes `git`. (kjanat/actionlint#274)
+- Discover `action.yml` and `action.yaml` manifests alongside workflows by default, including unreferenced actions and action-only repositories. Check action metadata at its declarations and lint composite scripts. Allow workflows and actions in the same invocation and report action document outlines. (kjanat/actionlint#243)
+- Respect job event guards in `cache-call-unrestricted` and `cache-write-untrusted`. Keep findings for reachable restricted events, including unguarded jobs inheriting a workflow-level write grant. (kjanat/actionlint#198)
+- Accept both Ubuntu 24.04 and 26.04 for `ubuntu-latest` during its migration, while rejecting combinations of x64 and ARM64 Ubuntu labels. Map `macos-latest-xlarge` to macOS 26. Explain the completed GitHub.com Node 24 migration without rejecting `node20` action metadata. (kjanat/actionlint#179; kjanat/actionlint#216; kjanat/actionlint#197)
+- Publish `actionlint-kjanat` to PyPI with one wheel per release platform. Each wheel carries the release binary and installs the `actionlint` command without a Go toolchain.
+- Generate the WinGet manifests in `distribution/winget`, validated against the official manifest schemas, with an `InstallationMetadata` entry for `actionlint.exe -version` and documentation links, replacing GoReleaser's winget pipe. Do not treat the CLI's exit code 3 as an installer success code. (kjanat/actionlint#258)
+- Run every pre-commit hook on each commit against all repository workflows, so changing or deleting a local action, reusable workflow, or actionlint configuration rechecks the workflows that use it. The hooks run the new `actionlint pre-commit` command, which passes a repository without workflow files, ignores the arguments Git passes to a hook, and is left out of `--help`. Native Git hooks use the same command. The separate hook repository publishes its Docker hook with the verified release image digest. (kjanat/actionlint#170)
+- Report workflow expression errors, action metadata expression errors, and ShellCheck and Ruff findings at their mapped source positions across YAML scalar styles, tags, anchors, and line endings. Highlight the failing expression node: a missing property covers the access through that property, while an error about a function covers its name. Use zero-width ranges at end of input. Share scalar boundaries with inline suppressions so they cover multi-line values. Name composite steps with zero-based paths such as `runs.steps[0]`, and quote special keys as in `runs.steps[0].with['a.b']`. Report each deprecated workflow command at its own position in workflow and composite-action scripts. Parsed Go expression nodes expose `Span()`, and expression errors include `EndOffset`; construct AST nodes with keyed literals. (kjanat/actionlint#252)
+- Report missing local action manifests by default, including repeated references, under the independently configurable `missing-local-action` rule. (kjanat/actionlint#196; kjanat/actionlint#159)
+- Accept short inline ignores without a reason and reusable configuration ignores matched by rule, file, job, step or action reference.
+- Map generated local action paths to checked-in source directories for metadata, input and output validation.
+- Suggest valid dotted expressions such as `github.repository` and `job.workflow_sha` when a context/property separator was written as an underscore. (kjanat/actionlint#224; kjanat/actionlint#206)
+- Point out likely `.github/workflows` directory typos when repository discovery fails. (kjanat/actionlint#191)
+- Keep sibling directories such as `repo-other` from inheriting the cached project configuration for `repo`.
+- List Ruff as an optional dependency in all three AUR packages for checking Python scripts.
+- Correct the v1.5.2 changelog entry: `0x01` and `1e0123` are valid in GitHub Actions, although that release rejected them. (kjanat/actionlint#176)
+- Suggest the missing parentheses when an expression uses a function name, such as `always`, without calling it. (kjanat/actionlint#226)
+- Resume WinGet update PRs for stable releases of `kjanat.actionlint`. (kjanat/actionlint#236)
+- Include typed workflow and action documents in JSON results, with source positions, inputs, outputs, execution variants and structured `uses` references. Preserve partial parses and ship matching schema and npm types. (kjanat/actionlint#189)
+- Select an exact Action binary with `version` or `version-file`, including `.tool-versions`; use `install-only` with `add-actionlint-to-path` to put the host binary on PATH without running analysis. (kjanat/actionlint#185)
+- Unify CLI and Action JSON results, including completion status and configuration provenance. Action JSON now wraps findings in `diagnostics`; JSONL uses the same diagnostic fields as the CLI. Ship the versioned schema and TypeScript types in `@kjanat/actionlint`. See the [migration notes](docs/results.md#migration).
+- Replace the Docker-only Action with a Node 24 launcher for the ordinary binary. Keep shipped inputs and output formats; add one inline configuration overlay, compact summaries, optional SARIF and PR reviews, and a versioned `result-file`. Normal release tags contain root `action.mjs`; retain the legacy Docker Action image tags. (kjanat/actionlint#185)
+- Add shared ShellCheck configuration with inline directives, rc selection and source resolution. Preserve inline directives when rc loading is disabled, resolve overlay paths from the analysis directory, and warn about ignored legacy config keys. (kjanat/actionlint#182)
 - Accept `uses: $/` and extra-slash variants for repository-root actions, including input and output validation. (kjanat/actionlint#199)
 - Link CLI help to documentation at the release tag or development build's commit, including Go pseudo-versions and Makefile builds.
-- Add documented `ACTIONLINT_*` defaults for configuration selection, output, filters, logging and presentation. Split external-linter environment settings into literal `BIN`, argument `FLAGS`, and child `ENV` values for both ShellCheck and Pyflakes. Explicit flags override environment defaults, including empty and false values.
+- Add documented `ACTIONLINT_*` defaults for configuration selection, output, filters, logging and presentation. Split ShellCheck environment settings into literal `BIN`, argument `FLAGS`, and child `ENV` values. Explicit flags override environment defaults, including empty and false values.
+- Remove built-in Pyflakes execution and its environment-variable settings. The deprecated Pyflakes CLI option selects Ruff's `F` rules and does not execute the supplied command; the old Action input is ignored.
 - Pretty-print JSON metadata and JSON/SARIF diagnostics with installed `jq` when stdout is a terminal. Respect color controls and provide `--json-pretty=false`. Keep redirected output, JSONL, templates and stderr records unchanged; fall back to the original JSON if jq is unavailable or fails.
 - Make directory, configuration and executable paths in `doctor` clickable with OSC 8 `file://` links. Follow the existing hyperlink controls and preserve JSON output. Encode special characters in link targets and support Windows drive and UNC paths.
 - Enable color automatically in GitHub Actions logs when `GITHUB_ACTIONS=true`. Respect `NO_COLOR` and explicit color controls, and keep automatic styling out of report files, structured output and custom templates.
 - Add OSC 8 links to the project name and URLs in CLI help. `--hyperlinks=auto|always|never` follows the [no-hyperlinks convention], including `NO_HYPERLINKS` and `FORCE_HYPERLINKS`. Keep destination URLs visible and leave diagnostics and machine-readable output unchanged. (kjanat/actionlint#65)
-- Rebuild the CLI with a typed invocation model, a preserved Go flag parser for root calls, and Cobra commands for `check`, config inspection, rules, doctor, completion and version. Add JSON/JSONL/SARIF/GitHub output, template and output files, opt-in summaries, configuration origins and generated four-shell completion. Style terminal help while respecting color controls, add `-V` as a version alias, align doctor output, and keep concurrent verbose/debug log records intact. Preserve legacy options, templates, default diagnostics, version output, streams and exit codes. Test both grammars, command/file collisions and output side effects. Use the same input resolution, analysis results and renderers for commands and legacy `Lint*` methods. Preserve callbacks, working-directory handling and legacy write-error behavior. Protect all consumed local inputs from report replacement and retain configuration provenance through YAML merges. Move the frontend into `internal/cli` so library and Wasm builds do not import Cobra or pflag; Go callers migrating from the former root `Command` type can use the shared analysis APIs.
+- Rebuild the CLI with a typed invocation model, a preserved Go flag parser for root calls, and Cobra commands for `check`, config inspection, rules, doctor, completion and version. Add JSON/JSONL/SARIF/GitHub output, template and output files, summaries, configuration origins and generated four-shell completion. Style terminal help while respecting color controls, add `-V` as a version alias, align doctor output, and keep concurrent log records intact. Preserve supported legacy options, templates, version output, streams and exit codes. Protect consumed local inputs from report replacement and retain configuration origins through YAML merges. The CLI frontend lives in `internal/cli`; other programs can use the [integration interfaces](docs/api.md).
 - Add a GitHub Actions expression reference with evaluated examples for numeric parsing, coercion and workflow conditions, backed by a reproducible 85-case probe and archived measurement results. (kjanat/actionlint#171)
 
 <a id="v1.17.0"></a>
@@ -26,7 +128,7 @@
 
 - Validate action manifests against generated runner schema constraints. Correct workflow expression contexts, matrix inference, function arity, expression depth, scalar decoding, required flags, schedule entries, and step ID checks.
 
-- Document the pinned workflow/action schema audit, complete definition coverage, regression evidence, and retained compatibility differences.
+- Document the pinned workflow/action schema audit, complete definition coverage, regression evidence, and existing compatibility differences.
 
 - Enable cache safety policies by default: report explicit writes on low-trust triggers that can use default-branch caches, reusable calls without an explicit cache limit on those triggers, and official cache actions disabled by an explicit mode. Each policy can be disabled in configuration or suppressed on a specific line with a rule name and a reason.
 
@@ -128,7 +230,7 @@
 
 - Refresh the command manual and installation guide to describe current flags, configuration, output formats, completions, and package availability. Document mise's `github:kjanat/actionlint` backend and distinguish fork packages from upstream packages. Update workflow action pins and checkout examples, and link the GitHub Actions changelog reader from the README, docs, and playground. Isolate the changelog monitor's dependency installation from npm workspaces. Extend the version-bump script to cover npm examples and the AUR git package template. (kjanat/actionlint#123)
 
-- Name the fork version in the README demo section next to the upstream one, and keep both current through the new `Upkeep` workflow. It regenerates the section after every release and weekly, and opens a pull request when the text moved, so the default branch no longer goes red the moment this fork or upstream ships. The weekly `go generate` and go-shellcheck bumps moved into the same workflow, each on its own pull request branch, and `make lint` no longer compares the README against the releases. The README check still runs on pull requests that touch the fixture, the script, or the section.
+- Show the fork version beside the upstream version in the README demo. The new `Upkeep` workflow regenerates the section after releases and weekly, and opens a pull request when it changes. The workflow also updates generated Go files and go-shellcheck on separate pull request branches. `make lint` no longer compares the README with releases, but the README check still runs on pull requests that change its fixture, script or section.
 
 [Changes][v1.15.0]
 
@@ -187,7 +289,7 @@
 - Fix `jobs.<job_id>.container.volumes` being parsed into `Container.Ports`. `Container.Volumes` was always nil, so `${{ }}` expressions inside volume strings were never checked, and on a container declaring both keys the volumes replaced the ports.
 - Fix the end column reported for lines holding wide or non-ASCII characters. `ErrorTemplateFields.EndColumn` carried the display width of the `^~~~` indicator rather than a column, so it drifted from `Column` wherever a preceding character was not one cell wide. The value reaches `endColumn=` in the action's GitHub annotations and `{{$err.EndColumn}}` in `-format` templates.
 - Fix `make` overwriting expected-output test fixtures with their input directories, caused by GNU make's built-in `%.out: %` rule.
-- Compile, vet and test the fuzz targets. They carried a `gofuzz` build tag for dvyukov/go-fuzz, which made the toolchain exclude the whole package. They are `testing.F` targets now, and `make fuzz` drives `go test -fuzz`.
+- Compile, vet and test the internal/development/tests/integration/fuzz targets. They carried a `gofuzz` build tag for dvyukov/go-fuzz, which made the toolchain exclude the whole package. They are `testing.F` targets now, and `make internal/development/tests/integration/fuzz` drives `go test -fuzz`.
 - Check the type assertions in `UpdateInputs` and `UpdateDispatchInputs`, which would panic if the expression variable map ever held another type.
 - Give every outbound HTTP request in the code generators a deadline. They ran on clients with no timeout, so a stalled connection hung the generator indefinitely.
 - Make `generate-availability` idempotent. It emitted map literals carrying a redundant element type that the formatter then stripped, so every run produced a diff that was immediately reverted.
@@ -204,7 +306,7 @@
 ## [v1.11.0](https://github.com/kjanat/actionlint/releases/tag/v1.11.0) - 2026-08-20
 
 - Replace the Python action entrypoint with a Go program that reuses the actionlint package directly, keeping every declared input, output, format, and failure mode, and confining all workspace file access to an `os.Root` handle. (kjanat/actionlint#16)
-- Replace `scripts/bump-version.bash` with a Go tool that declares every version-bearing file and its expected occurrence count, verifies each update, refuses to run on a dirty tree or an existing tag, and pushes only with an explicit flag. (kjanat/actionlint#17)
+- Replace `tools/release/bump-version.bash` with a Go tool that declares every version-bearing file and its expected occurrence count, verifies each update, refuses to run on a dirty tree or an existing tag, and pushes only with an explicit flag. (kjanat/actionlint#17)
 - Raise the minimum Go version to 1.26 with Go 1.27 as the CI default, replace the 6x2 test matrix with seven targeted jobs plus one race and coverage job, cancel superseded pull request runs, and pin every action and Docker base image to a commit SHA. (kjanat/actionlint#14)
 - Consolidate the JavaScript tooling into a single root npm workspace with one lockfile. (kjanat/actionlint#15)
 - Add a first-party Docker action with validated inputs, GitHub annotations, multiple output formats, and structured result outputs, following up on rhysd/actionlint#257 and rhysd/actionlint#479. Release images are published as `action-{version}`, `action-v1`, and `action-latest`, so consumer workflows pull a prebuilt actionlint, ShellCheck, and pyflakes image instead of compiling actionlint. Releases also update the moving `v1` Git tag for `kjanat/actionlint@v1`. (kjanat/actionlint#5, thanks @norwd)
@@ -918,7 +1020,7 @@ This project was forked from [rhysd/actionlint] after its v1.7.12 release. Every
   - By these additions, now actionlint can output the result in [the SARIF format]. SARIF is a format for the output of static analysis tools used by [GitHub CodeQL]. [the example Go template] to format actionlint output in SARIF.
 
     ```sh
-    actionlint -format "$(cat /path/to/sarif_template.txt)" > output.json
+    actionlint -format "$(cat /path/to/sarif_template.txt)" >output.json
     ```
 
   - `allKinds` returns the kinds (lint rules) information as an array. You can include what lint rules are defined in the command output.
@@ -2214,9 +2316,9 @@ docker run --rm -v $(pwd):/repo --workdir /repo rhysd/actionlint:latest -color
 
 ## [v1.6.1](https://github.com/rhysd/actionlint/releases/tag/v1.6.1) - 2021-08-16
 
-- [Problem Matchers] is now officially supported by actionlint, which annotates errors from actionlint on GitHub as follows. The matcher definition is maintained at [`.github/actionlint-matcher.json`] by [script]. For the usage, see [the document][the document-21].
+- [Problem Matchers] is now officially supported by actionlint to annotate errors on GitHub. The matcher definition is maintained at [`.github/actionlint-matcher.json`] by [script]. For the usage, see [the document][the document-21].
 
-<img src="https://cdn.jsdelivr.net/gh/rhysd/ss@5530c2526b44ad28dc12f91a3d71bcd57940f008/actionlint/problem-matcher.png?raw=true" alt="annotation by Problem Matchers" width="715" height="221" />
+[Annotation examples for this fork](docs/usage.md#problem-matchers).
 
 - `runner_label` rule now checks conflicts in labels at `runs-on`. For example, there is no runner which meats both `ubuntu-latest` and `windows-latest`. This kind of misconfiguration sometimes happen when a beginner misunderstands the usage of `runs-on:`. To run a job on each runners, `matrix:` should be used. See [the document][the document-22] for more information.
 
@@ -2230,7 +2332,7 @@ jobs:
       - run: echo ...
 ```
 
-- Reduce memory footprint (around 16%) on starting `actionlint` command by removing unnecessary data from `PopularActions` global variable. This also slightly reduces binary size (about 3.7% at `playground/main.wasm`).
+- Reduce memory footprint (around 16%) on starting `actionlint` command by removing unnecessary data from `PopularActions` global variable. This also slightly reduces binary size (about 3.7% at `applications/playground/main.wasm`).
 - Fix accessing `steps.*` objects in job's `environment:` configuration caused a type error (rhysd/actionlint#30).
 - Fix checking that action's input names at `with:` were not in case insensitive (rhysd/actionlint#31).
 - Ignore outputs of [getsentry/paths-filter]. It is a fork of [dorny/paths-filter]. actionlint cannot check the outputs statically because it sets outputs dynamically.
@@ -2303,7 +2405,7 @@ actionlint -format '{{range $ := .}}### Error at line {{$.Line}}, col {{$.Column
 - [The table] for checking [Webhooks supported by GitHub Actions] is now generated from the official document automatically with [script][script-2]. The table continues to be updated weekly by [the CI workflow].
 - Improve error messages while lexing expressions as follows.
 - Fix column numbers are off-by-one on some lexer errors.
-- Fix checking invalid numbers where some digit follows zero in a hex number (e.g. `0x01`) or an exponent part of number (e.g. `1e0123`).
+- This change incorrectly rejected `0x01` and `1e0123`, which GitHub accepts.
 - Fix a parse error message when some tokens still remain after parsing finishes.
 - Refactor the expression lexer to lex an input incrementally. It slightly reduces memory consumption.
 
@@ -2448,7 +2550,7 @@ test.yaml:4:13: invalid CRON format "0 */3 * *" in schedule event: Expected exac
 - `-version` now reports how the binary was built (Go version, arch, os, ...)
 - Added [`Command`] struct to manage entire command lifecycle
 - Order of checked files is now stable. When all the workflows in the current repository are checked, the order is sorted by file names
-- Added fuzz target for rule checkers
+- Added internal/development/tests/integration/fuzz target for rule checkers
 
 [Changes][v1.3.1]
 
@@ -2780,7 +2882,7 @@ See documentation for more details:
 [`actions/cache/save`]: https://github.com/actions/cache/tree/main/save
 [`artifact-metadata` permission]: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#defining-access-for-the-github_token-scopes
 [`case()` function]: https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#case
-[`check-checks` script]: https://github.com/rhysd/actionlint/tree/main/scripts/check-checks
+[`check-checks` script]: https://github.com/rhysd/actionlint/tree/main/internal/rulecatalog/check-docs
 [`deprecationMessage` property]: https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#inputsinput_iddeprecationmessage
 [`deprecationMessage`]: https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#inputsinput_iddeprecationmessage
 [`discussion` and `discussion_comment`]: https://docs.github.com/en/actions/reference/events-that-trigger-workflows#discussion
@@ -2790,11 +2892,11 @@ See documentation for more details:
 [`docs/config.md`]: https://github.com/rhysd/actionlint/tree/main/docs/config.md
 [`docs/install.md`]: https://github.com/rhysd/actionlint/tree/main/docs/install.md
 [`docs/usage.md`]: https://github.com/rhysd/actionlint/tree/main/docs/usage.md
-[`download-actionlint.bash`]: https://github.com/rhysd/actionlint/blob/main/scripts/download-actionlint.bash
-[`download-actionlint.yaml`]: https://github.com/rhysd/actionlint/blob/main/scripts/download-actionlint.bash
+[`download-actionlint.bash`]: https://github.com/rhysd/actionlint/blob/main/distribution/install/download-actionlint.bash
+[`download-actionlint.yaml`]: https://github.com/rhysd/actionlint/blob/main/distribution/install/download-actionlint.bash
 [`exec.LookPath`]: https://pkg.go.dev/os/exec#LookPath
 [`execabs.LookPath`]: https://pkg.go.dev/golang.org/x/sys/execabs#LookPath
-[`generate-availability` script]: https://github.com/rhysd/actionlint/tree/main/scripts/generate-availability
+[`generate-availability` script]: https://github.com/rhysd/actionlint/tree/main/internal/workflow/context/generate
 [`gh` command]: https://cli.github.com/
 [`github` context]: https://docs.github.com/en/actions/learn-github-actions/contexts#github-context
 [`go-yaml/yaml@v3`]: https://github.com/go-yaml/yaml
@@ -2836,7 +2938,7 @@ See documentation for more details:
 [document-2]: https://github.com/rhysd/actionlint/blob/main/docs/checks.md#if-cond-constant
 [document-3]: https://github.com/rhysd/actionlint/blob/main/docs/checks.md#contexts-and-built-in-functions
 [document-4]: https://github.com/rhysd/actionlint/blob/v1.7.4/docs/config.md
-[document-5]: https://github.com/rhysd/actionlint/blob/main/scripts/check-checks/README.md
+[document-5]: https://github.com/rhysd/actionlint/blob/main/internal/rulecatalog/check-docs/README.md
 [document]: https://github.com/rhysd/actionlint/blob/main/docs/checks.md#yaml-anchors
 [documentation-2]: https://github.com/rhysd/actionlint/blob/main/docs/install.md#homebrew
 [documentation-5]: https://github.com/rhysd/actionlint#check-glob-pattern
@@ -2851,7 +2953,7 @@ See documentation for more details:
 [glob pattern syntax]: https://docs.github.com/en/actions/reference/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet
 [go-shellcheck]: https://github.com/wasilibs/go-shellcheck/
 [go-yaml/go]: https://github.com/go-yaml/yaml
-[here-2]: https://github.com/rhysd/actionlint/blob/main/scripts/generate-popular-actions/main.go#L51
+[here-2]: https://github.com/rhysd/actionlint/blob/main/internal/actioncatalog/generate/main.go#L51
 [here]: https://github.com/rhysd/actionlint/releases/download/v1.7.3/actionlint_1.7.3_checksums.txt
 [how to install actionlint with Nix package manager]: https://github.com/rhysd/actionlint/blob/main/docs/install.md#nix
 [how to install actionlint with winget]: https://github.com/rhysd/actionlint/blob/main/docs/install.md#winget
@@ -2891,9 +2993,9 @@ See documentation for more details:
 [rule document]: https://github.com/rhysd/actionlint/blob/main/docs/checks.md#if-cond-constant
 [rust-cache]: https://github.com/Swatinem/rust-cache
 [scoop]: https://scoop.sh/
-[script to scrape the table]: https://github.com/rhysd/actionlint/tree/main/scripts/generate-webhook-events
-[script-2]: https://github.com/rhysd/actionlint/tree/main/scripts/generate-webhook-events
-[script]: https://github.com/rhysd/actionlint/tree/main/scripts/generate-actionlint-matcher
+[script to scrape the table]: https://github.com/rhysd/actionlint/tree/main/internal/webhook/generate
+[script-2]: https://github.com/rhysd/actionlint/tree/main/internal/webhook/generate
+[script]: https://github.com/rhysd/actionlint/tree/main/tools/matcher
 [shellcheck rule document]: https://github.com/rhysd/actionlint/blob/main/docs/checks.md#check-shellcheck-integ
 [table of webhook activity types]: https://github.com/rhysd/actionlint/blob/main/all_webhooks.go
 [the CI workflow]: https://github.com/rhysd/actionlint/actions/workflows/generate.yaml
@@ -2932,7 +3034,7 @@ See documentation for more details:
 [the document-8]: https://github.com/rhysd/actionlint/blob/main/docs/checks.md#check-workflow-call-syntax
 [the document-9]: https://github.com/rhysd/actionlint/blob/main/docs/checks.md#check-outputs-of-workflow-call-in-downstream-jobs
 [the document]: https://github.com/rhysd/actionlint/blob/main/docs/checks.md#deprecated-inputs-usage
-[the download script]: https://github.com/rhysd/actionlint/blob/main/scripts/download-actionlint.bash
+[the download script]: https://github.com/rhysd/actionlint/blob/main/distribution/install/download-actionlint.bash
 [the example Go template]: https://github.com/rhysd/actionlint/blob/main/testdata/format/sarif_template.txt
 [the installation document]: https://github.com/rhysd/actionlint/blob/main/docs/install.md
 [the instruction]: https://github.com/rhysd/actionlint#homebrew-on-macos

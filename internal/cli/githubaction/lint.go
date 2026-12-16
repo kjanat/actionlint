@@ -1,0 +1,337 @@
+package githubaction
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/configreport"
+	"actionlint.kjanat.dev/v2/internal/results/report"
+
+	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/backends"
+	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/registry"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/results"
+
+	"actionlint.kjanat.dev/v2/internal/assembly"
+	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
+	"actionlint.kjanat.dev/v2/internal/integrations/buildinfo"
+	"actionlint.kjanat.dev/v2/internal/integrations/dependencycache"
+	"actionlint.kjanat.dev/v2/internal/integrations/hostprocess"
+	"actionlint.kjanat.dev/v2/internal/model/outputformat"
+	"actionlint.kjanat.dev/v2/internal/output"
+)
+
+const lintTimeout = 300 * time.Second
+
+const lintCancellationGrace = time.Second
+
+type lintRequest struct {
+	ctx           context.Context
+	connected     checking.Options
+	disabledTools []string
+	processes     map[string]*hostprocess.CommandOptions
+	workingDir    string
+	workspaceDir  string
+	configFile    string
+	overlays      []configuration.Overlay
+	ignore        []string
+	format        outputFormat
+	sarif         bool
+	files         []string
+	hints         []string
+	acquisition   dependencycache.Acquisition
+}
+
+type lintOutcome struct {
+	stdout string
+	stderr string
+	code   int
+}
+
+type lintResult struct {
+	*lintOutcome
+	report  report.CheckResult
+	configs []configreport.Report
+}
+
+func (r *lintResult) selectedFileCount() int {
+	if r.report.FileCount != nil {
+		return *r.report.FileCount
+	}
+	return 0
+}
+
+func (req *lintRequest) configureEnvironment(env func(string) string) error {
+	connected, err := assembly.ConnectGitHub(checking.Options{}, assembly.GitHubAccess{Getenv: env, Acquisition: req.acquisition})
+	if err != nil {
+		return inputErrorf("%s", err)
+	}
+	req.connected = connected
+	req.configureTools(env)
+	req.sarif = env("INPUT_SARIF") == "true"
+	if value := env("INPUT_CONFIG"); strings.TrimSpace(value) != "" {
+		overlay, err := checking.ConfigurationRules().ParseOverlayBeforePlugins("config", []byte(value))
+		if err != nil {
+			return inputErrorf("%s", err)
+		}
+		req.overlays = append(req.overlays, overlay)
+	}
+	return nil
+}
+
+func buildRequest(in *inputs, workspaceDir, workingDir string) *lintRequest {
+	req := &lintRequest{
+		workingDir:   inputPath(workspaceDir, workingDir),
+		workspaceDir: workspaceDir,
+		ignore:       in.ignore,
+		format:       in.format,
+	}
+	if in.configFile != "" {
+		req.configFile = inputPath(req.workingDir, in.configFile)
+	}
+	req.files = in.files
+	return req
+}
+
+func runLinter(req *lintRequest) *lintResult {
+	var out, logs bytes.Buffer
+	result := &lintResult{report: exitcode.NewCheckResult(exitcode.ExitSuccessNoProblem)}
+	result.report.Hints = append(result.report.Hints, req.hints...)
+	workspace := req.workspaceDir
+	if workspace == "" {
+		workspace = req.workingDir
+	}
+	opts := req.connected
+	opts.IgnorePatterns = req.ignore
+	opts.ConfigFile = req.configFile
+	opts.ConfigOverlays = req.overlays
+	opts.WorkingDir = req.workingDir
+	opts.LogWriter = &logs
+	opts.OnConfigLoaded = func(report configreport.Report) {
+		result.configs = append(result.configs, report)
+		result.report.AddConfiguration(report)
+	}
+	opts.OnFilesSelected = func(files []string) {
+		result.report.FileCount = new(len(files))
+	}
+	opts.Tools = registry.Registrations(req.toolSelections())
+
+	ctx := req.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var analysis *report.Analysis
+	var err error
+	inputNames := make(map[string]string, len(req.files))
+	input := checkrequest.Request{Kind: checkrequest.Repository, Directory: req.workingDir}
+	if len(req.files) != 0 {
+		paths := make([]string, len(req.files))
+		for i, path := range req.files {
+			if !filepath.IsAbs(path) {
+				inputNames[filepath.Clean(path)] = path
+				path = filepath.Join(req.workingDir, path)
+			}
+			paths[i] = path
+		}
+		input = checkrequest.Request{Kind: checkrequest.Files, Paths: paths}
+	}
+	selection := req.pluginSelection()
+	analysis, err = assembly.CheckProjects(ctx, opts, input, selection)
+	if analysis != nil {
+		restorePath := func(path string) string {
+			if original, ok := inputNames[filepath.Clean(path)]; ok {
+				return original
+			}
+			return path
+		}
+		for i := range analysis.Documents {
+			if path, ok := inputNames[analysis.Documents[i].DocumentPath()]; ok {
+				analysis.Documents[i] = analysis.Documents[i].WithPath(path)
+			}
+		}
+		for i := range analysis.Diagnostics {
+			analysis.Diagnostics[i].Diagnostic = diagnosticPaths(analysis.Diagnostics[i].Diagnostic, restorePath)
+		}
+		hints := result.report.Hints
+		result.report = report.FromAnalysis(*analysis)
+		result.report.Hints = hints
+	}
+	if err != nil {
+		code := exitcode.ExitFailure
+		if _, ok := errors.AsType[*configreport.OverlayError](err); ok {
+			code = exitcode.ExitInvalidCommandOption
+		}
+		if _, ok := errors.AsType[*assembly.UnknownToolError](err); ok {
+			code = exitcode.ExitInvalidCommandOption
+		}
+		result.lintOutcome = &lintOutcome{out.String(), err.Error() + "\n", code}
+		return result
+	}
+	if req.format == formatSARIF || req.sarif {
+		var sarif bytes.Buffer
+		sarifRenderer, err := output.New(outputformat.SARIF, "", false, buildinfo.Version, nil)
+		if err == nil {
+			err = sarifRenderer.Render(&sarif, output.FromAnalysis(*workspaceReportAnalysis(analysis, req.workingDir, workspace)))
+		}
+		if err != nil {
+			result.lintOutcome = &lintOutcome{out.String(), err.Error() + "\n", exitcode.ExitFailure}
+			return result
+		}
+		result.report.SARIF = json.RawMessage(sarif.Bytes())
+	}
+	if req.format == formatSARIF {
+		out.Write(result.report.SARIF)
+	} else if req.format != formatJSON && req.format != formatJSONLines {
+		rendered, err := renderAnalysis(req.format, analysis, req.workingDir, workspace)
+		if err != nil {
+			result.lintOutcome = &lintOutcome{"", err.Error() + "\n", exitcode.ExitFailure}
+			return result
+		}
+		out.WriteString(rendered)
+	}
+	completion := exitcode.AnalysisResult(*analysis, opts.Presets.Strict)
+	result.report.FailureThreshold = completion.FailureThreshold
+	code := completion.ExitCode
+	if code == exitcode.ExitSuccessProblemFound {
+		result.report.Hints = append(result.report.Hints, quotedIgnoreHints(req.ignore, analysis.Diagnostics)...)
+	}
+	result.lintOutcome = &lintOutcome{out.String(), logs.String(), code}
+	return result
+}
+
+func workspaceReportAnalysis(analysis *report.Analysis, workingDir, workspace string) *report.Analysis {
+	result := *analysis
+	result.Diagnostics = slices.Clone(analysis.Diagnostics)
+	for i := range result.Diagnostics {
+		result.Diagnostics[i].Diagnostic = diagnosticPaths(result.Diagnostics[i].Diagnostic, func(path string) string {
+			return reportPath(workingDir, workspace, path)
+		})
+	}
+	return &result
+}
+
+func diagnosticPaths(finding results.Diagnostic, rewrite func(string) string) results.Diagnostic {
+	finding.Path = rewrite(finding.Path)
+	finding.Related = slices.Clone(finding.Related)
+	for i := range finding.Related {
+		finding.Related[i].Path = rewrite(finding.Related[i].Path)
+	}
+	finding.Fixes = slices.Clone(finding.Fixes)
+	for i := range finding.Fixes {
+		fix := &finding.Fixes[i]
+		fix.Edits = slices.Clone(fix.Edits)
+		for j := range fix.Edits {
+			fix.Edits[j].Path = rewrite(fix.Edits[j].Path)
+		}
+		if fix.Revisions != nil {
+			revisions := make(map[string]string, len(fix.Revisions))
+			for path, revision := range fix.Revisions {
+				revisions[rewrite(path)] = revision
+			}
+			fix.Revisions = revisions
+		}
+	}
+	return finding
+}
+
+// Reports use workspace-relative paths where possible and absolute paths for
+// files on another Windows volume.
+func reportPath(workingDir, workspace, path string) string {
+	absolute := inputPath(workingDir, path)
+	if relative, err := filepath.Rel(workspace, absolute); err == nil {
+		return filepath.ToSlash(relative)
+	}
+	return filepath.ToSlash(absolute)
+}
+
+func (req *lintRequest) configureTools(env func(string) string) {
+	req.disabledTools = nil
+	for line := range strings.SplitSeq(env("INPUT_DISABLE-TOOLS"), "\n") {
+		for id := range strings.SplitSeq(line, ",") {
+			if id = strings.TrimSpace(id); id != "" && !slices.Contains(req.disabledTools, id) {
+				req.disabledTools = append(req.disabledTools, id)
+			}
+		}
+	}
+}
+
+func (req *lintRequest) toolSelections() registry.ToolSelections {
+	selections := registry.ToolSelections{}
+	for _, id := range registry.IDs() {
+		if slices.Contains(req.disabledTools, id) {
+			selections[id] = backends.ToolSelection{}
+			continue
+		}
+		options := hostprocess.CommandOptions{Optional: true}
+		if replaced := req.processes[id]; replaced != nil {
+			options = *replaced
+		}
+		options.WorkingDir = req.workingDir
+		selections[id] = backends.ToolSelection{Command: id, Process: &options}
+	}
+	return selections
+}
+
+func (req *lintRequest) requestedTools() []string {
+	var ids []string
+	for _, id := range registry.IDs() {
+		if !slices.Contains(req.disabledTools, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func (a *action) runLint(req *lintRequest) *lintResult {
+	info, err := os.Stat(req.workingDir)
+	if err != nil {
+		return &lintResult{lintOutcome: &lintOutcome{"", err.Error() + "\n", exitcode.ExitFailure}}
+	}
+	if !info.IsDir() {
+		msg := fmt.Sprintf("working directory %q is not a directory\n", req.workingDir)
+		return &lintResult{lintOutcome: &lintOutcome{"", msg, exitcode.ExitFailure}}
+	}
+
+	withTimeout := a.withTimeout
+	if withTimeout == nil {
+		withTimeout = context.WithTimeout
+	}
+	ctx, cancel := withTimeout(context.Background(), a.timeout)
+	defer cancel()
+	request := *req
+	request.ctx = ctx
+	completed := make(chan *lintResult, 1)
+	go func() {
+		completed <- a.lint(&request)
+	}()
+	var result *lintResult
+	select {
+	case result = <-completed:
+		if ctx.Err() == nil {
+			return result
+		}
+	case <-ctx.Done():
+		timer := time.NewTimer(lintCancellationGrace)
+		defer timer.Stop()
+		select {
+		case result = <-completed:
+		case <-timer.C:
+		}
+	}
+	if result == nil {
+		result = &lintResult{}
+	}
+	msg := fmt.Sprintf("actionlint timed out after %d seconds\n", int(a.timeout.Seconds()))
+	result.lintOutcome = &lintOutcome{"", msg, exitcode.ExitFailure}
+	return result
+}

@@ -1,0 +1,34 @@
+name: 'My action'
+author: 'rhysd <https://rhysd.github.io>'
+description: 'my action'
+
+inputs:
+  input1:
+    deprecationMessage: minimal message
+  input2:
+    deprecationMessage: message ending with period.
+  input3:
+    deprecationMessage: '  message with spaces  '
+  input4:
+    deprecationMessage: |
+      this is first line.
+      this is second line.
+      this is third line.
+  input5:
+    deprecationMessage: |
+      this is first line.                   
+        this is second line.									
+          this is third line.
+  input6:
+    deprecationMessage:
+  input7:
+    required: true
+    deprecationMessage: some message
+  input8:
+    required: true
+    default: some value
+    deprecationMessage: some message
+
+runs:
+  using: 'node24'
+  main: 'index.js'

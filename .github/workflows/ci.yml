@@ -1,192 +1,679 @@
 ---
 name: CI
+env: { MISE_CACHE_DIR: "${{ github.workspace }}-mise/cache", MISE_LOCKED: "1", MISE_TASK_RUN_AUTO_INSTALL: "false" }
 on:
   push: { branches: [master] }
   pull_request: null
+  workflow_dispatch: null
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ case(github.event_name == 'pull_request', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions: { contents: read }
 defaults: { run: { shell: "bash --noprofile --norc -exo pipefail {0}" } }
 jobs:
-  nix: { uses: $/.github/workflows/nix.yml }
+  changes:
+    uses: $/.github/workflows/ci-changes.yml
+    with: { profile: ci }
+  nix:
+    needs: [changes, checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['nix']) }}
+    uses: $/.github/workflows/nix.yml
   unit-tests:
-    name: Unit tests
+    needs: [changes, checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' }}
+    name: Unit tests (${{ matrix.os }})
     strategy:
+      # Each platform reports independently, including when a runner crashes.
       fail-fast: false
       matrix: { os: [ubuntu-26.04, ubuntu-26.04-arm, macos-latest, macos-26-intel, windows-2025-vs2026, windows-11-vs2026-arm] }
-    runs-on: ${{ matrix.os }}
+    # Keep every required platform check present without allocating its native runner when unselected.
+    runs-on: ${{ (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['unit']) && matrix.os || 'ubuntu-slim' }}
+    env: {
+      MISE_ENABLE_TOOLS: "node,npm,bun,shellcheck",
+      CI_UNIT: "${{ needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['unit'] }}",
+    }
     steps:
       - uses: &ActionsCheckout actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.CI_UNIT == 'true'
         with: &NoCreds { persist-credentials: false }
-      - parallel:
-          - uses: &SetupGo actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-            with: &GoMod { go-version-file: go.mod }
-          - uses: &SetupUv astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
-            with: &NoCache { enable-cache: false }
-      - name: Install pyflakes
-        run: &InstallPyflakes uv tool install pyflakes; pyflakes --version
-      - &InstallShellCheck { name: Install ShellCheck, uses: $/.github/actions/setup-shellcheck }
+      # Parallel setup steps race while the runner rewrites event.json on Windows.
+      - uses: &SetupGo actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: env.CI_UNIT == 'true'
+        with: &GoMod { go-version-file: go.mod }
+      - uses: &SetupUv astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: env.CI_UNIT == 'true'
+        with: &NoCache { enable-cache: false }
+      - name: Install Node.js, npm, Bun and ShellCheck
+        if: env.CI_UNIT == 'true'
+        uses: &SetupMise jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        env: &MiseTemp { TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" }
+        with: &TestTools
+          version: 2026.12.10
+          mise_dir: "${{ github.workspace }}-mise"
+          cache: true
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
+          cache_save_post: true
+          monorepo: false
+          add_shims_to_path: false
+      - name: Install Ruff for integration tests
+        if: env.CI_UNIT == 'true'
+        run: uv tool install ruff==0.17.0
       - name: Install shells for completion tests on Linux
-        if: ${{ runner.os == 'Linux' }}
-        run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish bash-completion
+        if: ${{ env.CI_UNIT == 'true' && runner.os == 'Linux' }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fish bash-completion;
           zsh --version; fish --version
-      - run: go test -v ./...
-      # Check build without CGO
-      - run: go build ./cmd/actionlint
-        env: { CGO_ENABLED: 0 }
+      - name: Install the YAML language server for editor completion tests
+        if: env.CI_UNIT == 'true'
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Build the CLI for shell completion tests without CGO
+        if: env.CI_UNIT == 'true'
+        run: |
+          go build -trimpath -o "${ACTIONLINT_TEST_BIN_DIR}/" ./cmd/actionlint
+        env:
+          CGO_ENABLED: 0
+          ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
+      # The CLI suite runs many Git commands. Give it the Intel runner before
+      # starting the other packages so it does not compete for CPU and disk.
+      - name: Run CLI integration tests on Intel macOS
+        if: env.CI_UNIT == 'true' && runner.os == 'macOS' && runner.arch == 'X64'
+        run: go test -trimpath ./internal/development/tests/integration/cli
+        env:
+          ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
+      - name: Run Go unit and integration tests
+        if: env.CI_UNIT == 'true'
+        run: |
+          if [[ "${RUNNER_OS}/${RUNNER_ARCH}" != macOS/X64 ]]; then
+            exec go test -trimpath ./...
+          fi
+
+          all_packages=$(go list ./...)
+          packages=()
+          while IFS= read -r package; do
+            if [[ "${package}" != */internal/development/tests/integration/cli ]]; then
+              packages+=("${package}")
+            fi
+          done <<< "${all_packages}"
+          go test -trimpath "${packages[@]}"
+        env:
+          ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
   race:
+    needs: [changes, checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['race']) }}
     name: Race detector and coverage
     runs-on: ubuntu-latest
     permissions: { contents: read, id-token: write }
+    env: { MISE_ENABLE_TOOLS: "node,npm,bun,shellcheck" }
     steps:
       - &ActCheckNocred { uses: *ActionsCheckout, with: *NoCreds }
       - &GoGomod { uses: *SetupGo, with: *GoMod }
-      - *InstallShellCheck
       - &Uv { uses: *SetupUv, with: *NoCache }
-      - &PyFlakes { name: Install pyflakes, run: *InstallPyflakes }
+      - { name: Install the project Node.js and npm versions, uses: *SetupMise, with: *TestTools }
+      - { name: Install Ruff for integration tests, run: uv tool install ruff==0.17.0 }
+      - { name: Install the YAML language server for editor completion tests, run: bun install --frozen-lockfile --ignore-scripts }
 
-      - run: go test -v -race -coverprofile coverage.txt -covermode=atomic ./...
+      - run: go test -v -race -coverpkg=./... -coverprofile coverage.txt -covermode=atomic ./...
       - run: go tool cover -func ./coverage.txt
 
-      # Set -race for catching data races on dog fooding (#333)
+      # Detect data races when actionlint checks its own workflows (#333).
       - run: go build -race ./cmd/actionlint
 
       - name: Dog fooding 🐶
-        # actionlint passes --norc to shellcheck, ignoring .shellcheckrc.
-        run: echo "::add-matcher::.github/actionlint-matcher.json"; ./actionlint -color -shellcheck 'shellcheck -o all'
+        # actionlint passes --norc to ShellCheck, so it ignores .shellcheckrc.
+        run: ./actionlint check --output github --shellcheck='shellcheck -o all'
 
-      - uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with: { use_oidc: true }
   wasm:
+    needs: [changes, checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['wasm']) }}
     name: Wasm
     runs-on: ubuntu-latest
+    env: { MISE_ENABLE_TOOLS: "go,node,npm,bun,pandoc,runner-run" }
     steps:
       - *ActCheckNocred
-      - *GoGomod
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with: { node-version-file: .node-version, package-manager-cache: false }
-      - &Runner { uses: kjanat/runner@8baa9ee978cfed038b98741749673c788ff161d1 } # v0.26.1
-      - &Pandoc { name: Install Pandoc, uses: $/.github/actions/setup-pandoc }
+      - name: Install project tools
+        uses: *SetupMise
+        with:
+          version: 2026.12.10
+          mise_dir: "${{ github.workspace }}-mise"
+          cache: true
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
+          cache_save_post: true
+          monorepo: false
+          add_shims_to_path: false
+        env: { MISE_ENABLE_TOOLS: "go,node,npm,bun,pandoc,runner-run" }
       - name: Install JavaScript dependencies
-        run: runner install --frozen
+        run: runner install --pm bun --no-tools --frozen
       - name: Build command manual
-        run: run make:man
+        run: run man
+      - name: Install browser test runtime
+        working-directory: libraries/browser-lsp
+        run: bunx playwright install --with-deps chromium
       - name: Build and test playground
-        run: run --dir playground -s make:build make:test
-      - name: Lint JavaScript workspaces
-        run: run lint
+        run: run -sk
+          actionlint-playground:build
+          actionlint-playground:test
+          @kjanat-actionlint/language-server:test
+          actionlint-playground:test:browser
+      - name: Lint playground
+        run: run actionlint-playground:lint
+      - name: Upload browser test failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-test-failures
+          path: .review-artifacts/browser-lsp/
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+  javascript:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['javascript']) }}
+    name: JavaScript
+    runs-on: ubuntu-latest
+    env: { MISE_ENABLE_TOOLS: "go,node,npm,bun,runner-run" }
+    steps:
+      - *ActCheckNocred
+      - name: Install project tools
+        uses: *SetupMise
+        with:
+          version: 2026.12.10
+          mise_dir: "${{ github.workspace }}-mise"
+          cache: true
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
+          cache_save_post: true
+          monorepo: false
+          add_shims_to_path: false
+        env: { MISE_ENABLE_TOOLS: "go,node,npm,bun,runner-run" }
+      - name: Install dependencies and test JavaScript tooling
+        env: { MISE_TASK_RUN_AUTO_INSTALL: "false" }
+        run: runner install --pm bun --no-tools --frozen test:js lint:biome
+      - name: Check TypeScript component contracts
+        run: npm --prefix plugins/protocol/typescript ci --ignore-scripts --no-audit --no-fund &&
+          npm --prefix plugins/protocol/typescript test
+      - name: Check the plugin SDK
+        run: run -sk
+          @kjanat-actionlint/plugin-sdk:typecheck
+          @kjanat-actionlint/plugin-sdk:test
   release-snapshot:
+    needs: [changes, checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['release']) }}
     name: Release snapshot
     runs-on: ubuntu-latest
+    env: { MISE_ENABLE_TOOLS: "node,npm,bun,pandoc,runner-run,goreleaser" }
     steps:
       - uses: *ActionsCheckout
         with: { fetch-depth: 0, persist-credentials: false }
       - parallel:
           - &Go { uses: *SetupGo, with: *GoMod }
-          - *Pandoc
-          - *Runner
-      - run: run make:man/actionlint.1
-      - name: Install syft for SBOM generation
-        uses: anchore/sbom-action/download-syft@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26 # v0.24.2
-      - uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
-        with: { version: v2.18.0, args: release --snapshot --clean }
+          - name: Install syft for SBOM generation
+            uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+          - name: Install Node.js, npm, Bun, Pandoc and GoReleaser
+            uses: *SetupMise
+            with: {
+              version: 2026.12.10,
+              mise_dir: "${{ github.workspace }}-mise",
+              cache: true,
+              cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
+              monorepo: false,
+              add_shims_to_path: false,
+            }
+            env: { MISE_ENABLE_TOOLS: "node,npm,bun,pandoc,runner-run,goreleaser" }
+      - name: Build JavaScript Action release files outside the checkout
+        run: bun install --frozen-lockfile --ignore-scripts;
+          version="$(cat VERSION)";
+          node tools/release/build-action-release.mjs --out-dir "${RUNNER_TEMP}/actionlint-action" --version "${version}"
+      - run: run man:roff
+      - run: goreleaser release --snapshot --clean
       - name: Smoke-test the linux/amd64 snapshot binary
         run: ./dist/linux_linux_amd64_v1/actionlint -version
-  action-modules:
-    name: Action modules
+      - name: Upload native CLI previews for plugin authors
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: actionlint-cli-preview
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*_checksums.txt
+            dist/metadata.json
+          if-no-files-found: error
+          retention-days: 7
+  package-previews:
+    needs: release-snapshot
+    if: ${{ !cancelled() && needs['release-snapshot'].result == 'success' }}
+    uses: $/.github/workflows/package-previews.yml
+    permissions: { contents: read }
+  docker-previews:
+    needs: release-snapshot
+    if: >-
+      !cancelled() && needs['release-snapshot'].result == 'success' &&
+      github.repository == 'kjanat/actionlint' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    uses: $/.github/workflows/docker-previews.yml
+    permissions: { contents: read, packages: write }
+    secrets: { DOCKERHUB_TOKEN: "${{ secrets.DOCKERHUB_TOKEN }}" }
+  go-guest-modules:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['guest-modules']) }}
+    name: Go guest modules
     runs-on: ubuntu-latest
     steps:
       - *ActCheckNocred
       - uses: *SetupGo
         with: { go-version: stable, check-latest: true }
-      # Self-contained modules under a dot-directory, which the go tool skips
-      # when expanding a ... pattern. Test each in place.
-      - name: Test and vet each action module
+      - name: Check Go guest module dependencies and tests
+        shell: bash -euo pipefail {0}
         run: |
-          set -euo pipefail
-          for mod in .github/actions/*/go.mod; do
-            dir="$(dirname "${mod}")"
+          for dir in plugins/sdk/go plugins/examples/insecure-download; do
             echo "::group::${dir}"
-            (cd "${dir}" && go vet ./... && go test ./...)
+            go -C "${dir}" mod tidy -diff
+            go -C "${dir}" test ./...
             echo "::endgroup::"
           done
   lint:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['lint']) }}
     name: Lint
     runs-on: ubuntu-latest
+    env: { MISE_ENABLE_TOOLS: "bun,shellcheck,tombi,runner-run" }
     steps:
       - *ActCheckNocred
       - *Go
-      - parallel:
-          - *Uv
-          - *InstallShellCheck
-          - name: Install golangci-lint
-            uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-            with: { version: v2.13.1, install-only: true }
-          - *Runner
-      - *PyFlakes
+      - *Uv
+      - uses: *SetupMise
+        with: {
+          version: 2026.12.10,
+          mise_dir: "${{ github.workspace }}-mise",
+          cache: true,
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
+          monorepo: false,
+          add_shims_to_path: false,
+        }
+        env: { MISE_ENABLE_TOOLS: "bun,shellcheck,tombi,runner-run" }
+      - name: Install golangci-lint
+        run: version="$(MISE_ENABLE_TOOLS=golangci-lint mise tool golangci-lint --requested)";
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v${version}"
+      - name: Install gopls
+        run: version="$(MISE_ENABLE_TOOLS=gopls mise tool gopls --requested)";
+          go install "golang.org/x/tools/gopls@v${version}"
       - run: go mod tidy -diff
-      - name: Build through Makefile
-        run: run make:build
+      - name: Build actionlint
+        run: run mise:build
         env: &SkipGoGen { SKIP_GO_GENERATE: "true" }
-      - run: run make:lint
+      - name: Check configuration with JSON Schema and Tombi
+        run: run test:config-schema
+      - name: Install Ruff for workflow validation
+        run: uv tool install ruff==0.17.0
+      - name: Validate workflows with all ShellCheck checks
+        run: go run ./cmd/actionlint --tool shellcheck='shellcheck -o all'
+      - run: run -s lint lint-docs
         env: *SkipGoGen
       - name: Lint bash scripts
-        run: shellcheck ./scripts/*.bash
+        run: shellcheck tools/ci/*.bash distribution/docker/*.bash tools/release/*.bash distribution/install/*.bash
+  rust-native:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['plugins']) }}
+    name: Native Rust checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *ActCheckNocred
+      - uses: *SetupMise
+        with: {
+          version: 2026.12.10,
+          mise_dir: "${{ github.workspace }}-mise",
+          cache: true,
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
+          install: false,
+          env: false,
+          monorepo: false,
+          add_shims_to_path: false,
+          working_directory: "${{ runner.temp }}",
+        }
+      - name: Install the pinned Rust toolchain and targets
+        run: rustup toolchain install
+      - name: Cache Cargo dependencies and workspace builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &CargoPaths |
+            ~/.cargo/registry/
+            ~/.cargo/git/
+            target/
+            internal/development/tests/conformance/wasm/runner-host/target/
+          key: cargo-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '**/Cargo.lock', 'Cargo.toml', '**/Cargo.toml') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - name: Check Rust plugins and fixtures on the native target
+        run: mise run plugins-check-native
+      - name: Check the standalone Wasmtime host
+        run: cargo check --locked --all-targets --manifest-path internal/development/tests/conformance/wasm/runner-host/Cargo.toml
+  checks:
+    needs: [lint, javascript, go-guest-modules, rust-native]
+    if: ${{ !cancelled() }}
+    name: Check results before matrix builds
+    runs-on: ubuntu-slim
+    steps:
+      - name: Require selected checks to succeed
+        env:
+          CHECKS_PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+        run: test "${CHECKS_PASSED}" = true
+  plugins:
+    needs: [changes, checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['plugins']) }}
+    name: Component plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { MISE_ENABLE_TOOLS: "bun,tinygo,wasi-sdk,kprint,wasm-tools,wit-bindgen,github:kjanat/wacogo" }
+    steps:
+      - *ActCheckNocred
+      - parallel:
+          - *Go
+          - name: Install the WebAssembly build tools and formatter
+            uses: *SetupMise
+            with:
+              version: 2026.12.10
+              mise_dir: "${{ github.workspace }}-mise"
+              cache: true
+              cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
+              cache_save_post: true
+              monorepo: false
+              add_shims_to_path: false
+            env: { MISE_ENABLE_TOOLS: "bun,tinygo,wasi-sdk,kprint,wasm-tools,wit-bindgen,github:kjanat/wacogo" }
+          - name: Install the pinned Rust toolchain and targets
+            run: rustup toolchain install
+      - name: Cache Cargo dependencies and workspace builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *CargoPaths
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '**/Cargo.lock', 'Cargo.toml', '**/Cargo.toml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ runner.arch }}-
+            cargo-native-${{ runner.os }}-${{ runner.arch }}-
+      - name: Verify generated plugin interfaces
+        run: |
+          mise run --force protocol:go
+          mise run --force bindings
+          git diff --exit-code -- ':(glob)internal/plugins/pluginexecution/component/*.gen.go' ':(glob)internal/plugins/protocol/component/**/*.gen.go' plugins/sdk/rust/wit plugins/sdk/rust/json plugins/sdk/go/packaging/analyzer.wit plugins/sdk/go/bindings
+          untracked="$(git ls-files --others --exclude-standard -- internal/plugins/pluginexecution/component internal/plugins/protocol/component plugins/sdk/rust/wit plugins/sdk/rust/json plugins/sdk/go/packaging/analyzer.wit plugins/sdk/go/bindings)"
+          test -z "${untracked}"
+      - name: Verify the guest SDK package
+        run: cargo package --locked -p actionlint-extension-api --all-features
+      - name: Build the pinned Wasmtime runner host
+        run: cargo build --locked --manifest-path internal/development/tests/conformance/wasm/runner-host/Cargo.toml
+      - name: Build the plugin fixtures from source and match the committed fixtures
+        run: |
+          mise run --force plugins
+          git diff --exit-code -- internal/plugins/pluginexecution/component/testdata internal/plugins/pluginexecution/module/testdata
+          untracked="$(git ls-files --others --exclude-standard -- internal/plugins/pluginexecution/component/testdata internal/plugins/pluginexecution/module/testdata)"
+          test -z "${untracked}"
+      - name: Test the C example through the CLI and match its committed fixture
+        run: mise run test:example:no-sudo;
+          git diff --exit-code -- internal/plugins/pluginexecution/component/testdata/plugins/no-sudo.wasm
+      - name: Install PSScriptAnalyzer for the PowerShell example
+        shell: pwsh
+        run: |
+          if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+            Register-PSRepository -Default
+          }
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
+      - name: Load the Rust, C and TinyGo examples
+        run: go run ./cmd/actionlint --no-config --no-tool shellcheck --no-tool ruff
+          --plugin internal/plugins/pluginexecution/component/testdata/plugins/pipe-to-shell.wasm
+          --plugin internal/plugins/pluginexecution/component/testdata/plugins/no-sudo.wasm
+          --plugin internal/plugins/pluginexecution/component/testdata/plugins/insecure-download.wasm
+          internal/development/tests/integration/workflow/testdata/ok/minimal.yaml
+      - name: Test plugins including Wasmtime runner parity
+        env: {
+          ACTIONLINT_RUNNER_HOST: "${{ github.workspace }}/internal/development/tests/conformance/wasm/runner-host/target/debug/actionlint-runner-host",
+          ACTIONLINT_TEST_PSSCRIPTANALYZER: "1",
+        }
+        run: test -x "${ACTIONLINT_RUNNER_HOST}";
+          go test -count=1 -v ./internal/plugins/pluginexecution/component ./internal/plugins/pluginexecution/module ./internal/development/tests/integration/plugins
+      - name: Test Rust SDK consumers through the Go host
+        run: mise run plugins-check-rust-sdk
+      - run: go test -count=1 -run "Plugin|Engine|ModuleKind" ./internal/checking ./internal/lsp ./internal/development/tests/integration/checking ./internal/development/tests/integration/cli
+  example-scanners:
+    needs: [changes, checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['plugins']) }}
+    name: Example providers with real scanners
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { MISE_ENABLE_TOOLS: "node,bun,uv,yamllint,zizmor,grype,syft,grant,poutine,runner-guard,runner-run" }
+    steps:
+      - *ActCheckNocred
+      - *GoGomod
+      - name: Install Bun and the scanners
+        uses: *SetupMise
+        with: {
+          version: 2026.12.10,
+          mise_dir: "${{ github.workspace }}-mise",
+          cache: true,
+          cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
+          monorepo: false,
+          add_shims_to_path: false,
+        }
+        env: { MISE_ENABLE_TOOLS: "node,bun,uv,yamllint,zizmor,grype,syft,grant,poutine,runner-guard,runner-run" }
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+            Register-PSRepository -Default
+          }
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
+      - name: Build actionlint
+        run: go build -o "${RUNNER_TEMP}/actionlint" ./cmd/actionlint;
+          printf 'ACTIONLINT=%s\n' "${RUNNER_TEMP}/actionlint" >> "${GITHUB_ENV}"
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+      - name: Pack the example providers
+        run: run -s @kjanat-actionlint/plugin-sdk:build;
+          run -pk
+          @kjanat-actionlint/plugin-grant:pack
+          @kjanat-actionlint/plugin-grype:pack
+          @kjanat-actionlint/plugin-poutine:pack
+          @kjanat-actionlint/plugin-psscriptanalyzer:pack
+          @kjanat-actionlint/plugin-runner-guard:pack
+          @kjanat-actionlint/plugin-syft:pack
+          @kjanat-actionlint/plugin-trailing-space:pack
+          @kjanat-actionlint/plugin-yamllint:pack
+          @kjanat-actionlint/plugin-zizmor:pack
+      - name: Download the Grype vulnerability database
+        run: grype db update
+      - name: Run the example providers against their scanners
+        env: { ACTIONLINT_REGISTRY_TEST: "1", ACTIONLINT_PLUGIN_TEST_MODE: "local" }
+        run: bun --cwd plugins/examples/external-linters test;
+          bun --cwd plugins/examples/psscriptanalyzer test
+      - name: Download the published Ruff and ShellCheck plugins
+        run: |
+          directory="${RUNNER_TEMP}/published"
+          mkdir -p "${directory}"
+          curl --fail --silent --show-error --location --output "${directory}/ruff.wasm" \
+            https://github.com/kjanat/actionlint-plugin-ruff/releases/download/v0.4.0/plugin.wasm
+          curl --fail --silent --show-error --location --output "${directory}/shellcheck.wasm" \
+            https://github.com/kjanat/actionlint-plugin-shellcheck/releases/download/v0.3.1/plugin.wasm
+          printf '%s  %s\n' \
+            f191de7ecc7c004dd5a6edbb25fd31dd68cb56fe22516dfbc3dd3a0a1d6a2a7c "${directory}/ruff.wasm" \
+            6c5ec0746a001b468283442ee7ddcacf5fa31bafc0ebe91ed2b4c9f05e71af31 "${directory}/shellcheck.wasm" \
+            | sha256sum --check
+      - name: Test the plugin SDK and the published Ruff and ShellCheck plugins
+        env: {
+          ACTIONLINT_TEST_PLUGIN_SDK: "1",
+          ACTIONLINT_TEST_RUFF_WASM: "${{ runner.temp }}/published/ruff.wasm",
+          ACTIONLINT_TEST_SHELLCHECK_WASM: "${{ runner.temp }}/published/shellcheck.wasm",
+        }
+        run: go test -count=1 -v -run 'TestTypeScript|TestReal' ./internal/development/tests/integration/plugins ./internal/development/tests/integration/cli
   docker:
+    needs: [changes, checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['docker']) }}
     name: Dockerfile
     runs-on: ubuntu-latest
     steps:
       - *ActCheckNocred
       - name: Build image
-        uses: &DockerBuildPush docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
-        with: { load: true, push: false, tags: actionlint:test }
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with: { load: true, push: false, tags: actionlint:test, file: distribution/docker/Dockerfile }
+      - name: Check bundled Ruff
+        run: bash distribution/docker/test-docker-ruff.bash actionlint:test
+      - name: Check published Wasm plugins and offline cache
+        run: bash distribution/docker/test-docker-plugins.bash actionlint:test
+      - name: Check configuration discovery in the container
+        run: bash distribution/docker/test-docker-config.bash actionlint:test
       - name: Test Docker image
         run: docker container run
-          --mount type=bind,source="${PWD}",target=/w
+          --mount "type=bind,source=${PWD},target=/w"
           -- actionlint:test -color -verbose
-      - name: Lint Dockerfile with hadolint
-        run: docker run --rm -i hadolint/hadolint hadolint --ignore DL3018 --strict-labels
-          --require-label org.opencontainers.image.source:url
-          --require-label org.opencontainers.image.licenses:spdx
-          - < Dockerfile
-      - name: Lint Dockerfile with droast
-        uses: immanuwell/dockerfile-roast@1c87b2aa189338c24db4acde40864dae8994de8f # 1.7.0
+      - name: Build Docker Action compatibility image
+        run: docker build -f distribution/docker/Dockerfile --target action -t actionlint:action-test .
+      - name: Check Docker Action compatibility
+        run: bash distribution/docker/test-docker-action.bash actionlint:action-test
+      - parallel:
+          - name: Lint Dockerfile with hadolint
+            run: docker run --rm -i hadolint/hadolint hadolint --ignore DL3018 --strict-labels
+              --require-label org.opencontainers.image.source:url
+              --require-label org.opencontainers.image.licenses:spdx
+              - < distribution/docker/Dockerfile
+          - name: Lint Dockerfile with droast
+            uses: immanuwell/dockerfile-roast@08a71c7dfff654840e1abfac46cd7ef47415f179 # 1.9.0
+            with: { files: distribution/docker/Dockerfile }
   action:
+    needs: [changes, checks]
+    if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['action']) }}
     name: GitHub Action
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { MISE_ENABLE_TOOLS: "node,npm,bun,shellcheck,runner-run,goreleaser" }
     steps:
-      - *ActCheckNocred
-      - name: Build action image
-        uses: *DockerBuildPush
-        with: { context: ., target: action, load: true, tags: actionlint-action:test }
-      - name: Test action image
-        run: ./scripts/test-action.bash actionlint-action:test
-  pre-commit-shellcheck:
-    name: pre-commit ShellCheck integration
-    runs-on: ubuntu-latest
-    steps:
-      - *ActCheckNocred
-      - parallel: [*Go, *Uv]
-      - parallel:
-          - run: uv tool install pre-commit
-          - name: Remove the runner's ShellCheck so only the hook's own can be found
-            run: sudo apt-get remove -y shellcheck
-      - name: Confirm shellcheck is not on PATH
-        run: if command -v shellcheck; then echo "shellcheck is still on PATH; test invalid" >&2; exit 1; fi
-      - name: Confirm actionlint-shellcheck reports a fixture's SC2086
+      - uses: *ActionsCheckout
+        with: { fetch-depth: 0, persist-credentials: false }
+      - *GoGomod
+      - { name: Install the project Node.js and npm versions, uses: *SetupMise, with: *TestTools, env: *MiseTemp }
+      - name: Install JavaScript Action build dependencies
+        # Packaging also runs when JavaScript-only tests are not selected.
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Test the JavaScript runtime and release packaging
+        if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['action-tests']) }}
+        env: { MISE_TASK_RUN_AUTO_INSTALL: "false", MSYS_NO_PATHCONV: "1" }
+        run: run -s actionlint-action:typecheck actionlint-action:test //tools/release:test //tools/toolchain:test //distribution/docker:test
+      - name: Validate the staged release configuration
+        run: goreleaser check
+      - name: Prepare the ordinary binary and release action
+        env:
+          GIT_AUTHOR_NAME: Action release test
+          GIT_AUTHOR_EMAIL: action-release-test@example.invalid
+          GIT_COMMITTER_NAME: Action release test
+          GIT_COMMITTER_EMAIL: action-release-test@example.invalid
         run: |
-          cat > .github/workflows/_pre-commit-shellcheck-fixture.yml <<'FIXTURE'
-          name: CI
-          on: push
-          jobs: {fixture: {runs-on: ubuntu-latest, steps: [{run: "echo $GITHUB_SHA"}]}}
-          FIXTURE
-          set +e
-          pre-commit try-repo . actionlint-shellcheck --files .github/workflows/_pre-commit-shellcheck-fixture.yml --verbose > pre-commit-output.txt 2>&1
-          status=$?
-          set -e
-          cat pre-commit-output.txt
-          rm .github/workflows/_pre-commit-shellcheck-fixture.yml
-          test "${status}" -ne 0
-          grep -q SC2086 pre-commit-output.txt
+          bun install --frozen-lockfile --ignore-scripts
+          binary="${RUNNER_TEMP}/actionlint-test"
+          go build -o "${binary}" ./cmd/actionlint
+          echo "ACTIONLINT_ACTION_BINARY=${binary}" >> "${GITHUB_ENV}"
+          tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*')"
+          node tools/release/build-action-release.mjs --out-dir "${RUNNER_TEMP}/actionlint-action" --version "${tag#v}"
+          parent="$(git rev-parse HEAD)"
+          candidate="$(node tools/release/build-action-release.mjs --commit --out-dir "${RUNNER_TEMP}/actionlint-action" \
+            --version "${tag#v}" --parent "${parent}")"
+          mkdir .actionlint-action-test
+          git archive "${candidate}" | tar -x -C .actionlint-action-test
+          test -f .actionlint-action-test/go.mod
+          test -f .actionlint-action-test/cmd/actionlint/main.go
+          (cd .actionlint-action-test && sha256sum --check SHA256SUMS)
+      - name: Check Git-tag version fallback
+        run: env -u ACTIONLINT_VERSION run actionlint-action:build --out-dir "${RUNNER_TEMP}/actionlint-action-fallback";
+          cmp "${RUNNER_TEMP}/actionlint-action-fallback/action.mjs" "${RUNNER_TEMP}/actionlint-action/action/action.mjs"
+      - name: Install an explicit historical version
+        id: setup-version
+        uses: ./.actionlint-action-test
+        env: { ACTIONLINT_ACTION_BINARY: "" }
+        with:
+          version: v1.17.0
+          version-file: missing-actionlint-version
+          install-only: true
+          shellcheck: false
+      - name: Check the installed version and prepare a version file
+        run: actionlint --version | grep -Fx 'actionlint.kjanat.dev 1.17.0';
+          printf 'nodejs 24.0.0\nactionlint 1.17.0\n' > .actionlint-action-test/.tool-versions
+      - name: Install from a tool version file
+        id: setup-version-file
+        uses: ./.actionlint-action-test
+        env: { ACTIONLINT_ACTION_BINARY: "" }
+        with:
+          working-directory: .actionlint-action-test
+          version-file: .tool-versions
+          install-only: true
+          shellcheck: false
+      - name: Check setup outputs and the surviving binary
+        env:
+          VERSION_OUTPUTS: ${{ toJSON(steps.setup-version.outputs) }}
+          VERSION_FILE_OUTPUTS: ${{ toJSON(steps.setup-version-file.outputs) }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readdirSync } from 'node:fs';
+          for (const value of [process.env.VERSION_OUTPUTS, process.env.VERSION_FILE_OUTPUTS]) {
+            const outputs = JSON.parse(value);
+            assert.equal(outputs.version, '1.17.0');
+            assert.equal(outputs['exit-code'], '0');
+            assert.equal(outputs.result, 'success');
+            assert.equal(outputs['problem-count'], '');
+            assert.equal(outputs['result-file'], '');
+          }
+          assert.ok(!readdirSync(process.env.RUNNER_TEMP).some(name => name.startsWith('actionlint-result-')));
+          NODE
+          actionlint_path="$(command -v actionlint)"
+          [[ "${actionlint_path}" == */actionlint-bin-*/actionlint* ]]
+          actionlint --version | grep -Fx 'actionlint.kjanat.dev 1.17.0'
+          rm .actionlint-action-test/.tool-versions
+      - name: Exercise the action through the real runner
+        id: smoke
+        # ./ loads the candidate release tree generated in this job's workspace.
+        uses: ./.actionlint-action-test
+        with: { files: internal/development/tests/integration/workflow/testdata/ok/minimal.yaml, format: json, sarif: true }
+      - name: Exercise inline configuration
+        uses: ./.actionlint-action-test
+        with:
+          files: internal/development/tests/integration/workflow/testdata/ok/minimal.yaml
+          config: "config-variables: []"
+          annotations: false
+          summary: false
+      - name: Exercise shared configuration
+        shell: bash
+        run: |
+          mkdir -p .github
+          printf 'plugins: []\nconfig-variables: []\n' > .github/actionlint.yaml
+      - name: Lint with shared configuration
+        uses: ./.actionlint-action-test
+        with:
+          files: internal/development/tests/integration/workflow/testdata/ok/minimal.yaml
+          config-file: .github/actionlint.yaml
+      - name: Exercise advisory review without a token
+        uses: ./.actionlint-action-test
+        with:
+          files: internal/development/tests/integration/workflow/testdata/err/one_error.yaml
+          fail-on-error: false
+          annotations: false
+          review: true
+          token: ""
+      - name: Upload result files from the recipe
+        if: always() && steps.smoke.outputs.result-file != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: actionlint-reports
+          path: |
+            ${{ steps.smoke.outputs.result-file }}
+            ${{ steps.smoke.outputs.report-sarif }}
+      - name: Check runner outputs and input compatibility
+        env:
+          EXIT_CODE: ${{ steps.smoke.outputs.exit-code }}
+          RESULT: ${{ steps.smoke.outputs.result }}
+          PROBLEM_COUNT: ${{ steps.smoke.outputs.problem-count }}
+          OUTPUT: ${{ steps.smoke.outputs.output }}
+        run: |
+          node applications/github-action/tests/check-action-outputs.mjs
+          actionlint_path="$(command -v actionlint)"
+          [[ "${actionlint_path}" == */actionlint-bin-*/actionlint* ]]
+          actionlint -version
+      - name: Verify bundled plugins and real cache restoration
+        uses: ./.github/actions/test-action
+        with:
+          action-directory: ${{ runner.temp }}/actionlint-action/action
+          binary: ${{ env.ACTIONLINT_ACTION_BINARY }}

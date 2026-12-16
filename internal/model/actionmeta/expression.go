@@ -1,0 +1,220 @@
+package actionmeta
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"actionlint.kjanat.dev/v2/internal/languages/messages"
+	"actionlint.kjanat.dev/v2/internal/model/calls"
+
+	"actionlint.kjanat.dev/v2/internal/model/contexts"
+
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/functions"
+
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
+
+	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
+
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/typecheck"
+)
+
+type actionFunctionLimits struct{ min, max int }
+
+type actionExpressionAvailability struct {
+	contexts  []string
+	functions map[string]actionFunctionLimits
+}
+
+type ExpressionProblem struct {
+	Code    ProblemCode
+	Context string
+	Message string
+	// Offsets are one-based decoded byte positions; endOffset is exclusive.
+	// Zero means the original position is unavailable after expression folding.
+	Offset    int
+	EndOffset int
+}
+
+// ParsedExpression Offset is one-based, and zero means folding changed its source positions.
+type ParsedExpression struct {
+	Node   syntax.Node
+	Offset int
+}
+
+// ExpressionReadResult syntax trees and slices belong to the call that returned them.
+type ExpressionReadResult struct {
+	Expressions []ParsedExpression
+	Problems    []ExpressionProblem
+}
+
+func ValidateExpression(s string, bare bool, field string, inputs calls.Inputs) []ExpressionProblem {
+	return ReadExpressions(s, bare, field, inputs).Problems
+}
+
+func ReadExpressions(s string, bare bool, field string, inputs calls.Inputs) ExpressionReadResult {
+	var parsed []ParsedExpression
+	avail, ok := expressionAvailability(field)
+	if !ok {
+		return ExpressionReadResult{}
+	}
+	base, positionsKnown := 0, true
+	if bare && (!strings.Contains(s, "${{") || syntax.LiteralExpressionValue(s) != nil) {
+		if _, err, _ := syntax.ParseConditionExpression(s); err != nil {
+			violation := ExpressionProblem{Code: CodeExpressionSyntax, Message: "has an invalid expression: " + err.Message}
+			if syntax.ConditionSource(s) == s {
+				violation.Offset = err.Offset + 1
+				violation.EndOffset = err.EndOffset + 1
+			}
+			return ExpressionReadResult{Problems: []ExpressionProblem{violation}}
+		}
+		folded := syntax.ConditionSource(s)
+		positionsKnown = folded == s
+		s = "${{" + folded + "}}"
+		base = -3 // The synthetic opening delimiter is absent from the scalar.
+	}
+	var out []ExpressionProblem
+	for {
+		i := strings.Index(s, "${{")
+		if i < 0 {
+			break
+		}
+		s = s[i+3:]
+		base += i + 3
+		expressionOffset := base
+		lex := syntax.NewLexer(s)
+		expr, err := syntax.NewParser().ParseExpression(lex)
+		if err != nil {
+			violation := ExpressionProblem{Code: CodeExpressionSyntax, Message: "has an invalid expression: " + err.Message}
+			if positionsKnown {
+				violation.Offset = expressionOffset + err.Offset + 1
+				violation.EndOffset = expressionOffset + err.EndOffset + 1
+			}
+			out = append(out, violation)
+			break
+		}
+		// The lexer consumes the closing delimiter and skips delimiters inside strings.
+		s = s[lex.Offset():]
+		base += lex.Offset()
+		offset := 0
+		if positionsKnown {
+			offset = expressionOffset + 1
+		}
+		parsed = append(parsed, ParsedExpression{Node: expr, Offset: offset})
+		syntax.Visit(expr, func(node, _ syntax.Node, entering bool) {
+			if !entering {
+				return
+			}
+			var v ExpressionProblem
+			switch n := node.(type) {
+			case *syntax.VariableNode:
+				if !slices.Contains(avail.contexts, strings.ToLower(n.Name)) {
+					name := strings.ToLower(n.Name)
+					var suggestion string
+					if _, declared := inputs[name]; declared && slices.Contains(avail.contexts, "inputs") {
+						suggestion = "inputs." + name
+					} else {
+						suggestion = typecheck.ContextPropertySuggestion(name, avail.contexts, contexts.BuiltinGlobalVariableTypes)
+					}
+					if suggestion == "" {
+						suggestion = messages.CloseName(name, avail.contexts)
+					}
+					if suggestion != "" {
+						v.Code = CodeExpressionReference
+						v.Message = fmt.Sprintf("uses undefined variable %q; did you mean %q?", n.Token().Value, suggestion)
+					} else {
+						v.Code = CodeExpressionContext
+						v.Context = name
+					}
+				}
+			case *syntax.FuncCallNode:
+				name := strings.ToLower(n.Callee)
+				if name == "fromjson" && len(n.Args) == 1 {
+					if literal, ok := n.Args[0].(*syntax.StringNode); ok {
+						for _, collision := range runnerjson.JSONMemberCollisions(literal.Value) {
+							v := ExpressionProblem{Code: CodeJSONMemberCollision, Message: fmt.Sprintf("fromJSON() object members %q and %q collide under case-insensitive lookup at JSON offset %d; the selected value depends on JSON parsing mode", collision.First, collision.Second, collision.Offset)}
+							if positionsKnown {
+								v.Offset = expressionOffset + n.Token().Offset + 1
+								v.EndOffset = v.Offset + len(n.Token().Value)
+							}
+							out = append(out, v)
+						}
+					}
+				}
+				if !slices.Contains(actionMetadataSpecialFunctions, name) {
+					function, ok := functions.Builtins[name]
+					signatures := function.Signatures
+					if !ok {
+						v.Code = CodeExpressionCall
+						v.Message = fmt.Sprintf("calls unknown function %q", name)
+						var candidates []string
+						for candidate, function := range functions.Builtins {
+							signatures := function.Signatures
+							if slices.Contains(actionMetadataSpecialFunctions, candidate) {
+								if _, available := avail.functions[candidate]; !available {
+									continue
+								}
+							}
+							if len(signatures) > 0 {
+								candidates = append(candidates, signatures[0].Name)
+							}
+						}
+						if suggestion := messages.CloseName(name, candidates); suggestion != "" {
+							v.Message += fmt.Sprintf("; did you mean %q?", suggestion)
+						}
+					} else if !actionFunctionArityMatches(signatures, len(n.Args)) {
+						v.Code = CodeExpressionCall
+						v.Message = fmt.Sprintf("calls function %q with an invalid number of arguments (%d)", name, len(n.Args))
+					}
+					break
+				}
+				bounds, ok := avail.functions[name]
+				if !ok {
+					v.Code = CodeExpressionCall
+					v.Message = fmt.Sprintf("calls function %q which is not available here", name)
+				} else if count := len(n.Args); count < bounds.min || bounds.max >= 0 && count > bounds.max {
+					v.Code = CodeExpressionCall
+					v.Message = fmt.Sprintf("calls function %q with %d argument(s); expected at least %d", name, count, bounds.min)
+					if bounds.max >= 0 {
+						v.Message += fmt.Sprintf(" and at most %d", bounds.max)
+					}
+				}
+			}
+			if v != (ExpressionProblem{}) {
+				if positionsKnown {
+					v.Offset = expressionOffset + node.Token().Offset + 1
+					v.EndOffset = v.Offset + len(node.Token().Value)
+				}
+				out = append(out, v)
+			}
+		})
+	}
+	if !positionsKnown {
+		seen := make(map[ExpressionProblem]bool)
+		out = slices.DeleteFunc(out, func(v ExpressionProblem) bool {
+			if v.Offset != 0 {
+				return false
+			}
+			duplicate := seen[v]
+			seen[v] = true
+			return duplicate
+		})
+	}
+	return ExpressionReadResult{Expressions: parsed, Problems: out}
+}
+
+func actionFunctionArityMatches(signatures []*functions.FuncSignature, count int) bool {
+	for _, signature := range signatures {
+		if signature.AcceptsArgumentCount(count) {
+			return true
+		}
+	}
+	return false
+}
+
+func AllowedContexts(field string) []string {
+	availability, _ := expressionAvailability(field)
+	return slices.Clone(availability.contexts)
+}
+
+func StepKeys(kind string) []string { return slices.Clone(actionMetadataKeys[kind]) }

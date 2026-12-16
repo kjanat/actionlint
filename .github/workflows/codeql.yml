@@ -1,10 +1,8 @@
 name: CodeQL
 
 on:
-  push:
-    branches: [master]
+  push: { branches: [master] }
   pull_request:
-    branches: [master]
   schedule:
     # Every Saturday 6:41 in JST
     - cron: "41 21 * * 5"
@@ -15,40 +13,52 @@ permissions:
   security-events: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ case(github.event_name == 'pull_request', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  analyze:
-    name: Analyze ${{ matrix.language }}
+  changes:
+    uses: $/.github/workflows/ci-changes.yml
+    with: { profile: codeql }
+  analyze-go:
+    name: Analyze go
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['go']) }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - language: go
-            build-mode: manual
-          - language: javascript-typescript
-            build-mode: none
-          - language: actions
-            build-mode: none
-    steps:
+    env: { CODEQL_LANGUAGE: go, CODEQL_BUILD_MODE: manual }
+    steps: &AnalyzeSteps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        if: ${{ matrix.language == 'go' }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ env.CODEQL_LANGUAGE == 'go' }}
         with: { go-version-file: go.mod }
-      - uses: github/codeql-action/init@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
-        with: {
-          config-file: ./.github/codeql/codeql-config.yaml,
-          languages: "${{ matrix.language }}",
-          build-mode: "${{ matrix.build-mode }}",
-        }
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          config-file: ./.github/codeql/codeql-config.yaml
+          languages: "${{ env.CODEQL_LANGUAGE }}"
+          build-mode: "${{ env.CODEQL_BUILD_MODE }}"
       - name: Build Go sources
-        if: ${{ matrix.language == 'go' }}
-        run: |
-          set -x
-          go build -v ./...
-          GOOS=js GOARCH=wasm go build -v -o ./playground/main.wasm ./playground
-      - uses: github/codeql-action/analyze@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
-        with: { category: "/language:${{ matrix.language }}" }
+        if: ${{ env.CODEQL_LANGUAGE == 'go' }}
+        shell: bash -ex {0}
+        run: go build -v ./...
+      - name: Build browser language server
+        if: ${{ env.CODEQL_LANGUAGE == 'go' }}
+        shell: bash -ex {0}
+        env: { GOOS: js, GOARCH: wasm }
+        run: go build -v -o ./actionlint-lsp.wasm ./cmd/actionlint-lsp-wasm
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with: { category: "/language:${{ env.CODEQL_LANGUAGE }}" }
+  analyze-javascript-typescript:
+    name: Analyze javascript-typescript
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['javascript-typescript']) }}
+    runs-on: ubuntu-latest
+    env: { CODEQL_LANGUAGE: javascript-typescript, CODEQL_BUILD_MODE: none }
+    steps: *AnalyzeSteps
+  analyze-actions:
+    name: Analyze actions
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['actions']) }}
+    runs-on: ubuntu-latest
+    env: { CODEQL_LANGUAGE: actions, CODEQL_BUILD_MODE: none }
+    steps: *AnalyzeSteps

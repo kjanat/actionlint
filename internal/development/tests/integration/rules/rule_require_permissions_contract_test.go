@@ -1,0 +1,64 @@
+package rules_test
+
+import (
+	"strings"
+	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/checking/define"
+
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/capturefixture/declarations"
+
+	"actionlint.kjanat.dev/v2/internal/checking/rules/security"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+
+	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
+
+	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
+)
+
+func TestWorkflowPermissionsDeclarationPosition(t *testing.T) {
+	t.Parallel()
+	locations := []configuration.PermissionLocation{configuration.WorkflowPermissions}
+	for _, tc := range []struct {
+		prefix string
+		line   int
+	}{
+		{"", 1},
+		{"# license\n\n", 3},
+		{"# license\n---\n", 3},
+	} {
+		for _, declaration := range []string{"on: push", `name:
+  !!str
+  |
+    CI
+on: push`, `name: &title CI
+run-name: *title
+on: push`} {
+			for _, ending := range []string{"\n", "\r\n"} {
+				source := strings.ReplaceAll(tc.prefix+declaration+`
+jobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}}
+`, "\n", ending)
+				workflow, findings := parser.ParseWorkflow([]byte(source))
+				if len(findings) != 0 || workflow == nil || workflow.Pos == nil || *workflow.Pos != (sourcetext.Position{Line: tc.line, Column: 1}) {
+					t.Fatalf("missing workflow declaration position: %+v, %+v", workflow, findings)
+				}
+				rule := define.NewChecksVisitor(checking.ConfigurationRules(), security.MissingPermissionsRule.Name, security.MissingPermissionsChecks(locations))
+				if err := rule.VisitWorkflowPre(declarations.Workflow(workflow)); err != nil {
+					t.Fatal(err)
+				}
+				if findings := rule.Errs(); len(findings) != 1 || findings[0].Start.Line != tc.line || findings[0].Start.Column != 1 {
+					t.Fatalf("permission finding lost declaration position: %+v", findings)
+				}
+			}
+		}
+	}
+	rule := define.NewChecksVisitor(checking.ConfigurationRules(), security.MissingPermissionsRule.Name, security.MissingPermissionsChecks(locations))
+	if err := rule.VisitWorkflowPre(declarations.Workflow(&definition.Workflow{})); err != nil {
+		t.Fatal(err)
+	}
+	if findings := rule.Errs(); len(findings) != 1 || findings[0].Start.Line != 1 || findings[0].Start.Column != 1 {
+		t.Fatalf("manual AST fallback changed: %+v", findings)
+	}
+}

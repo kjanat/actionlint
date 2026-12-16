@@ -1,0 +1,1753 @@
+[
+	{
+		"descriptor": {
+			"name": "vendor-lock-in",
+			"description": "Report repository URL references unsupported by GitHub",
+			"category": "correctness",
+			"subcategory": "dependencies",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report repository URL references unsupported by GitHub.",
+			"help": "Use owner/repo[/path]@ref. For an action hosted elsewhere, use a verified GitHub mirror, or check out its source and run it as a local action.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#vendor-lock-in"
+		},
+		"supports_actions": true,
+		"scope": 1,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"execution_failure": true,
+			"name": "container-runner",
+			"description": "Report Docker container requirements for selected runners",
+			"category": "correctness",
+			"subcategory": "runners",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Job containers, service containers and Docker actions need Linux and a Docker daemon.",
+			"help": "Use a Linux runner with Docker, such as ubuntu-latest, or skip the container step on incompatible matrix rows. On ubuntu-slim, suppress the warning only if a remote Docker daemon is configured.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#container-runner",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: windows-latest\n    container: alpine:3\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    container: alpine:3\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "on",
+			"name": "uncancellable-condition",
+			"description": "Review jobs that can continue after cancellation",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Report job conditions using always() that can be true during cancellation. Cleanup and cancellation notices may need such conditions.",
+			"help": "Use !cancelled() if cancellation should stop the job.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#uncancellable-condition",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: ${{ always() }}\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: ${{ !cancelled() }}\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "error",
+			"name": "missing-permissions",
+			"description": "Report missing token permission declarations",
+			"category": "security",
+			"subcategory": "permissions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report jobs with no permissions on the job or workflow.",
+			"help": "Add permissions to the workflow or every job, or to each location that require-at lists. Use permissions: {} to grant none.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-permissions",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "*configuration.MissingPermissionsOptions",
+		"execution": "build",
+		"prepare": true,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "missing-action-metadata",
+			"aliases": [
+				{
+					"name": "require-action-metadata",
+					"deprecated": true
+				}
+			],
+			"description": "Require inspected metadata for remote actions",
+			"category": "conventions",
+			"subcategory": "dependencies",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Report remote actions whose metadata could not be inspected.",
+			"help": "Check access to the referenced repository and its action.yml or action.yaml.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-action-metadata"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": true
+	},
+	{
+		"descriptor": {
+			"execution_failure": true,
+			"name": "expression-syntax",
+			"description": "Parse expression tokens and grammar",
+			"category": "correctness",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Parse expression tokens and grammar.",
+			"help": "Fix the reported token, literal or delimiter.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#expression-syntax"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "expression-reference",
+			"description": "Resolve expression variables, properties and functions",
+			"category": "correctness",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Resolve expression variables, properties and functions.",
+			"help": "Use a declared context, property or function. Check the suggested spelling.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#expression-reference"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"execution_failure": true,
+			"name": "context-availability",
+			"description": "Validate contexts and functions available at a workflow field",
+			"category": "correctness",
+			"subcategory": "contexts",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate contexts and functions available at a workflow field.",
+			"help": "Use contexts and functions that this field allows, or move the expression.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#context-availability"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "expression-type",
+			"description": "Validate expression operand and argument types",
+			"category": "correctness",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate expression operand and argument types.",
+			"help": "Pass the expected type, or convert the value explicitly.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#expression-type"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"execution_failure": true,
+			"name": "expression-call",
+			"description": "Validate function invocation and constant arguments",
+			"category": "correctness",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate function invocation and constant arguments.",
+			"help": "Check parentheses, argument count, format placeholders and literal JSON.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#expression-call"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "event-payload",
+			"description": "Validate properties against the configured event payloads",
+			"category": "correctness",
+			"subcategory": "events",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate properties against the configured event payloads.",
+			"help": "Use a property that the declared events and activity types provide.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#event-payload"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "script-injection",
+			"description": "Detect untrusted values and secrets interpolated into scripts",
+			"category": "security",
+			"subcategory": "scripts",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Detect untrusted values and secrets interpolated into scripts.",
+			"help": "Pass untrusted values through environment variables or action inputs. Pass secrets through the tool's own environment variable or stdin. Register generated or fetched secrets with add-mask before use.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#script-injection",
+			"examples": [
+				{
+					"description": "GitHub CLI reads GH_TOKEN from the environment.",
+					"before": "# wrong: secret in script text\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: GH_TOKEN=\"${{ secrets.TOKEN }}\" gh api user\n",
+					"after": "# correct: secret in environment variable\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          GH_TOKEN: ${{ secrets.TOKEN }}\n        run: gh api user\n"
+				},
+				{
+					"description": "Pass the password to docker login through stdin. Keep shell tracing disabled.",
+					"before": "# wrong: password in command arguments\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          REGISTRY_USER: ${{ vars.REGISTRY_USER }}\n        run: docker login --username \"$REGISTRY_USER\" --password \"${{ secrets.REGISTRY_PASSWORD }}\"\n",
+					"after": "# correct: password through stdin\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        env:\n          REGISTRY_USER: ${{ vars.REGISTRY_USER }}\n          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}\n        run: printf '%s' \"${REGISTRY_PASSWORD}\" | docker login --username \"${REGISTRY_USER}\" --password-stdin\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "script-interpolation",
+			"description": "Detect template values that may change script syntax",
+			"category": "correctness",
+			"subcategory": "scripts",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report template values that may change script syntax, whether or not an attacker controls them.",
+			"help": "Pass dynamic values through environment variables.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#script-interpolation",
+			"examples": [
+				{
+					"description": "",
+					"before": "# wrong: template value in script text\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo \"${{ vars.MESSAGE }}\"\n",
+					"after": "# better: template value in environment variable\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - env: { MESSAGE: \"${{ vars.MESSAGE }}\" }\n        run: echo \"${MESSAGE}\"\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "*ruleconfig.ScriptInterpolationOptions",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "workflow-run-names",
+			"description": "Report workflow_run references to unknown repository workflows",
+			"category": "correctness",
+			"subcategory": "workflows",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report workflow_run references to unknown repository workflows.",
+			"help": "Use the name of an existing workflow, or a pattern that matches one. Filenames do not match.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#workflow-run-names"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": true,
+		"enabled": true
+	},
+	{
+		"descriptor": {
+			"name": "unsound-ternary",
+			"description": "Report a \u0026\u0026 b || c expressions where b is always falsy",
+			"category": "correctness",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report a \u0026\u0026 b || c expressions where b is always falsy.",
+			"help": "Use an explicit conditional, or give b a truthy value.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#unsound-ternary"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"execution_failure": true,
+			"name": "syntax-check",
+			"description": "Validate GitHub Actions workflow and action metadata syntax",
+			"category": "correctness",
+			"subcategory": "syntax",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate GitHub Actions workflow and action metadata syntax.",
+			"help": "Give the reported field a value of its expected type.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#syntax-check"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "inline-suppression",
+			"description": "Validate inline suppression directives",
+			"category": "correctness",
+			"subcategory": "suppressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate inline suppression directives.",
+			"help": "Use a known rule name and put the directive on the declaration it suppresses.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#inline-suppression"
+		},
+		"supports_actions": false,
+		"scope": 1,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "info",
+			"name": "unused-suppression",
+			"description": "Report unused inline and configured suppressions",
+			"category": "correctness",
+			"subcategory": "suppressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report inline selectors and configured ignores that match no enabled finding. A partial check reports an ignore only if it checks every file the ignore can select.",
+			"help": "Correct or remove an unused configured ignore. For inline suppressions, run actionlint fix or use the editor quick fix.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#unused-suppression"
+		},
+		"supports_actions": true,
+		"scope": 1,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "missing-local-action",
+			"description": "Report local action references that cannot be resolved",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report local action references with no manifest or Dockerfile, a missing directory, or an ambiguous path under case-insensitive lookup.",
+			"help": "Fix the uses path, add a manifest or Dockerfile, or rename paths that differ only in case. For an action directory that Git ignores as build output, map it to its checked-in source in local-actions.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-local-action"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "string-conditions",
+			"description": "Flag string conditions whose truthiness may be misleading",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Flag string conditions whose truthiness may be misleading.",
+			"help": "Use a boolean expression. Any nonempty string is truthy, including the string false.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#string-conditions"
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "info",
+			"name": "join-literal",
+			"description": "Report redundant join calls on string literals",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Report join() calls with a string literal as the first argument. join() returns a string unchanged, and context names inside the quotes stay literal text.",
+			"help": "For literal text, remove the call. To combine values, use format() or pass an array to join().",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#join-literal"
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "swapped-startswith-endswith-arguments",
+			"description": "Report startsWith and endsWith calls that search a string literal for a value",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report startsWith() and endsWith() calls with a string literal as the first argument and a computed value as the second. Both functions search their first argument. Such a call tests whether the literal starts or ends with the value. The comparison ignores case, and an empty or missing value matches every literal.",
+			"help": "Pass the value first and the literal prefix or suffix second.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#swapped-startswith-endswith-arguments",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ case(startsWith('windows-', matrix.os), 10, 5) }}\n    strategy:\n      matrix:\n        os: [ubuntu-latest, windows-latest]\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: ${{ case(startsWith(matrix.os, 'windows-'), 10, 5) }}\n    strategy:\n      matrix:\n        os: [ubuntu-latest, windows-latest]\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "error",
+			"name": "collection-comparison",
+			"description": "Detect equality checks between object or array instances",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report == and != between two known objects or two known arrays. Objects and arrays are equal only when they are the same instance, even if their contents match.",
+			"help": "Compare the fields or elements that decide equality.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#collection-comparison",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: ${{ fromJSON('{\"ready\":true}') == fromJSON('{\"ready\":true}') }}\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: ${{ fromJSON('{\"ready\":true}').ready == fromJSON('{\"ready\":true}').ready }}\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "step-local-env-reference",
+			"description": "Detect env references to variables that only an earlier step declares",
+			"category": "suspicious",
+			"subcategory": "environment",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report env.\u003cname\u003e in a step when only the env of an earlier step in the same job declares \u003cname\u003e. The runner scopes a step's env to that step. Without a GITHUB_ENV write in an earlier step, the reference evaluates to an empty string.",
+			"help": "Declare the variable in the job or workflow env, or write it to GITHUB_ENV in the earlier step.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#step-local-env-reference",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - env: { FILE: artifact.txt }\n        run: printf 'artifact\\n' \u003e \"${FILE}\"\n      - name: Show ${{ env.FILE }}\n        run: cat \"${FILE}\"\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    env: { FILE: artifact.txt }\n    steps:\n      - run: printf 'artifact\\n' \u003e \"${FILE}\"\n      - name: Show ${{ env.FILE }}\n        run: cat \"${FILE}\"\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "coercion",
+			"aliases": [
+				{
+					"name": "suspicious-coercion",
+					"deprecated": true
+				}
+			],
+			"description": "Warn about surprising string and comparison coercions",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Warn about surprising string and comparison coercions.",
+			"help": "Use a string literal for text, or compare values of the intended types.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#coercion",
+			"examples": [
+				{
+					"description": "Test the boolean directly.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: startsWith(github.ref_protected, 'true')\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: github.ref_protected\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "mixed-type-comparisons",
+			"description": "Flag condition comparisons that implicitly convert scalar types",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Flag condition comparisons that implicitly convert scalar types.",
+			"help": "Compare values of the same type, or convert one explicitly.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#mixed-type-comparisons"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "case-insensitive-conditions",
+			"description": "Flag case-insensitive identity comparisons",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Flag case-insensitive identity comparisons.",
+			"help": "Expression string comparisons ignore case.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#case-insensitive-conditions"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "mixed-type-matrix-filters",
+			"description": "Flag matrix filters that compare different or unknown scalar types",
+			"category": "suspicious",
+			"subcategory": "matrix",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Flag matrix filters that compare different or unknown scalar types.",
+			"help": "Use the same value types in matrix axes and include/exclude filters.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#mixed-type-matrix-filters"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "forbidden-suppression",
+			"aliases": [
+				{
+					"name": "disallow-suppressions",
+					"deprecated": true
+				}
+			],
+			"description": "Report suppressions forbidden by policy",
+			"category": "conventions",
+			"subcategory": "suppressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Report suppressions forbidden by policy.",
+			"help": "Remove the suppression and fix its finding, or change the suppression policy.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#forbidden-suppression"
+		},
+		"supports_actions": false,
+		"scope": 1,
+		"options": "*configuration.SuppressionsPolicy",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "matrix",
+			"description": "Validate matrix definitions, combinations, and filters",
+			"category": "correctness",
+			"subcategory": "matrix",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate matrix definitions, combinations, and filters.",
+			"help": "Fix the axis names and values, or the include and exclude entries.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#matrix"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "credentials",
+			"description": "Detect hardcoded passwords in job and service containers",
+			"category": "security",
+			"subcategory": "credentials",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Detect hardcoded passwords in job and service containers.",
+			"help": "Store the password as a secret and use the secrets context.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#credentials",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    container:\n      image: ubuntu:latest\n      credentials:\n        username: user\n        password: plaintext\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    container:\n      image: ubuntu:latest\n      credentials:\n        username: user\n        password: ${{ secrets.REGISTRY_PASSWORD }}\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "shell-name",
+			"description": "Validate script shells for the selected runner",
+			"category": "correctness",
+			"subcategory": "scripts",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate script shells for the selected runner.",
+			"help": "Use a supported shell, include {0} for the script filename in custom commands, and fix invalid options. Bash takes -o for set options and -O for shopt options.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#shell-name",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bashh\n        run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "runner-label",
+			"description": "Report unknown or incompatible runner labels",
+			"category": "correctness",
+			"subcategory": "runners",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report unknown or incompatible runner labels.",
+			"help": "Correct the runner label or declare repository-specific labels in repository.runners.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#runner-label"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "runner-support",
+			"description": "Report runner selections with deprecated or unsupported execution",
+			"category": "correctness",
+			"subcategory": "runners",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report runner selections with deprecated or unsupported execution.",
+			"help": "Set repository.service to the service that runs the workflow, with the GHES version if known.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#runner-support"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "events",
+			"description": "Validate workflow triggers and their options",
+			"category": "correctness",
+			"subcategory": "triggers",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate workflow triggers and their options.",
+			"help": "Fix the trigger name, activity type or filter.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#events"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "job-needs",
+			"description": "Report undefined job dependencies and dependency cycles",
+			"category": "correctness",
+			"subcategory": "jobs",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report undefined job dependencies and dependency cycles.",
+			"help": "Reference an existing job ID and remove dependency cycles.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#job-needs",
+			"examples": [
+				{
+					"description": "Remove the missing dependency.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    needs: missing\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "parallel-steps",
+			"description": "Validate background-step references and restrictions within parallel groups",
+			"category": "correctness",
+			"subcategory": "steps",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate background-step references and restrictions within parallel groups.",
+			"help": "Fix the background-step names and the wait and cancel references.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#parallel-steps"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "invalid-action-reference",
+			"description": "Validate action reference syntax",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate action reference syntax.",
+			"help": "Use owner/repo[/path]@ref, ./path, $/path, or a valid docker:// reference.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#invalid-action-reference"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "missing-file",
+			"description": "Report referenced files confirmed missing from the inspected source",
+			"category": "correctness",
+			"subcategory": "files",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report missing files that action metadata references in runs.main, runs.pre, runs.post or a local Dockerfile. Paths resolve from the action directory. A missing file that the repository's Git ignore rules match is build output, and the rule reports it as information.",
+			"help": "Fix the path or add the file. Build output must exist before a workflow runs the action from a checkout, and the refs that other repositories use must contain it.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#missing-file"
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "unknown-input",
+			"description": "Report action inputs absent from the available input declaration",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report action inputs absent from the available input declaration.",
+			"help": "Use an input declared by the referenced action.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#unknown-input"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "required-input",
+			"description": "Report required action inputs missing from a known input mapping",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report required action inputs missing from a known input mapping.",
+			"help": "Supply the input, or use an action version that gives it a default.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#required-input"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "deprecated-input",
+			"description": "Report supplied action inputs marked as deprecated",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report supplied action inputs marked as deprecated.",
+			"help": "Follow the action's deprecation message.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#deprecated-input"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "info",
+			"name": "container-action-override-precedence",
+			"description": "Report when the manifest supplies a Docker command field also supplied by the caller",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "For the main container command the runner prefers a nonempty runs.entrypoint and any runs.args sequence, including an empty one. Manifest expressions can still read caller inputs.",
+			"help": "Use the inputs the manifest references to configure the container command.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#container-action-override-precedence"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "local-action-pre-hook",
+			"description": "Report pre-hooks the runner skips for workspace actions",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "The runner skips the pre-stage of actions invoked with ./, including composite actions with resolved repository pre-steps.",
+			"help": "Run the initialization explicitly or call the action by repository and ref.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#local-action-pre-hook"
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "action-runtime",
+			"description": "Validate action runtimes accepted by GitHub Actions runners",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report unsupported, removed or deprecated runs.using values in action metadata and referenced actions.",
+			"help": "Use a supported runtime, or update the referenced action.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#action-runtime"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "action-branding",
+			"description": "Validate action branding icons and colors",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate action branding icons and colors.",
+			"help": "Use a supported icon and color.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#action-branding"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "action-input-deprecation",
+			"description": "Report empty deprecation messages in action input declarations",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report empty deprecation messages in action input declarations.",
+			"help": "Say what replaces the input, or remove deprecationMessage.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#action-input-deprecation"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "misspelled-action-metadata-key",
+			"description": "Report action metadata keys that misspell an absent documented key",
+			"category": "suspicious",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "The runner accepts extra keys at the top level of action metadata and in each input declaration, and GitHub ignores them. The rule reports an extra key when it is one edit away from a documented key that the same mapping lacks, for example outputz in metadata without outputs. Extra keys that match no absent documented key pass.",
+			"help": "Rename the key to the suggested documented key. To keep an extension key, rename it or suppress the finding.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#misspelled-action-metadata-key"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "invalid-dockerfile",
+			"description": "Validate the filename of a Docker action's local image definition",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate the filename of a Docker action's local image definition.",
+			"help": "Point runs.image at a file named Dockerfile or use a supported registry image.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#invalid-dockerfile"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "action-metadata-read",
+			"description": "Report action metadata that could not be read",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report action metadata that could not be read.",
+			"help": "Check access to the metadata file and fix the reported error.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#action-metadata-read"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "runtime-lifecycle",
+			"description": "Report language runtimes outside their supported lifetime",
+			"category": "correctness",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Check static node-version inputs to actions/setup-node against the Node.js release schedule.",
+			"help": "Select a supported Node.js release. Set lint.lifecycle.policies to choose when deadlines produce notifications.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#runtime-lifecycle"
+		},
+		"supports_actions": true,
+		"scope": 1,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "executable-bit",
+			"description": "Report directly invoked repository scripts not marked executable in Git",
+			"category": "correctness",
+			"subcategory": "scripts",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report directly invoked repository scripts not marked executable in Git.",
+			"help": "Set the executable bit in Git, or run the script through its interpreter.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#executable-bit"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": true,
+		"enabled": true
+	},
+	{
+		"descriptor": {
+			"name": "env-var",
+			"description": "Validate environment variable declarations",
+			"category": "correctness",
+			"subcategory": "environment",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate environment variable declarations.",
+			"help": "Use valid variable names and values.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#env-var",
+			"examples": [
+				{
+					"description": "Remove spaces from the name.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    env:\n      BAD NAME: value\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    env:\n      GOOD_NAME: value\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "id",
+			"description": "Report invalid job, step, action input or action output IDs and duplicate step IDs",
+			"category": "correctness",
+			"subcategory": "identity",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report invalid job, step, action input or action output IDs and duplicate step IDs.",
+			"help": "Use a unique valid identifier within its job or workflow scope.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#id",
+			"examples": [
+				{
+					"description": "Begin step IDs with a letter or underscore.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - id: 1build\n        run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - id: build\n        run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "glob",
+			"description": "Validate branch, tag, and path filter patterns",
+			"category": "correctness",
+			"subcategory": "filters",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate branch, tag, and path filter patterns.",
+			"help": "Fix the pattern syntax or the order of positive and negative patterns.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#glob"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "permissions",
+			"description": "Validate token permission scopes and access levels",
+			"category": "correctness",
+			"subcategory": "permissions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate token permission scopes and access levels.",
+			"help": "Use supported permission scopes and read, write or none access levels.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#permissions",
+			"examples": [
+				{
+					"description": "Use an allowed access level.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: execute\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "workflow-call",
+			"description": "Validate reusable workflow references and their declared inputs and outputs",
+			"category": "correctness",
+			"subcategory": "workflows",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report invalid reusable workflow references, missing or undeclared inputs and secrets, and token permission conflicts with the called workflow.",
+			"help": "Fix the reference and supply the required inputs and secrets.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#workflow-call"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": true,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "expression",
+			"description": "Validate expression values assigned to workflow fields",
+			"category": "correctness",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Validate expression values assigned to workflow fields.",
+			"help": "Use the value type and interpolation form that this field requires.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#expression"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": true,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "deprecated-commands",
+			"description": "Report deprecated set-output, save-state, set-env, and add-path commands",
+			"category": "correctness",
+			"subcategory": "scripts",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report deprecated set-output, save-state, set-env, and add-path commands.",
+			"help": "Write values to the corresponding quoted GITHUB_OUTPUT, GITHUB_STATE, GITHUB_ENV or GITHUB_PATH file.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#deprecated-commands",
+			"required_inputs": [
+				"scripts",
+				"invocations"
+			]
+		},
+		"supports_actions": true,
+		"scope": 1,
+		"options": "",
+		"execution": "script",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "errexit-status",
+			"description": "Report Bash status reads that cannot capture a preceding failure",
+			"category": "suspicious",
+			"subcategory": "scripts",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "With Bash errexit enabled, a failing simple command exits before a following $? read. The read only ever sees success.",
+			"help": "Capture the status in an if condition or an || handler.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#errexit-status",
+			"required_inputs": [
+				"scripts",
+				"invocations",
+				"execution"
+			]
+		},
+		"supports_actions": true,
+		"scope": 1,
+		"options": "",
+		"execution": "script",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "workflow-command-syntax",
+			"description": "Report malformed runner commands in literal script output",
+			"category": "suspicious",
+			"subcategory": "scripts",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Report malformed runner commands in literal script output.",
+			"help": "Use ::name::message or ::name key=value::message with a runner command name. Wrap intentional command examples in stop-commands.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#workflow-command-syntax",
+			"examples": [
+				{
+					"description": "Close the annotation name with two colons.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        run: echo \"::notice:Up to date\"\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        run: echo \"::notice::Up to date\"\n"
+				}
+			],
+			"required_inputs": [
+				"scripts",
+				"invocations",
+				"execution"
+			]
+		},
+		"supports_actions": true,
+		"scope": 1,
+		"options": "",
+		"execution": "script",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "error",
+			"name": "invalid-output-file",
+			"description": "Check literal writes to GITHUB_OUTPUT",
+			"category": "correctness",
+			"subcategory": "scripts",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report literal writes from Bash and sh scripts that make GITHUB_OUTPUT invalid.",
+			"help": "Write NAME=value. For a multiline value, write NAME\u003c\u003cdelimiter, the value, and the same delimiter.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#invalid-output-file",
+			"examples": [
+				{
+					"description": "Name the output.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        run: echo '{\"available\":true}' \u003e\u003e \"$GITHUB_OUTPUT\"\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        run: echo 'available=true' \u003e\u003e \"$GITHUB_OUTPUT\"\n"
+				}
+			],
+			"required_inputs": [
+				"scripts",
+				"invocations",
+				"execution"
+			]
+		},
+		"supports_actions": true,
+		"scope": 1,
+		"options": "",
+		"execution": "script",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "if-cond",
+			"description": "Report conditions that always evaluate to true or false",
+			"category": "correctness",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report conditions that always evaluate to true or false.",
+			"help": "Fix the expression, or remove a condition that is always true.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#if-cond",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: true\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "numeric-values",
+			"description": "Report numeric values GitHub truncates or that cannot take effect",
+			"category": "correctness",
+			"subcategory": "values",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report numeric values GitHub truncates or that cannot take effect.",
+			"help": "Set max-parallel to a positive whole number. Quote a version number in with:, env: or a matrix to keep its trailing zeros.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#numeric-values",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 1.5\n      matrix:\n        n: [1, 2]\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      max-parallel: 1\n      matrix:\n        n: [1, 2]\n    steps:\n      - run: echo ok\n"
+				},
+				{
+					"description": "Quote a version number.",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: 3.10\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-python@v6\n        with:\n          python-version: \"3.10\"\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 1,
+		"options": "",
+		"execution": "build",
+		"prepare": true,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "empty-triggers",
+			"description": "Report workflows that declare no triggers",
+			"category": "suspicious",
+			"subcategory": "triggers",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report workflows with an empty on section. No event starts them.",
+			"help": "Add trigger events, or delete the workflow.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#empty-triggers",
+			"examples": [
+				{
+					"description": "",
+					"before": "on:\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "warn",
+			"name": "duplicate-workflow-name",
+			"description": "Report workflows whose name another workflow in the repository also uses",
+			"category": "suspicious",
+			"subcategory": "workflows",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report workflows under .github/workflows that share a top-level name, ignoring case. A workflow_run filter that names one of them also matches the others.",
+			"help": "Give each workflow its own name.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#duplicate-workflow-name"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": true,
+		"enabled": true
+	},
+	{
+		"descriptor": {
+			"name": "empty-job",
+			"description": "Report jobs without steps",
+			"category": "correctness",
+			"subcategory": "jobs",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "GitHub rejects jobs without steps unless they call a reusable workflow.",
+			"help": "Add steps, call a reusable workflow with uses, or remove the job.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#empty-job",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps: []\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "empty-run",
+			"description": "Report steps with an empty run script",
+			"category": "suspicious",
+			"subcategory": "steps",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report run steps with an empty script.",
+			"help": "Add commands, or remove the step.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#empty-run",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run:\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "unpinned-reference",
+			"aliases": [
+				{
+					"name": "require-commit-hash",
+					"deprecated": true
+				}
+			],
+			"description": "Require full commit SHAs for actions and workflows, and digests for docker:// actions",
+			"category": "security",
+			"subcategory": "dependencies",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Require full commit SHAs for actions and workflows, and digests for docker:// actions.",
+			"help": "Pin uses references to a full commit SHA and docker:// action images to a digest.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#unpinned-reference"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "*ruleconfig.CommitHashOptions",
+		"execution": "build",
+		"prepare": false,
+		"enabled": true
+	},
+	{
+		"descriptor": {
+			"name": "job-timeout",
+			"aliases": [
+				{
+					"name": "require-job-timeout",
+					"deprecated": true
+				}
+			],
+			"description": "Require explicit job timeouts within configured bounds",
+			"category": "conventions",
+			"subcategory": "jobs",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Require explicit job timeouts within configured bounds.",
+			"help": "Set timeout-minutes on the job within the configured bounds.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#job-timeout"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "*configuration.JobTimeoutPolicy",
+		"execution": "build",
+		"prepare": false,
+		"enabled": true
+	},
+	{
+		"descriptor": {
+			"default_level": "info",
+			"name": "step-name-truncated-in-job-log",
+			"description": "Report step names that GitHub's job log page may cut short",
+			"category": "conventions",
+			"subcategory": "steps",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Report a step name wider than 73 columns. GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. In a 1012 px wide browser window, a name of about 73 columns fills that line. Wide characters such as CJK ideographs and emoji count as two columns. Names with ${{ }} expressions are skipped.",
+			"help": "Shorten the step name, and move details into the step's script or a comment.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#step-name-truncated-in-job-log",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head\n        run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Select checks from build dependencies and PR trailers\n        run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"default_level": "on",
+			"name": "excessive-macos-runner-usage",
+			"description": "Report workflows that can occupy more macOS runners than their results need",
+			"category": "conventions",
+			"subcategory": "runners",
+			"maturity": "nursery",
+			"provider": "actionlint",
+			"recommended": false,
+			"explanation": "Warn when a pull request workflow starts two or more GitHub-hosted macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. Report an error when one job matrix starts more GitHub-hosted macOS jobs than max-macos-jobs-per-matrix.",
+			"help": "Add workflow concurrency with group ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }} and cancel-in-progress: true. Remove macOS matrix combinations, or raise max-macos-jobs-per-matrix for intended coverage.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#excessive-macos-runner-usage",
+			"examples": [
+				{
+					"description": "Cancel superseded pull request runs",
+					"before": "on: pull_request\npermissions: {}\njobs:\n  test:\n    strategy:\n      matrix:\n        os: [macos-15, macos-26]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n",
+					"after": "on: pull_request\npermissions: {}\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true\njobs:\n  test:\n    strategy:\n      matrix:\n        os: [macos-15, macos-26]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "*configuration.ExcessiveMacOSRunnerUsageOptions",
+		"execution": "build",
+		"prepare": true,
+		"enabled": false
+	},
+	{
+		"descriptor": {
+			"name": "cache-write-untrusted",
+			"description": "Report cache write access granted on low-trust triggers",
+			"category": "security",
+			"subcategory": "cache",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report cache write access on low-trust triggers. Untrusted code can poison caches that privileged workflows read.",
+			"help": "Set cache-mode to read or none, guard the job by event, or add an inline suppression for a reviewed exception.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#cache-write-untrusted"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": true
+	},
+	{
+		"descriptor": {
+			"name": "cache-call-unrestricted",
+			"description": "Report reusable workflow calls without explicit cache limits on low-trust triggers",
+			"category": "security",
+			"subcategory": "cache",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report reusable workflow calls on low-trust triggers that set no cache mode. The called workflow can then request cache writes.",
+			"help": "Set cache-mode to read or none on the calling job or workflow.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#cache-call-unrestricted"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": true
+	},
+	{
+		"descriptor": {
+			"name": "cache-operation",
+			"description": "Report cache actions blocked by explicit cache access limits",
+			"category": "correctness",
+			"subcategory": "cache",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report cache saves and restores that an explicit cache mode blocks. GitHub skips them.",
+			"help": "Remove the step, or change the action or cache mode to allow the operation.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#cache-operation"
+		},
+		"supports_actions": false,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": true,
+		"enabled": true
+	}
+]

@@ -1,0 +1,36 @@
+// Package configreport describes selected configuration as values, independently of
+// configuration loading, validation and resolution.
+package configreport
+
+type Report struct {
+	Project    string
+	File       string
+	Explicit   bool
+	Overrides  []string
+	Inspection Inspection
+	// FileDigests maps each loaded configuration source to its lowercase hex SHA-256 digest.
+	FileDigests map[string]string `json:"-" yaml:"-"`
+}
+
+type Inspection struct {
+	Path     string            `json:"path" yaml:"path"`
+	Config   map[string]any    `json:"config" yaml:"config"`
+	Origins  map[string]Origin `json:"origins,omitempty" yaml:"origins,omitempty"`
+	Warnings []Warning         `json:"warnings,omitempty" yaml:"warnings,omitempty"`
+}
+
+type Origin struct {
+	File   string `json:"file,omitempty" yaml:"file,omitempty"`
+	Source string `json:"source" yaml:"source"`
+	Input  string `json:"input,omitempty" yaml:"input,omitempty"`
+	State  string `json:"state" yaml:"state"`
+	Line   int    `json:"line,omitempty" yaml:"line,omitempty"`
+	Column int    `json:"column,omitempty" yaml:"column,omitempty"`
+}
+
+type Warning struct {
+	File    string `json:"file,omitempty" yaml:"file,omitempty"`
+	Message string `json:"message" yaml:"message"`
+	Line    int    `json:"line" yaml:"line"`
+	Column  int    `json:"column" yaml:"column"`
+}

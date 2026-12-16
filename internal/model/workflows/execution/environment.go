@@ -1,0 +1,153 @@
+package execution
+
+import (
+	"strings"
+
+	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
+	"actionlint.kjanat.dev/v2/internal/model/runners"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/mappings"
+)
+
+func CheckoutEnvironmentUnknown(env mappings.Mapping, platform runners.Platform) bool {
+	return EnvironmentContains(env, platform, func(name, value string, known bool) bool {
+		if LoaderEnvironmentUnknown(name, value, known) {
+			return true
+		}
+		switch name {
+		case "PATH":
+			// Checkout resolves Git through PATH, which may select a wrapper.
+			return true
+		case "HOME", "XDG_CONFIG_HOME", "NODE_OPTIONS", "GIT_SSH_COMMAND", "GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS",
+			"GIT_PROXY_COMMAND", "GIT_TEMPLATE_DIR", "GIT_EXEC_PATH", "GIT_ALLOW_PROTOCOL":
+			if !known || value != "" {
+				return true
+			}
+		case "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+			"GIT_CONFIG", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+			"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE":
+			return true
+		}
+		return false
+	})
+}
+
+func EnvironmentContains(env mappings.Mapping, platform runners.Platform, matches func(string, string, bool) bool) bool {
+	check := func(name, value string, known bool) bool {
+		if platform != runners.MacOrLinux {
+			name = strings.ToUpper(name)
+		}
+		return matches(name, value, known)
+	}
+	if !env.Complete() {
+		return true
+	}
+	for name, item := range env.Entries() {
+		text, known := EnvironmentLiteral(item)
+		if check(name, text, known) {
+			return true
+		}
+	}
+	return false
+}
+
+func UbuntuRunner(selection value.Value) bool {
+	if !runners.Hosted(selection) {
+		return false
+	}
+	for _, label := range runners.Labels(selection) {
+		name, known := label.Text()
+		if !known || !strings.HasPrefix(strings.ToLower(name), "ubuntu-") {
+			return false
+		}
+	}
+	return true
+}
+
+func LoaderEnvironmentUnknown(name, value string, known bool) bool {
+	switch name {
+	case "LD_PRELOAD", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "DYLD_IMAGE_SUFFIX", "DYLD_ROOT_PATH":
+		return !known || value != ""
+	case "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH", "DYLD_FALLBACK_LIBRARY_PATH", "DYLD_FALLBACK_FRAMEWORK_PATH":
+		// Empty search-path components may select the current directory.
+		return true
+	default:
+		return false
+	}
+}
+
+func EnvironmentLiteral(semantic value.Value) (string, bool) {
+	return semantic.ScalarString()
+}
+
+func ServicesMayChangeWorkspace(services *definition.Services) bool {
+	if services == nil {
+		return false
+	}
+	if services.Expression != nil {
+		return true
+	}
+	for _, service := range services.Value {
+		var container *definition.Container
+		if service != nil {
+			container = service.Container
+		}
+		if container == nil || container.Expression != nil || container.VolumesExpression != nil || len(container.Volumes) != 0 {
+			return true
+		}
+		if container.Options.Text() != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func MacOSRunner(selection value.Value) bool {
+	labels := runners.Labels(selection)
+	if len(labels) == 0 {
+		return false
+	}
+	for _, label := range labels {
+		text, known := label.Text()
+		if !known {
+			return false
+		}
+		name := strings.ToLower(text)
+		if !strings.HasPrefix(name, "macos-") && !strings.HasPrefix(name, "xcode-") {
+			return false
+		}
+	}
+	return true
+}
+
+func ShellEnvironmentUnknown(env mappings.Mapping) bool {
+	return ShellEnvironmentUnknownForPlatform(env, runners.MacOrLinux)
+}
+
+func ShellEnvironmentUnknownForPlatform(env mappings.Mapping, platform runners.Platform) bool {
+	return EnvironmentContains(env, platform, func(name, value string, known bool) bool {
+		if LoaderEnvironmentUnknown(name, value, known) {
+			return true
+		}
+		if strings.HasPrefix(name, "BASH_FUNC_") && strings.HasSuffix(name, "%%") {
+			return true
+		}
+		switch name {
+		case "BASH_ENV", "ENV", "CDPATH", "SHELLOPTS", "BASHOPTS":
+			if !known || value != "" {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func ShellPathUnknown(env mappings.Mapping) bool {
+	return ShellPathUnknownForPlatform(env, runners.MacOrLinux)
+}
+
+func ShellPathUnknownForPlatform(env mappings.Mapping, platform runners.Platform) bool {
+	return EnvironmentContains(env, platform, func(name, _ string, _ bool) bool {
+		return name == "PATH"
+	})
+}

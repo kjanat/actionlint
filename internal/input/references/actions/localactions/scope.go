@@ -1,0 +1,131 @@
+package localactions
+
+import (
+	"errors"
+
+	"actionlint.kjanat.dev/v2/internal/model/calls/invocation"
+	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
+	"actionlint.kjanat.dev/v2/internal/model/runners"
+	"actionlint.kjanat.dev/v2/internal/model/scripts"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/execution"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/mappings"
+)
+
+var (
+	ErrInvalidCompositeContext = errors.New("local action resolver requires a valid composite context")
+	ErrCompositeScopeActive    = errors.New("local action resolver already has an open composite child")
+	ErrForeignCompositeScope   = errors.New("local action resolver child belongs to a different parent")
+	ErrCompositeScopeJoined    = errors.New("local action resolver composite child is already joined")
+	ErrCompositeParentChanged  = errors.New("local action resolver parent changed while its composite child was open")
+)
+
+type resolverState struct {
+	checkout             execution.CheckoutPlacement
+	platform             runners.Platform
+	caseInsensitive      bool
+	runnerPathsUnknown   bool
+	checkoutEnvUnknown   bool
+	persistentEnvUnknown bool
+	shellEnvUnknown      bool
+	checkoutShell        scripts.Shell
+}
+
+type compositeBranch struct {
+	parent  *Resolver
+	context invocation.Context
+	before  resolverState
+}
+
+// state requires c.mu.
+func (c *Resolver) state() resolverState {
+	return resolverState{
+		checkout: c.checkout, platform: c.platform, caseInsensitive: c.caseInsensitive, runnerPathsUnknown: c.runnerPathsUnknown,
+		checkoutEnvUnknown: c.checkoutEnvUnknown, persistentEnvUnknown: c.persistentEnvUnknown,
+		shellEnvUnknown: c.shellEnvUnknown, checkoutShell: c.checkoutShell,
+	}
+}
+
+func (c *Resolver) BeginJob(workflowEnv mappings.Mapping, workflowShell value.Value, job workflows.BoundJob) {
+	c.setCheckout(execution.Directory{})
+	knowledge := c.runners.Job(job)
+	c.platform = knowledge.Platform
+	c.caseInsensitive = knowledge.CaseInsensitive
+	c.runnerPathsUnknown = !knowledge.PathsKnown
+	jobEnv := workflows.Environment(job.Env)
+	c.checkoutEnvUnknown = execution.CheckoutEnvironmentUnknown(workflowEnv, c.platform) || execution.CheckoutEnvironmentUnknown(jobEnv, c.platform)
+	c.persistentEnvUnknown = false
+	c.shellEnvUnknown = c.shellEnvironmentUnknown(workflowEnv) || c.shellEnvironmentUnknown(jobEnv)
+	runnerShell := scripts.DefaultShell(workflows.Container(job.Container), knowledge.Shell)
+	c.checkoutShell = execution.ResolveShell(value.Value{}, execution.DefaultShell(workflows.DefaultsRun(job.Defaults)), workflowShell, runnerShell)
+}
+
+// ForkComposite callers check context with their invocation.Builder's Issued method first, and call JoinComposite after traversal, including failed traversal.
+func (c *Resolver) ForkComposite(context invocation.Context) (*Resolver, error) {
+	if c == nil || !context.Valid() {
+		return nil, ErrInvalidCompositeContext
+	}
+	shared := c.sharedDocuments()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.retired {
+		return nil, ErrCompositeScopeJoined
+	}
+	if c.activeChild != nil {
+		return nil, ErrCompositeScopeActive
+	}
+	before := c.state()
+	child := &Resolver{
+		runners: c.runners, base: c.base, sourceMappings: c.sourceMappings, documents: shared,
+		checkout: before.checkout, platform: before.platform, caseInsensitive: before.caseInsensitive, runnerPathsUnknown: before.runnerPathsUnknown,
+		checkoutEnvUnknown: before.checkoutEnvUnknown, persistentEnvUnknown: before.persistentEnvUnknown,
+		shellEnvUnknown: before.shellEnvUnknown,
+		branch:          &compositeBranch{parent: c, context: context, before: before},
+	}
+	effects, isCall := context.Facts()
+	if isCall {
+		child.checkoutEnvUnknown = before.checkoutEnvUnknown || effects.CheckoutEnvironmentUnknown
+		child.shellEnvUnknown = before.shellEnvUnknown || effects.LookupEnvironmentUnknown
+	}
+	c.activeChild = child
+	return child, nil
+}
+
+// JoinComposite applies only the child's checkout and persistent environment
+// effects. Caller shell/environment assumptions never move into the parent.
+// If the parent changed while the child was active, it returns
+// ErrCompositeParentChanged without applying the child's changes.
+func (c *Resolver) JoinComposite(child *Resolver) error {
+	if c == nil || child == nil || c == child || child.branch == nil || child.branch.parent != c {
+		return ErrForeignCompositeScope
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	child.mu.Lock()
+	defer child.mu.Unlock()
+	if c.retired || child.retired {
+		return ErrCompositeScopeJoined
+	}
+	if c.activeChild != child {
+		return ErrForeignCompositeScope
+	}
+	if child.activeChild != nil {
+		return ErrCompositeScopeActive
+	}
+	child.retired = true
+	c.activeChild = nil
+	if c.state() != child.branch.before {
+		return ErrCompositeParentChanged
+	}
+	effects, isCall := child.branch.context.Facts()
+	if isCall && effects.Condition == invocation.ConditionSkipped {
+		return nil
+	}
+	checkout := child.checkout
+	mayFail := effects.ContinueOnError || effects.Background
+	if isCall && (effects.Condition == invocation.ConditionRuntimeDependent || mayFail) && child.branch.before.checkout != checkout {
+		checkout = execution.MergeCheckoutBranches(child.branch.before.checkout, checkout, mayFail)
+	}
+	c.checkout, c.persistentEnvUnknown = checkout, child.persistentEnvUnknown
+	return nil
+}

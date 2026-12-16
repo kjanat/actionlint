@@ -1,24 +1,38 @@
-#:schema https://golangci-lint.run/jsonschema/golangci.v2.jsonschema.json
+#:schema https://www.schemastore.org/golangci-lint.json
+#:tombi schema.strict = false
+# this breaks in current tombi, something about the schema and tombi is wrong.
+# https://golangci-lint.run/jsonschema/golangci.v2.jsonschema.json
 
 version = "2"
+
+[run]
+allow-serial-runners = true
 
 [linters]
 default = "standard"
 enable  = [
+  "dogsled",
   "asasalint",
   "asciicheck",
   "bidichk",
   "bodyclose",
+  "contextcheck",
   "copyloopvar",
+  "depguard",
+  "dupl",
   "dupword",
   "durationcheck",
   "errname",
   "errorlint",
+  "exhaustive",
   "exptostd",
   "fatcontext",
+  "forbidigo",
   "forcetypeassert",
   "gocheckcompilerdirectives",
+  "gochecksumtype",
   "gocritic",
+  "gomoddirectives",
   "intrange",
   "iotamixing",
   "makezero",
@@ -28,17 +42,76 @@ enable  = [
   "nilerr",
   "nilnesserr",
   "noctx",
+  "paralleltest",
   "perfsprint",
   "prealloc",
   "predeclared",
   "reassign",
   "recvcheck",
+  "thelper",
   "unconvert",
   "unparam",
   "usestdlibvars",
   "wastedassign",
   "whitespace"
 ]
+
+[linters.settings.forbidigo]
+analyze-types = true
+forbid        = [
+  { pattern = '^os\.(Open|OpenFile|ReadDir|ReadFile|Readlink)$', msg = "read through files.Reader" },
+  { pattern = '^(filepath\.(Walk|WalkDir)|fs\.(ReadFile|ReadDir|WalkDir))$', msg = "walk through files.Reader" },
+  { pattern = '^files\.(Disk|ProbeDir)$', pkg = '^actionlint\.kjanat\.dev/v2/internal/base/files$', msg = "files.Disk and files.ProbeDir skip recording; read through files.Reader" },
+  { pattern = '^invocation\.New(Root|Call|Script)ID$', pkg = '^actionlint\.kjanat\.dev/v2/internal/model/calls/invocation$', msg = "only package invocation creates occurrence IDs" },
+]
+
+# A file can match several rules' file patterns. Every such rule applies.
+# Deny entries block imports beginning with the listed path.
+
+[linters.settings.depguard.rules.yaml-types]
+files = [
+  "**/internal/checking/workflowvisit/*.go",
+  "**/internal/model/workflows/definition/*.go",
+  "**/internal/model/workflows/mappings/*.go",
+  "!$test",
+]
+deny  = [{ pkg = "github.com/kjanat/go-yaml/v4", desc = "parser types stay behind the YAML codec" }]
+
+[linters.settings.depguard.rules.invocation]
+files = ["**/internal/model/calls/invocation/*.go", "!$test"]
+deny  = [
+  { pkg = "os", desc = "package invocation derives every result from its arguments" },
+  { pkg = "io", desc = "package invocation derives every result from its arguments" },
+  { pkg = "net", desc = "package invocation derives every result from its arguments" },
+  { pkg = "syscall", desc = "package invocation derives every result from its arguments" },
+  { pkg = "unsafe", desc = "package invocation derives every result from its arguments" },
+  { pkg = "crypto/rand", desc = "package invocation derives every result from its arguments" },
+  { pkg = "math/rand", desc = "package invocation derives every result from its arguments" },
+]
+
+[linters.settings.depguard.rules.tool-providers]
+files = ["**/internal/model/toolmanifest/**", "!$test"]
+deny  = [
+  { pkg = "github.com/kjanat/wazero", desc = "providers are runtime-free; WebAssembly loads behind tools.Context.LoadEngine" },
+  { pkg = "github.com/kjanat/wacogo", desc = "providers are runtime-free; WebAssembly loads behind tools.Context.LoadEngine" },
+]
+
+[linters.settings.depguard.rules.oci-transport]
+files = ["$all", "!**/internal/plugins/artifacts/oci/**"]
+deny  = [
+  { pkg = "github.com/oras-project/oras-go", desc = "oci:// sources are pulled only by internal/plugins/artifacts/oci; everything else reads the artifact Store" },
+]
+
+[linters.settings.exhaustive]
+default-signifies-exhaustive = true
+
+[linters.settings.recvcheck]
+# UnmarshalJSONFrom joins recvcheck's built-in Unmarshal* exclusions upstream
+# (raeperd/recvcheck analyzer.go); the pinned release predates it.
+exclusions = ["*.DecodeConfig", "*.UnmarshalJSONFrom"]
+
+[linters.settings.gochecksumtype]
+default-signifies-exhaustive = false
 
 [linters.settings.staticcheck]
 checks = ["all", "-ST1003"]
@@ -52,8 +125,40 @@ paths     = [
 ]
 
 [[linters.exclusions.rules]]
+path    = '_test\.go$|^(\.github|cmd|fuzz|tools)/|^internal/(cli|base/files)/|^internal/development/(generators|tests/(conformance|integration/(documentation|plugins/package-fixture)))/'
+text    = "files\\.(Reader|Disk|ProbeDir)"
+linters = ["forbidigo"]
+
+[[linters.exclusions.rules]]
+path    = '_test\.go$|^internal/model/calls/invocation/'
+text    = "occurrence IDs"
+linters = ["forbidigo"]
+
+[[linters.exclusions.rules]]
+path    = '^internal/input/nameindex/index\.go$'
+text    = "files\\.ProbeDir"
+linters = ["forbidigo"]
+
+[[linters.exclusions.rules]]
+path    = '^internal/development/(generators/genfile/write_new|tests/testutil/ruff)\.go$'
+text    = 'use of `os\.OpenFile`'
+linters = ["forbidigo"]
+
+[[linters.exclusions.rules]]
 path    = "_test\\.go"
 linters = ["dupword", "forcetypeassert", "prealloc", "unparam"]
+
+# testing.AllocsPerRun panics while a parallel test runs.
+[[linters.exclusions.rules]]
+path    = '^internal/(model/checkinputs/input_selection_cost|base/capture/handle|model/parsing/accessor_cost|model/workflows/parser/alias_admission)_test\.go$'
+text    = "(Function|test) Test(SelectedInvocationValidationAllocationBound|VerifyHandleRejectsForeignAndQuarantinedEvidence|SemanticAccessorsDoNotCopySourceBytes|WorkflowAdmissionDoesNotGrowWithAliasExpansion) missing"
+linters = ["paralleltest"]
+
+# This test replaces a process-wide variable: exprfunctions.Builtins.
+[[linters.exclusions.rules]]
+path    = '^internal/checking/expressions/expr_interpolation_review_test\.go$'
+text    = "(Function|test) TestExpressionPreservesCallFacts missing"
+linters = ["paralleltest"]
 
 [formatters]
 enable = ["gofmt"]

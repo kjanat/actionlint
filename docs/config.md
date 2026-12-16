@@ -1,414 +1,662 @@
 # Configuration
 
-This document describes how to configure [actionlint](..) behavior.
+Configuration is optional. actionlint reads the first of `actionlint.yaml`, `actionlint.yml`, `actionlint.json`,
+`actionlint.jsonc` or `actionlint.toml` in `.github/`. Select another file with
+`actionlint --config path/to/actionlint.toml`.
 
-The configuration file is optional. Every correctness check runs without it, so actionlint works fine in a repository
-that has no configuration file. The file is where a repository tells actionlint what exists in its own environment,
-and where it turns on the opt-in [policy checks](#policy-checks).
+`actionlint config init --toml` creates `.github/actionlint.toml`. `--json`, `--jsonc`, `--yaml` and `--yml` select other formats, and YAML is the
+default. Both `.json` and `.jsonc` files accept comments and trailing commas.
+
+## Configuration file discovery
+
+actionlint chooses the configuration for each input in this order:
+
+1. A configuration flag decides first. `actionlint check --config PATH` applies one file to every input. A relative
+   `PATH` resolves against the current directory. `--no-config` selects no configuration file. `--config` together with
+   `--no-config` exits with status 2. The legacy form `actionlint --config PATH`, without the `check` subcommand, also
+   applies `PATH`. It still reads the repository file from step 3, and an error in that file stops the run with exit
+   status 3.
+2. Without a configuration flag, `ACTIONLINT_CONFIG=PATH` acts like `--config PATH`, and `ACTIONLINT_NO_CONFIG=true`
+   acts like `--no-config`. A configuration flag overrides both variables. A nonempty `ACTIONLINT_CONFIG` together with
+   `ACTIONLINT_NO_CONFIG=true` exits with status 2.
+3. Otherwise, actionlint finds the repository root of the input and reads the first existing file from this list:
+   `.github/actionlint.yaml`, `.github/actionlint.yml`, `.github/actionlint.json`, `.github/actionlint.jsonc`,
+   `.github/actionlint.toml`.
+
+The repository root is the nearest directory that contains a `.git` directory or `.git` file. The search starts at the
+input path and ends at the file system root. On Windows, it ends at the root of the drive or network share. An input
+outside any repository has no configuration file.
+
+| Input                       | Search starts at                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------- |
+| No path arguments           | The current directory                                                                 |
+| File or directory path      | The path as written. A relative path resolves against the current directory first.    |
+| `-` with `--stdin-filename` | The `--stdin-filename` path. When that path does not exist, stdin has no config file. |
+| `-` alone                   | No search. stdin has no config file.                                                  |
+
+The table covers lint settings. A check reads [`output` settings](#cli-reporting-defaults) separately, from `--config`
+or from the repository that contains the current directory. This applies to stdin as well. An error in that file stops
+the run with exit status 3, even for `-` alone.
+
+Each repository uses its own file. A nested repository, Git worktree or submodule with its own `.git` entry uses the
+file in its own `.github` directory. A symbolic link to a workflow in another repository uses the configuration of the
+repository that contains the link.
+
+`actionlint config path` prints the selected file. `config show`, `config validate` and `doctor` start the search at
+the current directory.
+
+### Errors and several candidate files
+
+actionlint skips a candidate name that does not exist. A symbolic link to a missing target also counts as missing.
+
+actionlint reads only the first existing candidate. It leaves later candidates unread, including invalid ones. For
+example, with a valid `actionlint.yaml` and an invalid `actionlint.toml`, `actionlint config validate` reports
+`actionlint.yaml` as valid.
+
+These errors in the first existing candidate stop the run with exit status 3:
+
+- The file contains invalid syntax, a setting with an invalid value, or an unknown key below the top level, such as
+  `tools.shellcheck.unexpected`. An unknown top-level key produces a warning instead. Unknown keys inside the legacy
+  `self-hosted-runner` and `paths` sections also produce warnings.
+- The file or its directory denies read access. The message contains `permission denied`.
+- The candidate name belongs to a directory.
+
+### Symbolic links
+
+actionlint follows a symbolic link at a candidate name. Messages show the path of the link. Relative `extends` entries
+resolve against the directory that contains the link.
+
+A linked configuration file that lists at least one plugin under `plugins` stops the run with exit status 3. A linked
+file with `plugins: []` or `plugins: null` runs normally. A `.github` directory that is a symbolic link also stops the
+run with exit status 3. The message contains `symlink refused`.
+
+### File name case
+
+actionlint opens the lowercase candidate names. The file system decides whether another spelling matches. On a
+case-insensitive file system, such as the macOS and Windows defaults, `.github/ActionLint.YAML` matches
+`actionlint.yaml`, and messages show the lowercase path. On a case-sensitive file system, such as the Linux default,
+actionlint ignores `.github/ActionLint.YAML`.
+
+### Windows paths
+
+On Windows, `--config`, `ACTIONLINT_CONFIG`, `--stdin-filename` and input paths accept backslashes, forward slashes or
+both.
 
 ## Configuration file
 
-Configuration file `actionlint.yaml` or `actionlint.yml` can be put in `.github` directory.
-
-Note: If you're using [Super-Linter][Super-Linter], the file should be placed in a different directory. Please check the project's document.
-
-`actionlint -init-config` includes the YAML Language Server schema directive automatically. For completion, hover
-documentation, and validation in an existing config, add:
-
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/kjanat/actionlint/HEAD/actionlint.schema.json
----
+# yaml-language-server: $schema=https://cdn.jsdelivr.net/gh/kjanat/actionlint@2/actionlint.schema.json
+repository:
+  runners: [linux.2xlarge, windows-latest-xl]
+  variables: { DEFAULT_RUNNER: null, ENVIRONMENT_STAGE: "production" }
+  secrets: [DEPLOY_TOKEN]
+  default-workflow-permissions: read
+lint:
+  message-ignores:
+    ".github/workflows/**/*.{yml,yaml}":
+      - "SC2086:"
 ```
 
-The [JSON Schema](../actionlint.schema.json) includes this fork's settings and is generated from the Go configuration
-types, YAML tags, and comments. Regenerate it with `go generate -run generate-config-schema` (or `go generate` for all
-generated files), then run `dprint fmt actionlint.schema.json` to apply the repository's schema formatting. CI checks
-that it stays up to date. Custom YAML types have explicit mappings in
-[`scripts/generate-config-schema`](../scripts/generate-config-schema/main.go); nullable values and field constraints
-use `jsonschema` struct tags.
+| Key                                       | Purpose                                                                                                                                             |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`                                 | Exact registry releases, such as `owner/repo@v1.2.3`, or digest-pinned direct artifacts. See [Plugins](plugins.md#install-from-the-registry).       |
+| `repository.runners`                      | Additional runner labels. Supports [`path.Match` patterns][pat]. `[]` accepts only built-in labels.                                                 |
+| `repository.service`                      | `github.com`, `github-data-residency`, `ghes`, or `{kind = "ghes", version = "3.19"}`. See [runner support](plugins.md#dated-runner-support).       |
+| `repository.variables`                    | Variable names mapped to optional string values. A null value keeps the name known.                                                                 |
+| `repository.secrets`                      | Secret names, case-insensitive. `[]` permits only built-in and declared `workflow_call` secrets.                                                    |
+| `repository.default-workflow-permissions` | `read` or `write`. Neither value grants `id-token`.                                                                                                 |
+| `repository.environments`                 | Deployment environments with their variable and secret names.                                                                                       |
+| `lint.message-ignores`                    | Repository-relative [glob patterns][doublestar] mapped to regular expressions that match the message or `CODE: message`.                            |
+| `lint.lifecycle.policies`                 | Named policies that set notification dates and severities for lifecycle events. See [lifecycle policies](usage.md#lifecycle-notification-policies). |
 
-The `@kjanat/actionlint` npm package includes and exports the schema for its release. If the package is installed in
-your project, a config at `.github/actionlint.yaml` can use the local schema:
+[`actionlint config migrate`](config-migration.md) previews or writes the current syntax for older root settings.
 
-```yaml
-# yaml-language-server: $schema=../node_modules/@kjanat/actionlint/actionlint.schema.json
+### JSON and TOML
+
+Every format accepts the same keys, and `extends` entries may name files of any format. A JSON file may carry a
+top-level `$schema` key. TOML editors read the schema from a `#:schema` comment.
+
+```toml
+#:schema https://cdn.jsdelivr.net/gh/kjanat/actionlint@2/actionlint.schema.json
+
+[repository]
+runners                      = ["linux.2xlarge", "windows-latest-xl"]
+secrets                      = ["DEPLOY_TOKEN"]
+default-workflow-permissions = "read"
+
+[repository.variables]
+ENVIRONMENT_STAGE = "production"
 ```
 
-The published schema is also available through a CDN for editor configuration:
+The `@2` schema URL follows v2. Use `@2.0.0` for an exact release or `@1` for v1 configurations.
+
+The schema rejects unknown keys.
+
+## Extending configuration
+
+Use `extends` to share local files or HTTPS configuration:
 
 ```yaml
-# yaml-language-server: $schema=https://cdn.jsdelivr.net/npm/@kjanat/actionlint/actionlint.schema.json
+extends:
+  - https://example.org/actionlint/base.yml
+  - ../config/team.yml
+files:
+  includes: [".github/workflows/**/*.{yml,yaml}"]
+  excludes: [".github/workflows/generated/**"]
 ```
 
-This URL follows the latest npm release and requires a release containing the schema. See the
-[npm package documentation](../distribution/npm/facade/README.md#configuration-schema) for other CDN URLs and version
-selection.
+Relative references resolve against the declaring file's directory or URL. actionlint applies bases in order, and the
+declaring file wins. Maps merge recursively.
 
-The schema rejects unknown keys everywhere. Runtime parsing ignores unknown keys at the top level, inside
-`self-hosted-runner`, and inside each `paths` entry. For example, `config-secret` is silently ignored. Both validators
-reject unknown keys inside `policy`, `require-job-timeout`, and `require-permissions`. Go regular expression and glob syntax
-require additional validation by actionlint when it loads the configuration.
+Remote downloads require HTTPS and a public address, and they reject credentials and redirects. Each document has a
+4 MiB limit and a 30-second timeout. Remote configuration cannot extend local files. Relative executable, module and rc
+paths require a local configuration. Missing bases, cycles and chains deeper than 32 levels are errors. The Action's
+inline `config` input cannot use `extends`.
+
+## CLI reporting defaults
 
 ```yaml
-# Configuration related to self-hosted runner.
-self-hosted-runner:
-  # Labels of self-hosted runner in array of strings.
-  labels:
-    - linux.2xlarge
-    - windows-latest-xl
-    - linux-multi-gpu
-
-# Configuration variables in array of strings defined in your repository or organization.
-config-variables:
-  - DEFAULT_RUNNER
-  - JOB_NAME
-  - ENVIRONMENT_STAGE
-
-# Secrets in array of strings defined in your repository or organization.
-config-secrets:
-  - DEPLOY_TOKEN
-  - API_KEY
-
-# Which repository "Workflow permissions" setting to assume for a workflow call whose caller
-# declares no permissions at all.
-assume-default-permissions: restricted
-
-# Path-specific configurations.
-paths:
-  # Glob pattern relative to the repository root for matching files. The path separator is always '/'.
-  # This example configures any YAML file under the '.github/workflows/' directory.
-  .github/workflows/**/*.{yml,yaml}:
-    # List of regular expressions to filter errors by the error messages.
-    ignore:
-      # Ignore the specific error from shellcheck
-      - "shellcheck reported issue in this script: SC2086:.+"
-  # This pattern only matches '.github/workflows/release.yml' file.
-  .github/workflows/release.yml:
-    ignore:
-      # Ignore errors from the old runner check. This may be useful for (outdated) self-hosted runner environment.
-      - 'the runtime or service used by ".+" action is retired on GitHub.com'
+output:
+  formats: [github, pretty]
+  log-level: info
+  summary: true
+  network-stats: false
+  quiet: false
 ```
 
-- `self-hosted-runner`: Configuration for your self-hosted runner environment.
-  - `labels`: Label names added to your self-hosted runners as list of pattern. Glob syntax supported by [`path.Match`][pat]
-    is available.
-- `config-variables`: [Configuration variables][vars]. When an array is set, actionlint will check `vars` properties strictly.
-  An empty array means no variable is allowed. The default value `null` disables the check.
-- `config-secrets`: [Secrets][secrets]. When an array is set, actionlint checks `secrets` properties against the list.
-  Names are compared case-insensitively. An empty array means no secret is allowed. The default value `null` disables
-  the check. The secrets GitHub always provides (`GITHUB_TOKEN`, `ACTIONS_STEP_DEBUG`, `ACTIONS_RUNNER_DEBUG`) are
-  always allowed. Secrets declared in `on.workflow_call.secrets` are also always allowed since a caller passes them.
-- `assume-default-permissions`: Which repository "Workflow permissions" setting actionlint assumes when checking the
-  permissions a [reusable workflow call](checks.md#check-permissions-of-workflow-call) passes on. It only applies to a
-  calling job that declares no `permissions:` and whose workflow declares none either. `restricted` assumes the setting
-  that grants read access to `contents` and `packages` and nothing else. `permissive` assumes the setting that grants
-  write access, which still leaves `id-token` at `none` because OIDC always needs an explicit `permissions:` entry.
-  Leaving the key out is the same as `restricted`. The setting lives in Settings > Actions > General > Workflow
-  permissions, and `gh api repos/{owner}/{repo}/actions/permissions/workflow --jq .default_workflow_permissions` prints
-  `read` for `restricted` and `write` for `permissive`.
-- `paths`: Configurations for specific file path patterns. This is a mapping from a glob pattern and the corresponding
-  configuration.
-  - `{glob}`: A file path glob pattern to apply the configuration. The path separator is always '/'. It is matched to the
-    relative path from the repository root. For example `.github/workflows/**/*.yaml` matches all the workflow files (with
-    `.yaml` file extension). For the glob syntax, please read the [doublestar][doublestar] library's documentation.
-    - `ignore`: The configuration to ignore (filter) the errors by the error messages. This is an array of regular
-      expressions. When one of the patterns matches the error message, the error will be ignored. It's similar to the
-      `-ignore` command line option.
+actionlint reads `output` from `--config` or from the repository that contains the current directory. `--no-config`
+disables these defaults too.
+
+## Network
+
+Configure fallback services for remote action and reusable workflow files:
+
+```toml
+[network.metadata-mirrors]
+services                   = ["jsdelivr"]
+allow-unknown-repositories = false
+```
+
+By default, actionlint tries jsDelivr after a raw-file failure only for repositories it knows are public. Other lookups
+fall back to GitHub REST. `services = []` disables mirrors. `allow-unknown-repositories = true` also sends repositories
+of unknown visibility to jsDelivr. That setting discloses the repository name, commit hash and file path to jsDelivr.
+
+### Shared defaults and restrictions
+
+A `network-policy.toml` file sets mirror policy across projects. The native CLI and language server read these files in
+order:
+
+1. `/etc/actionlint/network-policy.toml` on Linux and macOS, or
+   `%ProgramData%\actionlint\network-policy.toml` on Windows.
+2. The user's configuration directory: `$XDG_CONFIG_HOME/actionlint/network-policy.toml`
+   on Linux, with `$HOME/.config` as the default, `$HOME/Library/Application Support/actionlint/network-policy.toml`
+   on macOS, or `%AppData%\actionlint\network-policy.toml` on Windows.
+3. The file path or HTTPS URL in `ACTIONLINT_NETWORK_POLICY`, when set.
+
+An invalid policy file stops the analysis. So does a missing file named by `ACTIONLINT_NETWORK_POLICY`. Policy files
+support TOML, YAML, JSON and JSONC. Store them outside the project.
+
+```toml
+#:schema https://cdn.jsdelivr.net/gh/kjanat/actionlint@master/schemas/policy/network.schema.json
+
+extends = ["https://settings.example.com/actionlint/company.toml"]
+
+[defaults.network.metadata-mirrors]
+services                   = ["jsdelivr"]
+allow-unknown-repositories = false
+
+[restrictions.network.metadata-mirrors]
+require-public       = true
+exclude-repositories = [
+  "github.com/company/private-*",
+  "github.com/company/acquisitions"
+]
+```
+
+Projects can override `defaults`, and later policy files override earlier ones. Every restriction applies, including
+inherited ones. Empty arrays, `false` and `null` cannot remove a restriction. Repository exclusions are
+case-insensitive globs that match `host/owner/repository`. `require-public = true` forbids mirror requests for
+repositories of unknown visibility. `exclude-services = ["jsdelivr"]` prohibits jsDelivr.
+
+actionlint stops and names the policy file when project settings or flags violate a restriction. Policy files also
+apply with `--no-config`. `actionlint config show --origin` shows the file that supplied each mirror setting.
+
+## File selection
+
+Top-level `files` selects the files that actionlint analyzes. Patterns are doublestar globs that use `/`. They are
+relative to the repository root, or to the working directory outside a repository.
+
+Omitted or `null` `includes` selects every file, and `includes: []` selects none. `excludes` and include patterns that
+start with `!` win regardless of order. actionlint checks a literally named file even when excluded. `--no-ignore`
+scans without Git ignore rules or these filters. actionlint can still read excluded files as dependencies of included
+workflows.
+
+Use `overrides` to change settings for selected files:
+
+```yaml
+overrides:
+  - includes: [".github/workflows/release*.yml"]
+    excludes: [".github/workflows/release-preview.yml"]
+    lint:
+      rules:
+        security:
+          unpinned-reference: error
+  - includes: [".github/workflows/legacy*.yml"]
+    tools:
+      shellcheck:
+        config:
+          disable: [SC2086]
+```
+
+Every matching entry applies in order, and later values win. Each entry needs a positive include pattern, and its
+exclusions affect only that entry. Absolute paths and parent traversal are errors.
+
+## Lint rules
+
+```yaml
+lint:
+  enabled: true
+  rules:
+    preset: recommended
+    correctness:
+      deprecated-commands: warn
+    conventions:
+      job-timeout:
+        level: error
+        options: { max-minutes: 30 }
+```
+
+Every rule accepts `off`, `on`, `info`, `warn` or `error`. `on` uses the rule's native severity, and `default` resets
+the rule to its preset or group baseline. `true` and `false` are aliases for `on` and `off`. The object form requires
+`level` and accepts `options` where the rule supports them. `options: null` resets the options.
+
+`preset` accepts `recommended`, `all` or `none`, globally or per group. `all` selects every stable rule. A group also
+accepts a level, such as `correctness: warn`. `lint.enabled: false` suppresses all lint diagnostics.
+
+Settings apply in this order, and later ones win: rule defaults, global preset, CLI presets, group preset or level, rule
+settings, then explicit exclusions. `--strict` enables stable `correctness`, `security` and `suspicious` rules. Select
+`conventions` rules individually or with `preset: all`. An explicit `off` survives presets and `--strict`.
+
+Nursery rules are experimental. Presets, group levels and `--strict` never select them. Enable one by setting its level,
+or enable all with `--experimental`. `--experimental=false` disables them all.
+
+### Findings in dependencies
+
+actionlint also checks downloaded composite actions. Their findings stay visible and do not fail the check. Errors that
+guarantee an execution failure still count, such as invalid expression syntax.
+
+To fail on security findings and selected diagnostics in dependencies:
+
+```toml
+[lint.dependencies]
+fail-on-categories = ["security"]
+fail-on-rules      = ["script-interpolation", "shellcheck/SC2086"]
+```
+
+`fail-on-all = true` includes every enabled dependency finding. A rule name covers all its codes, and a `rule/code` entry
+covers one code. `lint.rules` still decides enablement and severity. Lists replace inherited lists. JSON output marks
+findings that do not fail the check with `non_blocking: true`.
+
+## Ruff
+
+Ruff checks scripts with `shell: python`, `shell: python3`, or a custom command that starts with either interpreter. It
+covers workflows and local composite actions. See
+[plugin installation](plugins.md#install-from-the-registry).
+
+```yaml
+tools:
+  ruff:
+    enabled: true
+    config:
+      target-version: py314
+      lint:
+        extend-select: [B, S]
+        ignore: []
+```
+
+Ruff validates `config` against its native options. The flat `target-version`, `select` and `ignore` keys are shorthands
+for `config.target-version`, `config.lint.select` and `config.lint.ignore`. Without a configured target, actionlint
+infers one from a versioned interpreter such as `python3.9`.
+
+Ruff runs read-only. It ignores repository Ruff configuration, caches, automatic fixes and `noqa` comments. Use rule
+levels, overrides and YAML suppressions for exceptions. Ruff skips a script when an unquoted expression forms part of a
+Python token or statement, such as `item_${{ matrix.os }}` or `import ${{ inputs.module }}`.
+
+## ShellCheck
+
+```yaml
+tools:
+  shellcheck:
+    enabled: true
+    config:
+      disable: [SC2086]
+      enable: [quote-safe-variables]
+      external-sources: true
+      source-path: [scripts]
+```
+
+`tools: {shellcheck: false}` disables ShellCheck.
+
+The Wasm plugin supports individual disabled codes and optional check names. Rc files, code ranges and `all` require a
+native executable. Select one with `tools.shellcheck.backend.process` or `--tool shellcheck=/path/to/shellcheck`.
+
+`config` accepts inline settings, an rc-file path, or a directory where actionlint searches for `.shellcheckrc`, then
+`shellcheckrc`. actionlint discovers no rc file otherwise.
+
+```yaml
+tools:
+  shellcheck:
+    config: ./.shellcheckrc # Relative to actionlint.yaml.
+```
+
+| Inline key          | Accepted values                                                       |
+| ------------------- | --------------------------------------------------------------------- |
+| `disable`           | List of codes, ranges such as `SC3000-SC4000`, or `all`.              |
+| `enable`            | List of optional check names, or `all`. `[]` clears inherited checks. |
+| `shell`             | `sh`, `bash`, `dash`, `ksh`, or `busybox`.                            |
+| `extended-analysis` | Boolean; omission keeps ShellCheck's default.                         |
+| `external-sources`  | Boolean; defaults to enabled in actionlint.                           |
+| `source-path`       | List of directories searched for sourced files.                       |
+
+actionlint's built-in ShellCheck exclusions still apply.
+
+Rc paths in an inline overlay resolve from the analysis working directory. Inherited paths keep their configuration
+file's directory. Config paths and inline `source-path` entries accept these substitutions:
+
+| Expression                  | Meaning                                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `${{ configdir }}`          | Directory containing the selected actionlint configuration; also the base for relative rc paths. Falls back to the repository root, then analysis directory. |
+| `${{ gitdir }}`             | Analyzed repository root; falls back to the analysis directory when no project is found.                                                                     |
+| `${{ github.workspace }}`   | `GITHUB_WORKSPACE`, or the local repository root.                                                                                                            |
+| `${{ github.action_path }}` | Analyzed composite action's directory; unavailable for ordinary workflow steps.                                                                              |
+
+Unknown variables are configuration errors. GitHub evaluates expressions in workflow inputs first. Pass a literal there
+with `${{ '${{ configdir }}/.shellcheckrc' }}`.
+
+Inline settings follow the [ShellCheck 0.11.0 schema][shellcheck-schema]. Optional checks depend on the installed
+ShellCheck version. See the [ShellCheck manual][shellcheck-manual] for native settings.
+
+`actionlint --log-level debug` shows each script's dialect, working directory, rc arguments, directives and options.
+
+### Script selection and directives
+
+ShellCheck checks recognized shell steps, including templates such as `bash -euxo pipefail {0}`, interpreter paths and
+`.exe` names. Unknown wrappers and templates that use `-c` or `-s` need a leading directive:
+
+```yaml
+- shell: custom-shell {0}
+  run: |
+    # shellcheck shell=bash
+    echo "$HOME"
+```
+
+The directive selects the analysis dialect. GitHub's runtime interpreter stays unchanged. Dialect precedence runs from
+highest to lowest:
+
+1. ShellCheck command arguments, then `SHELLCHECK_OPTS`.
+2. A leading `# shellcheck shell=...` directive.
+3. Application settings, then inline `config.shell`.
+4. The workflow's resolved shell, ahead of any shebang.
+
+### Source resolution
+
+Sourced files and relative `source-path` entries resolve from the step's working directory. actionlint takes it from the
+step `working-directory`, the job default, the workflow default, then the workspace root. For `working-directory: app`
+and `source-path: [scripts]`, ShellCheck searches `app/scripts`. A dynamic or missing working directory, or one outside
+the read-access directories, limits analysis to the embedded script. For a runner whose operating system or filesystem
+case rules are unknown, such as `runs-on: ${{ matrix.runner }}` with a matrix from `fromJSON()`, only the workspace root
+resolves after `actions/checkout`. `actionlint --log-level debug` lists each script that ShellCheck analyzes without
+sourced files, with its job, any composite action call site, and the reason ShellCheck received no source access.
+
+The Wasm plugin follows sources when `external-sources: true` or `source-path` enables access. Workflow directives cannot add grants, and symlinks cannot escape
+them. One invocation may read 8 MiB of source from 256 files, with 4096 lookups and 32 search directories. Exceeding a
+limit makes the analysis incomplete.
+
+Local composite actions use their own shell and working directory. Their relative working directories start at the
+workspace root.
+
+## Tool execution backends
+
+Each `tools` key names a bundled tool provider, `ruff` or `shellcheck`, or a provider from a plugin. Every entry accepts
+`enabled`, `backend` and `config`, and `true` or `false` as shorthand for `enabled`. A string `config` selects a
+configuration file for tools that read one, such as ShellCheck.
+
+The published schema knows only the bundled providers. `actionlint config schema` prints a schema that adds the
+providers from `--plugin` or `plugins`, including their shorthand keys. Save the output and point the editor directive
+at the copy.
+
+`backend` selects how the engine runs. `process` runs a native executable, and `wasm` loads an engine in-process.
+
+```yaml
+tools:
+  shellcheck:
+    backend:
+      process:
+        executable: mise
+        args: [exec, --silent, --quiet, "github:kjanat/shellcheck-rs@latest", --, rshellcheck]
+        env: { SHELLCHECK_OPTS: "" }
+    config:
+      enable: all
+  ruff:
+    backend:
+      wasm:
+        path: ./tools/plugin.component.wasm.gz
+    config:
+      lint: { extend-select: [B, S] }
+```
+
+Relative executable paths resolve from the declaring configuration file. Bare names use `PATH`. actionlint passes `args`
+literally before the engine invocation and never runs them through a shell. `env` affects only the child process.
+
+Repository-selected executables require `--allow-config-processes`. Enable it only for trusted configuration, including
+inherited files. Without the flag, actionlint reports an error before it launches the process.
+
+`--no-tool ruff` disables Ruff. `--tool ruff` selects `ruff` on `PATH`, `--tool ruff=/path/to/ruff` selects a binary,
+and `--tool ruff='python -m ruff'` runs the Python module. Without a plugin or explicit backend, actionlint searches
+`PATH` and skips Ruff when it is missing.
+
+See [script engines](plugins.md#script-engines).
 
 ## Policy checks
 
-The keys under `policy` configure checks for cache safety and repository conventions. The three cache policies below
-are **enabled by default**, including when no configuration file exists. The remaining policies are opt-in.
-These checks can report workflows that GitHub accepts: accepting a write grant does not make it safe, and a disabled
-cache operation can silently do nothing.
-
-Each check owns one key. The key name is also the name of the rule, so it is the name in the `[...]` suffix of the
-error message and the value of `{{$err.Kind}}` in the `-format` option. Each one adds its own subsection here, in
-alphabetical order by key.
-
-Writing `false`, or an empty list for a list-valued key, turns that check off. Leaving the key out or writing `null`
-retains its default, so `policy: {}` does not disable cache policies. actionlint reads one configuration file:
-`-config-file` if given, otherwise the repository's.
-
-### cache-call-unrestricted
-
-Enabled by default. Requires an explicit `cache-mode` at a reusable call site, or inherited from its workflow, on
-the low-trust triggers listed under [cache-write-untrusted](#cache-write-untrusted). GitHub's default read-only mode
-does not cap a callee that explicitly asks for write access. Set `cache-mode: read` or `cache-mode: none` to establish
-that cap. This applies to local and remote reusable calls, even when a local callee currently uses only read access;
-the caller's restriction should survive a later callee change. Remote workflows are not downloaded.
+`security.unpinned-reference` requires full commit SHAs for actions and reusable workflows, and digests for `docker://`
+images. It skips local references. `exclude` lists exceptions:
 
 ```yaml
-policy:
-  cache-call-unrestricted: false
+lint:
+  rules:
+    security:
+      unpinned-reference:
+        level: true
+        options:
+          exclude: ["my-org/*"]
 ```
 
-An explicit write-capable mode satisfies the declaration check but is reported separately by
-`cache-write-untrusted`. Invalid declarations produce syntax diagnostics without an additional policy finding.
+Patterns without `@` match the repository or action path, including its sub-actions and reusable workflows. Patterns
+with `@` match the whole reference. Include `docker://` to match container references.
 
-### cache-operation
-
-Enabled by default. Reports official cache actions whose operation is disabled by the job's effective explicit mode:
-
-| Action                  | Modes reported       |
-| ----------------------- | -------------------- |
-| `actions/cache/save`    | `read`, `none`       |
-| `actions/cache/restore` | `write-only`, `none` |
-| `actions/cache`         | `none`               |
-
-Job declarations override workflow declarations. With `read`, the combined action can still restore; with `write-only`,
-it can still save, so neither produces a finding for the combined action. Omitted modes are not guessed from event
-payloads. Wrappers, custom cache actions and package-manager caching options are not inspected by this check.
-Only the three exact entry points above are recognized. Owner and repository names are case-insensitive, but
-the `save` and `restore` subpaths retain their case. Similarly named repositories and other subpaths are excluded.
-GitHub skips a forbidden operation without failing the job; this diagnostic helps catch ineffective steps.
-
-For local reusable workflows, the check follows nested calls and inherits each caller's explicit cache ceiling.
-When a callee omits its own mode, disabled operations are reported at the caller's `uses` value, including the
-callee reference and job ID. Put a reviewed `cache-operation` suppression on that call site, or disable the
-policy in the caller's configuration. An explicit callee mode is checked in the callee itself; an attempted
-increase beyond the caller's ceiling remains a `workflow-call` error. Remote workflow bodies are not inspected.
+`conventions.job-timeout` requires `timeout-minutes` on jobs that run steps. Its options set inclusive bounds:
 
 ```yaml
-policy:
-  cache-operation: false
+lint:
+  rules:
+    conventions:
+      job-timeout:
+        level: on
+        options: { min-minutes: 5, max-minutes: 60 }
 ```
 
-### cache-write-untrusted
-
-Enabled by default. Reports explicit `write` and `write-only` grants on low-trust triggers that can use caches under
-the default branch. These grants override GitHub's read-only default. If untrusted code or input controls the saved
-contents, a later privileged workflow can consume a poisoned cache.
-
-The checked triggers are `branch_protection_rule`, `check_run`, `check_suite`, `deployment`, `deployment_status`,
-`discussion`, `discussion_comment`, `fork`, `gollum`, `image_version`, `issue_comment`, `issues`, `label`, `milestone`,
-`public`, `pull_request_target`, `status`, `watch`, and `workflow_run`. Deployment events are included because their
-target can be the default branch. A workflow with multiple triggers is checked if any listed trigger is present.
-
-This is a conservative declaration check. It does not prove that attacker-controlled code executes, interpret `if`
-guards, inspect cache keys, or establish the trust of downloaded artifacts. For a reviewed exception, use an
-[inline suppression](#inline-cache-policy-exceptions). Ordinary `pull_request`, review events and `merge_group` use
-their own refs and are not classified as this default-branch cache risk. Trusted write-default events, such as `push`,
-and a standalone `workflow_call` trigger do not produce this finding.
-
-Set `read` or `none` on the affected job. An inherited workflow declaration is reported once, and is not reported
-if every job overrides it with a safe mode. Omitting the mode on an ordinary job retains GitHub's safe trigger default;
-reusable calls are covered separately by `cache-call-unrestricted`.
+`conventions.excessive-macos-runner-usage` is a nursery rule. It reports pull request workflows that keep superseded
+macOS jobs running and job matrices that start more macOS jobs than `max-macos-jobs-per-matrix`. The default limit is 5:
 
 ```yaml
-policy:
-  cache-write-untrusted: false
+lint:
+  rules:
+    conventions:
+      excessive-macos-runner-usage:
+        level: on
+        options: { max-macos-jobs-per-matrix: 12 }
 ```
 
-The event classification follows GitHub's [cache access defaults](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers)
-and [event ref definitions](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows).
-Tests require an explicit trust classification for every event in the generated webhook inventory. An unclassified
-event is conservatively treated as restricted; event syntax validation still runs separately.
-
-### Inline cache policy exceptions
-
-Prefer an exception next to the reviewed declaration over disabling a policy for the entire repository:
+`security.missing-permissions` is recommended. By default, a workflow-level `permissions` key or one on every job
+satisfies it, and it skips workflows triggered only by `workflow_call`. `require-at` accepts `workflow`, `every-job`, or
+both as an array. With `require-at`, the rule also checks `workflow_call` workflows.
 
 ```yaml
-on: pull_request_target
-cache-mode: write # actionlint:ignore cache-write-untrusted -- jobs use reviewed default-branch code only
-jobs:
-  report:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "Report metadata without running pull request code"
+lint:
+  rules:
+    security:
+      missing-permissions:
+        level: error
+        options: { require-at: every-job }
 ```
 
-Alternatively, put the directive on its own line immediately before the reported declaration:
+`correctness.script-interpolation` reports template values in scripts. `allow-expressions` lists context paths that the
+rule accepts:
 
 ```yaml
-jobs:
-  report:
-    # actionlint:ignore-next-line cache-call-unrestricted -- reviewed callee manages its own cache limit
-    uses: example/repository/.github/workflows/report.yml@main
+lint:
+  rules:
+    correctness:
+      script-interpolation:
+        level: error
+        options:
+          allow-expressions: [github.repository, github.sha]
 ```
 
-Both forms require an exact rule name and a nonempty reason after `--`. A comma-separated list selects multiple
-cache rules. Only `cache-call-unrestricted`, `cache-operation`, and `cache-write-untrusted` can be suppressed this way.
-A directive affects the reported line only, including multiple findings of the selected rule on that line; it does
-not affect other rules or later lines. Duplicate selectors have no additional effect; empty selectors are invalid.
-Scope follows physical lines: a comment after a one-line flow mapping can suppress matching
-findings from multiple entries on that line. Putting a directive above `jobs:` does not cover the jobs below it.
-The first `--` surrounded by spaces starts the reason, which may itself contain `--` or directive-like text.
+With this configuration, the rule accepts `${{ github.sha }}` and `${{ github['SHA'] }}`. It still reports
+`${{ github.repository_owner }}`, child properties of a listed path, and larger expressions that contain a listed path,
+such as `${{ format('{0}', github.sha) }}`. Each entry applies to every script that the configuration covers. List only
+values that trusted users set.
 
-Only comments attached to a declaration are interpreted. A blank line, another comment or a document separator
-between a preceding directive and its target detaches it; orphan comments at the end of a document are also inert.
-For attached directives, unknown selectors, missing reasons, standalone `ignore` and trailing `ignore-next-line`
-report `inline-suppression` errors.
+The rule compares variable names after `env.` exactly. Linux and macOS runners treat those names as case-sensitive. An
+entry for `env.SAFE_VALUE` accepts `${{ env.SAFE_VALUE }}` and reports `${{ env.safe_value }}`.
 
-Use trailing comments on the same physical line as the reported value, or standalone comments immediately before
-that line. For aliases, put the exception at the anchor declaration when the diagnostic points there. Text inside
-quoted YAML strings or `run: |` scripts is not an actionlint directive. General inline ignores for other rules are
-not supported; existing CLI and path-based ignore patterns remain available.
+### forbidden-suppression
 
-Comments after multiline plain, quoted, tagged or anchored values are interpreted at the comment's physical line.
-If the diagnostic points at the value's opening line, an exception on its closing line does not suppress it.
-
-Inline exceptions are applied before CLI and path-based ignore patterns. Those patterns can filter remaining cache
-findings and `inline-suppression` errors. A valid exception remains valid when another ignore also covers its finding;
-there is no unused-suppression diagnostic. As with workflow parsing, only the first YAML document is inspected.
-
-These findings use normal diagnostic output and exit status 1. Suppression removes only the selected finding; it
-does not change cache access in GitHub Actions.
-
-### disallow-suppressions
-
-Prevent inline exceptions from hiding cache policy findings:
+`conventions.forbidden-suppression: on` prohibits inline and configured exceptions for every rule. `options.rules`
+limits it to the listed rules.
 
 ```yaml
-policy:
-  disallow-suppressions: true
+lint:
+  rules:
+    conventions:
+      forbidden-suppression:
+        level: on
+        options:
+          rules: [cache-call-unrestricted, cache-write-untrusted]
+          report: all
 ```
 
-With `true` or `{}`, actionlint reports each prohibited directive as `disallow-suppressions` at the comment and
-retains the original violation at its source location. Both `actionlint:ignore` and `actionlint:ignore-next-line`
-are covered. An inline directive cannot exempt itself from this policy. Omission, `null`, or `false` permits
-inline exceptions as described above.
+| `report`        | Prohibited directive | Original finding |
+| --------------- | -------------------- | ---------------- |
+| `all` (default) | Reported             | Reported         |
+| `suppression`   | Reported             | Suppressed       |
+| `violation`     | Not reported         | Reported         |
 
-To restrict only specific rules or choose which diagnostics appear:
+The policy cannot exempt itself or override CLI and path ignores.
+
+## Local action source mappings
+
+Map a generated action directory to its checked-in source:
 
 ```yaml
-policy:
-  disallow-suppressions:
-    rules: [cache-call-unrestricted, cache-write-untrusted]
-    report: all
+local-actions:
+  ./generated-action: ./actions/source
 ```
 
-| `report`        | Prohibited directive | Original violation |
-| --------------- | -------------------- | ------------------ |
-| `all` (default) | Reported             | Retained           |
-| `suppression`   | Reported             | Suppressed         |
-| `violation`     | Not reported         | Retained           |
+actionlint reads the action metadata from the source directory. Both paths are relative to the repository root. A
+missing source is an error. Overrides can give different workflows different mappings.
 
-Omitted `rules` selects all supported inline rule IDs. Explicit lists must be nonempty and contain only
-`cache-call-unrestricted`, `cache-operation`, or `cache-write-untrusted`; duplicate entries have no additional
-effect. A directive with multiple selectors can still suppress rules outside the prohibited set. Unknown fields,
-rule IDs, report values, and null mapping fields are configuration errors.
+Map only a directory whose `action.yml` is generated. Lint an action with a checked-in `action.yml` and built entry
+points, such as `runs.main: dist/main.mjs` with `dist/` in `.gitignore`, from its own directory. The
+[`missing-file`](rules.md#missing-file) rule reports those entry points as build output at the `info` level.
 
-In `all` and `suppression` modes, a valid prohibited directive is reported even when it hides no finding, including
-when the underlying rule is disabled. `violation` mode only retains actual findings; it does not enable disabled
-rules or invent a finding for an unused directive. Malformed directives still produce `inline-suppression` errors
-and suppress nothing. The comment attachment and physical-line scope described above remain unchanged.
+Local action lookup tries `action.yml`, `action.yaml`, `Dockerfile`, then `dockerfile`. actionlint accepts any input for
+a Dockerfile-only action.
 
-These controls follow the distinction between preventing local exceptions ([Rust's `forbid`](https://doc.rust-lang.org/stable/rustc/lints/levels.html#forbid))
-and configuring how the linter handles inline directives ([ESLint's linter options](https://eslint.org/docs/latest/use/configure/configuration-files#configure-linter-options)).
-Unused-directive reporting is a separate concern; enabling this policy does not add an unused-suppression check.
+## Reusable ignores
 
-CLI and configured path ignore patterns still run afterwards and can filter either diagnostic. This
-setting governs inline comments; it does not override those explicit filters or changes to the configuration itself.
-Remaining diagnostics use the usual output formats and exit status 1.
-
-Go callers can construct this policy with `DisallowSuppressions("all", "cache-operation")` and assign it to
-`Config.Policy.DisallowSuppressions`. Omit the rule arguments to cover all suppressible rules. Invalid report values
-and rule IDs return an error. `Enabled()`, `Report()` and `Rules()` expose the parsed settings; `Rules()` returns a copy
-of the explicit selection, or `nil` for all rules on an enabled policy. Nil and zero-value policies are disabled.
-
-### require-commit-hash
-
-This check reports a `uses:` which names something that can move. An action and a reusable workflow must give a ref of
-40 or 64 hexadecimal digits, so a tag or a branch name is reported. A `docker://` image must give a digest in the
-`{image}@{algorithm}:{hex}` form, so an image with a tag or with no tag at all is reported. A local reference
-(`./path` or `$/path`) carries no ref and a `uses:` built with `${{ }}` cannot be read, so the check passes over them.
+Declare repeated exceptions once:
 
 ```yaml
-policy:
-  require-commit-hash: true
+ignores:
+  - rule: missing-local-action
+    uses: ./generated-action
+    file: .github/workflows/ci.yml
+    reason: Release bundle built during CI.
 ```
 
-### require-job-timeout
+Each entry names a `rule` and at least one of `file`, `uses`, `job` or `step`. Every selector must match. `file` takes
+repository-relative globs. `uses`, `job` and `step` match exact values, and `step` accepts an ID or a name. Inside a
+composite action, `job` matches the calling workflow job. A supplied `ignores` list replaces inherited entries, and
+`ignores: []` clears them.
 
-This check reports a job which sets no `timeout-minutes:`. Such a job is cancelled after GitHub's default of 360
-minutes. A job which calls a reusable workflow with `uses:` cannot set the key, so the check passes over it.
+[`unused-suppression`](rules.md#unused-suppression) reports an entry that matched no finding. It reports the entry at
+its declaration only after a check that covers every file and rule the entry can select. An entry with `job` that
+selects an action file is reported only after a whole-repository check. An entry with `rule: unused-suppression` and a
+`file` that selects the config file suppresses these reports for the other entries in that file.
+
+## Inline diagnostic suppressions
 
 ```yaml
-policy:
-  require-job-timeout: true
+cache-mode: write # actionlint:ignore cache-write-untrusted -- reviewed default-branch code only
 ```
 
-The value can also be a mapping with `min-minutes` and `max-minutes`. Either bound can be omitted, and both are inclusive.
-Each configured bound must be finite and greater than zero. The minimum must not exceed the maximum; actionlint validates
-that relationship when reading configuration because JSON Schema cannot compare these two property values.
-A value written with `${{ }}` is not compared because actionlint cannot evaluate it statically.
+`# actionlint:ignore-next-line RULE -- reason` on the line before also works. The `-- reason` suffix is optional. These
+spellings suppress the same findings:
 
 ```yaml
-policy:
-  require-job-timeout:
-    min-minutes: 5
-    max-minutes: 60
+- run: echo ok # actionlint:ignore expression,shellcheck
+- run: echo ok # actionlint-ignore expression shellcheck
+- run: echo ok # ignore expression shellcheck
+- run: echo ok # ignore[expression, shellcheck]
 ```
 
-This configuration accepts literal timeouts from 5 through 60 minutes. `{min-minutes: 5}` requires at least 5 minutes
-without an upper bound. `{}` requires the key without limiting its value.
+Separate rule IDs with commas or whitespace. Supply at least one ID from `actionlint rules`. A directive on a block
+scalar header such as `run: |` covers the body. Blank lines or other comments detach an `ignore-next-line` directive.
 
-### require-permissions
-
-This check requires an explicit `permissions:` declaration. It is disabled by default because GitHub accepts workflows
-that inherit the repository's token permissions.
+A `RULE/CODE` selector suppresses one diagnostic code and keeps the rule's other findings. Pretty output prints the code
+after the rule, as in `error[script-interpolation] unknown-script-value`:
 
 ```yaml
-policy:
-  require-permissions: true
+- run: npx formatter ${{ env.cmd }} # ignore[script-interpolation/unknown-script-value] -- reviewed caller
 ```
 
-`true`, `{}`, and `{scope: workflow}` require a workflow-level declaration. `permissions: {}` satisfies the policy and
-provides an empty baseline; grant the scopes each job needs on that job. A workflow with permissions declared only on
-its jobs still needs the workflow-level declaration under this policy.
-
-For a declaration on every job, use job scope:
+A diagnostic code alone suppresses that code from every rule, as `--ignore` does:
 
 ```yaml
-policy:
-  require-permissions: { scope: job }
+- run: echo $TARGET # ignore[SC2086] -- reviewed value
 ```
 
-In this mode, a workflow-level declaration does not satisfy the check. Jobs calling reusable workflows are included:
-GitHub permits `permissions:` on those calls, and the called workflow cannot elevate the permissions it receives.
-The existing [reusable workflow permission check](checks.md#check-permissions-of-workflow-call) checks known caller/callee grants.
+`unused-suppression` reports a selector that matches no finding. When a check of the file failed or was skipped, actionlint
+leaves that rule's selectors and every code selector unreported. The suppression policy of the finding's rule also applies to a code selector.
 
-Either mode accepts an empty mapping, named scopes, `read-all`, or `write-all`. This policy checks whether the declaration
-exists; it does not determine least privilege or require an empty workflow baseline. `assume-default-permissions` does
-not disable the policy or change its diagnostics. Set `false` to disable it, or omit the key or use `null` to leave it unset.
-
-### required-actions
-
-This check reports a workflow which does not use an action this repository requires. An entry is written like a `uses:`
-value and both of its halves are glob patterns. `actions/checkout` accepts any ref, `actions/checkout@v5` accepts that
-ref only, and `actions/checkout@v7*` accepts `v4` and `v4.2.2`. `*` does not match `/`, so `github/codeql-action/*`
-matches every action in that repository. The name is matched case insensitively and the ref is matched case sensitively.
-
-One error per missing action is reported at the first job that runs its own steps. Only the steps written in the workflow file
-are searched, so the steps of a composite action and of a called reusable workflow are not. A workflow whose every job
-calls a reusable workflow runs no step of its own, so it is passed over. So is a workflow with a `uses:` built with
-`${{ }}`, because the action it names is not known before the workflow runs.
+The bare `# ignore RULE` form also accepts a diagnostic code first, as in `# ignore SC2086`, when a finding on its lines
+has one of the codes in the comment. It reads any other comment with an unknown first name as prose. Comments such as
+`# ignore unknown files` stay ordinary comments. A misspelled first name in this form suppresses nothing and reports
+nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms read every
+name as a selector, and `unused-suppression` reports a name that matches no finding and suggests the closest rule.
 
 ```yaml
-policy:
-  required-actions:
-    - actions/checkout
-    - my-org/security-scan@v2*
+- run: echo ok # ignore shellchek
+- run: echo ok # actionlint:ignore shellchek
 ```
 
-## Generate the initial configuration
+The first line stays a comment. The second line reports `inline suppression of "shellchek" did not match any findings.
+Did you mean "shellcheck"?`.
 
-You don't need to write the first configuration file by your hand. `actionlint` command can generate a default configuration
-with `-init-config` flag.
+For ShellCheck findings in sourced scripts, put the directive on the `run` line or its block header. Comments inside
+sourced scripts suppress nothing.
 
-```sh
-actionlint -init-config
-vim .github/actionlint.yaml
-```
+Malformed directives report `inline-suppression`. To suppress a rule in a whole file, use `lint.rules.disable` in an
+[override](#file-selection). Configuration, I/O and tool-launch failures cannot be suppressed.
 
 ---
 
-[Checks](checks.md) | [Installation](install.md) | [Usage](usage.md) | [Go API](api.md) | [References](reference.md)
+[Checks](checks.md) | [Installation](install.md) | [Usage](usage.md) | [Integration interfaces](api.md) | [References](reference.md)
 
-[Super-Linter]: https://github.com/super-linter/super-linter
 [pat]: https://pkg.go.dev/path#Match
-[vars]: https://docs.github.com/en/actions/learn-github-actions/variables
-[secrets]: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions
 [doublestar]: https://github.com/bmatcuk/doublestar
+[shellcheck-schema]: ../schemas/shellcheck/0.11.0.schema.json
+[shellcheck-manual]: https://github.com/koalaman/shellcheck/blob/v0.11.0/shellcheck.1.md

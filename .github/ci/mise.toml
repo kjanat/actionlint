@@ -1,0 +1,7 @@
+[tasks.test]
+description = "Test CI dependency selection, commit trailers and protocol synchronization"
+run         = "bun test --timeout 30000"
+
+[tasks.typecheck]
+description = "Typecheck the Bun CI selector"
+run         = "bun x --no-install --package @typescript/native tsc --noEmit -p tsconfig.json"

@@ -1,78 +1,37 @@
 package cli
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
-	"actionlint.kjanat.dev"
-	"go.yaml.in/yaml/v4"
+	"actionlint.kjanat.dev/v2/internal/base/displaypath"
+	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/configsource"
+	"actionlint.kjanat.dev/v2/internal/plugins/installation"
+
+	"actionlint.kjanat.dev/v2/internal/input/discovery"
+	"actionlint.kjanat.dev/v2/internal/integrations/buildinfo"
+	"actionlint.kjanat.dev/v2/internal/integrations/dependencycache"
+	"actionlint.kjanat.dev/v2/internal/output"
 )
 
-func writeConfigPath(out io.Writer, req configPathRequest) error {
-	path, err := actionlint.SelectedConfigPath(req.Config)
-	if err != nil {
-		return err
-	}
-	if req.JSON {
-		return writeCommandJSON(out, map[string]string{"path": path})
-	}
-	if path != "" {
-		_, err = fmt.Fprintln(out, path)
-	}
-	return err
-}
-
-func writeConfigValidation(out io.Writer, req configValidateRequest) error {
-	inspection, err := actionlint.InspectConfig(req.Config, false)
-	if err != nil {
-		return err
-	}
-	if req.JSON {
-		return writeCommandJSON(out, struct {
-			Path  string `json:"path"`
-			Valid bool   `json:"valid"`
-		}{inspection.Path, true})
-	}
-	if inspection.Path == "" {
-		_, err = fmt.Fprintln(out, "No configuration file selected; defaults are valid.")
-	} else {
-		_, err = fmt.Fprintf(out, "Configuration is valid: %s\n", inspection.Path)
-	}
-	return err
-}
-
-func writeConfigShow(out io.Writer, req configShowRequest) error {
-	inspection, err := actionlint.InspectConfig(req.Config, req.Origin)
-	if err != nil {
-		return err
-	}
-	if req.JSON {
-		return writeCommandJSON(out, inspection)
-	}
-	encoder := yaml.NewEncoder(out)
-	encoder.SetIndent(2)
-	if req.Origin {
-		err = encoder.Encode(inspection)
-	} else {
-		err = encoder.Encode(inspection.Config)
-	}
-	return errors.Join(err, encoder.Close())
-}
-
-func initLegacyCommandConfig(streams Command, req legacyConfigInitRequest) error {
+func initLegacyCommandConfig(ctx context.Context, streams Command, req legacyConfigInitRequest) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
 	}
 
 	if req.ConfigPath != "" {
-		if _, err := actionlint.ReadConfigFile(req.ConfigPath); err != nil {
+		reader := configsource.New(ctx, nil, streams.Acquisition.Connections)
+		if _, err := checking.ConfigurationRules().ReadContext(ctx, req.ConfigPath, reader.ReadFile, nil); err != nil {
 			return err
 		}
 	}
-	if _, err := actionlint.CompileIgnorePatterns(req.IgnoreRegex); err != nil {
+	if _, err := configuration.CompileIgnorePatterns(req.IgnoreRegex); err != nil {
 		return err
 	}
 	options, err := resolveTemplate(renderOptions{Template: req.Template, TemplateFile: req.TemplateFile})
@@ -80,7 +39,7 @@ func initLegacyCommandConfig(streams Command, req legacyConfigInitRequest) error
 		return err
 	}
 	if options.Template != "" {
-		if _, err := actionlint.NewErrorFormatter(options.Template); err != nil {
+		if _, err := output.NewFormatter(options.Template, buildinfo.Version, nil); err != nil {
 			return err
 		}
 	}
@@ -93,21 +52,32 @@ func initLegacyCommandConfig(streams Command, req legacyConfigInitRequest) error
 			return err
 		}
 	}
-	return generateCommandConfig(streams.Stdout, req.JSON, false)
+	return generateCommandConfig(ctx, streams.Stdout, req.JSON, req.Hyperlinks, configuration.FormatYAML, streams.Acquisition)
 }
 
-func generateCommandConfig(out io.Writer, asJSON, withSchema bool) error {
+func generateCommandConfig(ctx context.Context, out io.Writer, asJSON bool, hyperlinks hyperlinkMode, format configuration.FileFormat, acquisition dependencycache.Acquisition) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	path, err := actionlint.GenerateProjectConfig(cwd, withSchema)
+	path, err := installation.InitializeConfiguration(ctx, checking.ConfigurationRules(), acquisition, discovery.RepositoryRoot(cwd), buildinfo.Version(), format)
 	if err != nil {
 		return err
 	}
 	if asJSON {
-		return writeCommandJSON(out, map[string]string{"path": path})
+		return output.WriteJSONRecord(out, map[string]string{"path": path})
 	}
-	_, err = fmt.Fprintf(out, "Config file was generated at %q\n", path)
+	physicalCwd, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return err
+	}
+	label := displaypath.FromDirectory(physicalCwd, path)
+	file, terminal := terminalFile(out)
+	links := hyperlinks.enabled(terminal, os.Getenv)
+	if links && terminal {
+		restore := enableTerminalVT(file)
+		defer restore()
+	}
+	_, err = fmt.Fprintf(out, "Created %s\n", fileLink(links, label))
 	return err
 }

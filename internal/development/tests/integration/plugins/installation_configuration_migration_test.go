@@ -1,0 +1,350 @@
+package plugins_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/fixtureregistry"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/repositoryfixture"
+	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/input/configuration/plugins"
+	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp"
+	"actionlint.kjanat.dev/v2/internal/plugins/configmigration"
+	"actionlint.kjanat.dev/v2/internal/plugins/installation"
+	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
+)
+
+func TestMigrationDefaultsAndAtomicFailure(t *testing.T) {
+	t.Parallel()
+	registry := fixtureregistry.NewDefaultPluginRegistry(t, "shellcheck", "ruff")
+	acquisition := registryAcquisition(registry)
+	root := repositoryfixture.Directory(t)
+	path := filepath.Join(root, ".github", "actionlint.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte("# source comment\nconfig-variables: []\n")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := configmigration.Prepare(t.Context(), path, installation.DefaultPluginOptions{Tools: []string{"shellcheck", "ruff"}, RuleSet: checking.ConfigurationRules(), Acquisition: acquisition})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.Changed || !bytes.Contains(plan.Content, []byte("shellcheck")) || !bytes.Contains(plan.Content, []byte("ruff")) {
+		t.Fatalf("missing defaults: %s", plan.Content)
+	}
+	registry.SetOffline(true)
+	if err := plan.Apply(t.Context()); err == nil {
+		t.Fatal("offline default resolution succeeded")
+	}
+	if actual, err := os.ReadFile(path); err != nil || !bytes.Equal(actual, original) {
+		t.Fatalf("failed migration changed config: %s %v", actual, err)
+	}
+	lockPath := filepath.Join(filepath.Dir(path), "actionlint.plugins.lock.json")
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("failed migration wrote lock: %v", err)
+	}
+	registry.SetOffline(false)
+	if err := plan.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := checking.ConfigurationRules().LoadConfig(path)
+	if err != nil || len(cfg.Plugins) != 2 || configuration.VariableNames(cfg.Facts()) == nil {
+		t.Fatalf("migrated config: %+v %v", cfg, err)
+	}
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("default installation created a lock: %v", err)
+	}
+	for _, ref := range cfg.Plugins {
+		if ref.Version() != "v1.0.0" || ref.IsAlias() {
+			t.Fatalf("unresolved default declaration: %v", ref)
+		}
+	}
+	registry.SetOffline(true)
+	before := len(registry.Requests())
+	if err := configmigration.MigrateFile(t.Context(), path, installation.DefaultPluginOptions{Tools: []string{"shellcheck", "ruff"}, RuleSet: checking.ConfigurationRules(), Acquisition: acquisition}); err != nil {
+		t.Fatal(err)
+	}
+	if len(registry.Requests()) != before {
+		t.Fatal("already migrated config contacted registry")
+	}
+}
+
+func TestConfigMigrationPreservesInheritedPluginList(t *testing.T) {
+	t.Parallel()
+	root := repositoryfixture.Directory(t)
+	path := filepath.Join(root, "actionlint.yaml")
+	base := filepath.Join(root, "base.yaml")
+	if err := os.WriteFile(base, []byte("plugins: [publisher/base]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("extends: [base.yaml]\nconfig-variables: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := configmigration.Prepare(t.Context(), path, installation.DefaultPluginOptions{Tools: []string{"shellcheck", "ruff"}, RuleSet: checking.ConfigurationRules()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(plan.Content, []byte("plugins:")) {
+		t.Fatalf("copied inherited plugins into leaf config:\n%s", plan.Content)
+	}
+	if err := plan.Apply(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "actionlint.plugins.lock.json")); !os.IsNotExist(err) {
+		t.Fatalf("migration wrote lock for inherited declaration: %v", err)
+	}
+	if err := os.WriteFile(base, []byte("plugins: [publisher/base, publisher/next]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := plugins.Open(t.Context(), checking.ConfigurationRules(), path, acquisitionhttp.Connections{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manifest.Declared || len(manifest.References) != 2 || manifest.References[0].Name() != "github.com/publisher/base" || manifest.References[1].Name() != "github.com/publisher/next" {
+		t.Fatalf("leaf stopped inheriting plugins: %+v", manifest.References)
+	}
+}
+
+func TestAutomaticMigrationSkipsConfigUnderLinkedParent(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	root := filepath.Join(workspace, "repo")
+	shared := filepath.Join(workspace, "shared")
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(shared, "actionlint.yaml")
+	original := []byte("config-variables: []\n")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(root, ".github")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := configmigration.MigrateSelection(t.Context(), pluginselection.PluginSelection{RuleSet: checking.ConfigurationRules()}, root, checkrequest.Request{Kind: checkrequest.Repository}, installation.DefaultPluginOptions{RuleSet: checking.ConfigurationRules()}); err != nil {
+		t.Fatal(err)
+	}
+	actual, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(actual, original) {
+		t.Fatalf("automatic migration changed config outside repository: %q, %v", actual, err)
+	}
+	if _, err := os.Stat(filepath.Join(shared, "actionlint.plugins.lock.json")); !os.IsNotExist(err) {
+		t.Fatalf("automatic migration wrote lock outside repository: %v", err)
+	}
+	invalid := []byte("config-variables: [\n")
+	if err := os.WriteFile(path, invalid, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := configmigration.MigrateSelection(t.Context(), pluginselection.PluginSelection{RuleSet: checking.ConfigurationRules()}, root, checkrequest.Request{Kind: checkrequest.Repository}, installation.DefaultPluginOptions{RuleSet: checking.ConfigurationRules()}); err == nil {
+		t.Fatal("automatic migration skipped reading the linked config")
+	}
+	actual, err = os.ReadFile(path)
+	if err != nil || !bytes.Equal(actual, invalid) {
+		t.Fatalf("automatic migration changed invalid config outside repository: %q, %v", actual, err)
+	}
+}
+
+func TestStdinMigrationMatchesPluginSelection(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		inputName     string
+		absolute      bool
+		exists        bool
+		shouldMigrate bool
+		wantError     bool
+	}{
+		{name: "unnamed", inputName: ""},
+		{name: "stdin marker", inputName: "<stdin>"},
+		{name: "missing relative", inputName: "missing.yml"},
+		{name: "missing absolute", inputName: "missing.yml", absolute: true},
+		{name: "invalid named path", inputName: "\x00", wantError: true},
+		{name: "existing named", inputName: "workflow.yml", exists: true, shouldMigrate: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := repositoryfixture.Directory(t)
+			configDir := filepath.Join(root, ".github")
+			if err := os.Mkdir(configDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			configPath := filepath.Join(configDir, "actionlint.yaml")
+			original := []byte("config-variables: []\n")
+			if err := os.WriteFile(configPath, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.exists {
+				if err := os.WriteFile(filepath.Join(root, tc.inputName), []byte("on: push\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			inputName := tc.inputName
+			if tc.absolute {
+				inputName = filepath.Join(root, inputName)
+			}
+			input := checkrequest.Request{Kind: checkrequest.Stdin, Name: inputName}
+			err := configmigration.MigrateSelection(t.Context(), pluginselection.PluginSelection{RuleSet: checking.ConfigurationRules()}, root, input, installation.DefaultPluginOptions{RuleSet: checking.ConfigurationRules()})
+			if tc.wantError {
+				if err == nil {
+					t.Fatal("invalid named stdin path was accepted")
+				}
+				return
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			actual, err := os.ReadFile(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.shouldMigrate {
+				if bytes.Equal(actual, original) {
+					t.Fatal("existing named stdin path was not migrated")
+				}
+			} else if !bytes.Equal(actual, original) {
+				t.Fatalf("unused stdin selection migrated project config: %q", actual)
+			}
+			if _, err := os.Stat(filepath.Join(configDir, "actionlint.plugins.lock.json")); !os.IsNotExist(err) {
+				t.Fatalf("stdin migration unexpectedly wrote lock: %v", err)
+			}
+		})
+	}
+}
+
+func TestDefaultPluginSelectionPreservesChoices(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ config, want string }{
+		{"{}", "ruff,shellcheck"},
+		{"plugins: []", ""},
+		{"plugins: null", ""},
+		{"plugins: [owner/custom]", "github.com/owner/custom"},
+		{"tools: {ruff: false}", "shellcheck"},
+		{"lint: {rules: {external: {shellcheck: off}}}", "ruff"},
+		{"tools: {ruff: {backend: {process: {executable: custom-ruff}}}}", "shellcheck"},
+		{"tools: {shellcheck: {config: .shellcheckrc}}", "ruff,shellcheck"},
+		{"tools: {shellcheck: {config: {external-sources: true}}}", "ruff,shellcheck"},
+		{"tools: {shellcheck: {config: {source-path: [scripts]}}}", "ruff,shellcheck"},
+	} {
+		t.Run(tc.config, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := checking.ConfigurationRules().ParseConfig([]byte(tc.config))
+			if err != nil {
+				t.Fatal(err)
+			}
+			refs, err := installation.DefaultReferences(cfg, installation.DefaultPluginOptions{Tools: []string{"shellcheck", "ruff"}, RuleSet: checking.ConfigurationRules()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, ref := range refs {
+				names = append(names, ref.String())
+			}
+			if strings.Join(names, ",") != tc.want {
+				t.Fatalf("%v, want %s", names, tc.want)
+			}
+		})
+	}
+}
+
+func TestConfigMigrationRejectsChangedCandidate(t *testing.T) {
+	t.Parallel()
+	for _, candidate := range []string{
+		"plugins: []\nlint: {rules: {correctness: {runner-label: {options: {unknown: true}}}}}\n",
+		"plugins: []\nextends: [new-base.yaml]\n",
+	} {
+		t.Run(candidate, func(t *testing.T) {
+			t.Parallel()
+			root := repositoryfixture.Directory(t)
+			path := filepath.Join(root, "actionlint.yaml")
+			original := []byte("plugins: []\nconfig-variables: []\n")
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := configmigration.Prepare(t.Context(), path, installation.DefaultPluginOptions{RuleSet: checking.ConfigurationRules()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan.Content = []byte(candidate)
+			plan.Changed = false // Apply must recompute state from validated bytes.
+			if err := plan.Apply(t.Context()); err == nil {
+				t.Fatal("changed invalid migration candidate accepted")
+			}
+			actual, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(actual, original) {
+				t.Fatalf("invalid candidate changed config: %q, %v", actual, err)
+			}
+		})
+	}
+}
+
+func TestConfigMigrationRejectsConcurrentSourceEdits(t *testing.T) {
+	t.Parallel()
+	for _, editBase := range []bool{false, true} {
+		t.Run(map[bool]string{false: "selected", true: "inherited"}[editBase], func(t *testing.T) {
+			t.Parallel()
+			root := repositoryfixture.Directory(t)
+			path := filepath.Join(root, "actionlint.yaml")
+			base := filepath.Join(root, "base.yaml")
+			original := []byte("extends: [base.yaml]\nconfig-variables: []\n")
+			if err := os.WriteFile(base, []byte("plugins: []\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := configmigration.Prepare(t.Context(), path, installation.DefaultPluginOptions{RuleSet: checking.ConfigurationRules()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			edited := path
+			if editBase {
+				edited = base
+			}
+			userEdit := []byte("plugins: []\nconfig-variables: [USER_EDIT]\n")
+			if err := os.WriteFile(edited, userEdit, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := plan.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "changed before migration") {
+				t.Fatalf("concurrent edit accepted: %v", err)
+			}
+			actual, err := os.ReadFile(edited)
+			if err != nil || !bytes.Equal(actual, userEdit) {
+				t.Fatalf("user edit lost: %q, %v", actual, err)
+			}
+			if editBase {
+				actual, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(actual, original) {
+					t.Fatalf("stale migration changed selected file: %q, %v", actual, err)
+				}
+			}
+		})
+	}
+}
+
+func TestInitializeConfigInstallsDefaultPins(t *testing.T) {
+	t.Parallel()
+	registry := fixtureregistry.NewDefaultPluginRegistry(t, "shellcheck", "ruff")
+	acquisition := registryAcquisition(registry)
+	root := repositoryfixture.Directory(t)
+	path, err := installation.InitializeConfiguration(t.Context(), checking.ConfigurationRules(), acquisition, root, "2.0.0", configuration.FormatYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := checking.ConfigurationRules().LoadConfig(path)
+	if err != nil || len(cfg.Plugins) != 2 {
+		t.Fatalf("defaults missing: %+v %v", cfg, err)
+	}
+	registry.SetOffline(true)
+	if _, err := installation.InitializeConfiguration(t.Context(), checking.ConfigurationRules(), acquisition, root, "2.0.0", configuration.FormatYAML); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("existing config not protected: %v", err)
+	}
+}

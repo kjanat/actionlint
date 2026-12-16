@@ -1,18 +1,23 @@
 // For a full list of overridable settings, and general information on folder-specific settings,
 // see the documentation: https://zed.dev/docs/configuring-zed#settings-files
 // mkdir -p .zed; curl -fsSLo .zed/settings.json https://github.com/kjanat/kjanat/raw/HEAD/.zed/settings.json
+// assumes mise is on PATH
 {
   "formatter": [
-    { "external": { "command": "dprint", "arguments": ["fmt", "--stdin", "{buffer_path}"] } }
+    { "language_server": { "name": "dprint" } },
   ],
   "prettier": {
     "allowed": false
+  },
+  "file_types": {
+    "TOML": ["mise.lock"]
   },
   "languages": {
     "JavaScript": {
       "language_servers": [
         "typescript", // https://github.com/kjanat/zed-typescript
-        "biome"
+        "biome",
+        "dprint"
       ],
       "code_actions_on_format": {
         "source.fixAll.biome": true,
@@ -22,19 +27,55 @@
     "TypeScript": {
       "language_servers": [
         "typescript", // https://github.com/kjanat/zed-typescript
-        "biome"
+        "biome",
+        "dprint"
       ],
       "code_actions_on_format": {
         "source.fixAll.biome": true,
         "source.organizeImports.biome": true
       }
-    }
+    },
+    "Markdown": {}
+  },
+  "markdown_preview": { // available in per-project config since https://github.com/kjanat/zed-editor v1.4.10
+    "limit_content_width": false,
+    "open_markdown_files_in_preview": false
   },
   "lsp": {
+    "actup-lsp": {
+      "binary": { // currently private project.
+        "path": "mise",
+        "arguments": ["exec", "--silent", "actup-lsp", "--", "actup-lsp"],
+        "env": {},
+      },
+    },
+    "golangci-lint": {
+      "binary": {
+        "env": {}
+      },
+      "initialization_options": {
+        "command": [
+          "mise",
+          "exec",
+          "--",
+          "golangci-lint",
+          "run",
+          // "--allow-parallel-runners",
+          "--output.json.path",
+          "stdout",
+          "--show-stats=false",
+          "--output.text.path=",
+          "--issues-exit-code=1"
+        ]
+      }
+    },
     "biome": {
       "binary": {
-        "path": "node",
-        "arguments": ["./node_modules/biome/bin/biome", "lsp-proxy"]
+        "path": "mise",
+        "arguments": ["exec", "--silent", "biome", "--", "biome", "lsp-proxy"],
+        "env": {
+          "BIOME_WATCHER_KIND": "none" // https://github.com/biomejs/biome/pull/12459
+        },
       },
       "settings": {
         "config_path": "./biome.jsonc",
@@ -43,7 +84,7 @@
     },
     "gopls": {
       "initialization_options": {
-        "buildFlags": ["-buildvcs=true"],
+        "buildFlags": ["-buildvcs=true", "-tags=actionlint_external_catalog"],
         // "local": "actionlint.kjanat.dev",
         "gofumpt": true,
         "staticcheck": true,
@@ -54,10 +95,23 @@
           "parameterNames": true,
           "constantValues": true,
           "functionTypeParameters": true,
-        }
+        },
+        "hoverKind": "SynopsisDocumentation"
+      }
+    },
+    "tombi": {
+      "binary": {
+        "path": "mise",
+        "arguments": ["exec", "--silent", "tombi", "--", "tombi", "lsp", "-vv"],
+        "env": { "NO_COLOR": "true" },
       }
     },
     "yaml-language-server": {
+      "binary": {
+        "path": "npx",
+        "arguments": ["yaml-language-server@latest", "--stdio"],
+        "env": {},
+      },
       "settings": {
         "yaml": {
           "schemas": {
@@ -70,6 +124,13 @@
             ]
           }
         }
+      }
+    },
+    "dprint": {
+      "binary": {
+        "path": "mise",
+        "arguments": ["exec", "--silent", "kprint", "--", "kprint", "lsp"],
+        "env": {},
       }
     }
   }

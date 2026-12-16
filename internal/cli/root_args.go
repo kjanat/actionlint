@@ -1,0 +1,96 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+
+	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
+	"github.com/spf13/pflag"
+)
+
+func (a *commandApp) parseRoot(args []string) (rest []string, terminated bool, err error) {
+	flags := a.root.Flags()
+	flags.SetOutput(io.Discard)
+	a.errorJSON = requestsJSON(flags, args, true)
+	scanner := argumentScanner{args: args}
+	parsedArgs := make([]string, 0, len(args))
+	hasInput := false
+	helpIndex := -1
+	for {
+		arg, ok := scanner.next(flags)
+		if !ok {
+			break
+		}
+		if arg.terminated {
+			terminated = true
+			parsedArgs = append(parsedArgs, arg.tokens...)
+			parsedArgs = append(parsedArgs, args[scanner.index:]...)
+			break
+		}
+		if helpIndex < 0 && len(arg.flags) == 1 && arg.flags[0].flag.Name == "directory" {
+			if len(arg.tokens) == 1 && !strings.Contains(arg.tokens[0], "=") {
+				return nil, false, exitcode.UsageError{Cause: errors.New("flag needs an argument: -C")}
+			}
+			if err := flags.Set("directory", arg.flags[0].value); err != nil {
+				return nil, false, exitcode.UsageError{Cause: err}
+			}
+			continue
+		}
+		if arg.positional {
+			name := arg.tokens[0]
+			if !hasInput && isCommandName(name) {
+				rest = append([]string{name}, args[scanner.index:]...)
+				break
+			}
+			hasInput = true
+		}
+		for _, option := range arg.flags {
+			if option.flag.Name == "help" && helpIndex < 0 {
+				helpIndex = len(parsedArgs) + option.index
+			}
+		}
+		parsedArgs = append(parsedArgs, arg.tokens...)
+	}
+	jsonOptions := scanJSONOptions(flags, parsedArgs, true)
+	a.errorJSON = jsonOptions.JSON
+	// Preserve root help's early exit, including the legacy -help=false spelling.
+	if helpIndex >= 0 {
+		parsedArgs = append(parsedArgs[:helpIndex], "--help")
+	}
+	err = flags.Parse(parsedArgs)
+	flags.Visit(func(flag *pflag.Flag) { a.set[flag.Name] = true })
+	if err != nil {
+		return nil, false, exitcode.UsageError{Cause: err}
+	}
+	if helpIndex >= 0 {
+		a.inv.JSON = a.errorJSON
+		if jsonOptions.PrettySet {
+			a.set["json-pretty"] = true
+			a.inv.Render.PrettyJSON = jsonOptions.Pretty
+		}
+		a.help(a.root, nil)
+		return nil, false, nil
+	}
+	return append(slices.Clone(flags.Args()), rest...), terminated, nil
+}
+
+func isCommandName(name string) bool {
+	return slices.Contains(commandNames(), name)
+}
+
+var registeredCommandNames = sync.OnceValue(func() []string {
+	// Only the static command tree is read; nothing runs under this context.
+	app := newCommandApp(context.Background(), &Command{})
+	names := []string{"help"}
+	for _, command := range app.root.Commands() {
+		names = append(names, command.Name())
+		names = append(names, command.Aliases...)
+	}
+	return names
+})
+
+func commandNames() []string { return slices.Clone(registeredCommandNames()) }

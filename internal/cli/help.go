@@ -8,16 +8,18 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"actionlint.kjanat.dev"
+	"actionlint.kjanat.dev/v2/internal/integrations/buildinfo"
+	"actionlint.kjanat.dev/v2/internal/output"
+
 	"github.com/fatih/color"
 	"github.com/mattn/go-colorable"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
 
-var commandHelpGroups = []string{"Input", "Output", "External linters", "Information"}
+var commandHelpGroups = []string{"Fixes", "Input", "Configuration", "Registry", "Rule selection", "Network", "Remote dependencies", "Filtering", "Output", "External linters", "Information"}
 
-var helpFlagPattern = regexp.MustCompile(`(?m)(^|[ \t])--?[a-zA-Z][a-zA-Z0-9-]*`)
+var helpFlagPattern = regexp.MustCompile(`(?m)(^|[ \t])--?(?:\[no-\])?[a-zA-Z][a-zA-Z0-9-]*`)
 
 func (a *commandApp) helpOutput(c *cobra.Command) (io.Writer, bool, func()) {
 	out := a.streams.Stderr
@@ -42,10 +44,11 @@ func (a *commandApp) helpColor(c *cobra.Command, terminal bool) bool {
 	force := a.opts.color
 	if !a.anySet("color", "modern-color", "no-color") {
 		switch a.inv.Render.Color {
-		case actionlint.ColorOptionKindAlways:
+		case output.ColorAlways:
 			force = true
-		case actionlint.ColorOptionKindNever:
+		case output.ColorNever:
 			return false
+		case output.ColorAuto:
 		}
 	}
 	// Help runs before capture and prepareInvocation, but its flags are parsed.
@@ -79,6 +82,16 @@ func styleHelpFlags(text string, style *color.Color) string {
 	})
 }
 
+type helpFlagValue struct{ pflag.Value }
+
+func addHelpFlag(flags *pflag.FlagSet, flag pflag.Flag) {
+	if flag.Value.Type() == "bool" {
+		// Hide IsBoolFlag on this copy so pflag omits [=true|false] before aligning and wrapping help.
+		flag.Value = helpFlagValue{flag.Value}
+	}
+	flags.AddFlag(&flag)
+}
+
 func (a *commandApp) help(c *cobra.Command, _ []string) {
 	a.helpShown = true
 	c.Flags().Visit(func(f *pflag.Flag) { a.set[f.Name] = true })
@@ -98,24 +111,31 @@ func (a *commandApp) help(c *cobra.Command, _ []string) {
 		}
 		out := a.streams.Stdout
 		if a.inv.Render.PrettyJSON {
-			out = &terminalJSONOutput{Writer: out, ctx: c.Context(), color: a.inv.Render.Color}
+			out = &prettyJSONOutput{Writer: out, ctx: a.ctx, color: a.inv.Render.Color, explicit: a.inv.Render.PrettyJSONExplicit}
 		}
-		if err := writeCommandJSON(out, describeCommand(c)); err != nil {
+		if err := output.WriteJSONRecord(out, describeCommand(c)); err != nil {
 			a.status = a.reportError(err)
 		}
 		return
 	}
 	out, colored, restore := a.helpOutput(c)
 	defer restore()
-	width := 0
+	width := 120
 	if file, ok := a.streams.Stderr.(*os.File); ok {
-		width = terminalWidth(file)
+		if columns := terminalWidth(file); columns > 0 {
+			width = columns
+		}
 	}
 	links := a.helpHyperlinks()
 	heading := helpStyle(colored, color.Bold, color.FgCyan)
 	command := helpStyle(colored, color.Bold)
 	option := helpStyle(colored, color.FgCyan)
+	if c == a.root {
+		a.rootHelp(out, width, colored, links)
+		return
+	}
 	usage := strings.Replace(c.UseLine(), "actionlint", terminalLink(links, "actionlint", projectURL), 1)
+	_, _ = fmt.Fprintln(out, command.Sprintf("actionlint %s", buildinfo.Version()))
 	_, _ = fmt.Fprintf(out, "%s\n\n%s\n  %s\n", command.Sprint(c.Short), heading.Sprint("Usage:"), command.Sprint(usage))
 	if c.Long != "" {
 		_, _ = fmt.Fprintf(out, "\n%s\n", c.Long)
@@ -138,15 +158,82 @@ func (a *commandApp) help(c *cobra.Command, _ []string) {
 		flags.AddFlagSet(c.InheritedFlags())
 		flags.VisitAll(func(f *pflag.Flag) {
 			if groups := f.Annotations[commandGroupAnnotation]; len(groups) > 0 && groups[0] == group {
-				fs.AddFlag(f)
+				addHelpFlag(fs, *f)
 			}
 		})
 		if usage := fs.FlagUsagesWrapped(width); usage != "" {
 			_, _ = fmt.Fprintf(out, "\n%s\n%s", heading.Sprint(group+":"), styleHelpFlags(usage, option))
 		}
 	}
-	_, _ = fmt.Fprintf(out, "\n%s\n  Root options precede filenames. check accepts options after filenames.\n  Existing -flag and --flag spellings remain supported; see --help-legacy.\n  Use -- to force filenames, including names that match commands.\n\n%s\n  0  No findings   1  Findings   2  Invalid arguments   3  Could not complete\n", heading.Sprint("Compatibility:"), heading.Sprint("Exit status:"))
+	codes := commandExitCodes(c)
+	statuses := make([]string, 0, len(codes))
+	for code := range len(codes) {
+		description := codes[code]
+		statuses = append(statuses, fmt.Sprintf("%d  %s", code, strings.ToUpper(description[:1])+description[1:]))
+	}
+	_, _ = fmt.Fprintf(out, "\n%s\n  %s\n", heading.Sprint("Exit status:"), strings.Join(statuses, "   "))
 	writeHelpDestinations(out, heading, links)
+}
+
+func commandExitCodes(c *cobra.Command) map[int]string {
+	if c.Name() == "fix" {
+		return map[int]string{0: "no findings remain", 1: "findings remain", 2: "invalid arguments", 3: "could not complete"}
+	}
+	return map[int]string{0: "no findings", 1: "findings", 2: "invalid arguments", 3: "could not complete"}
+}
+
+func (a *commandApp) rootHelp(out io.Writer, width int, colored, links bool) {
+	heading := helpStyle(colored, color.Bold, color.FgCyan)
+	command := helpStyle(colored, color.Bold)
+	option := helpStyle(colored, color.FgCyan)
+	name := terminalLink(links, "actionlint", projectURL)
+	_, _ = fmt.Fprintln(out, command.Sprintf("actionlint %s — Check workflows, actions and embedded scripts", buildinfo.Version()))
+	_, _ = fmt.Fprintf(out, "\n%s\n  %s [flags] [files...]\n  %s [flags] -\n  %s <command>\n", heading.Sprint("Usage:"), command.Sprint(name), command.Sprint(name), command.Sprint(name))
+	_, _ = fmt.Fprintln(out, "\nNo arguments: scan the current Git repository; show help outside a repository.\nUse - for stdin. Use -- before filenames beginning with a dash.")
+	_, _ = fmt.Fprintln(out, "\n"+heading.Sprint("Commands:"))
+	for _, sub := range a.root.Commands() {
+		if !sub.Hidden && sub.Name() != "help" {
+			_, _ = fmt.Fprintf(out, "  %s %s\n", command.Sprintf("%-12s", sub.Name()), sub.Short)
+		}
+	}
+
+	type flagHelp struct{ name, usage string }
+	for _, group := range []struct {
+		name  string
+		flags []flagHelp
+	}{
+		{"Rule selection", []flagHelp{
+			{"strict", "Enable stable correctness, security and suspicious rules and fail on warnings and errors, respecting configured exceptions"},
+			{"experimental", "Enable nursery rules, respecting configured exceptions"},
+		}},
+		{"Flags", []flagHelp{
+			{"directory", "Run from `DIR` (repeatable, like git -C)"},
+			{"config", "Read configuration from `PATH`"},
+			{"enforce-policy", "Require lifecycle policies from `FILE` or HTTPS URL (repeatable)"},
+			{"as-of", "Assess lifecycle events on `YYYY-MM-DD`"},
+			{"no-ignore", "Disable Git ignore rules and configured file filters"},
+			{"ignore-regex", "Ignore findings matching `RE` (repeatable)"},
+			{"ignore", "Ignore a `RULE`, diagnostic code or rule/code (repeatable)"},
+			{"json", "Write JSON results"},
+			{"output-format", "Output `FMT`: text, pretty, oneline, gcc, json, jsonl, sarif, github (repeatable)"},
+			{"output-file", "Write results to `PATH`"},
+			{"quiet", "Suppress progress and summaries"},
+			{"help", "Show help"},
+			{"version", "Show version"},
+		}},
+	} {
+		flags := pflag.NewFlagSet(group.name, pflag.ContinueOnError)
+		flags.SortFlags = false
+		for _, item := range group.flags {
+			display := *a.root.Flags().Lookup(item.name)
+			display.Usage = item.usage
+			addHelpFlag(flags, display)
+		}
+		_, _ = fmt.Fprintf(out, "\n%s\n%s", heading.Sprint(group.name+":"), styleHelpFlags(flags.FlagUsagesWrapped(width), option))
+	}
+	_, _ = fmt.Fprintln(out, "\nRun actionlint <command> --help for command options.")
+	_, _ = fmt.Fprintln(out, "Exit codes: 0 clean · 1 findings · 2 invalid arguments · 3 failure")
+	_, _ = fmt.Fprintln(out, "Docs: "+terminalLink(links, "https://actionlint.kjanat.dev", "https://actionlint.kjanat.dev"))
 }
 
 func (a *commandApp) legacyHelp(c *cobra.Command) {
@@ -155,33 +242,32 @@ func (a *commandApp) legacyHelp(c *cobra.Command) {
 	defer restore()
 	heading := helpStyle(colored, color.Bold, color.FgCyan)
 	option := helpStyle(colored, color.FgCyan)
-	_, _ = fmt.Fprintln(out, heading.Sprint("Legacy root interface (both -name and --name remain supported):"))
+	_, _ = fmt.Fprintln(out, helpStyle(colored, color.Bold).Sprintf("actionlint %s", buildinfo.Version()))
 	_, _ = fmt.Fprintln(out, styleHelpFlags(`
   -format TEMPLATE        --template TEMPLATE
   -oneline                --output-format=oneline
-  -ignore REGEX           --ignore-regex REGEX (repeatable; message matching)
   -config-file PATH       --config PATH
-  -init-config            config init
-  -completion SHELL       completion SHELL (-completions also works)
-  -version                version (the old flag keeps its original output)
+  -init / -init-config    config init
+  -completion SHELL       completion SHELL
+  -version                version
   -verbose / -debug       --log-level=info / --log-level=debug
   -color / -no-color      boolean options on the root; no-color wins
-  -shellcheck COMMAND     unchanged; an empty value disables ShellCheck
-  -pyflakes COMMAND       unchanged; an empty value disables Pyflakes
-  -stdin-filename PATH    unchanged
+`+deprecatedFlagHelp()+`  -stdin-filename PATH
 
-Root parsing stops at the first filename. -- ends option parsing.
-Existing files named check, config, rules, doctor, completion or version win
-over commands. Use --command NAME to select a command despite such a file.
-Legacy options are supported without deprecation warnings.`, option))
+Options may appear before or after filenames. -- ends option parsing.
+A command name selects the command. Pass ./NAME to check a file with that name.`, option))
 	writeHelpDestinations(out, heading, a.helpHyperlinks())
 }
 
 func writeHelpDestinations(out io.Writer, heading *color.Color, links bool) {
 	info, _ := debug.ReadBuildInfo()
-	ref := documentationRef(actionlint.Version(), info)
+	ref := documentationRef(buildinfo.Version(), info)
 	documentation := projectURL + "/tree/" + ref + "/docs/usage.md"
-	_, _ = fmt.Fprintf(out, "\n%s\n  %s\n\n%s\n  %s\n", heading.Sprint("Project:"), terminalLink(links, projectURL, projectURL), heading.Sprint("Documentation:"), terminalLink(links, documentation, documentation))
+	display := documentation
+	if len(ref) == 40 && !strings.ContainsAny(ref, "/.-") {
+		display = projectURL + "/tree/" + ref[:12] + "/docs/usage.md"
+	}
+	_, _ = fmt.Fprintf(out, "\n%s\n  %s\n\n%s\n  %s\n", heading.Sprint("Project:"), terminalLink(links, projectURL, projectURL), heading.Sprint("Documentation:"), terminalLink(links, display, documentation))
 }
 
 type commandFlagDescription struct {
@@ -211,13 +297,13 @@ func describeCommand(c *cobra.Command) commandDescription {
 		Usage:       c.UseLine(),
 		Description: c.Long,
 		Flags:       []commandFlagDescription{},
-		ExitCodes:   map[int]string{0: "no findings", 1: "findings", 2: "invalid arguments", 3: "could not complete"},
+		ExitCodes:   commandExitCodes(c),
 	}
 	if d.Description == "" {
 		d.Description = c.Short
 	}
 	if c == c.Root() {
-		d.LegacyAliases = map[string]string{"-flag": "--flag", "completions": "completion", "format": "template", "ignore": "ignore-regex", "config-file": "config"}
+		d.LegacyAliases = map[string]string{"-flag": "--flag", "completions": "completion", "format": "template", "config-file": "config", "init": "config init", "init-config": "config init"}
 	}
 	c.InitDefaultHelpFlag()
 	annotateFlag(c.Flags(), "help", "Information")

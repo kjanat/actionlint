@@ -1,9 +1,7 @@
 * text=auto eol=lf
+**/*.gen.go linguist-generated=true
 /actup.schema.json linguist-generated=true -diff
-/sarif_template.txt -text
-/scripts/bump-version/testdata/** -text
-/scripts/generate-actionlint-matcher/testdata/** -text
-/scripts/generate-availability/testdata/** -text
-/scripts/generate-popular-actions/testdata/** -text
-/scripts/generate-webhook-events/testdata/** -text
-/testdata/** -text
+**/testdata/** -text
+/applications/github-action/tools/*.json linguist-generated=true
+/.zed/*.json linguist-language=JSONC
+/dprint.schema.json  linguist-generated=true -diff

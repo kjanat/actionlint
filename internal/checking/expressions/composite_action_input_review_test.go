@@ -1,0 +1,33 @@
+package expressions
+
+import (
+	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
+
+	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
+)
+
+func TestCompositeActionInputPreservesPreviousFindings(t *testing.T) {
+	t.Parallel()
+	workflow, errors := parser.ParseWorkflow([]byte("on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    env: {JOB: safe}\n    strategy:\n      matrix: {os: [ubuntu-latest]}\n    steps:\n      - uses: actions/github-script@v8\n        env: {STEP: safe}\n        with:\n          script: ${{ github.event.issue.title }}\n"))
+	if len(errors) != 0 {
+		t.Fatal(errors)
+	}
+	rule := newTestChecker()
+	view := boundWorkflowFixture(workflow)
+	job := testJob(t, view, "test")
+	rule.BeginComposite(workflows.ActionBody{})
+	rule.Error(&sourcetext.Position{Line: 1, Column: 1}, "existing finding")
+	originalFinding := rule.errs[0]
+	if err := rule.CheckCompositeStep(testStep(t, job, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(rule.errs) != 2 || rule.errs[0].message != originalFinding.message || rule.errs[1].rule != "script-injection" {
+		t.Fatalf("script finding lost: %+v", rule.errs)
+	}
+	if rule.scriptEnv != nil {
+		t.Fatal("composite action input checking kept the previous step's environment")
+	}
+}

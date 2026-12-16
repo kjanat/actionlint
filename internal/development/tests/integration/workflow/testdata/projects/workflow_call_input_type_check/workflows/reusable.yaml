@@ -1,0 +1,15 @@
+on:
+  workflow_call:
+    inputs:
+      str_input:
+        type: string
+      bool_input:
+        type: boolean
+      num_input:
+        type: number
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'bye'

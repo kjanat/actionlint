@@ -1,10 +1,16 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 ---
 version: 2
+project_name: actionlint
+
+snapshot:
+  version_template: '{{ trim (mustReadFile "VERSION") }}-SNAPSHOT-{{ .ShortCommit }}'
 
 release:
-  draft: false
+  draft: true
   prerelease: "false"
+  extra_files:
+    - glob: "{{ .Env.RUNNER_TEMP }}/actionlint-action/assets/*"
 
 before:
   hooks:
@@ -13,7 +19,7 @@ before:
 builds:
   - <<: &build_defaults
       main: ./cmd/actionlint
-      ldflags: -s -w -X {{ .ModulePath }}.version={{ .Version }} -X "{{ .ModulePath }}.installedFrom={{ trimsuffix .GitURL ".git" }}/releases/tag/{{ .Tag }}"
+      ldflags: -s -w -X {{ .ModulePath }}/internal/integrations/buildinfo.ReleaseVersion={{ .Version }} -X "{{ .ModulePath }}/internal/integrations/buildinfo.InstallOrigin={{ trimsuffix .GitURL ".git" }}/{{ if .IsSnapshot }}tree/{{ .FullCommit }}{{ else }}releases/tag/{{ .Tag }}{{ end }}"
       env:
         - CGO_ENABLED=0
     id: macos
@@ -66,6 +72,8 @@ source:
   prefix_template: '{{ .ProjectName }}-{{ replace .Version "-" "_" }}/'
   files: [man/actionlint.1]
 
+# Beepboop publishes these release assets after Verify published candidate passes:
+# https://github.com/kjanat/beepboop/blob/master/routes.json
 homebrew_casks:
   - name: actionlint
     ids: [nix]
@@ -79,18 +87,21 @@ homebrew_casks:
       shells: [bash, zsh, fish, pwsh]
     url:
       template: "https://github.com/kjanat/actionlint/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
-      verified: github.com/kjanat/actionlint/
     commit_msg_template: "Brew cask update for {{ .ProjectName }} version {{ .Tag }}"
     homepage: https://actionlint.kjanat.dev
     description: Static checker for GitHub Actions workflow files
-    skip_upload: auto
-    # The binary is not notarized. Without this, Gatekeeper blocks it, and the
-    # completion generation above runs it during install.
+    skip_upload: true
+    # The binary is not notarized. Remove quarantine in preflight because
+    # Homebrew generates completions before running postflight blocks.
     hooks:
-      post:
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/actionlint"]
+      pre:
+        install_steps: |
+          mkdir_p "etc/bash_completion.d", base: :homebrew_prefix
+          mkdir_p "share/zsh/site-functions", base: :homebrew_prefix
+          mkdir_p "share/fish/vendor_completions.d", base: :homebrew_prefix
+          mkdir_p "share/pwsh/completions", base: :homebrew_prefix
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/actionlint"]
           end
     repository:
       owner: kjanat
@@ -111,62 +122,14 @@ scoops:
     commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"
     homepage: https://actionlint.kjanat.dev
     description: Static checker for GitHub Actions workflow files
+    depends: [git]
     license: MIT
-    skip_upload: auto
+    skip_upload: true
     repository:
       owner: kjanat
       name: scoop-bucket
       branch: master
       token: "{{ .Env.SCOOP_BUCKET_TOKEN }}"
-    commit_author:
-      name: "github-actions[bot]"
-      email: "41898282+github-actions[bot]@users.noreply.github.com"
-winget:
-  - name: actionlint
-    package_name: actionlint
-    # Upstream owns rhysd.actionlint in winget-pkgs; this fork is its own package.
-    package_identifier: kjanat.actionlint
-    default_locale: en-US
-    publisher: kjanat
-    publisher_url: https://github.com/kjanat
-    publisher_support_url: https://github.com/kjanat/actionlint/issues
-    author: Kaj Kowalski
-    homepage: https://actionlint.kjanat.dev
-    short_description: Static checker for GitHub Actions workflow files
-    description: |-
-      actionlint is a static checker for GitHub Actions workflow files. It checks the workflow syntax, expression
-      placeholders, the shell scripts in run: steps, and many other mistakes that only surface once a workflow
-      runs. This is the kjanat fork.
-    license: MIT
-    license_url: "https://github.com/kjanat/actionlint/blob/{{ .Tag }}/LICENSE.txt"
-    copyright: Copyright (c) 2026 Kaj Kowalski, Copyright (c) 2021 rhysd
-    copyright_url: "https://github.com/kjanat/actionlint/blob/{{ .Tag }}/LICENSE.txt"
-    release_notes: "{{ .Changelog }}"
-    release_notes_url: "https://github.com/kjanat/actionlint/releases/tag/{{ .Tag }}"
-    installation_notes: >-
-      ShellCheck and pyflakes are optional; when installed, actionlint can use them
-      to check shell and Python scripts in workflow run steps.
-    tags: [actionlint, github-actions, workflow, linter, static-analysis, yaml, ci]
-    ids: [windows]
-    goamd64: v1
-    url_template: "https://github.com/kjanat/actionlint/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
-    commit_msg_template: "New version: {{ .PackageIdentifier }} {{ .Version }}"
-    # Resume uploads after microsoft/winget-pkgs#430563 is merged.
-    skip_upload: true
-    # winget-pkgs takes pull requests only: push a branch to a personal fork,
-    # shared by every project like the scoop bucket, and open the PR from there.
-    repository:
-      owner: kjanat
-      name: winget-pkgs
-      branch: "actionlint-{{ .Version }}"
-      token: "{{ .Env.WINGET_TOKEN }}"
-      pull_request:
-        enabled: true
-        draft: false
-        base:
-          owner: microsoft
-          name: winget-pkgs
-          branch: master
     commit_author:
       name: "github-actions[bot]"
       email: "41898282+github-actions[bot]@users.noreply.github.com"
@@ -186,12 +149,13 @@ aurs:
     private_key: "{{ .Env.AUR_SSH_PRIVATE_KEY }}"
     git_url: ssh://aur@aur.archlinux.org/actionlint-kjanat-bin.git
     commit_msg_template: "Update to {{ .Tag }}"
-    skip_upload: auto
+    skip_upload: true
     provides: [actionlint, actionlint-kjanat]
     conflicts: [actionlint, actionlint-bin, actionlint-git, actionlint-kjanat]
+    depends: [git]
     optdepends:
       - "shellcheck: check shell scripts in run steps"
-      - "python-pyflakes: check Python scripts in run steps"
+      - "ruff: check Python scripts in run steps"
     package: |-
       install -Dm0755 actionlint "${pkgdir}/usr/bin/actionlint"
       install -Dm0644 LICENSE.txt "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.txt"
@@ -225,32 +189,38 @@ aur_sources:
     private_key: "{{ .Env.AUR_SSH_PRIVATE_KEY }}"
     git_url: ssh://aur@aur.archlinux.org/actionlint-kjanat.git
     commit_msg_template: "Update to {{ .Tag }}"
-    skip_upload: auto
+    skip_upload: true
     arches: [x86_64, aarch64, armv7h]
     provides: [actionlint]
     conflicts: [actionlint, actionlint-bin, actionlint-git, actionlint-kjanat-bin]
     # Built with cgo and -linkmode=external per the Arch Go guidelines, so it
     # links against the system libc, unlike the static release binaries.
-    depends: [glibc]
+    depends: [glibc, git]
     makedepends: [go, git]
     optdepends:
       - "shellcheck: check shell scripts in run steps"
-      - "python-pyflakes: check Python scripts in run steps"
+      - "ruff: check Python scripts in run steps"
     prepare: |-
       cd "actionlint-${pkgver}"
+      export PATH=/usr/bin
+      export GOCACHE="${srcdir}/go-build"
       go mod download
     build: |-
       cd "actionlint-${pkgver}"
+      export PATH=/usr/bin
+      export GOCACHE="${srcdir}/go-build"
       export CGO_CPPFLAGS="${CPPFLAGS}"
       export CGO_CFLAGS="${CFLAGS}"
       export CGO_CXXFLAGS="${CXXFLAGS}"
       export CGO_LDFLAGS="${LDFLAGS}"
       export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
       go build -o build/actionlint \
-        -ldflags "-linkmode=external -X actionlint.kjanat.dev.version=${pkgver} -X actionlint.kjanat.dev.installedFrom=https://aur.archlinux.org/packages/${pkgname}" \
+        -ldflags "-linkmode=external -X actionlint.kjanat.dev/v2/internal/integrations/buildinfo.ReleaseVersion=${pkgver} -X actionlint.kjanat.dev/v2/internal/integrations/buildinfo.InstallOrigin=https://aur.archlinux.org/packages/${pkgname}" \
         ./cmd/actionlint
     package: |-
       cd "actionlint-${pkgver}"
+      export PATH=/usr/bin
+      export GOCACHE="${srcdir}/go-build"
       install -Dm0755 build/actionlint "${pkgdir}/usr/bin/actionlint"
       install -Dm0644 LICENSE.txt "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.txt"
       install -Dm0644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"

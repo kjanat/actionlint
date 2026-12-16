@@ -1,13 +1,23 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"text/tabwriter"
+	"time"
 
-	"actionlint.kjanat.dev"
+	"actionlint.kjanat.dev/v2/internal/assembly"
+	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
+	"actionlint.kjanat.dev/v2/internal/externallinters/process"
+	"actionlint.kjanat.dev/v2/internal/integrations/dependencycache"
+	"actionlint.kjanat.dev/v2/internal/integrations/hostprocess"
+	"actionlint.kjanat.dev/v2/internal/model/bundledproviders"
+	"actionlint.kjanat.dev/v2/internal/model/toolmanifest"
+	"actionlint.kjanat.dev/v2/internal/output"
 )
 
 type doctorTool struct {
@@ -19,12 +29,18 @@ type doctorTool struct {
 	Error     string   `json:"error,omitempty"`
 }
 
-func writeDoctor(out io.Writer, req doctorRequest) error {
+func writeDoctor(ctx context.Context, out io.Writer, req doctorRequest, acquisition dependencycache.Acquisition) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	config, configErr := actionlint.InspectConfig(req.Config, false)
+	config, configErr := assembly.InspectConfig(ctx, req.Config, req.Plugins, false, acquisition)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	report := struct {
 		Build          commandBuildInfo `json:"build"`
 		Directory      string           `json:"directory"`
@@ -36,17 +52,40 @@ func writeDoctor(out io.Writer, req doctorRequest) error {
 	if configErr != nil {
 		report.ConfigError = configErr.Error()
 	}
-	for _, item := range []struct {
+	manifests, err := toolmanifest.Bundled()
+	if err != nil {
+		return err
+	}
+	if err := checkDoctorTools(manifests, req.NamedTools); err != nil {
+		return err
+	}
+	type doctorItem struct {
 		name, command string
-		options       *actionlint.ExternalCommandOptions
-	}{{"shellcheck", req.ShellCheck, req.ShellcheckOptions}, {"pyflakes", req.Pyflakes, req.PyflakesOptions}} {
+		options       *hostprocess.CommandOptions
+		manifest      *toolmanifest.Manifest
+	}
+	items := make([]doctorItem, 0, len(manifests)+1)
+	for i := range manifests {
+		selection := req.Tools[manifests[i].Rule.Name]
+		items = append(items, doctorItem{manifests[i].Rule.Name, selection.Command, selection.Process, &manifests[i]})
+	}
+	if req.ResolverCommand != "" {
+		items = append(items, doctorItem{"resolver", req.ResolverCommand, &hostprocess.CommandOptions{Executable: &req.ResolverCommand, Arguments: req.ResolverArguments}, nil})
+	}
+	for _, item := range items {
 		if item.options != nil && item.options.Executable != nil {
 			item.command = *item.options.Executable
 		}
 		tool := doctorTool{Name: item.name, Command: item.command, Status: "disabled"}
 		if item.command != "" {
-			tool.Path, tool.Arguments, err = actionlint.ResolveExternalCommandOptions(item.command, item.options)
+			tool.Path, tool.Arguments, err = hostprocess.ResolveCommandOptions(item.command, item.options)
 			tool.Status = "available"
+			if err == nil && item.manifest != nil && item.options != nil && item.options.Optional {
+				err = probeDoctorVersion(ctx, *item.manifest, item.command, item.options)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+			}
 			if err != nil {
 				tool.Status, tool.Error = "unavailable", err.Error()
 			}
@@ -54,7 +93,7 @@ func writeDoctor(out io.Writer, req doctorRequest) error {
 		report.Tools = append(report.Tools, tool)
 	}
 	if req.JSON {
-		err = writeCommandJSON(out, report)
+		err = output.WriteJSONRecord(out, report)
 	} else {
 		file, terminal := terminalFile(out)
 		links := req.Hyperlinks.enabled(terminal, os.Getenv)
@@ -75,6 +114,9 @@ func writeDoctor(out io.Writer, req doctorRequest) error {
 			if value == "" {
 				value = tool.Status
 			}
+			if tool.Error != "" {
+				value = fmt.Sprintf("%s (%s: %s)", value, tool.Status, tool.Error)
+			}
 			_, err = fmt.Fprintf(w, "%s:\t%s\n", tool.Name, value)
 		}
 		err = errors.Join(err, w.Flush())
@@ -83,4 +125,41 @@ func writeDoctor(out io.Writer, req doctorRequest) error {
 		return err
 	}
 	return configErr
+}
+
+func checkDoctorTools(manifests []toolmanifest.Manifest, named []string) error {
+	known := make([]string, len(manifests))
+	for i, manifest := range manifests {
+		known[i] = manifest.Rule.Name
+	}
+	var unknown []string
+	for _, id := range named {
+		if !slices.Contains(known, id) {
+			unknown = append(unknown, id)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	return exitcode.UsageError{Cause: assembly.NewUnknownToolError(unknown, known)}
+}
+
+func probeDoctorVersion(ctx context.Context, manifest toolmanifest.Manifest, command string, options *hostprocess.CommandOptions) error {
+	if manifest.Process == nil || manifest.Process.Version == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	processes := hostprocess.NewProcessPool(ctx, 1)
+	defer processes.Wait()
+	resolved, err := processes.ConfiguredCommandRunner(command, options, false)
+	if err != nil {
+		return err
+	}
+	backend, err := process.NewBackend(manifest, resolved, process.Options{Programs: bundledproviders.Program, Required: true})
+	if err != nil {
+		return err
+	}
+	_, err = backend.ProbeVersion(ctx)
+	return err
 }

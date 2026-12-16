@@ -5,21 +5,24 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
-	"actionlint.kjanat.dev"
+	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/registry"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/integrations/dependencycache"
 )
 
 func TestDoctorToolPresentation(t *testing.T) {
+	t.Parallel()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := doctorRequest{Config: actionlint.ConfigSelection{Disabled: true}, ShellCheck: `"` + filepath.ToSlash(executable) + `"`, Hyperlinks: "never"}
+	request := doctorRequest{Config: configuration.ConfigFileSelection{Disabled: true}, Tools: registry.ToolSelections{"shellcheck": {Command: `"` + filepath.ToSlash(executable) + `"`}}, Hyperlinks: "never"}
 	var text, data bytes.Buffer
-	if err := writeDoctor(&text, request); err != nil {
+	if err := writeDoctor(t.Context(), &text, request, dependencycache.Acquisition{}); err != nil {
 		t.Fatal(err)
 	}
 	values := map[string]string{}
@@ -38,11 +41,11 @@ func TestDoctorToolPresentation(t *testing.T) {
 			column = start
 		}
 	}
-	if filepath.Clean(values["shellcheck"]) != filepath.Clean(executable) || values["pyflakes"] != "disabled" {
+	if filepath.Clean(values["shellcheck"]) != filepath.Clean(executable) {
 		t.Fatalf("unexpected tool display:\n%s", &text)
 	}
 	request.JSON = true
-	if err := writeDoctor(&data, request); err != nil {
+	if err := writeDoctor(t.Context(), &data, request, dependencycache.Acquisition{}); err != nil {
 		t.Fatal(err)
 	}
 	var report struct {
@@ -51,60 +54,51 @@ func TestDoctorToolPresentation(t *testing.T) {
 	if err := json.Unmarshal(data.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Tools) != 2 || report.Tools[0].Status != "available" || report.Tools[0].Path == "" || report.Tools[1].Status != "disabled" {
+	status := map[string]doctorTool{}
+	for _, tool := range report.Tools {
+		status[tool.Name] = tool
+	}
+	if len(report.Tools) != 2 || status["shellcheck"].Status != "available" || status["shellcheck"].Path == "" || status["ruff"].Status != "disabled" {
 		t.Fatalf("JSON lost tool status: %s", &data)
 	}
 }
 
-func TestDoctorHyperlinks(t *testing.T) {
-	t.Chdir(t.TempDir())
-	t.Setenv("NO_COLOR", "1")
-	name := "config répo #100%.yaml"
-	if err := os.WriteFile(name, []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+func TestDoctorResolverSelection(t *testing.T) {
+	t.Parallel()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := "." + string(filepath.Separator) + string(filepath.Separator) + name
-	args := []string{"doctor", "--config", config, "--shellcheck", `"` + filepath.ToSlash(executable) + `"`}
-	osc := regexp.MustCompile(`\x1b\]8;;[^\x1b]*\x1b\\`)
 	for _, tc := range []struct {
-		name, no, force, mode string
-		linked                bool
+		name, command, status string
 	}{
-		{"redirected auto", "", "", "auto", false},
-		{"forced mode", "1", "", "always", true},
-		{"forced environment", "", "1", "auto", true},
-		{"zero forces", "", "0", "auto", true},
-		{"no hyperlinks", "1", "1", "auto", false},
-		{"zero disables", "0", "1", "auto", false},
-		{"never", "", "1", "never", false},
+		{"available", executable, "available"},
+		{"missing", filepath.Join(t.TempDir(), "missing-resolver"), "unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("NO_HYPERLINKS", tc.no)
-			t.Setenv("FORCE_HYPERLINKS", tc.force)
-			got := testRunCommand("", append(args, "--hyperlinks="+tc.mode)...)
-			plain := testRunCommand("", append(args, "--hyperlinks=never")...)
-			if got.Status != 0 || got.Stderr != "" || osc.ReplaceAllString(got.Stdout, "") != plain.Stdout {
-				t.Fatalf("links changed doctor values or alignment: %+v / %+v", got, plain)
+			t.Parallel()
+			var out, stderr bytes.Buffer
+			command := Command{Stdout: &out, Stderr: &stderr}
+			args := []string{"actionlint", "doctor", "--no-config", "--no-tool=ruff", "--no-tool=shellcheck", "--json", "--resolve-with", tc.command, "--resolver-arg=argument with spaces", "--resolver-arg=--literal"}
+			if status := command.MainContext(t.Context(), args); status != 0 {
+				t.Fatalf("doctor failed: exit=%d stderr=%s", status, &stderr)
 			}
-			links := osc.FindAllString(got.Stdout, -1)
-			want := 0
-			if tc.linked {
-				want = 6
+			var report struct {
+				Tools []doctorTool `json:"tools"`
 			}
-			if len(links) != want {
-				t.Fatalf("got %d OSC sequences, want %d: %q", len(links), want, got.Stdout)
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+				t.Fatal(err)
 			}
-			if tc.linked && (!strings.Contains(got.Stdout, "/config%20r%C3%A9po%20%23100%25.yaml\x1b\\"+name) || !strings.Contains(got.Stdout, "\x1b]8;;file:")) {
-				t.Fatalf("missing encoded configuration link: %q", got.Stdout)
+			index := slices.IndexFunc(report.Tools, func(tool doctorTool) bool { return tool.Name == "resolver" })
+			if index < 0 {
+				t.Fatalf("resolver omitted: %s", &out)
 			}
-			jsonArgs := append([]string{"--json"}, args...)
-			data := testRunCommand("", append(jsonArgs, "--hyperlinks="+tc.mode)...)
-			if want := testRunCommand("", append(jsonArgs, "--hyperlinks=never")...); data != want || !json.Valid([]byte(data.Stdout)) {
-				t.Fatalf("hyperlink controls changed JSON: %+v / %+v", data, want)
+			tool := report.Tools[index]
+			if tool.Command != tc.command || tool.Status != tc.status || !slices.Equal(tool.Arguments, []string{"argument with spaces", "--literal"}) {
+				t.Fatalf("resolver selection changed: %+v", tool)
+			}
+			if tc.status == "unavailable" && tool.Error == "" || tc.status == "available" && tool.Path != executable {
+				t.Fatalf("resolver availability lost: %+v", tool)
 			}
 		})
 	}

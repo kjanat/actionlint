@@ -1,0 +1,16 @@
+{
+  "name": "@kjanat-actionlint/component-contract-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs"
+  },
+  "overrides": {
+    "minimatch": "11.0.13",
+    "tar": "8.1.9"
+  },
+  "devDependencies": {
+    "@bytecodealliance/jco": "1.43.0",
+    "typescript": "7.0.2"
+  }
+}

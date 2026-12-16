@@ -1,0 +1,340 @@
+// Package conditions checks whether job and step conditions can run under known statuses.
+package conditions
+
+import (
+	"strings"
+
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/evaluate"
+
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprvalues"
+
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
+
+	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
+)
+
+func Condition(condition value.Value) (enabled, known bool) {
+	return invocationConditionInStatuses(condition, []string{"success", "failure", "other"})
+}
+
+func JobCondition(condition value.Value, hasNeeds bool) (enabled, known bool) {
+	if !hasNeeds {
+		// No ancestor can have failed.
+		return invocationConditionInStatuses(condition, []string{"success", "other"})
+	}
+	return Condition(condition)
+}
+
+func invocationConditionInStatuses(condition value.Value, statuses []string) (enabled, known bool) {
+	if condition.State() == value.Dynamic {
+		expr, parseErr, _ := syntax.ParseConditionExpression(condition.Source())
+		if parseErr != nil {
+			return false, false
+		}
+		if conditionNeverRunsInStatuses(expr, statuses) {
+			return false, true
+		}
+	}
+	return StepCondition(condition)
+}
+
+type conditionTruth uint8
+
+const (
+	conditionUnknown conditionTruth = iota
+	conditionFalse
+	conditionTrue
+)
+
+// NeverRuns proves a job or step condition false in every possible status.
+func NeverRuns(expression syntax.Node) bool {
+	return conditionNeverRunsInStatuses(expression, []string{"success", "failure", "other"})
+}
+
+// AlwaysIgnoresCancellation reports an explicit always() in a condition that
+// cannot be proved false during cancellation.
+func AlwaysIgnoresCancellation(expression syntax.Node) bool {
+	hasAlways := false
+	syntax.Visit(expression, func(node, _ syntax.Node, entering bool) {
+		if call, ok := node.(*syntax.FuncCallNode); entering && ok && len(call.Args) == 0 && strings.EqualFold(call.Callee, "always") {
+			hasAlways = true
+		}
+	})
+	if !hasAlways {
+		return false
+	}
+	return conditionMayRunCancelled(expression)
+}
+
+func CanRunDuringCancellation(expression syntax.Node) bool {
+	hasStatus := false
+	syntax.Visit(expression, func(node, _ syntax.Node, entering bool) {
+		if call, ok := node.(*syntax.FuncCallNode); entering && ok && len(call.Args) == 0 {
+			switch strings.ToLower(call.Callee) {
+			case "always", "success", "failure", "cancelled":
+				hasStatus = true
+			}
+		}
+	})
+	return hasStatus && conditionMayRunCancelled(expression)
+}
+
+func conditionMayRunCancelled(expression syntax.Node) bool {
+	for _, status := range []string{"success", "failure", "other"} {
+		if conditionStatusTruth(expression, status, true) != conditionFalse {
+			return true
+		}
+	}
+	return false
+}
+
+func conditionNeverRunsInStatuses(expression syntax.Node, statuses []string) bool {
+	for _, status := range statuses {
+		for _, cancelled := range []bool{false, true} {
+			if conditionStatusTruth(expression, status, cancelled) != conditionFalse {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func conditionStatusTruth(expression syntax.Node, status string, cancelled bool) conditionTruth {
+	return conditionContextTruth(expression, status, cancelled, nil)
+}
+
+// NeverRunsWithVariables proves a condition false for supplied context values
+// across execution statuses.
+func NeverRunsWithVariables(expression syntax.Node, variables func(string) (any, bool)) bool {
+	for _, status := range []string{"success", "failure", "other"} {
+		for _, cancelled := range []bool{false, true} {
+			if conditionContextTruth(expression, status, cancelled, variables) != conditionFalse {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func conditionContextTruth(expression syntax.Node, status string, cancelled bool, variables func(string) (any, bool)) conditionTruth {
+	if result, known := evaluate.ExpressionValueWithLookup(expression, variables); known {
+		return knownConditionTruth(exprvalues.ExpressionTruthy(result))
+	}
+	switch node := expression.(type) {
+	case *syntax.NullNode:
+		return conditionFalse
+	case *syntax.BoolNode:
+		return knownConditionTruth(node.Value)
+	case *syntax.IntNode:
+		return knownConditionTruth(node.Value != 0)
+	case *syntax.FloatNode:
+		return knownConditionTruth(node.Value != 0)
+	case *syntax.StringNode:
+		return knownConditionTruth(node.Value != "")
+	case *syntax.FuncCallNode:
+		if len(node.Args) != 0 {
+			return conditionUnknown
+		}
+		switch strings.ToLower(node.Callee) {
+		case "always":
+			return conditionTrue
+		case "success", "failure":
+			return knownConditionTruth(strings.EqualFold(node.Callee, status))
+		case "cancelled":
+			return knownConditionTruth(cancelled)
+		}
+	case *syntax.NotOpNode:
+		switch conditionContextTruth(node.Operand, status, cancelled, variables) {
+		case conditionFalse:
+			return conditionTrue
+		case conditionTrue:
+			return conditionFalse
+		case conditionUnknown:
+			return conditionUnknown
+		}
+	case *syntax.LogicalOpNode:
+		left := conditionContextTruth(node.Left, status, cancelled, variables)
+		right := conditionContextTruth(node.Right, status, cancelled, variables)
+		switch node.Kind {
+		case syntax.LogicalOpNodeKindAnd:
+			if left == conditionFalse || right == conditionFalse {
+				return conditionFalse
+			}
+			if left == conditionTrue && right == conditionTrue {
+				return conditionTrue
+			}
+		case syntax.LogicalOpNodeKindOr:
+			if left == conditionTrue || right == conditionTrue {
+				return conditionTrue
+			}
+			if left == conditionFalse && right == conditionFalse {
+				return conditionFalse
+			}
+		case syntax.LogicalOpNodeKindInvalid:
+		}
+	case *syntax.CompareOpNode:
+		if result, known := conditionContextValue(node, status, cancelled, variables); known {
+			return knownConditionTruth(exprvalues.ExpressionTruthy(result))
+		}
+	}
+	return conditionUnknown
+}
+
+func conditionContextValue(expression syntax.Node, status string, cancelled bool, variables func(string) (any, bool)) (any, bool) {
+	if constant, known := evaluate.ExpressionValueWithLookup(expression, variables); known {
+		return constant, true
+	}
+	switch node := expression.(type) {
+	case *syntax.FuncCallNode, *syntax.NotOpNode:
+		truth := conditionContextTruth(expression, status, cancelled, variables)
+		return truth == conditionTrue, truth != conditionUnknown
+	case *syntax.LogicalOpNode:
+		left, known := conditionContextValue(node.Left, status, cancelled, variables)
+		if !known {
+			return nil, false
+		}
+		switch node.Kind {
+		case syntax.LogicalOpNodeKindAnd:
+			if !exprvalues.ExpressionTruthy(left) {
+				return left, true
+			}
+		case syntax.LogicalOpNodeKindOr:
+			if exprvalues.ExpressionTruthy(left) {
+				return left, true
+			}
+		case syntax.LogicalOpNodeKindInvalid:
+			return nil, false
+		}
+		return conditionContextValue(node.Right, status, cancelled, variables)
+	case *syntax.CompareOpNode:
+		left, leftKnown := conditionContextValue(node.Left, status, cancelled, variables)
+		right, rightKnown := conditionContextValue(node.Right, status, cancelled, variables)
+		if leftKnown && rightKnown {
+			return exprvalues.CompareConditionValues(node.Kind, left, right)
+		}
+	}
+	return nil, false
+}
+
+func knownConditionTruth(value bool) conditionTruth {
+	if value {
+		return conditionTrue
+	}
+	return conditionFalse
+}
+
+func StepCondition(condition value.Value) (enabled, known bool) {
+	if condition.State() == value.Missing {
+		return true, true
+	}
+	if condition.Known() {
+		return SemanticTruth(condition)
+	}
+	if condition.State() != value.Dynamic {
+		return false, false
+	}
+	expression, parseErr, _ := syntax.ParseConditionExpression(condition.Source())
+	if parseErr != nil {
+		return false, false
+	}
+	constant, known := evaluate.ConditionConstantValue(expression)
+	if !known {
+		// Explicit success() has the same gate as an ordinary step.
+		if call, ok := expression.(*syntax.FuncCallNode); ok && strings.EqualFold(call.Callee, "success") && len(call.Args) == 0 {
+			return true, true
+		}
+		return false, false
+	}
+	switch value := constant.(type) {
+	case nil:
+		return false, true
+	case bool:
+		return value, true
+	case float64:
+		return value != 0, true
+	case string:
+		return value != "", true
+	default:
+		// Known JSON arrays and objects are truthy, including empty ones.
+		return true, true
+	}
+}
+
+func SemanticTruth(semantic value.Value) (enabled, known bool) {
+	if !semantic.Known() {
+		return false, false
+	}
+	switch semantic.Kind() {
+	case value.Null:
+		return false, true
+	case value.Bool:
+		result, _ := semantic.Bool()
+		return result, true
+	case value.Number:
+		result, _ := semantic.Number()
+		return result != 0, true
+	case value.String:
+		result, _ := semantic.Text()
+		return result != "", true
+	case value.Array, value.Object:
+		return true, true
+	case value.KindUnknown:
+	}
+	return false, false
+}
+
+func CanRunAfterFailure(condition value.Value) bool {
+	if condition.State() == value.Missing {
+		return false
+	}
+	if condition.State() == value.Invalid {
+		return true
+	}
+	if condition.State() != value.Dynamic {
+		return false
+	}
+	expression, err, _ := syntax.ParseConditionExpression(condition.Source())
+	if err != nil || expression == nil {
+		return true
+	}
+	hasStatusFunction := false
+	syntax.Visit(expression, func(node, _ syntax.Node, entering bool) {
+		if call, ok := node.(*syntax.FuncCallNode); entering && ok {
+			switch strings.ToLower(call.Callee) {
+			case "always", "cancelled", "failure", "success":
+				hasStatusFunction = true
+			}
+		}
+	})
+	// A status function removes the runner's implicit success() condition.
+	return hasStatusFunction && !expressionRequiresSuccess(expression)
+}
+
+func expressionRequiresSuccess(expression syntax.Node) bool {
+	switch node := expression.(type) {
+	case *syntax.FuncCallNode:
+		return strings.EqualFold(node.Callee, "success") && len(node.Args) == 0
+	case *syntax.LogicalOpNode:
+		left, right := expressionRequiresSuccess(node.Left), expressionRequiresSuccess(node.Right)
+		switch node.Kind {
+		case syntax.LogicalOpNodeKindAnd:
+			return left || right
+		case syntax.LogicalOpNodeKindOr:
+			return left && right
+		case syntax.LogicalOpNodeKindInvalid:
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func BoolMayBeTrue(semantic value.Value) bool {
+	if semantic.State() == value.Missing {
+		return false
+	}
+	if enabled, known := semantic.Bool(); known {
+		return enabled
+	}
+	return true
+}

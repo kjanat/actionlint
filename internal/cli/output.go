@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -9,7 +8,12 @@ import (
 	"strings"
 	"sync"
 
-	"actionlint.kjanat.dev"
+	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/integrations/network"
+	"actionlint.kjanat.dev/v2/internal/output"
+	"actionlint.kjanat.dev/v2/internal/results/report"
+
+	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 )
 
 type commandResultWriter struct {
@@ -42,15 +46,8 @@ func resolveTemplate(r renderOptions) (renderOptions, error) {
 	return r, nil
 }
 
-func writeCommandJSON(out io.Writer, value any) error {
-	if terminal, ok := out.(*terminalJSONOutput); ok {
-		return terminal.writeJSON(value)
-	}
-	return json.NewEncoder(out).Encode(value)
-}
-
-// Debug output can arrive in fragments and from concurrent file checks. Emit
-// complete JSON log records without interleaving their contents.
+// commandJSONLogWriter emits complete JSON log records and interleaves no
+// contents. Debug output can arrive in fragments and from concurrent file checks.
 type commandJSONLogWriter struct {
 	mu      sync.Mutex
 	pending string
@@ -67,7 +64,7 @@ func (w *commandJSONLogWriter) Write(p []byte) (int, error) {
 			break
 		}
 		w.pending = rest
-		if err := writeCommandJSON(w.out, struct {
+		if err := output.WriteJSONRecord(w.out, struct {
 			Log string `json:"log"`
 		}{line}); err != nil {
 			return 0, err
@@ -77,12 +74,27 @@ func (w *commandJSONLogWriter) Write(p []byte) (int, error) {
 }
 
 func (a *commandApp) reportError(err error) int {
-	status := actionlint.ExitStatusFailure
-	if _, ok := errors.AsType[commandUsageError](err); ok {
-		status = actionlint.ExitStatusInvalidCommandOption
+	if _, required := errors.AsType[*checking.RequiredPolicyError](err); !required && a.inv.Operation != operationConfigInit && network.OnlyOffline(err) {
+		a.reportWarning("Could not complete this command: " + err.Error() + ". Run actionlint cache warm while online, then retry.")
+		return 0
+	}
+	status := exitcode.ExitFailure
+	if _, ok := errors.AsType[exitcode.UsageError](err); ok {
+		status = exitcode.ExitInvalidCommandOption
 	}
 	if a.errorJSON || a.jsonOutput() {
-		_ = writeCommandJSON(a.streams.Stderr, struct {
+		if a.inv.Operation == "check" {
+			result := exitcode.NewCheckResult(status)
+			if failure, ok := errors.AsType[*checkAnalysisError](err); ok {
+				partial := report.FromAnalysis(*failure.result)
+				partial.Status, partial.Completed, partial.ExitCode = result.Status, result.Completed, result.ExitCode
+				result = partial
+			}
+			result.Error = err.Error()
+			_ = output.WriteJSONRecord(a.streams.Stderr, result)
+			return status
+		}
+		_ = output.WriteJSONRecord(a.streams.Stderr, struct {
 			Error    string `json:"error"`
 			ExitCode int    `json:"exit_code"`
 		}{err.Error(), status})

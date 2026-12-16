@@ -1,55 +1,4 @@
-# All checks done by actionlint
-
-This document describes all checks done by [actionlint](..) with example inputs, outputs, and playground links.
-
-List of checks:
-
-- [Unexpected keys](#check-unexpected-keys)
-- [Missing required keys or key duplicates](#check-missing-required-duplicate-keys)
-- [Unexpected empty mappings](#check-empty-mapping)
-- [Unexpected mapping values](#check-mapping-values)
-- [Syntax check for expression `${{ }}`](#check-syntax-expression)
-- [Type checks for expression syntax in `${{ }}`](#check-type-check-expression)
-- [Contexts and built-in functions](#check-contexts-and-builtin-func)
-- [Contextual typing for `steps.<step_id>` objects](#check-contextual-step-object)
-- [Contextual typing for `matrix` object](#check-contextual-matrix-object)
-- [YAML tags of matrix values](#check-matrix-value-tags)
-- [Contextual typing for `needs` object](#check-contextual-needs-object)
-- [Strict type checks for comparison operators](#check-comparison-types)
-- [shellcheck integration for `run:`](#check-shellcheck-integ)
-- [pyflakes integration for `run:`](#check-pyflakes-integ)
-- [Script injection by potentially untrusted inputs](#untrusted-inputs)
-- [Job dependencies validation](#check-job-deps)
-- [Parallel steps](#check-parallel-step-refs)
-- [Matrix values](#check-matrix-values)
-- [Webhook events validation](#check-webhook-events)
-- [Workflow dispatch event validation](#check-workflow-dispatch-events)
-- [Glob filter pattern syntax validation](#check-glob-pattern)
-- [CRON syntax and IANA timezone string at `on.schedule`](#check-cron-syntax-and-timezone)
-- [Runner labels](#check-runner-labels)
-- [Action format in `uses:`](#check-action-format)
-- [Local action inputs validation at `with:`](#check-local-action-inputs)
-- [Popular action inputs validation at `with:`](#check-popular-action-inputs)
-- [Outdated popular actions detection at `uses:`](#detect-outdated-popular-actions)
-- [Shell name validation at `shell:`](#check-shell-names)
-- [Job ID and step ID uniqueness](#check-job-step-ids)
-- [Hardcoded credentials](#check-hardcoded-credentials)
-- [Environment variable names](#check-env-var-names)
-- [Cache access](#cache-mode)
-- [Cache safety policies](#cache-policies)
-- [Permissions](#permissions)
-- [Reusable workflows](#check-reusable-workflows)
-- [ID naming convention](#id-naming-convention)
-- [Availability of contexts and special functions](#ctx-spfunc-availability)
-- [Deprecated workflow commands](#check-deprecated-workflow-commands)
-- [Constant conditions at `if:`](#if-cond-constant)
-- [Action metadata syntax validation](#action-metadata-syntax)
-- [Deprecated inputs usage](#deprecated-inputs-usage)
-- [YAML anchors](#yaml-anchors)
-
-The checks in this document run by default, including the configurable cache safety policies. Other policy checks
-are opt-in, as described in [the configuration document](config.md#policy-checks). For
-general code style checks, please consider using a general YAML checker like [yamllint][yamllint].
+# Check examples
 
 <a id="check-unexpected-keys"></a>
 
@@ -70,30 +19,23 @@ jobs:
       - run: echo hello
         # ERROR: `shell:` must be in lower case
         Shell: bash
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:6:5: unexpected key "default" for "job" section. expected one of "cache-mode", "cancel-timeout-minutes", "concurrency", "container", "continue-on-error", "defaults", "env", "environment", "if", "name", "needs", "outputs", "permissions", "runs-on", "secrets", "services", "snapshot", "steps", "strategy", "timeout-minutes", "uses", "with" [syntax-check]
+test.yaml:6:5: unknown-key: unexpected key "default" for "job" section. did you mean "defaults"? [syntax-check]
   |
 6 |     default:
   |     ^~~~~~~~
-test.yaml:12:9: unexpected key "Shell" for step to run shell command. expected one of "background", "continue-on-error", "env", "id", "if", "name", "run", "shell", "timeout-minutes", "working-directory" [syntax-check]
+test.yaml:12:9: unknown-key: unexpected key "Shell" for step to run shell command. did you mean "shell"? [syntax-check]
    |
 12 |         Shell: bash
    |         ^~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNo8jEEOAiEMRfdzin8Bwp5reAIYqqCEEtrGeHsDcVy1zXuv3AOGSTmenCQcgJLomsC0Lm5xS9bVXIuLbZTpHq39vG1eK/Dm+ar94XKddCrPT4AfUYtX9rnO7YnSkCtxuwedhVGoNf6/uq0zIEUp3wAAAP//tPsxjA==)
-
-[Workflow syntax][syntax-doc] defines what keys can be defined in which mapping object. When unknown key is defined, it makes
-the workflow run fail.
-
-actionlint can detect unexpected keys while parsing workflow syntax and report them as an error.
-
-Key names are basically case-sensitive (though some specific key names are case-insensitive). This check is useful to catch
-case-sensitivity mistakes.
+[Playground](https://kjanat.github.io/actionlint/#eNo8jE2uwjAMBvc9xXeBqPtc450gbf1IIMSRf4QQ4u4oEWVlWzNjbhHdNS9X3jQugJHamIB40zC4b97MQ02DTXTQf/L69aZ5rsCD5VbaJRxFaDeWZ8Tak+XVeD2KTE+Nup5JmD1oz4xMtfLv1d84I7akeekk96JauGnE6/0ZAAB+N6Q=)
 
 <a id="check-missing-required-duplicate-keys"></a>
 
@@ -113,29 +55,23 @@ jobs:
     # ERROR: runs-on is missing
     steps:
       - run: echo 'hello'
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:3:3: "runs-on" section is missing in job "test" [syntax-check]
+test.yaml:3:3: missing-key: "runs-on" section is missing in job "test" [syntax-check]
   |
 3 |   test:
   |   ^~~~~
-test.yaml:8:9: key "VERSION_NAME" is duplicated in "matrix" section. previously defined at line:7,col:9. note that this key is case insensitive [syntax-check]
+test.yaml:8:9: duplicate-key: key "VERSION_NAME" is duplicated in "matrix" section. previously defined at line:7,col:9. note that this key is case insensitive [syntax-check]
   |
 8 |         VERSION_NAME: [V1, V2]
   |         ^~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNo8zLEKwkAQhOE+TzFdmljEcjuLFBZGULgmSDhl8SLJbbjdHPr2Ihqr4eeDkUiYFw3FQ65KBWCs9llALXnj++tbwOQtDc+1gMxJB4l99BMTulxXyNvLn11zOu+Pbd/uDg2hc3UF92M1nnU92iAtkcC3ICgDj6OU7wAAAP//Nm8osg==)
-
-Some mappings must include specific keys. For example, job mappings must include `runs-on:` and `steps:`.
-
-And duplicate keys are not allowed. In workflow syntax, comparing some keys is **case-insensitive**. For example, the job ID
-`test` in lower case and the job ID `TEST` in upper case are not able to exist in the same workflow.
-
-actionlint checks these missing required keys and duplicate keys while parsing, and reports an error.
+[Playground](https://kjanat.github.io/actionlint/#eNo8jL/KwkAQB/s8xa9Lk6/IV25nkcLCCAppgoQoi3eS+8Pt5lDEd5egsRqGgQmeEGcxxS2chQpAWXQhIJpG5evjY4AbNdn7akDmJDb4wY+OCX2uK+T/0y93zeG43bdDu9k1hL6rK3TfLMpR1tEf0uwJfDEBpeFpCmUROTkry10Iz9d7APQ0Lso=)
 
 <a id="check-empty-mapping"></a>
 
@@ -146,23 +82,19 @@ Example input:
 ```yaml
 on: push
 jobs:
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:2:6: "jobs" section should not be empty. please remove this section if it's unnecessary [syntax-check]
+test.yaml:2:6: empty-value: "jobs" section should not be empty. please remove this section if it's unnecessary [syntax-check]
   |
 2 | jobs:
   |      ^
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNrKz7NSKCgtzuDKyk8qtgIEAAD//yULBOo=)
-
-Some mappings and sequences should not be empty. For example, `steps:` must include at least one step.
-
-actionlint checks such mappings and sequences are not empty while parsing, and reports the empty mappings and sequences as an
-error.
+[Playground](https://kjanat.github.io/actionlint/#eNrKz7NSKCgtzuDKyk8qtuIqSC3KzSwuzszPK7ZSqK4FDACmMgsC)
 
 <a id="check-mapping-values"></a>
 
@@ -177,39 +109,91 @@ jobs:
     strategy:
       # ERROR: Boolean value "true" or "false" is expected
       fail-fast: off
-      # ERROR: Integer value is expected
       max-parallel: 1.5
     runs-on: ubuntu-latest
     steps:
       - run: sleep 200
         # ERROR: Float value is expected
         timeout-minutes: two minutes
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:6:18: expecting a single ${{...}} expression or boolean literal "true" or "false", but found plain text node [syntax-check]
+test.yaml:6:18: expression-form: expecting a single ${{...}} expression or boolean literal "true" or "false", but found plain text node [syntax-check]
   |
 6 |       fail-fast: off
   |                  ^~~
-test.yaml:8:21: expected scalar node for integer value but found scalar node with "!!float" tag [syntax-check]
+test.yaml:7:21: truncated: "max-parallel" value 1.5 is truncated to 1 [numeric-values]
   |
-8 |       max-parallel: 1.5
+7 |       max-parallel: 1.5
   |                     ^~~
-test.yaml:13:26: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]
+test.yaml:12:26: expression-form: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]
    |
-13 |         timeout-minutes: two minutes
+12 |         timeout-minutes: two minutes
    |                          ^~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNo0zEEKAjEMheH9nOJdoDIKbnKbDKQ6kmlLk6DeXqp1Fd5P+GohtLD78qib0QK4mI8LmHd2ub1/C8i8a8psTqg5z3jwKzXurCpKOJ+u396jWBp0bFE8kvJgpyrN/mQanwRTkYbLus4M+H5IDU/HXsLFCP6smOMTAAD//2y5NWY=)
+[Playground](https://kjanat.github.io/actionlint/#eNo0zF2KQjEMxfH3u4qzgQ53BuYlu8mFVCv9oklQEfcu1foUzp/wa5XQXc/bpR1KG2CiNi+gNtjkdP8sIHLKIbIaocW4YuFb6Dw4Z8mE35//dx9eNUzaD6/mIfNklypdv2SYnwTNIh1/+74yYKlIcwslVTdRgl0b1ti6jJJUU6tKeDxfAwD1zTt+)
 
-Some mapping values are restricted to some constant strings. Several mapping values expect boolean value like `true` or
-`false`. And some mapping values expect integer or floating number values.
+<a id="check-trailing-zero-floats"></a>
 
-actionlint checks such constant strings are used properly while parsing and reports an error when an unexpected value is
-specified.
+## Version numbers that YAML reads as numbers
+
+Example input:
+
+```yaml
+on: push
+env:
+  # ERROR: YAML reads 1.20 as the number 1.2
+  GO_VERSION: 1.20
+jobs:
+  test:
+    strategy:
+      matrix:
+        # ERROR: YAML reads 3.10 as the number 3.1
+        python: [3.9, 3.10]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v6
+        with:
+          # ERROR: YAML reads 1.30 as the number 1.3
+          node-version: 1.30
+      - uses: actions/setup-node@v6
+        with:
+          # OK: YAML reads a value with two dots as a string
+          node-version: 22.20.0
+      - uses: actions/setup-go@v6
+        with:
+          # OK: A quoted value stays a string
+          go-version: "1.20"
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:4:15: trailing-zero-float: YAML reads the unquoted 1.20 as the number 1.2. Quote it to keep "1.20" [numeric-values]
+  |
+4 |   GO_VERSION: 1.20
+  |               ^~~~
+test.yaml:10:23: trailing-zero-float: YAML reads the unquoted 3.10 as the number 3.1. Quote it to keep "3.10" [numeric-values]
+   |
+10 |         python: [3.9, 3.10]
+   |                       ^~~~
+test.yaml:19:25: trailing-zero-float: YAML reads the unquoted 1.30 as the number 1.3. Quote it to keep "1.30" [numeric-values]
+   |
+19 |           node-version: 1.30
+   |                         ^~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNqskU9LxDAQR+/9FMPi0cT+AcGcvIh4cUHBi4h0dWgjbhIyk+pS+t1lbGtvOXkKvzx4LxDvDIREfYFuMAXA7f716ebh8W5/b6DSdVl8+AMJYCSWE4A4tozdaV4Ax5aj/V4XQDhxL9rnRl+dQ6Or8uWXxeRICUiH5Dipz1acixIDrQYFiZAMtG9svaMLQk5Bzdbr4fKv82W536prVw0YyUrmbByXt+kZwTRlE86/Yy4gfNNXuin/UVfXui513tj5nK/zm20nf7crAsajJbkiA+P0MwAmF4ux)
+
+GitHub passes every action input and environment variable as a string. A matrix value becomes a string when an expression such as `${{ matrix.python }}` inserts it. An unquoted `3.10` reaches the action as `3.1`, and `actions/setup-python` installs Python 3.1. actionlint reports a `with:` value, an `env:` value or a matrix value when YAML reads it as a number and the value ends in a zero after the decimal point. For a reusable workflow call, actionlint checks the `with:` values of inputs that the called workflow declares as `type: string`. The suggested fix quotes the value.
 
 <a id="check-syntax-expression"></a>
 
@@ -223,66 +207,55 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      # " is not available for string literal delimiter
       - run: echo '${{ "hello" }}'
-      # + operator does not exist
       - run: echo '${{ 1 + 1 }}'
-      # Missing ')' paren
       - run: echo "${{ toJson(hashFiles('**/lock', '**/cache/') }}"
-      # unexpected end of input
       - run: echo '${{ github.event. }}'
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:7:24: got unexpected character '"' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. do you mean string literals? only single quotes are available for string delimiter [expression]
+test.yaml:6:24: invalid-syntax: got unexpected character '"' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. do you mean string literals? only single quotes are available for string delimiter [expression-syntax]
   |
-7 |       - run: echo '${{ "hello" }}'
-  |                        ^~~~~~~
-test.yaml:9:26: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' ' [expression]
+6 |       - run: echo '${{ "hello" }}'
+  |                        ^
+test.yaml:7:26: invalid-syntax: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' ' [expression-syntax]
   |
-9 |       - run: echo '${{ 1 + 1 }}'
+7 |       - run: echo '${{ 1 + 1 }}'
   |                          ^
-test.yaml:11:65: unexpected end of input while parsing arguments of function call. expecting ",", ")" [expression]
-   |
-11 |       - run: echo "${{ toJson(hashFiles('**/lock', '**/cache/') }}"
-   |                                                                 ^~~
-test.yaml:13:38: unexpected end of input while parsing object property dereference like 'a.b' or array element dereference like 'a.*'. expecting "IDENT", "*" [expression]
-   |
-13 |       - run: echo '${{ github.event. }}'
-   |                                      ^~~
+test.yaml:8:65: invalid-syntax: unexpected end of input while parsing arguments of function call. expecting ",", ")" [expression-syntax]
+  |
+8 |       - run: echo "${{ toJson(hashFiles('**/lock', '**/cache/') }}"
+  |                                                                 ^~
+test.yaml:9:38: invalid-syntax: unexpected end of input while parsing object property dereference like 'a.b' or array element dereference like 'a.*'. expecting "IDENT", "*" [expression-syntax]
+  |
+9 |       - run: echo '${{ github.event. }}'
+  |                                      ^~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNp0zUGKwzAMheF9TvEwA85kJgnZ5gBd9BaJEXVaY4VK7ib47kXtOisJ/g8e5xl7kdjceZW5AZRE7QLPkqW3XtaStfRpsfZJorTLVwG9yRkUIsP/HAdcpJTYoVZ/Rib8YToBzoDyVTi3cZF42RJJ67tuTBwe/h/2hiVEGv0vanVnI7dNY1kHelHWwcbeAQAA///H30Qz)
-
-actionlint lexes and parses expression in `${{ }}` following [the expression syntax document][expr-doc]. It can detect
-many syntax errors like invalid characters, missing parentheses, unexpected end of input, ...
+[Playground](https://kjanat.github.io/actionlint/#eNp0zUGqgzAQxvG9p/gID+KzVXGbA3TRW2gYmrRpRpykG8ndS+za1Qz8f/BxNFizuObJi5gGSCSpXmDLUfra85Jjyn2YazuSJFrlp4C+SgOyjqH/9h3KUQisUIo+IxMumE6AqiDxXTi2bhZ384Gk1V03BrYvfUV97WwdjfofpaizkYdPLi8DfSim4RhbaXt7Ec9RDPbyHQA94UpL)
 
 <a id="check-type-check-expression"></a>
 
 ## Type checks for expression syntax in `${{ }}`
 
-actionlint checks types of expressions in `${{ }}` placeholders of templates. The following types are supported by the type
-checker.
+actionlint uses these expression types:
 
-| Type          | Description                                                                                | Notation                 |
-| ------------- | ------------------------------------------------------------------------------------------ | ------------------------ |
-| Any           | Any value like `any` type in TypeScript. Fallback type when a value can no longer be typed | `any`                    |
-| Number        | Number value (integer or float)                                                            | `number`                 |
-| Bool          | Boolean value                                                                              | `bool`                   |
-| String        | String value                                                                               | `string`                 |
-| Null          | Type of `null` value                                                                       | `null`                   |
-| Array         | Array of specific type elements                                                            | `array<T>`               |
-| Loose object  | Object which can contain any properties                                                    | `object`                 |
-| Strict object | Object whose properties are strictly typed                                                 | `{prop1: T1, prop2: T2}` |
-| Map object    | Object who has specific type values like `env` context                                     | `{string => T}`          |
+| Notation                 | Type                                     |
+| ------------------------ | ---------------------------------------- |
+| `any`                    | Any value, used when typing fails        |
+| `number`                 | Integer or float                         |
+| `bool`                   | Boolean                                  |
+| `string`                 | String                                   |
+| `null`                   | `null`                                   |
+| `array<T>`               | Array of `T`                             |
+| `object`                 | Object with any properties of type `any` |
+| `{prop1: T1, prop2: T2}` | Object with typed properties             |
+| `{string => T}`          | Object with values of `T`, like `env`    |
 
-Type check by actionlint is stricter than GitHub Actions runtime.
-
-- Only `any` and `number` are allowed to be converted to string implicitly
-- Implicit conversion to `number` is not allowed
-- Object, array, and null are not allowed to be evaluated at `${{ }}`
+actionlint reports an object or array in a string template. The runner prints it as `Object` or `Array`.
 
 Example input:
 
@@ -298,53 +271,35 @@ jobs:
       - run: echo '${{ job.container.os }}'
       # ERROR: `github.repository` is string. Trying to access .owner property is invalid
       - run: echo '${{ github.repository.owner }}'
-      # ERROR: Objects, arrays and null should not be evaluated at ${{ }} since the outputs are useless
+      # ERROR: Objects and arrays cannot be interpolated as strings
       - run: echo '${{ env }}'
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:7:28: property access of object must be type of string but got "number" [expression]
+test.yaml:7:28: operand-type: property access of object must be type of string but got "number" [expression-type]
   |
 7 |       - run: echo '${{ env[0] }}'
-  |                            ^~
-test.yaml:9:24: property "os" is not defined in object type {id: string; network: string} [expression]
+  |                            ^
+test.yaml:9:24: unknown-property: property "os" is not defined in job.container [expression-reference]
   |
 9 |       - run: echo '${{ job.container.os }}'
   |                        ^~~~~~~~~~~~~~~~
-test.yaml:11:24: receiver of object dereference "owner" must be type of object but got "string" [expression]
+test.yaml:11:24: operand-type: receiver of object dereference "owner" must be type of object but got "string" [expression-type]
    |
 11 |       - run: echo '${{ github.repository.owner }}'
    |                        ^~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:13:20: object, array, and null values should not be evaluated in template with ${{ }} but evaluating the value of type {string => string} [expression]
+test.yaml:13:20: object and array values should not be evaluated in template with ${{ }} but evaluating the value of type {string => string} [expression]
    |
 13 |       - run: echo '${{ env }}'
    |                    ^~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNp8yzEKwzAMheE9p3hDIVNMZ1+ldIiDqB2KZCwppYTcvbidm+kN//eEI6prHlZJGgfASK0v0Jx16t2Ts/n0nHv7JjWq+lPA1GUELVkwXvYdxNvtesdxjP/EKikswjYXphZEz+yjWPYUGlXRYtLeQV5M7exCvPX8CQAA//+nCkLw)
+[Playground](https://kjanat.github.io/actionlint/#eNp8yzEOwjAMheG9p3gDUqdGzLkKYmgqi6YCO4rtIlT17ihlptMb/u8JRxTXuVskaewAI7W2QHXWoXVPzubDc2ztSGpU9KeAockImmZBf9k2EK+36x373v8Ti6QwCduYmWoQPbOPbLOnUKmIZpP6CfJmqmcX4vXIheorq2Zhjdj27wAI3EkI)
 
-Type checks for expression syntax in `${{ }}` are done by semantics checker. Note that actual type checks by GitHub Actions
-runtime is loose.
-
-Any object value can be assigned into string value as string `'Object'`. `echo '${{ env }}'` will be replaced with
-`echo 'Object'`. And an array can also be converted into `'Array'` string. Such loose conversions are bugs in almost all cases.
-actionlint checks types more strictly. actionlint checks values evaluated at `${{ }}` are not object (replaced with string
-`'Object'`), array (replaced with string `'Array'`), nor null (replaced with string `''`). If you want to check a content of
-object or array, use `toJSON()` function.
-
-```sh
-echo '${{ toJSON(github.event) }}'
-```
-
-There are two object types internally. One is an object which is strict for properties, which causes a type error when trying to
-access unknown properties. And another is an object which is not strict for properties, which allows accessing unknown properties.
-In the case, accessing unknown property is typed as `any`.
-
-When the type check cannot be done statically, the type is deduced to `any` (e.g. return type of `toJSON()`).
-
-As special case of `${{ }}`, it can be used for expanding object and array values.
+An expression can supply a whole object, for example at `env:`.
 
 Example input:
 
@@ -368,6 +323,7 @@ jobs:
       # ERROR: String value cannot be expanded as object
       - run: echo "$FOO"
         env: ${{ matrix.env_string }}
+permissions: {}
 ```
 
 Output:
@@ -379,9 +335,41 @@ test.yaml:19:14: env must be object but found string [expression]
    |              ^~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqckL0KgzAUhXef4hBc0wcIdNBB6JTi1qmoBH9oE0luSovk3UuqIuLWKdyPnJMv12iB0bsuGUztRAKQchRPwJGtSLWfeQKeFdn+vU6A0q+7I9vrdmMAByukPOdZyY70erlJtisw9aAa2hcUUgrkWXmEMf+j1mvHo7uvvSbPH1X0XrTV6NZCHm8KqKYzYGkh968LpNO0/Ou02SCE/+LzNhDCNwAA//9t+VlA)
+[Playground](https://kjanat.github.io/actionlint/#eNqckLFqhTAUhnef4ie4pg8Q6KCD0CnFrVNRCRqpieSclBbx3S+5KiJudwrnI/+fL8c7hTnSkI2+JZUBbIjTCRCHhk3/v03A1HCwf8cEGPf7TRys608GSIhK6/eyqMWdfn58aXEp8O1oOr4WVForlEV9hyn/pCE6ksk9ttFxlD9N8t61zUxHoUw3FUw3eIi80tfXFfJl2f/1dtpgXV+Lb9tI8dmEyRJZ70hhWR8DADTaX1g=)
 
-In above example, environment variables mapping is expanded at `env:` section. actionlint checks type of the expanded value.
+Use `${{ insert }}` as a mapping key to merge a mapping or an object expression into `env:`:
+
+```yaml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hello
+        env:
+          MODE: test
+          ${{ insert }}: ${{ fromJSON(vars.ENVIRONMENT) }}
+permissions: {}
+```
+
+`${{ insert }}` also works in action `with:` inputs and in `matrix:`:
+
+```yaml
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        base: [one]
+        ${{ insert }}: ${{ fromJSON('{"extra":[1,2]}') }}
+    steps:
+      - uses: example/action@v1
+        with:
+          path: source
+          ${{ insert }}: ${{ fromJSON(vars.ACTION_INPUTS) }}
+permissions: {}
+```
 
 <a id="check-contexts-and-builtin-func"></a>
 
@@ -390,78 +378,62 @@ In above example, environment variables mapping is expanded at `env:` section. a
 Example input:
 
 ```yaml
-on: push
+on: [push, issues]
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      # Access undefined context
       - run: echo '${{ unknown_context }}'
-      # Access undefined property of context
       - run: echo '${{ github.events }}'
-      # Calling undefined function (start's'With is correct)
       - run: echo "${{ startWith('hello, world', 'lo,') }}"
-      # Wrong number of arguments
       - run: echo "${{ startsWith('hello, world') }}"
-      # Wrong type of parameter
       - run: echo "${{ startsWith('hello, world', github.event) }}"
-      # Function overloads can be handled properly. contains() has string version and array version
       - run: echo "${{ contains('hello, world', 'lo,') }}"
-      - run: echo "${{ contains(github.event.labels.*.name, 'enhancement') }}"
+      - run: echo "${{ contains(github.event.issue.labels.*.name, 'enhancement') }}"
+      - if: contains(fromJSON('["push", "pull_request"]'), github.event_name)
+        run: echo 'Push or pull request'
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:7:24: undefined variable "unknown_context". available variables are "env", "github", "inputs", "job", "matrix", "needs", "runner", "secrets", "steps", "strategy", "vars" [expression]
+test.yaml:6:24: unknown-variable: undefined variable "unknown_context". available variables are "env", "github", "inputs", "job", "matrix", "needs", "runner", "secrets", "steps", "strategy", "vars" [expression-reference]
   |
-7 |       - run: echo '${{ unknown_context }}'
+6 |       - run: echo '${{ unknown_context }}'
   |                        ^~~~~~~~~~~~~~~
-test.yaml:9:24: property "events" is not defined in object type {action: string; action_path: string; action_ref: string; action_repository: string; action_status: string; actor: string; actor_id: string; api_url: string; artifact_cache_size_limit: number; artifacts: string; artifacts_list: string; base_ref: string; env: string; event: object; event_name: string; event_path: string; graphql_url: string; head_ref: string; job: string; output: string; path: string; ref: string; ref_name: string; ref_protected: bool; ref_type: string; repository: string; repository_id: string; repository_owner: string; repository_owner_id: string; repository_visibility: string; repositoryurl: string; retention_days: string; run_attempt: string; run_id: string; run_number: string; secret_source: string; server_url: string; sha: string; state: string; step_summary: string; token: string; triggering_actor: string; workflow: string; workflow_ref: string; workflow_sha: string; workspace: string} [expression]
+test.yaml:7:24: unknown-property: property "events" is not defined in github; did you mean "event"? [expression-reference]
   |
-9 |       - run: echo '${{ github.events }}'
+7 |       - run: echo '${{ github.events }}'
   |                        ^~~~~~~~~~~~~
-test.yaml:11:24: undefined function "startWith". available functions are "always", "cancelled", "case", "contains", "endswith", "failure", "format", "fromjson", "hashfiles", "join", "startswith", "success", "tojson" [expression]
+test.yaml:8:24: unknown-function: undefined function "startWith"; did you mean "startsWith"? [expression-reference]
+  |
+8 |       - run: echo "${{ startWith('hello, world', 'lo,') }}"
+  |                        ^~~~~~~~~
+test.yaml:9:24: argument-count: number of arguments is wrong. function "startsWith(string, string) -> bool" takes 2 parameters but 1 arguments are given [expression-call]
+  |
+9 |       - run: echo "${{ startsWith('hello, world') }}"
+  |                        ^~~~~~~~~~
+test.yaml:10:24: startsWith() tests whether the string literal "hello, world" starts with the second argument; to test the second argument for the prefix "hello, world", swap the arguments [swapped-startswith-endswith-arguments]
    |
-11 |       - run: echo "${{ startWith('hello, world', 'lo,') }}"
-   |                        ^~~~~~~~~~~~~~~~~
-test.yaml:13:24: number of arguments is wrong. function "startsWith(string, string) -> bool" takes 2 parameters but 1 arguments are given [expression]
-   |
-13 |       - run: echo "${{ startsWith('hello, world') }}"
-   |                        ^~~~~~~~~~~~~~~~~~
-test.yaml:15:51: 2nd argument of function call is not assignable. "object" cannot be assigned to "string". called function type is "startsWith(string, string) -> bool" [expression]
-   |
-15 |       - run: echo "${{ startsWith('hello, world', github.event) }}"
-   |                                                   ^~~~~~~~~~~~~
+10 |       - run: echo "${{ startsWith('hello, world', github.event) }}"
+   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqckEFKxjAQhfc9xVCEqKQ5QC/iUpI6mGo6UzoTK5TcXWJB/OFvF11l8b7v5TFMPcxZYvPBQfoGQFG0vgBLJulqnkMmzV3yNfuNRHGWnQLoKtkDDpHBPGwbZPokXul1YFL8VijFHKHvo8YcHH4hqRyAbQVF/aIvo8ZHEzEltrDykt6MBZPYmicopT115Y58zbI3q0876gX8SHJh9J/6/zOXfMAk7tmRn9CCQYqeBpyQdK/7CQAA//9h6o/Y)
+[Playground](https://kjanat.github.io/actionlint/#eNqckUFO6zAQhvc9xch6ktsnJwfIEVgAEgsWVRU5YYoNzjh4xhQpyt2RSwUtol10lcV83z8T/5EaWI+ZnQHPnJE3i5fYcbMAEGQpX4CUiatC5i6T5CrYMtuPWHDkLwqgKmQD2LsI+t80QaZXijtq+0iCHwLzrM+hz15c7mp8RxI+A6oCstgkj17cUjsMIRrYxRSetAEdotErmGd10eU/5Ossc3L1xYzyAtYTX3H0t3q8rN63VQfbYeD6f012QAMayVnqcUCSX6F+2/wkbVMcbh7ubpd6rUr5yoAacwhtwreMLGqjV6c/15YFq0MaHJd3n9lBTFB8OPh6MWIaPLOPxA1M8+cAkFHBYQ==)
 
-[Contexts][contexts-doc] and [built-in functions][funcs-doc] are strongly typed. Typos in property access of contexts and
-function names can be checked. And invalid function calls like wrong number of arguments or type mismatch at parameter also
-can be checked thanks to type checker.
+`startsWith()` and `endsWith()` search their first argument. actionlint reports a call with a string literal as the first argument and a computed value as the second. Such a call tests whether the literal starts or ends with the value, and an empty or missing value matches every literal.
 
-The semantics checker can properly handle that
-
-- some functions are overloaded (e.g. `contains(str, substr)` and `contains(array, item)`)
-- some parameters are optional (e.g. `join(strings, sep)` and `join(strings)`)
-- some parameters are repeatable (e.g. `hashFiles(file1, file2, ...)`)
-
-Note that context names and function names are case-insensitive. For example, `toJSON` and `toJson` are the same function.
-
-In addition, actionlint performs special checks on some built-in functions.
-
-- `format()`: Checks placeholders in the first parameter which represents the format string.
-- `fromJSON()`: Checks the JSON string is valid and the return value is strongly typed.
+Context and function names are case-insensitive. actionlint checks `format()` placeholders and `fromJSON()` strings, and
+types a `fromJSON()` result from its JSON.
 
 Example input:
 
 ```yaml
-on: push
+on: [push, issues]
 
 jobs:
   test:
-    # ERROR: Key 'mac' does not exist in the object returned by the fromJSON()
     runs-on: ${{ fromJSON('{"win":"windows-latest","linux":"ubuntul-latest"}')['mac'] }}
     steps:
       # ERROR: {2} is missing in the first argument of format()
@@ -471,33 +443,35 @@ jobs:
       - run: echo This is a special branch!
         # ERROR: Broken JSON string. Special check for fromJSON()
         if: contains(fromJson('["main","release","dev"'), github.ref_name)
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:6:18: property "mac" is not defined in object type {linux: string; win: string} [expression]
+test.yaml:5:18: unknown-property: property "mac" is not defined in this object [expression-reference]
   |
-6 |     runs-on: ${{ fromJSON('{"win":"windows-latest","linux":"ubuntul-latest"}')['mac'] }}
+5 |     runs-on: ${{ fromJSON('{"win":"windows-latest","linux":"ubuntul-latest"}')['mac'] }}
   |                  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:9:24: format string "{0}{1}" does not contain placeholder {2}. remove argument which is unused in the format string [expression]
+test.yaml:8:24: format-placeholder: format string "{0}{1}" does not contain placeholder {2}. remove argument which is unused in the format string [expression-call]
   |
-9 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"
-  |                        ^~~~~~~~~~~~~~~~
-test.yaml:11:24: format string "{0}{1}{2}" contains placeholder {2} but only 2 arguments are given to format [expression]
+8 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"
+  |                        ^~~~~~
+test.yaml:8:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
+  |
+8 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"
+  |                        ^~~~~~~~~~~~~~~~~~~~~~~~~
+test.yaml:10:24: format-placeholder: format string "{0}{1}{2}" contains placeholder {2} but only 2 arguments are given to format [expression-call]
    |
-11 |       - run: echo "${{ format('{0}{1}{2}', 1, 2) }}"
-   |                        ^~~~~~~~~~~~~~~~~~~
-test.yaml:14:31: broken JSON string is passed to fromJSON() at offset 23: unexpected end of JSON input [expression]
+10 |       - run: echo "${{ format('{0}{1}{2}', 1, 2) }}"
+   |                        ^~~~~~
+test.yaml:13:31: invalid-json: broken JSON string is passed to fromJSON() at offset 23: expected ',' or ']' after JSON array value [expression-call]
    |
-14 |         if: contains(fromJson('["main","release","dev"'), github.ref_name)
-   |                               ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+13 |         if: contains(fromJson('["main","release","dev"'), github.ref_name)
+   |                               ^~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqMj0FL9DAQhu/7K95v+CAtZMVdb/kJHvSgt0Uk7aY20k5KJnGFkP8ure5R8DJzmPeZhzewwZJl3O3eQydmByQnad1AzCz7NfC/FAwxzPdPjw+NKnTxTGad53CR/WRXhDRNnvMnGcpd5pSn66Gq9qRm26sX1Lo9luQW+XYA+9Vj4PoxgDZTiLNNjSq3tRyq0jhoHDXuWtRKf4PK8cr9Bj2PXuAFFrK43tsJXbTcj/9+soAfDPrAyXqWZmsvgRt1otl6Jk3RTc6KI01n90Gq1XjzaczdTXTDK9vZtV8BAAD//8ITaRA=)
-
-GitHub Actions does not provide the syntax to create an array or object constant. It [is popular](https://github.com/search?q=fromJSON%28%27+lang%3Ayaml&type=code)
-to create such constants via `fromJSON()`.
+[Playground](https://kjanat.github.io/actionlint/#eNqMj8FKAzEQhu/7FL+DkF1IxdZbHsGDHvRWimS3qRvZnSyZxAoh7y5b7VHwMnOY/5uPP7DBfskyaniR7OTQNB+hF9MAyUlaNxAzy2aN3paCUwzz48vzU6sKnT2TWecxnGUz2RUhTZPn/EWGcp855el6qKrbq9kO6oBaL48luUV+HMBm9Ri4YQygiynE2aZWlftatlVpbDV2Gg8daqX/QWV35f6CXkcv8AILWdzg7YQ+Wh7Gm98s4E8GQ+BkPUt7aS+BW7Wn2XomTdFNzoojTUf3SarTePdpzP1ddKc3trPrmsXF2Yv4wGJQ6vcAwFpyyA==)
 
 <a id="check-contextual-step-object"></a>
 
@@ -511,7 +485,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     outputs:
-      # Step outputs can be used in job outputs since this section is evaluated after all steps were run
       foo: "${{ steps.get_value.outputs.name }}"
     steps:
       # ERROR: Access undefined step outputs
@@ -528,32 +501,31 @@ jobs:
     steps:
       # ERROR: Access undefined step outputs. Step objects are job-local
       - run: echo '${{ steps.get_value.outputs.name }}'
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:10:24: property "get_value" is not defined in object type {} [expression]
+test.yaml:9:24: unknown-property: property "get_value" is not defined in steps [expression-reference]
+  |
+9 |       - run: echo '${{ steps.get_value.outputs.name }}'
+  |                        ^~~~~~~~~~~~~~~
+test.yaml:14:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
-10 |       - run: echo '${{ steps.get_value.outputs.name }}'
+14 |       - run: echo '${{ steps.get_value.outputs.name }}'
    |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:22:24: property "get_value" is not defined in object type {} [expression]
+test.yaml:21:24: unknown-property: property "get_value" is not defined in steps [expression-reference]
    |
-22 |       - run: echo '${{ steps.get_value.outputs.name }}'
-   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+21 |       - run: echo '${{ steps.get_value.outputs.name }}'
+   |                        ^~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqskLFqhUAQRXu/4rIIVvoBC7FIk6RKCq1FzRoNZkecmTTiv4fdmFTCe/BeNcU9Zy5c8haL8ph8Usc2AcSxhAus6jkPuXbqRfO5DVmMSGVR4V8OGIgsTLptYHELFx9Omu92VlccYOHbL4d9N1GI0J+bhx4L14+E7IoX2YlnBqKHSBuUJUz69FI914/Na1291ZU5DGB6t/h/fMf+U68n38/KE/nDIhndenHa28b5CQAA//8V15Jb)
+[Playground](https://kjanat.github.io/actionlint/#eNqskDFLxEAQhfv7FY/l4KrkByx4hY1aaZHURy5OTCTZWTIzNiH/XXaNVgEFr5rifd88eBw8okl/eOer+AOgJJouMFuQIuV2taBWjE3KcsSm0VS+OKBj9nDHZYEoRSnfSC8fzWhUbmAZmomwri4LGfp2i9TjQW3POP3hxWnHcx3zXaYdzme448NT9VjfX57r6qWu3GYAw6vHz+Mb9u96LYd2NBk4bBZrT/Ov0/5znEjzNEhqFY9l/RwAbpWYcw==)
 
-Outputs of step can be accessed via `steps.<step_id>` objects. The `steps` context is dynamic:
+actionlint checks output names of composite actions. It accepts any output name of JavaScript and Docker actions.
 
-- Accessing the outputs before running the step causes `null`
-- Outputs of steps only in the job can be accessed. It cannot access steps across jobs
-
-It is a common mistake to access the wrong step outputs since people often forget to fix placeholders on copying&pasting
-steps. actionlint can catch invalid accesses to step outputs and reports them as errors.
-
-When the outputs are set by popular actions, the outputs object is more strictly typed.
+Inside a composite action, a step expression can reference the steps before it. An output value of the action can reference any of its steps.
 
 Example input:
 
@@ -572,88 +544,29 @@ jobs:
         with:
           key: ${{ hashFiles('**/*.lock') }}
           path: ./packages
-      # OK
       - run: echo ${{ steps.cache.outputs.cache-hit }}
-      # ERROR: Typo at output name
       - run: echo ${{ steps.cache.outputs.cache_hit }}
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:8:23: property "cache" is not defined in object type {} [expression]
+test.yaml:8:23: unknown-property: property "cache" is not defined in steps [expression-reference]
   |
 8 |       - run: echo ${{ steps.cache.outputs.cache-hit }}
-  |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:18:23: property "cache_hit" is not defined in object type {cache-hit: string} [expression]
+  |                       ^~~~~~~~~~~
+test.yaml:15:23: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
-18 |       - run: echo ${{ steps.cache.outputs.cache_hit }}
+15 |       - run: echo ${{ steps.cache.outputs.cache-hit }}
+   |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+test.yaml:16:23: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
+   |
+16 |       - run: echo ${{ steps.cache.outputs.cache_hit }}
    |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqkjsFKxDAQhu99iv8grBba3jzMyZOvIdk4OLElCc6MIsu+uyRd6lUwlzDzfT//lEyorjIM7+WsNADGau0HPjzr1AQ/ezafttBYR2pcdbeAqZkEjlJwd7nscI4hCs/FrbrdpkmS4Xo9Yq6shBAtlaxLV54+H28YSK+Evjw2X8mEjglY+Zt6pQSV57Sx3p/GcRnnrcT19PDb1V4NJoR5qSGu4Y31v9f/Mfayx34CAAD//4sbbN4=)
-
-In the above example, [actions/cache][actions-cache] action sets `cache-hit` output so that the following steps can know
-whether the cache was hit or not. At line 8, the cache action is not run yet. So `cache` property does not exist in the
-`steps` context yet. On running the step whose ID is `cache`, `steps.cache` object is typed as
-`{outputs: {cache-hit: any}, conclusion: string, outcome: string}`. At line 18, the expression has a typo in the output
-name. actionlint can check it because properties of `steps.cache.outputs` are typed.
-
-This strict typing for outputs is also applied to local actions. Let's say we have the following local action.
-
-```yaml
-name: "My action with output"
-author: "rhysd <https://rhysd.github.io>"
-description: "my action with outputs"
-
-outputs:
-  some_value:
-    description: some value returned from this action
-
-runs:
-  using: "node24"
-  main: "index.js"
-```
-
-Example input:
-
-```yaml
-on: push
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      # ERROR: The step is not yet run
-      - run: echo ${{ steps.my_action.outputs.some_value }}
-      # The action runs here and sets its outputs
-      - uses: ./.github/actions/my-action-with-output
-        id: my_action
-      # OK
-      - run: echo ${{ steps.my_action.outputs.some_value }}
-      # ERROR: No output named 'some-value' (typo)
-      - run: echo ${{ steps.my_action.outputs.some-value }}
-```
-
-Output:
-
-<!-- Skip update output -->
-
-```console
-test.yaml:8:23: property "my_action" is not defined in object type {} [expression]
-  |
-8 |       - run: echo ${{ steps.my_action.outputs.some_value }}
-  |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:15:23: property "some-value" is not defined in object type {some_value: string} [expression]
-   |
-15 |       - run: echo ${{ steps.my_action.outputs.some-value }}
-   |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-```
-
-<!-- Skip playground link -->
-
-The 'My action with output' action defines one output `some_value`. The property is typed at `steps.my_action.outputs` object
-so that actionlint can check incorrect property accesses like a typo in the output name.
+[Playground](https://kjanat.github.io/actionlint/#eNqkj8FKxTAQRff9irsQnhba7lzMypW/IXlxcGJrE97MKFL675K21K1gNmHmnMtN8kwortI07/mq1ADGavUGbj5rVwW/+mzeTaGyDalx0d0CumoSOErG3bLssI8hCvfZrbgdUyfJsK5nzJWVEKKlPOuwKU+fjwcG0ithW56br2RC5wSM/E1bpQSV5zSx3l/admj7Kcfx8vDbVU8JJoR+KCGO4Y31v6//Y+zliBW+fSTV+lXCsv4MAIvrcvY=)
 
 <a id="check-contextual-matrix-object"></a>
 
@@ -679,9 +592,7 @@ jobs:
             npm: 7.5.4
     runs-on: ${{ matrix.os }}
     steps:
-      # Access undefined matrix value
       - run: echo '${{ matrix.platform }}'
-      # Matrix value is strongly typed. Below line causes an error since matrix.package is {name: string, optional: bool}
       - run: echo '${{ matrix.package.dev }}'
       # OK
       - run: |
@@ -694,34 +605,46 @@ jobs:
   test2:
     runs-on: ubuntu-latest
     steps:
-      # Matrix values in other job is not accessible
       - run: echo '${{ matrix.os }}'
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:19:24: property "platform" is not defined in object type {node: number; npm: string; os: string; package: {name: string; optional: bool}} [expression]
+test.yaml:18:24: unknown-property: property "platform" is not defined in matrix [expression-reference]
    |
-19 |       - run: echo '${{ matrix.platform }}'
+18 |       - run: echo '${{ matrix.platform }}'
    |                        ^~~~~~~~~~~~~~~
-test.yaml:21:24: property "dev" is not defined in object type {name: string; optional: bool} [expression]
+test.yaml:19:24: unknown-property: property "dev" is not defined in matrix.package [expression-reference]
    |
-21 |       - run: echo '${{ matrix.package.dev }}'
+19 |       - run: echo '${{ matrix.package.dev }}'
    |                        ^~~~~~~~~~~~~~~~~~
-test.yaml:34:24: property "os" is not defined in object type {} [expression]
+test.yaml:22:25: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
-34 |       - run: echo '${{ matrix.os }}'
+22 |           echo 'os: ${{ matrix.os }}'
+   |                         ^~~~~~~~~
+test.yaml:23:35: unknown-script-value: interpolated scalar is not proved to occupy a script data argument; pass it through an environment variable and read that variable as data instead [script-interpolation]
+   |
+23 |           echo 'node version: ${{ matrix.node }}'
+   |                                   ^~~~~~~~~~~
+test.yaml:24:30: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
+   |
+24 |           echo 'package: ${{ matrix.package.name }} (optional=${{ matrix.package.optional }})'
+   |                              ^~~~~~~~~~~~~~~~~~~
+test.yaml:24:67: unknown-script-value: interpolated scalar is not proved to occupy a script data argument; pass it through an environment variable and read that variable as data instead [script-interpolation]
+   |
+24 |           echo 'package: ${{ matrix.package.name }} (optional=${{ matrix.package.optional }})'
+   |                                                                   ^~~~~~~~~~~~~~~~~~~~~~~
+test.yaml:31:24: unknown-property: property "os" is not defined in matrix [expression-reference]
+   |
+31 |       - run: echo '${{ matrix.os }}'
    |                        ^~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqMUu1qwjAU/e9THGRQBVtwWITAnkT2I7apZmuTkJvohsu7j1iz+tGx/Qr35pybc8+JVgzG037yprfEJoAT5OIJkLPcid1nXwEdd1Z+pArQxLDxW6+cz1seeQscpar1kS716w9W6VowbJarBZbl0Da8euc7McwEcijeCYZpo/X0qg9o46RWvGVw1osxypbb3ygNb2ngSFW1vr5/96xxWd5MUKZjWBdlsTq3rVeUR8+eTqeLIYUmhHBxTBhKQ/MIZhDVXiO7gpuWu0bbDiFkf0F7e4paHB7RX1c6e2YM5F5X9oCKa+IgLMm7Pc4XY4yUEkakRecRAmbJ6pcRULpDCPPRnZXpkiRIAhlRyUaKetAim/75SivHpaJZEm26BbJ1UWbzPoX4757ZbVg3n/T/SfUGfgcAAP//e8Dkyg==)
+[Playground](https://kjanat.github.io/actionlint/#eNqMUu1q4zAQ/J+nGMKBE4gNOWICgnuScD8UW07U2pLQSklLqncviq06Hy7tL7GrmdXsjLRiMJ6Osxe9JzYDnCAXT4Cc5U4c3vsK6Liz8i1VgCaGnd975Xze8shb4SxVrc801P+/sErXgmG33qywLse24dUrP4hxJpBD8U4wzBut5zd9QBsnteItg7NeTFH23H5HaXhLI0eqqvX147tXjevyboIyHcO2KIvNtW29ojx69udyGQwpNCGEwTFhKA3NI5hBVEeN7AZuWu4abTuEkP0E7e0panF6Rn/c6OyZMZBHXdkTKq6Jk7AkH/a4XkwxUkqYkBadRwhYJKv/TYDSHUJYTu6sTJckQRLIiEo2UtSjFtn0z1daOS4VLZJo062QbYsyW/YpxH/3l92HdfdJf5/UYKARtpMUtRHDJXwOAPu56uI=)
 
-Types of `matrix` context are contextually checked by the semantics checker. Type of matrix values in `matrix:` section
-is deduced from element values of its array. When the matrix value is an array of objects, objects' properties are checked
-strictly like `package.name` in above example.
-
-When a type of the array elements is not persistent, the type of the matrix value falls back to `any`.
+actionlint types each matrix axis from its elements. Mixed element types give `any`:
 
 ```yaml
 strategy:
@@ -744,16 +667,7 @@ steps:
   - run: echo ${{ matrix.bar }}
 ```
 
-The type of a scalar matrix value follows how GitHub resolves the scalar. A quoted scalar, a scalar
-with an explicit `!!str` tag, and a block scalar are always `string`, even when their text looks like
-a number or a boolean.
-
-A plain scalar is resolved with the YAML 1.2 core schema. `true`, `True`, `TRUE` and their `false`
-counterparts are `bool`. An empty value, `null`, `Null`, `NULL` and `~` are `null`. A decimal integer
-with an optional sign, a `0x` hexadecimal, a `0o` octal, a decimal fraction, an exponent form, and
-`.inf` and `.nan` with their case variants are `number`. Everything else is `string`, including
-`ubuntu-latest`, `yes`, `on`, a date such as `2026-08-21`, and numeric spellings the core schema does
-not have, such as `0b10`, `-0x10` and `1_000`.
+Quoted, `!!str` and block scalars are strings.
 
 ```yaml
 strategy:
@@ -764,12 +678,10 @@ strategy:
       - !!str 3.11
       - >-
         3.12
-      # also string: the core schema has no binary integer
       - 0b10
     flag:
       # bool values
       - true
-      - True
     size:
       # number values
       - 0x1F
@@ -790,7 +702,6 @@ jobs:
     strategy:
       matrix:
         version:
-          # ERROR: The core schema has no binary integer, so "!!int" does not accept this value
           - !!int 0b10
         flag:
           # ERROR: A quoted scalar cannot have a tag other than "!!str"
@@ -801,32 +712,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo '${{ matrix.version }} ${{ matrix.flag }} ${{ matrix.released }}'
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:8:13: invalid value "0b10" for "!!int" tag [syntax-check]
+test.yaml:7:13: tag-value: invalid value "0b10" for "!!int" tag [syntax-check]
   |
-8 |           - !!int 0b10
+7 |           - !!int 0b10
   |             ^~~~~
-test.yaml:11:13: tag of a quoted or block scalar must be "!!str" but got "!!bool" [syntax-check]
+test.yaml:10:13: unknown-tag: tag of a quoted or block scalar must be "!!str" but got "!!bool" [syntax-check]
    |
-11 |           - !!bool "true"
+10 |           - !!bool "true"
    |             ^~~~~~
-test.yaml:14:13: tag of a YAML scalar must be one of "!!str", "!!bool", "!!int", "!!float", "!!null" but got "!!timestamp" [syntax-check]
+test.yaml:13:13: unknown-tag: tag of a YAML scalar must be one of "!!str", "!!bool", "!!int", "!!float", "!!null" but got "!!timestamp" [syntax-check]
    |
-14 |           - !!timestamp 2026-08-21
+13 |           - !!timestamp 2026-08-21
    |             ^~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpcj8FOgDAQRO98xUBMONUUDsbwN62uUFNa0t0aDem/myqg4dTM9GXzJoYJW+aleY+WpwYQYqkvwJKM0Pz1m4DVSHKfZwI+KLGL4a8AFNrWBYG2g77qN2/mO2Rj9OgkZequn0SeDNPrnRW3EotZN4x6fFL6WY3DD5JyYFUHZJuDZOVNlT/caePzkKrkBHpZIvqHfT+WPB4DUAr+tVX3Vp1mKKX/HgDm31SO)
-
-GitHub reads a matrix scalar with the YAML 1.2 core schema and rejects a workflow whose explicit tag does not fit the
-scalar. A tag other than `!!str` is allowed only on a plain scalar, and `!!bool`, `!!int`, `!!float` and `!!null` accept
-only the values their core schema production matches. Any other tag is rejected.
-
-actionlint reports such a tag while parsing and types the value as `string`.
+[Playground](https://kjanat.github.io/actionlint/#eNpcj81OxCAUhfd9ijMTk1lhmC6M4W1ArzMY/sK9GE3Duxu0raYrcg4f5Ds5GZTG9+k9OzYTIMQyToClWqHb128CopXqP7cEfFBln9NfASicTj4JtLvqvX4L9naEXM4BZ6mNzvtNpUCW6fXIio/EYmPBrOcnpZ/VfP1BakusxoDmWpKmgh3yqzsV3j5SgzSgl3vG5WFZ1iWP6wD0jn/t0D1Umxl6v0yFavQ8HrLB0r8HAGKgWqY=)
 
 <a id="check-contextual-needs-object"></a>
 
@@ -849,7 +755,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo 'parepare something'
-      # ERROR: Outputs in other job is not accessible
       - run: echo '${{ needs.prepare.outputs.prepared }}'
   build:
     needs: [install, prepare]
@@ -868,92 +773,69 @@ jobs:
     steps:
       # ERROR: Cannot access outputs across jobs
       - run: echo '${{ needs.build.outputs.built }}'
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:16:24: property "prepare" is not defined in object type {} [expression]
+test.yaml:15:24: unknown-property: property "prepare" is not defined in needs [expression-reference]
    |
-16 |       - run: echo '${{ needs.prepare.outputs.prepared }}'
-   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:26:24: property "foo" is not defined in object type {installed: string} [expression]
+15 |       - run: echo '${{ needs.prepare.outputs.prepared }}'
+   |                        ^~~~~~~~~~~~~
+test.yaml:23:45: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
-26 |       - run: echo '${{ needs.install.outputs.foo }}'
+23 |       - run: echo 'build something with ${{ needs.install.outputs.installed }} and ${{ needs.prepare.outputs.prepared }}'
+   |                                             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+test.yaml:23:88: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
+   |
+23 |       - run: echo 'build something with ${{ needs.install.outputs.installed }} and ${{ needs.prepare.outputs.prepared }}'
+   |                                                                                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+test.yaml:25:24: unknown-property: property "foo" is not defined in needs.install.outputs [expression-reference]
+   |
+25 |       - run: echo '${{ needs.install.outputs.foo }}'
    |                        ^~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:28:24: property "some_job" is not defined in object type {install: {outputs: {installed: string}; result: string}; prepare: {outputs: {prepared: string}; result: string}} [expression]
+test.yaml:27:24: unknown-property: property "some_job" is not defined in needs [expression-reference]
    |
-28 |       - run: echo '${{ needs.some_job }}'
+27 |       - run: echo '${{ needs.some_job }}'
    |                        ^~~~~~~~~~~~~~
-test.yaml:33:24: property "build" is not defined in object type {} [expression]
+test.yaml:32:24: unknown-property: property "build" is not defined in needs [expression-reference]
    |
-33 |       - run: echo '${{ needs.build.outputs.built }}'
-   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~
+32 |       - run: echo '${{ needs.build.outputs.built }}'
+   |                        ^~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqkkd1KxDAQhe/7FIdF2BubB8iriEhrRtOlJqEzwYul7y6Tzaaoi4q9KHQ6P985pzFYpMy+O8WRbQdMgWWYZ30FYpaUhS9F65GzOBhjDuXzkgP3eiaPOUju50GIpbRYKLXlXict6NlHHOslcHwj8VN4PXZAWigNC91E195+sl7R5zP629jd+YxA5NhUsqmCrrXDuurmmKfZXUhl3uKhmru/in68ZUj3ZLebQt+s4H0Sj017VdK0tx+IdcUQHP5s84eAvkJeYvx9SSU/neJYJ6N4Wuz/c9gOl0SalpKyMj4CAAD//41M6vc=)
+[Playground](https://kjanat.github.io/actionlint/#eNqkkdFq8zAMhe/zFIfyQ2/+5AH8KmOMZNEWl9Qylswugt992HUdtpVtrBeBKJLOd47CzsBHWboTT2I6wDrRcV3zK8BRfVS5FK1Hs8FhGIZD+Ryikz7LxCk6jf06KomWlij5ttznSQN6XhjHqgThM+li3euxA3wgPwa6ia69+8lZJT8f0V/G/m0bHNEsQyUP1dC1npFS3pyiXecLqcwbPNRw/6+mH28Fynt6d5pC36PgzeqC3Xt10ry3H4iUMLoZv475zYE+Q16Yf17Klp9OPNVJ1oWC+fsdduFykeYlV1oYnsLZilh2YrCl9wEAcCTxDw==)
 
-Job dependencies can be defined at [`needs:`][needs-doc]. A job runs after all jobs defined in `needs:` are done.
-Outputs from the jobs can be accessed only from jobs following them via [`needs` context][needs-context-doc].
+<a id="check-executable-bit"></a>
 
-actionlint defines a type of `needs` variable contextually by looking at each job's `outputs:` section and `needs:` section.
-
-<a id="check-comparison-types"></a>
-
-## Strict type checks for comparison operators
+## Executable bits on repository scripts
 
 Example input:
 
 ```yaml
-on:
-  workflow_call:
-    inputs:
-      timeout:
-        type: boolean
-
+on: push
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'called!'
-        # ERROR: Comparing string to object is always evaluated to false
-        if: ${{ github.event == 'workflow_call' }}
-      - run: echo 'timeout is too long'
-        # ERROR: Comparing boolean value with `>` doesn't make sense
-        if: ${{ inputs.timeout > 60 }}
+      - uses: actions/checkout@v6
+      - run: ./bad.sh # ERROR: tracked with Git mode 100644
+permissions: { contents: read }
 ```
 
 Output:
 
+<!-- Skip update output -->
+
 ```console
-test.yaml:13:17: "object" value cannot be compared to "string" value with "==" operator [expression]
-   |
-13 |         if: ${{ github.event == 'workflow_call' }}
-   |                 ^~~~~~~~~~~~
-test.yaml:16:17: "bool" value cannot be compared to "number" value with ">" operator [expression]
-   |
-16 |         if: ${{ inputs.timeout > 60 }}
-   |                 ^~~~~~~~~~~~~~
+test.yaml:7:14: script "bad.sh" is executed directly but its Git index mode is 100644 (not executable); commit an executable bit with git update-index --chmod=+x, or invoke its interpreter explicitly [executable-bit]
+  |
+7 |       - run: ./bad.sh # ERROR: tracked with Git mode 100644
+  |              ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpsj81KwDAQhO99ihGEnFo8eQjUV5Gmbtto3C3NxiIl7y7pH4jednc+ZmaFbQWssnwMQdbXvguhHADPc9J4zID6T5Kk1wro90wWTiRQx1X1Lm5nleIJLYljLWyRXGJNdeiKtktRab6d60JaUD8JTImntwdzx/jB4nHbMHqdkmvoi1jRtjC/Ghvk/J/d2Ro+QkUQhMe/1sejzcW+4PkJOf8EAAD//0dGU1w=)
-
-Expressions in `${{ }}` placeholders support `==`, `!=`, `>`, `>=`, `<`, `<=` comparison operators. Arbitrary types of operands
-can be compared. When different type values are compared, they are implicitly converted to numbers before the comparison. Please
-see [the official document][operators-doc] to know the details of operators behavior.
-
-However, comparisons between some types are actually meaningless:
-
-- Objects and arrays are converted to `NaN`. Comparing an object or an array with other type is always evaluated to false.
-- Comparing booleans, null, objects, and arrays with `>`, `>=`, `<`, `<=` makes no sense.
-
-actionlint checks operands of comparison operators and reports errors in these cases.
-
-There are some additional surprising behaviors, but actionlint allows them not to cause false positives as much as possible.
-
-- `0 == null`, `'0' == null`, `false == null` are true since they are implicitly converted to `0 == 0`
-- `'0' == false` and `0 == false` are true due to the same reason as above
-- Objects and arrays are only considered equal when they are the same instance
+<!-- Skip playground link -->
 
 <a id="check-shellcheck-integ"></a>
 
@@ -974,173 +856,39 @@ jobs:
       # Shell on Windows is PowerShell by default.
       # shellcheck is not run in this case.
       - run: echo $FOO
-      # This script is run with bash due to 'shell:' configuration
       - run: echo $FOO
         shell: bash
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:6:19: shellcheck reported issue in this script: SC2086:info:1:6: Double quote to prevent globbing and word splitting [shellcheck]
+test.yaml:6:19: SC2086: Double quote to prevent globbing and word splitting [shellcheck]
   |
 6 |       - run: echo $FOO
   |                   ^~~~
-test.yaml:14:19: shellcheck reported issue in this script: SC2086:info:1:6: Double quote to prevent globbing and word splitting [shellcheck]
+test.yaml:13:19: SC2086: Double quote to prevent globbing and word splitting [shellcheck]
    |
-14 |       - run: echo $FOO
+13 |       - run: echo $FOO
    |                   ^~~~
 ```
 
 <!-- Skip playground link -->
 
-[shellcheck][shellcheck] is a famous linter for ShellScript. actionlint runs shellcheck for scripts at `run:` step in a workflow.
-For installing shellcheck, see [the official installation document][shellcheck-install].
+actionlint replaces each `${{ }}` placeholder with underscores. When it knows every string value of a placeholder, it
+runs ShellCheck once per value.
 
-actionlint detects which shell is used to run the scripts following [the documentation][shell-doc]. On Linux or macOS the
-default shell is `bash`, and on Windows it is `pwsh`. Shell can be configured by `shell:` configuration at a workflow
-level or job level. Each step can configure shell to run scripts by `shell:`.
+actionlint disables [SC2050], [SC2194], [SC2157], [SC2043] and [SC1091]. When it cannot name every environment variable
+of a step, it also disables [SC2153] and [SC2154].
 
-In the above example output, `SC2086:info:1:6:` means that shellcheck reported SC2086 rule violation and the location is at
-line 1, column 6 relative to the script of the `run:` section. When that script position can be mapped exactly to the YAML
-source, actionlint reports and underlines the offending range there. This mapping is supported for plain scalars and literal
-blocks. Other scalar forms, such as folded blocks, fall back to reporting the `run:` key when an exact mapping is not safe.
-
-actionlint remembers the default shell and checks what OS the job runs on. Only when the shell is `bash` or `sh`, actionlint
-applies shellcheck to scripts.
-
-By default, actionlint checks if `shellcheck` command exists in your system and uses it when it is found. The `-shellcheck`
-option on running `actionlint` command takes a command line: a command name, a file path, or a command with flags such as
-`-shellcheck 'shellcheck -e SC2086'`. Those arguments are prepended to the ones actionlint appends itself, so `-f`/`--format`
-and file arguments must not be passed. Setting empty string by `shellcheck=` disables shellcheck integration explicitly.
-
-actionlint runs shellcheck with `--norc`, so a repository `.shellcheckrc` is never read and changing it has no effect. Pass
-the options through `-shellcheck '<command line>'` or the `SHELLCHECK_OPTS` environment variable described below instead.
-
-Since both `${{ }}` expression syntax and ShellScript's variable access `$FOO` use `$`, the remaining `${{ }}` confuses
-shellcheck. To avoid it, actionlint replaces `${{ }}` with underscores. For example `echo '${{ matrix.os }}'` is replaced
-with `echo '________________'`.
-
-Some shellcheck rules conflict with the `${{ }}` expression syntax. To avoid errors due to the syntax, [SC1091][SC1091], [SC2050][SC2050],
-[SC2194][SC2194], [SC2154][SC2154], [SC2157][SC2157], [SC2043][SC2043] are disabled.
-
-When what shell is used cannot be determined statically, actionlint assumes `shell: bash` optimistically. For example,
-
-```yaml
-strategy:
-  matrix:
-    os: [ubuntu-latest, macos-latest, windows-latest]
-runs-on: ${{ matrix.os }}
-steps:
-  - name: Show file content
-    run: Get-Content -Path xxx\yyy.txt
-    if: ${{ matrix.os == 'windows-latest' }}
-```
-
-The 'Show file content' script is only run by `pwsh` due to `matrix.os == 'windows-latest'` guard. However, actionlint does not
-know that. It checks the script with shellcheck and it'd probably cause a false-positive (due to file separator). This kind of
-false positives can be avoided by showing the shell name explicitly. It is also better in terms of maintenance of the workflow.
-
-```yaml
-- name: Show file content
-  run: Get-Content -Path xxx\yyy.txt
-  if: ${{ matrix.os == 'windows-latest' }}
-  shell: pwsh
-```
-
-When you want to control shellcheck behavior, [`SHELLCHECK_OPTS` environment variable][shellcheck-env-var] is useful.
-
-From command line:
-
-```sh
-# Enable some optional rules
-SHELLCHECK_OPTS='--enable=avoid-nullary-conditions' actionlint
-
-# Disable some rules
-SHELLCHECK_OPTS='--exclude=SC2129' actionlint
-```
-
-On GitHub Actions:
-
-```yaml
-- run: actionlint
-  env:
-    SHELLCHECK_OPTS: --exclude=SC2129
-```
-
-<a id="check-pyflakes-integ"></a>
-
-## [pyflakes][pyflakes] integration for `run:`
-
-Example input:
-
-```yaml
-on: push
-jobs:
-  linux:
-    runs-on: ubuntu-latest
-    steps:
-      # Yay! No error
-      - run: print('${{ runner.os }}')
-        shell: python
-      # ERROR: Undefined variable
-      - run: print(hello)
-        shell: python
-  linux2:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        # Run script with Python by default
-        shell: python
-    steps:
-      - run: |
-          import sys
-          for sys in ['system1', 'system2']:
-            print(sys)
-      - run: |
-          from time import sleep
-          print(100)
-```
-
-Output:
-
-```console
-test.yaml:10:9: pyflakes reported issue in this script: 1:7: undefined name 'hello' [pyflakes]
-   |
-10 |       - run: print(hello)
-   |         ^~~~
-test.yaml:19:9: pyflakes reported issue in this script: 2:5: import 'sys' from line 1 shadowed by loop variable [pyflakes]
-   |
-19 |       - run: |
-   |         ^~~~
-test.yaml:23:9: pyflakes reported issue in this script: 1:1: 'time.sleep' imported but unused [pyflakes]
-   |
-23 |       - run: |
-   |         ^~~~
-```
-
-<!-- Skip playground link -->
-
-Python script can be written in `run:` when `shell: python` is configured.
-
-[pyflakes][pyflakes] is a famous linter for Python. It is suitable for linting small code like scripts at `run:` since it focuses
-on finding mistakes (not a code style issue) and tries to make false positives as minimal as possible. Install pyflakes
-by `pip install pyflakes`.
-
-actionlint runs pyflakes for scripts at `run:` steps in a workflow and reports errors found by pyflakes. actionlint detects
-Python scripts in a workflow by checking `shell: python` at each step and `defaults:` configurations at workflows and jobs.
-
-By default, actionlint checks if `pyflakes` command exists in your system and uses it when found. The `-pyflakes` option
-of `actionlint` command takes a command line: a command name, a file path, or a command with flags such as
-`-pyflakes 'python3 -m pyflakes'`. Setting empty string by `pyflakes=` disables pyflakes integration explicitly.
-
-pyflakes has no configuration file, no exclusion flag, and no `# noqa` support, so there is no pyflakes-side way to silence
-a single finding. Suppress it on the actionlint side with the `-ignore` option or the `ignore:` list under `paths:` in
-[the configuration file](config.md).
-
-Since both `${{ }}` expression syntax is invalid as Python, remaining `${{ }}` might confuse pyflakes. To avoid it,
-actionlint replaces `${{ }}` with underscores. For example `print('${{ matrix.os }}')` is replaced with
-`print('________________')`.
+[SC1091]: https://github.com/koalaman/shellcheck/wiki/SC1091
+[SC2043]: https://github.com/koalaman/shellcheck/wiki/SC2043
+[SC2050]: https://github.com/koalaman/shellcheck/wiki/SC2050
+[SC2153]: https://github.com/koalaman/shellcheck/wiki/SC2153
+[SC2154]: https://github.com/koalaman/shellcheck/wiki/SC2154
+[SC2157]: https://github.com/koalaman/shellcheck/wiki/SC2157
+[SC2194]: https://github.com/koalaman/shellcheck/wiki/SC2194
 
 <a id="untrusted-inputs"></a>
 
@@ -1150,7 +898,7 @@ Example input:
 
 ```yaml
 name: Test
-on: pull_request
+on: [pull_request, push]
 
 jobs:
   test:
@@ -1162,105 +910,40 @@ jobs:
       - uses: actions/stale@v10
         with:
           repo-token: ${{ secrets.TOKEN }}
-          # This is OK because action input is not evaluated by shell
           stale-pr-message: ${{ github.event.pull_request.title }} was closed
       - uses: actions/github-script@v9
         with:
           # ERROR: Using the potentially untrusted input can cause script injection
           script: console.log('${{ github.event.head_commit.author.name }}')
       - name: Get comments
-        # ERROR: Accessing untrusted inputs via `.*` object filter; bodies of comment, review, and review_comment
         run: echo '${{ toJSON(github.event.*.body) }}'
       - name: Do something with checking skip
-        # OK: This placeholder uses an untrusted input, but the input cannot be injected to the script
-        run: if [ "${{ contains(github.event.pull_request.author.title, '[SKIP]') }}" = "true" ]; then echo "skip"; fi
+        run: if [ "${{ contains(github.event.pull_request.title, '[SKIP]') }}" = "true" ]; then echo "skip"; fi
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:10:24: "github.event.pull_request.title" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details [expression]
+test.yaml:10:24: untrusted-interpolation: "github.event.pull_request.title" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details [script-injection]
    |
 10 |         run: echo '${{ github.event.pull_request.title }}'
    |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:19:36: "github.event.head_commit.author.name" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details [expression]
+test.yaml:18:36: untrusted-interpolation: "github.event.head_commit.author.name" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details [script-injection]
    |
-19 |           script: console.log('${{ github.event.head_commit.author.name }}')
+18 |           script: console.log('${{ github.event.head_commit.author.name }}')
    |                                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:22:31: object filter extracts potentially untrusted properties "github.event.comment.body", "github.event.discussion.body", "github.event.issue.body", "github.event.pull_request.body", "github.event.review.body", "github.event.review_comment.body". avoid using the value directly in inline scripts. instead, pass the value through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details [expression]
+test.yaml:20:31: untrusted-interpolation: object filter extracts potentially untrusted properties "github.event.comment.body", "github.event.discussion.body", "github.event.issue.body", "github.event.pull_request.body", "github.event.review.body", "github.event.review_comment.body". avoid using the value directly in inline scripts. instead, pass the value through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details [script-injection]
    |
-22 |         run: echo '${{ toJSON(github.event.*.body) }}'
-   |                               ^~~~~~~~~~~~~~~~~~~~
+20 |         run: echo '${{ toJSON(github.event.*.body) }}'
+   |                               ^~~~~~~~~~~~~~~~~~~
+test.yaml:22:24: unknown-script-value: interpolated scalar is not proved to occupy a script data argument; pass it through an environment variable and read that variable as data instead [script-interpolation]
+   |
+22 |         run: if [ "${{ contains(github.event.pull_request.title, '[SKIP]') }}" = "true" ]; then echo "skip"; fi
+   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqEkUFr20AQhe/+FQ9RsFMqtT12QyGHltIGkkByCyGs1xPv1qsddWfWoQT/97KSMXGL6UmM5s33np6S7cngjkRnnAyGEuNjpl+lvpj95KWYGaAkWp9ALknaKizLkrS00dbduBKlQSYV0GIC3+SQdKRiT4UGjbSXjUADcp4xf/PygnVQX5YdbSlp9zpMN55ht5sfHIqQGFingZO8F7WRLrYfPxzQz0G9OUxApoFb5Q0lg+ol5DKpdHfXl1+vsNu9ko6wdshtTyJ2TdPB/8Ph2QpcZKHViZgToxWXw6AX208n004KA8dJOFIXeb34tyJPdvXouO+Ddrao59zV4mtPZ3/9im+kqEpKKqfqV/5xe321OLJ42y159fvsqPqJ+IUh3JP6kNZjfjhPblMn2YTh2CQ84R5NNXGc1IYki9N97j9lrPUd5ve3l99vHuY1Q4PPaDQXavBwDvWUpvhNdWzO8RT+BAAA//8/bORw)
-
-Since `${{ }}` placeholders are evaluated and replaced directly by GitHub Actions runtime, you need to use them carefully in
-inline scripts at `run:`. For example, if we have step as follows,
-
-```yaml
-- run: echo 'issue ${{github.event.issue.title}}'
-```
-
-an attacker can create a new issue with the title `'; malicious_command ...`, and the inline script will run
-`echo 'issue'; malicious_command ...` in your workflow. The remediation of such script injection is passing potentially untrusted
-inputs via environment variables. See [the official document][security-doc] for more details.
-
-```yaml
-- run: echo "issue ${TITLE}"
-  env:
-    TITLE: ${{github.event.issue.title}}
-```
-
-actionlint recognizes the following inputs as potentially untrusted and checks your inline scripts at `run:`. When they are used
-directly in a script, actionlint will report it as an error.
-
-- `github.event.issue.title`
-- `github.event.issue.body`
-- `github.event.pull_request.title`
-- `github.event.pull_request.body`
-- `github.event.comment.body`
-- `github.event.review.body`
-- `github.event.review_comment.body`
-- `github.event.pages.*.page_name`
-- `github.event.commits.*.message`
-- `github.event.head_commit.message`
-- `github.event.head_commit.author.email`
-- `github.event.head_commit.author.name`
-- `github.event.commits.*.author.email`
-- `github.event.commits.*.author.name`
-- `github.event.pull_request.head.ref`
-- `github.event.pull_request.head.label`
-- `github.event.pull_request.head.repo.default_branch`
-- `github.head_ref`
-
-Not only direct access to the untrusted properties, actionlint also detects those properties indirectly accessed via
-[object filter syntax][object-filter-syntax]. For example, `github.event.*.body` collects all `body` properties in child objects
-of `github.event` as array. Those properties include untrusted inputs like `github.event.comment.body`,
-`github.event.pull_request.body`, ...
-
-```sh
-# Echo list of github.event.comment.body, github.event.pull_request.body, ...
-echo '${{ toJSON(github.event.*.body) }}'
-```
-
-Instead, you should store the JSON string in an environment variable:
-
-```sh
-- run: echo "${BODIES}"
-  env:
-    BODIES: '${{ toJSON(github.event.*.body) }}'
-```
-
-The following functions return a boolean value so it is not possible to inject anything as the result of the returned value.
-actionlint does not report an error even if untrusted inputs are passed to these function calls.
-
-- `contains()`
-- `startswith()`
-- `endswith()`
-
-At last, the popular action [actions/github-script][github-script] has the same issue in its `script` input. actionlint also
-checks the input.
+[Playground](https://kjanat.github.io/actionlint/#eNqMkUFr20AQhe/6FQ9RsFMitT12QyGHltIGkkByMybI64l3a2lH3Zl1KEb/vawUjN1i2tMyzJv3Pd6GpiODRxItOBgs+tS2T5F+JhK9RJ/ELYviB6/EFICSaH6BmIJU+SCtUtBUtU3ejStR6mVSARUmwH30QZHN8WoO9drSq2w0NCDrGLM3+z02Xl1a1bSjoPVxpno8wzDMDoQkJAaNVc9B3ok2LV3vPrw/WL94deYwAZF6rpS3FAwyS8hGUqkf726+3GIYjqSjWdXHqiORZkMG/xcOL43Atiy0PhNz8qjERt/r9e7j2bSTwsByEG6pbnkz/7siR836yXLXea2bpI5jnYvPPV388RVfSZGVFFTO1a/8/eHudn6CeFuveP3r4qT6yfEzQ7gjdT5sxvywjuw2T7L1/SnEP2OBMkMsB218kPk/+rzEbPFw8+1+OcvwEp9QakxUYnkFdRSm3GVGlVd49kVPsfMiuWeD/fB7ACq26os=)
 
 <a id="check-job-deps"></a>
 
@@ -1286,6 +969,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo 'build'
+permissions: {}
 ```
 
 Output:
@@ -1297,12 +981,7 @@ test.yaml:3:3: cyclic dependencies in "needs" job configurations are detected. d
   |   ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqkjjEOwyAMRXdO8TcmLsBVqg7QWEoqZBC2719BvWTOZvn5v+/OGcPkDN9eJQdgTBpl0hoBJjok41Xtasd7r6axpJWyaqyWWlES3UiUhvyDQFqXGfQ5O6JLYwAuFi2t3f3OHzS4djXsZ+9+pw/8Wxp/AQAA//+/J1vk)
-
-Job dependencies can be defined at [`needs:`][needs-doc]. If cyclic dependencies exist, jobs never start to run. actionlint
-detects cyclic dependencies in `needs:` sections of jobs and reports it as an error.
-
-actionlint also detects undefined jobs and duplicate jobs in `needs:` section.
+[Playground](https://kjanat.github.io/actionlint/#eNqkjjGuAyEMRHtOMd1WewGu8vULyFpaImIQg6sod48gNFtvZ/l53rioRzWe7lkivQNqkxqajBFQkYMef9FSPv7nqplyHymLpt32HLqwT8Qulb8gsI9LD3mcBduSbg5Iyh5yvvoXv9GwtKNhPnv1L3rDP6Wbq9JeiUxF6fH+fAcAsEhh/A==)
 
 Example input:
 
@@ -1319,6 +998,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo 'hi'
+permissions: {}
 ```
 
 Output:
@@ -1334,13 +1014,11 @@ test.yaml:8:3: job "bar" needs job "unknown" which does not exist in this workfl
   |   ^~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqkjDsOAjEMRPucYrptyAXcwRFoEUUMRuEjexXb4vooS0VNNdLMvGdKWNN7eRg7FeBmNgNQkasTTtzGDof98by1I9XrhJJTI+urhXhsk4es/mWBOp8EuXTD0u9LAbiNX3PqU+2t/4k/AQAA//96DTh7)
+[Playground](https://kjanat.github.io/actionlint/#eNqkjD0OQjEMg/eewttb6AWywRFYEUMLQS0/SdU0YkDcHfUxMTNZsv19KoTmVsJVs1EALqozAGE+G+GQU99gt90f17a7WJyQZ5fh8Z4G21gnG9zsywJxPgl8Koql1CUAOfVfs8tN9Cl/ihv3RzWrKkZ4vT8DADSAPpM=)
 
 <a id="check-parallel-step-refs"></a>
 
 ## Parallel steps
-
-Wait and cancel targets are checked against preceding steps declared with `background: true`. A `parallel` group may contain only `run` and `uses` steps.
 
 Example input:
 
@@ -1356,6 +1034,7 @@ jobs:
         background: true
       - run: echo 'tests'
       - cancel: serverr
+permissions: {}
 ```
 
 Output:
@@ -1367,7 +1046,7 @@ test.yaml:11:17: "serverr" is not the ID of a preceding background step. "wait" 
    |                 ^~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpczssNAjEMBND7VjG3nNKA26CCJGuxwOKs/KF+FD4R4mTJz6NxF8IRti3XXo0WwNl8TEBDLA+PGuKR9zLsReZ82PsKyJByZ8LJizqM9cH6IeCy0v9KQwjcto5kI5Km1NJuZ+0hK8E1eBb8RMYPlqa0Io33b4c+AwAA//+anjvx)
+[Playground](https://kjanat.github.io/actionlint/#eNpczksOwjAMBNB9TzG7rnoBX4MTpKlFC60T+cMGcXcUPhFiZcnPo3ERQg1bh0uZjQbA2bxNQENsah5ziMe0p2YvMudq7ytggqSDCSdP6jDWG+uHgG2h/5WGEDivBaO1yNhlTvl61hKyEFyDe8FPpP1gY5ecJPP+7dChsh6b2VbECPfHcwCMcUIJ)
 
 <a id="check-matrix-values"></a>
 
@@ -1391,6 +1070,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - run: echo ...
+permissions: {}
 ```
 
 Output:
@@ -1410,16 +1090,9 @@ test.yaml:12:13: "platform" in "exclude" section does not exist in matrix. avail
    |             ^~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpskMGOhCAQRO9+RR32KER298SvmD2gsuNMlDY0JE6M/z4h4jgmHggpqHrpanIaU+S+eFDDugCC5ZBugIM3wd6emwJGE/x93hXgqLMatapKqO8S6jedv/c3sUYdm+hCFINJ2BKjaYmzOpx2bofY2YMMiExXPx+PG/OEvIpUp8g0mPBPfrwK+uhYpA18LUuuJ4mxrrm/nXgfSiSzhm17gpTyFQAA//9UwlNB)
+[Playground](https://kjanat.github.io/actionlint/#eNpskEFrxCAQhe/5Fe/QY5S17cm/svTgZqfdlOiIo7Al5L8XiWkayEHk6Xsf84aDRSzy6L75JrYDMkmuNyA5uUxfP6sCvMtpfG4KCHwni6u59DCvPcx7PR9/3ywW13IrIRc1uYrt4d3A0tTupOcwlTvtZEA1unn797gyD8izyOUQiZPLn5z8WTCVIKpu4GWeWz3NgmVp/SnKNpSqZgsaHgytdRcp+VFk5CAW8/I7ALukWVk=)
 
-[`matrix:`][matrix-doc] defines combinations of multiple values. Nested `include:` and `exclude:` can add/remove specific
-combination of matrix values. actionlint checks
-
-- values in `exclude:` appear in the original `matrix:` rows
-- duplicate variations of matrix values
-
-GitHub processes `exclude:` before `include:`. Exclusions can only match values in the original rows.
-Scalar comparisons preserve YAML types: `1` and `"1"` are different values, while `1` and `1.0` are the same number.
+`exclude:` matches only the original rows, before `include:` adds any.
 
 <a id="check-webhook-events"></a>
 
@@ -1449,12 +1122,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo ...
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:4:5: unexpected key "branch" for "push" section. expected one of "branches", "branches-ignore", "paths", "paths-ignore", "tags", "tags-ignore", "types", "workflows" [syntax-check]
+test.yaml:4:5: unknown-key: unexpected key "branch" for "push" section. expected one of "branches", "branches-ignore", "paths", "paths-ignore", "tags", "tags-ignore", "types", "workflows" [syntax-check]
   |
 4 |     branch: foo
   |     ^~~~~~~
@@ -1476,33 +1150,13 @@ test.yaml:15:3: unknown Webhook event "pullreq". see https://docs.github.com/en/
    |   ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpcjkGuwyAMRPecYtaRIHvfhuT7h1QIU2wq9fYVJJt2NbLf6NlSyAG1axoJbC2WPRH+ReZcoyWlGavJ+rX251Gk8S89VTvrpbN3ZSXsjaPxnwMaZ47KN42HEl5LWMIyv8i58ZOce8g2BcZqV7X1ol4KoW+9WPc5DjaRGtf7HOBHk8B7EoQQPgEAAP//dVRCRg==)
+[Playground](https://kjanat.github.io/actionlint/#eNpcjkFuxCAMRfec4q8jQfa+DUndQEUxxaZSVc3dRyHZzKy+7Pf1bKnkgDY0nQlsPdY9ET5F5tyiJaUZq8n6svb5qNL5nWbVwXrp7K+xEvbO0fjDAZ0LR+WbxkMJv0tYwjK/KKXzDzn3JdsUGKtd1T6qeqmEsY1qw5d4sonUuN3nAH82CbwnQQjBNe7fWTVLVcL/4zkAzHdIXg==)
 
-At `on:`, Webhook events can be specified to trigger the workflow. [Webhook event documentation][webhook-doc] defines
-which Webhook events are available and what types can be specified at `types:` for each event.
-
-actionlint validates the Webhook configurations:
-
-- Webhook event name
-- types for Webhook event
-- filter names
-- filter usages
-  - `paths` and `paths-ignore`, `branches` and `branches-ignore`, `tags` and `tags-ignore` are exclusive. They can not
-    be used for the same event.
-  - Some filters are only available for specific events as explained in [the official document][specific-paths-doc]
-    (see the following table).
-
-| Filter name       | Events where the filter is available                                         |
-| ----------------- | ---------------------------------------------------------------------------- |
-| `paths`           | `push`, `pull_request`, `pull_request_target`                                |
-| `paths-ignore`    | `push`, `pull_request`, `pull_request_target`                                |
-| `branches`        | `merge_group`, `push`, `pull_request`, `pull_request_target`, `workflow_run` |
-| `branches-ignore` | `merge_group`, `push`, `pull_request`, `pull_request_target`, `workflow_run` |
-| `tags`            | `push`                                                                       |
-| `tags-ignore`     | `push`                                                                       |
-
-The table of available Webhooks and their types are defined in [`all_webhooks.go`](../all_webhooks.go). It is generated
-by [a script][generate-webhook-events] and kept to the latest by CI workflow triggered weekly.
+| Filters                       | Events                                                                       |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| `paths`, `paths-ignore`       | `push`, `pull_request`, `pull_request_target`                                |
+| `branches`, `branches-ignore` | `merge_group`, `push`, `pull_request`, `pull_request_target`, `workflow_run` |
+| `tags`, `tags-ignore`         | `push`                                                                       |
 
 <a id="check-workflow-dispatch-events"></a>
 
@@ -1514,7 +1168,6 @@ Example input:
 on:
   workflow_dispatch:
     inputs:
-      # Unknown input type
       id:
         type: text
       # ERROR: No options for 'choice' input type
@@ -1535,7 +1188,6 @@ on:
         default: yes
       age:
         type: number
-        # ERROR: Number value must be parsed as a float number
         default: teen
 
 jobs:
@@ -1544,114 +1196,55 @@ jobs:
     steps:
       # ERROR: Undefined input
       - run: echo "${{ inputs.massage }}"
-      # ERROR: Bool value is not available for object key
       - run: echo "${{ env[inputs.verbose] }}"
-      # ERROR: Number value is not available for object key
       - run: echo "${{ env[inputs.age] }}"
       # ERROR: `github.event.inputs` is also not defined
       - run: echo "${{ github.event.inputs.massage }}"
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:6:15: input type of workflow_dispatch event must be one of "string", "number", "boolean", "choice", "environment" but got "text" [syntax-check]
+test.yaml:5:15: invalid-value: input type of workflow_dispatch event must be one of "string", "number", "boolean", "choice", "environment" but got "text" [syntax-check]
   |
-6 |         type: text
+5 |         type: text
   |               ^~~~
-test.yaml:8:7: input type of "kind" is "choice" but "options" is not set [events]
+test.yaml:7:7: input type of "kind" is "choice" but "options" is not set [events]
   |
-8 |       kind:
+7 |       kind:
   |       ^~~~~
-test.yaml:16:18: default value "Chobi" of "name" input is not included in its options "\"Tama\", \"Mike\"" [events]
+test.yaml:15:18: default value "Chobi" of "name" input is not included in its options "\"Tama\", \"Mike\"" [events]
    |
-16 |         default: Chobi
+15 |         default: Chobi
    |                  ^~~~~
-test.yaml:22:18: type of "verbose" input is "boolean". its default value "yes" must be "true" or "false" [events]
+test.yaml:21:18: type of "verbose" input is "boolean". its default value "yes" must be "true" or "false" [events]
    |
-22 |         default: yes
+21 |         default: yes
    |                  ^~~
-test.yaml:26:18: type of "age" input is "number" but its default value "teen" cannot be parsed as a float number: strconv.ParseFloat: parsing "teen": invalid syntax [events]
+test.yaml:24:18: type of "age" input is "number" but its default value "teen" cannot be parsed as a float number: strconv.ParseFloat: parsing "teen": invalid syntax [events]
    |
-26 |         default: teen
+24 |         default: teen
    |                  ^~~~
-test.yaml:33:24: property "massage" is not defined in object type {age: number; id: any; kind: string; message: string; name: string; verbose: bool} [expression]
+test.yaml:31:24: unknown-property: property "massage" is not defined in inputs; did you mean "message"? [expression-reference]
    |
-33 |       - run: echo "${{ inputs.massage }}"
+31 |       - run: echo "${{ inputs.massage }}"
    |                        ^~~~~~~~~~~~~~
-test.yaml:35:28: property access of object must be type of string but got "bool" [expression]
+test.yaml:32:28: operand-type: property access of object must be type of string but got "bool" [expression-type]
    |
-35 |       - run: echo "${{ env[inputs.verbose] }}"
-   |                            ^~~~~~~~~~~~~~~
-test.yaml:37:28: property access of object must be type of string but got "number" [expression]
+32 |       - run: echo "${{ env[inputs.verbose] }}"
+   |                            ^~~~~~~~~~~~~~
+test.yaml:33:28: operand-type: property access of object must be type of string but got "number" [expression-type]
    |
-37 |       - run: echo "${{ env[inputs.age] }}"
-   |                            ^~~~~~~~~~~
-test.yaml:39:24: property "massage" is not defined in object type {age: string; id: string; kind: string; message: string; name: string; verbose: string} [expression]
+33 |       - run: echo "${{ env[inputs.age] }}"
+   |                            ^~~~~~~~~~
+test.yaml:35:24: unknown-property: property "massage" is not defined in github.event.inputs; did you mean "message"? [event-payload]
    |
-39 |       - run: echo "${{ github.event.inputs.massage }}"
+35 |       - run: echo "${{ github.event.inputs.massage }}"
    |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqMkcFOwzAMhu97Cmvi2j5Ar5y5cUMIOa3XmrZ2VTsd07R3R+0CEwpM3KzPn538iUq1Azjq3B8GPb41bBN63a0QgGWKbtcagJuvCsBPE1Xg9OEJ9SxZu+6Ua0pQcKS7AoBOzip2swAKeMYRf4An7m8jDR0wDl7BY6eBEx7JDNvsNPOZpU1woTmoZU5QHQgl338iS/CXzRLHQHM+5ESy271r2DI5mV8n5yhWqFQQQxSPxYBrb2uZ0/T9AsVqVkB1p7B/OJ/Th5QjbgHhctn/ZZIsL8lOUV//qWN7X23ZuxhKWki8zC/0GQAA//+bKqYK)
-
-[`workflow_dispatch`][workflow-dispatch-event] is an event to trigger a workflow manually. The event can have parameters called
-'inputs'. Each input has its name, description, default value, and [input type][workflow-dispatch-input-type-announce].
-
-actionlint checks several mistakes around `workflow_dispatch` configuration.
-
-- Input type must be one of 'choice', 'string', 'number', 'boolean', 'environment'
-- `options:` must be set for 'choice' input type
-- The default value of 'choice' input must be included in options
-- The default value of 'boolean' input must be `true` or `false`
-- The default value of 'number' input must be parsed as a float number
-
-In addition, `github.event.inputs` and `inputs` objects are typed based on the input definitions. Properties not defined in
-`inputs:` will cause a type error thanks to a type checker.
-
-For example,
-
-```yaml
-inputs:
-  string_input:
-    type: string
-  choice_input:
-    type: choice
-    options: ["hello"]
-  bool_input:
-    type: boolean
-  num_input:
-    type: number
-  env_input:
-    type: environment
-  no_type_input:
-```
-
-`inputs` is typed as follows from these definitions:
-
-```json
-{
-  "string_input": string;
-  "choice_input": string;
-  "bool_input": bool;
-  "num_input": number;
-  "env_input": string;
-  "no_type_input": any;
-}
-```
-
-`github.event.inputs` is typed as follows since all properties of it are strings unlike `inputs`:
-
-```json
-{
-  "string_input": string;
-  "choice_input": string;
-  "bool_input": string;
-  "num_input": string;
-  "env_input": string;
-  "no_type_input": string;
-}
-```
+[Playground](https://kjanat.github.io/actionlint/#eNqMkcFugzAMhu88hVXtCg/AdefddpumKQEXMogdxQ5dhXj3CZqtmuiq3qzPnw1/zFQXACeOw3Hk00frJBht+hUCOApJ5VIDuPanAtBzwBoUvzSjwdGu3fTsGsyQjMe7AgAHdUxytQBKeDXe/AEvbriOtHg0adQannu2LmOPIqbbfU00OuoynDBalp1jmUc0tN9/RsnwxmZK3mLcDykiFcUn2y2TouhlMiaSkqmGZBNpKkez9raWKIbfFyhXswZseobD0zzng1TebAFhWQ7/mUjTW7Zz1PcHddPdVzunfbIVTkha3fihgNE7ke2SMC/fAwAu9qwi)
 
 <a id="check-glob-pattern"></a>
 
@@ -1663,60 +1256,48 @@ Example input:
 on:
   push:
     branches:
-      # ^ is not available for branch name. This kind of mistake is usually caused by misunderstanding
-      # that regular expression is available here
       - "^foo-"
     tags:
-      # Invalid syntax. + cannot follow special character *
       - "v*+"
-      # Invalid character range 9-1
       - "v[9-1]"
     paths:
-      # GitHub Action's path filter doesn't recognize '.'
       - ./foo/bar.txt
+      - /docs/**
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - run: echo ...
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:6:10: character '^' is invalid for branch and tag names. ref name cannot contain spaces, ~, ^, :, [, ?, *. see `man git-check-ref-format` for more details. note that regular expression is unavailable. note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
+test.yaml:4:10: character '^' is invalid for branch and tag names. ref name cannot contain spaces, ~, ^, :, [, ?, *. see `man git-check-ref-format` for more details. note that regular expression is unavailable. note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
   |
-6 |       - "^foo-"
+4 |       - "^foo-"
   |          ^~~~~~
-test.yaml:9:12: invalid glob pattern. unexpected character '+' while checking special character + (one or more). the preceding character must not be special character. note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
+test.yaml:6:12: invalid glob pattern. unexpected character '+' while checking special character + (one or more). the preceding character must not be special character. note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
   |
-9 |       - "v*+"
+6 |       - "v*+"
   |            ^~
-test.yaml:11:14: invalid glob pattern. unexpected character '1' while checking character range in []. start of range '9' (57) is larger than end of range '1' (49). note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
+test.yaml:7:14: invalid glob pattern. unexpected character '1' while checking character range in []. start of range '9' (57) is larger than end of range '1' (49). note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
+  |
+7 |       - "v[9-1]"
+  |              ^~~
+test.yaml:9:9: '.' and '..' are not allowed in glob path. note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
+  |
+9 |       - ./foo/bar.txt
+  |         ^~~~~~~~~~~~~
+test.yaml:10:9: leading '/' is not allowed in glob path. paths are relative to the repository root. note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
    |
-11 |       - "v[9-1]"
-   |              ^~~
-test.yaml:14:9: '.' and '..' are not allowed in glob path. note: filter pattern syntax is explained at https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet [glob]
-   |
-14 |       - ./foo/bar.txt
-   |         ^~~~~~~~~~~~~
+10 |       - /docs/**
+   |         ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpMjMGqAyEMRfd+xcXle+jQZf2V0oIOTqWURDQp/fwyunEVTs7hMgUDVO3lvEBqkfaS+yTAwT4OZmcHS3yu5vP3bxe6Xd3lPh81SllKvx3MW4rNy1eMeXEaUnKXGTWl7pgCNCmJunc83VBdcl2mmlJA3gvDe/8LAAD//yaAMCw=)
-
-For filtering branches, tags and paths in Webhook events, [glob syntax][filter-pattern-doc] is available.
-actionlint validates glob patterns `branches:`, `branches-ignore:`, `tags:`, `tags-ignore:`, `paths:`, `paths-ignore:` in a
-workflow. It checks:
-
-- syntax errors like missing closing brackets for character range `[..]`
-- invalid usage like `?` following `*`, invalid character range `[9-1]`, ...
-- invalid character usage for Git ref names (branch name, tag name)
-  - ref name cannot start/end with `/`
-  - ref name cannot contain `[`, `:`, `\`, ...
-
-Most common mistake I have ever seen here is a misunderstanding that regular expression is available for filtering.
-This rule can catch the mistake so that users can notice their mistakes.
+[Playground](https://kjanat.github.io/actionlint/#eNpMjNHKwjAMhe/7FGGX+2nLf2lfRRTa2dmJJqVJRBDfXbaB9Cp85zs5hMEAVOWyXoDUIk4l804AFobzTGSHjSVee/Mc/4aOjgf7f9qDGqV0TednIp9ic/KSX+ovNLEfR2NulLa2ZJb9qymyJQygSVHU3uPqNsWSa7fdFAPkqRA450zN7bEwL4Qc4P35DgB3Ljm2)
 
 <a id="check-cron-syntax-and-timezone"></a>
 
@@ -1740,6 +1321,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo ...
+permissions: {}
 ```
 
 Output:
@@ -1759,21 +1341,20 @@ test.yaml:9:17: invalid timezone "Asia/Somewhere" in schedule event. it must be 
   |                 ^~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpkjUHKwjAQRvc5xUeWgSQ//LjJzjN4gjYOpNJmJJMgeHoZaxfibnhv+B7XZADJha5jJb0Bj9y4Jtg/uPgPB2e/uTv4r4mnnR8G6MtGT66UYM+yTPHCGz0KNbLG3HgWbXaSvrfbqOJ1asyj9uHXSd1bSae7pM+q188EyoURQngFAAD//7JoMrw=)
-
-To trigger a workflow in specific interval, [scheduled event][schedule-event-doc] can be defined in [POSIX CRON syntax][cron-syntax].
-
-actionlint checks the CRON syntax and frequency of running a job. [The official document][schedule-event-doc] says:
-
-> The shortest interval you can run scheduled workflows is once every 5 minutes.
-
-When the job is run more frequently than once every 5 minutes, actionlint reports it as an error.
-
-actionlint also checks the `timezone` configuration [is a valid IANA timezone string][schedule-item-doc].
+[Playground](https://kjanat.github.io/actionlint/#eNpkzU2qwzAMBOC9TzF4aXDy4NGNdj1DT5CkgrgkUrBsCi29e3F/oKU7MZ+YUSEH2DTzsS7cbiBiyioE/4fQ/yMg+O88vPNf6XcInwKUtPJFhQl+b2noD7ryeebM3rmTjkYOKGzluZ2rWGxVdaxSalyGZg+ywpvRqzW2TwJPs6LrOrdxXpNZUjHC9XYfABDrONQ=)
 
 <a id="check-runner-labels"></a>
 
 ## Runner labels
+
+List self-hosted runner labels and [larger runner][larger-runner] names in `repository.runners` in
+[`actionlint.yaml`](config.md). actionlint reports unknown labels only when that list exists. The examples assume
+`repository: {runners: []}`.
+
+actionlint checks each result of a `runs-on:` expression as a label when every result is a known string. It skips an
+expression when one of its results depends on runtime values, such as `${{ vars.RUNNER || 'ubuntu-latest' }}`. It
+also skips a choice with a condition that reads the `matrix` or `strategy` context, such as
+`${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}`.
 
 Example input:
 
@@ -1799,44 +1380,42 @@ jobs:
       - run: echo ...
 
   test2:
-    # ERROR: Too old macOS worker
     runs-on: macos-10.13
     steps:
       - run: echo ...
+
+  test3:
+    # ERROR: The expression can produce unknown label "linux-latest"
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'linux-latest' }}
+    steps:
+      - run: echo ...
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:10:13: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "macos-14-xlarge", "macos-14-large", "macos-14", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for self-hosted runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:10:13: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 10 |           - linux-latest
    |             ^~~~~~~~~~~~
-test.yaml:16:13: label "gpu" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "macos-14-xlarge", "macos-14-large", "macos-14", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for self-hosted runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:16:13: label "gpu" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
 16 |           - gpu
    |             ^~~
-test.yaml:23:14: label "macos-10.13" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "macos-14-xlarge", "macos-14-large", "macos-14", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for self-hosted runner, set list of labels in actionlint.yaml config file [runner-label]
+test.yaml:22:14: label "macos-10.13" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
    |
-23 |     runs-on: macos-10.13
+22 |     runs-on: macos-10.13
    |              ^~~~~~~~~~~
+test.yaml:28:14: label "linux-latest" is unknown. available labels are "windows-latest", "windows-latest-8-cores", "windows-2025", "windows-2025-vs2026", "windows-2022", "windows-11-arm", "windows-11-vs2026-arm", "ubuntu-slim", "ubuntu-latest", "ubuntu-latest-4-cores", "ubuntu-latest-8-cores", "ubuntu-latest-16-cores", "ubuntu-26.04", "ubuntu-26.04-arm", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-22.04-arm", "xcode-27", "xcode-27-xlarge", "macos-latest", "macos-latest-xlarge", "macos-latest-large", "macos-26-intel", "macos-26-xlarge", "macos-26-large", "macos-26", "macos-15-intel", "macos-15-xlarge", "macos-15-large", "macos-15", "self-hosted", "x64", "arm", "arm64", "linux", "macos", "windows". if it is a custom label for a self-hosted or larger runner, add it to repository.runners in the actionlint configuration [runner-label]
+   |
+28 |     runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'linux-latest' }}
+   |              ^~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqEj8GqwyAQRfd+xV28ZZSXNmThr5QubGqTlESDo5AS8u9FNBSh0JVcZ+ZyjjUSS6CBPe2NJAO8Jh9fgLxTXvevlIBZeTeuRwJcMEa7TwY4ZtVZ4pOKLcVgGk1Yvw0upKcHHyx5fa/SWoW1ba7FlnJz2xQ//RJYpiAeLf62LSOKRIZ9zx56oQOTxwMJ3Q0WQgiWjU+yLEse9b+ozz873gEAAP//SPlVEA==)
+[Playground](https://kjanat.github.io/actionlint/#eNqMkMFqwzAQRO/+ijmU6BKJpgk5CPIlpRQl3doqlmS0UnFx/O9FWKE17SEnMdrdYd4ErzFk7pqPcGbdAIk4lRfgFE2i9mtRgDMp2vGmgJi9p/ijAQlnLoFlb4rLatBbn8f/Bs9M/bvsAid62y5rW4zHw8tqy0R3PKx+2iE3NQXLQvEwTTWiWpJhnisHDXyLKcuBBl26AKVUU4mf9Nps4dg9qt3+bo+9/huotanLZ0Wf5NOrN45wOkGUwgU2G4h8zj7l2ovA9QrxuylxF8NA0VlmGzxrTPP3AKwugfc=)
 
-GitHub Actions provides two kinds of job runners, [GitHub-hosted runner][gh-hosted-runner] and [self-hosted runner][self-hosted-runner].
-Each runner has one or more labels. GitHub Actions runtime finds a proper runner based on label(s) specified at `runs-on:`
-to run the job. So specifying proper labels at `runs-on:` is important.
-
-actionlint checks proper label is used at `runs-on:` configuration. Even if an expression is used in the section like
-`runs-on: ${{ matrix.foo }}`, actionlint parses the expression and resolves the possible values, then validates the values.
-
-When you define some custom labels for your self-hosted runner, actionlint does not know the labels. Please set the label
-names in [`actionlint.yaml` configuration file](config.md) to let actionlint know them.
-
-In addition to checking label values, actionlint checks combinations of labels. `runs-on:` section can be an array that contains
-multiple labels. In this case, a runner which has all the labels will be selected. However, those labels combinations can have
-conflicts.
+actionlint reports conflicting labels in one `runs-on:` list.
 
 Example input:
 
@@ -1847,6 +1426,7 @@ jobs:
     runs-on: [ubuntu-latest, windows-latest]
     steps:
       - run: echo ...
+permissions: {}
 ```
 
 Output:
@@ -1858,10 +1438,76 @@ test.yaml:4:30: label "windows-latest" conflicts with label "ubuntu-latest" defi
   |                              ^~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNosi0EKgDAMBO99xT7A9gH9iniwWqgiSTEJ/b5EPS3LzDBldJMWTi6SA6BV1Be4jSQ6n60YqcVrdThhHLTzkP8vryxau3wdEL3NqFtjpJSeAAAA//9e4h8M)
+[Playground](https://kjanat.github.io/actionlint/#eNosi8ENAjEMBP+pYgsgKSCtIB4cWLogsKNbW/dA9I4M91qtZsa0YwbX8rCFvQAu9FxgC2VNfo4l1KM+rwlP2IfebefxLz+ZLpP/DqjZdshtNbTWypTtNchhyo735zsAgkclJA==)
 
-In most cases, this is a misunderstanding that a matrix combination can be specified at `runs-on:` directly. It should use
-`matrix:` and expand it with `${{ }}` at `runs-on:` to run the workflow on multiple runners.
+<a id="check-macos-runner-usage"></a>
+
+## macOS runner usage
+
+`conventions.excessive-macos-runner-usage` is a nursery rule. The example enables it with
+`lint: {rules: {conventions: {excessive-macos-runner-usage: on}}}` in [`actionlint.yaml`](config.md).
+
+Example input:
+
+```yaml
+on: pull_request
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [macos-15, macos-26]
+        go: ["1.24", "1.25", "1.26"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: go test ./...
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+test.yaml:1:5: superseded-pull-request-runs: each new commit on a pull request starts another "pull_request" run while the superseded run can keep 6 macOS jobs running (job "test": 6), and no concurrency group cancels the superseded run. add workflow-level concurrency with group "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}" and cancel-in-progress: true [excessive-macos-runner-usage]
+  |
+1 | on: pull_request
+  |     ^~~~~~~~~~~~
+test.yaml:5:7: matrix-above-macos-job-limit: job "test" starts 6 macOS jobs in each "pull_request" run, above the max-macos-jobs-per-matrix limit of 5. matrix axes "go" (3 values) and "os" (2 values) produce them. remove macOS combinations with exclude or shorter axes, or raise the limit for intended coverage. strategy.max-parallel only limits how many of them run at once [excessive-macos-runner-usage]
+  |
+5 |       matrix:
+  |       ^~~~~~~
+```
+
+<!-- Skip playground link -->
+
+Each new commit on a pull request starts another run. The superseded run keeps its macOS jobs until they finish unless a
+concurrency group cancels it. The rule warns when a `pull_request` or `pull_request_target` workflow that runs on
+`synchronize` starts two or more macOS jobs per run without `cancel-in-progress` on the workflow or on those jobs. The
+rule evaluates `cancel-in-progress` and `concurrency:` expressions for the pull request event. An expression counts as
+cancellation when it evaluates to `true`, to a mapping with `cancel-in-progress: true`, or depends on runtime data. The
+rule recognises a group such as `${{ github.run_id }}` or `ci-${{ github.run_number }}` as unique to each run. It also
+recognises a single direct identifier alongside text and a workflow name, as in
+`${{ github.workflow }}-${{ github.run_id }}`. Unresolved expressions can suppress the warning. For example,
+`${{ github.head_ref || github.run_id }}` can use the same head branch across runs. This workflow-level group cancels the
+superseded run of the same pull request:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+```
+
+The rule reports an error when one job matrix starts more macOS jobs than `max-macos-jobs-per-matrix`. The default of 5
+is the concurrent macOS job limit of the GitHub Free, Pro and Team plans in
+[GitHub's job concurrency limits](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners).
+`strategy.max-parallel` limits how many jobs run at once and still runs every combination. Remove macOS combinations with
+`exclude` or shorter axes. Raise the limit in the rule options when the coverage is intended.
+
+The rule counts jobs on GitHub-hosted macOS runners, whose labels and matrix combinations actionlint can resolve.
+Self-hosted runners and runner groups stay out of the count. The rule skips a job with a
+`runs-on:` expression that depends on runtime values or a matrix built with `fromJSON()`. The pull request warning also
+skips a job whose `if:` condition can be false. The matrix error skips a job whose `if:` condition excludes every
+workflow trigger, and it names the triggers that can start the job.
 
 <a id="check-action-format"></a>
 
@@ -1881,58 +1527,38 @@ jobs:
       - uses: checkout@v2
       # ERROR: tag is empty
       - uses: "docker://image:"
-      # ERROR: local action must start with './'
       - uses: .github/my-actions/do-something
+permissions: { contents: read }
 ```
 
 Output:
 
 ```console
-test.yaml:7:15: specifying action "actions/checkout" in invalid format because ref is missing. available formats are "{owner}/{repo}@{ref}", "{owner}/{repo}/{path}@{ref}", "./{path}", or "$/{path}" [action]
+test.yaml:7:15: invalid-reference: specifying action "actions/checkout" in invalid format because ref is missing. available formats are "{owner}/{repo}@{ref}", "{owner}/{repo}/{path}@{ref}", "./{path}", or "$/{path}" [invalid-action-reference]
   |
 7 |       - uses: actions/checkout
   |               ^~~~~~~~~~~~~~~~
-test.yaml:9:15: specifying action "checkout@v2" in invalid format because owner is missing. available formats are "{owner}/{repo}@{ref}", "{owner}/{repo}/{path}@{ref}", "./{path}", or "$/{path}" [action]
+test.yaml:9:15: invalid-reference: specifying action "checkout@v2" in invalid format because owner is missing. available formats are "{owner}/{repo}@{ref}", "{owner}/{repo}/{path}@{ref}", "./{path}", or "$/{path}" [invalid-action-reference]
   |
 9 |       - uses: checkout@v2
   |               ^~~~~~~~~~~
-test.yaml:11:15: tag of Docker action should not be empty: "docker://image" [action]
+test.yaml:11:15: invalid-reference: tag of Docker action should not be empty: "docker://image" [invalid-action-reference]
    |
 11 |       - uses: "docker://image:"
    |               ^~~~~~~~~~~~~~~~~
-test.yaml:13:15: specifying action ".github/my-actions/do-something" in invalid format because ref is missing. available formats are "{owner}/{repo}@{ref}", "{owner}/{repo}/{path}@{ref}", "./{path}", or "$/{path}" [action]
+test.yaml:12:15: invalid-reference: specifying action ".github/my-actions/do-something" in invalid format because ref is missing. available formats are "{owner}/{repo}@{ref}", "{owner}/{repo}/{path}@{ref}", "./{path}", or "$/{path}" [invalid-action-reference]
    |
-13 |       - uses: .github/my-actions/do-something
+12 |       - uses: .github/my-actions/do-something
    |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpczbEKwzAMBNA9XyGyu4aOnvortiNsN7UUIqnQvy9uyeLp4N7BMQU4TOry5CRhAVAUHQlwGokbbslIzb3isB+J4iH/FYADE5QAMWtjEp8r5p1NJ77qx/s+ybpx3vEM3rceC4Z18ltpWi35/nHXx8ZOuKPWRuUbAAD//6YoPB4=)
-
-Action needs to be specified in a format defined in [the document][action-uses-doc]. There are 4 types of actions:
-
-- action hosted on GitHub: `owner/repo/path@ref`
-- local action: `./path/to/my-action`
-- action in the workflow's repository at the running commit: `$/path/to/my-action`
-- Docker action: `docker://image:tag`
-
-actionlint checks values at `uses:` sections follow one of these formats.
-
-Leading slashes after the `$/` prefix are stripped, so `$//path/to/my-action` and `$/path/to/my-action` name the same action.
-For actions, `$/`, `$//`, and `$///` refer to the repository root. Reusable workflow calls still require a workflow file path.
-What the path is relative to depends on where the `uses:` is written: a step in a workflow resolves against the workflow's
-repository at the running commit, and a step in a composite action resolves against the repository and ref that action was
-loaded from. The runner also needs its `actions_self_repository` feature flag enabled; when it is off the job fails during
-Setup Job with an unhandled exception instead of a workflow annotation.
-
-Note that actionlint does not report any error when a directory for a local action does not exist in the repository because it is
-a common case where the action is managed in a separate repository and the action directory is cloned at running the workflow.
-(See rhysd/actionlint#25 and rhysd/actionlint#40 for more details).
+[Playground](https://kjanat.github.io/actionlint/#eNpczcGKwzAMBNB7vkLk7jXsUaf9FccRsTe1FCypUEr/vbgll5wG5g2MMMLhWqZ/WRQnACO1kQDdWcNwX5zNwy0N+5AaHfpdAQRwJUVI2aqwxlwo7+J24bP+u/9eZF4l79QxxtrSRjhf/GerVnyJ7RHOj1WCSiMrlbfpoN6q6gCEJ2RhIzZF6JRWeL0HAO2eR9o=)
 
 <a id="check-local-action-inputs"></a>
 
 ## Local action inputs validation at `with:`
 
-My action definition at `.github/actions/my-action/action.yaml`:
+Action metadata at `.github/actions/my-action/action.yaml`:
 
 ```yaml
 name: "My action"
@@ -1963,14 +1589,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      # missing required input "message"
       - uses: ./.github/actions/my-action
-      # unexpected input "additions"
       - uses: ./.github/actions/my-action
         with:
           name: rhysd
           message: hello
           additions: foo, bar
+permissions: {}
 ```
 
 Output:
@@ -1978,109 +1603,19 @@ Output:
 <!-- Skip update output -->
 
 ```console
-test.yaml:7:15: missing input "message" which is required by action "My action" defined at "./.github/actions/my-action". all required inputs are "message" [action]
+test.yaml:6:15: missing input "message" which is required by action "My action" defined at "./.github/actions/my-action". all required inputs are "message" [required-input]
   |
-7 |       - uses: ./.github/actions/my-action
+6 |       - uses: ./.github/actions/my-action
   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:13:11: input "additions" is not defined in action "My action" defined at "./.github/actions/my-action". available inputs are "addition", "message", "name" [action]
+test.yaml:11:11: input "additions" is not defined in action "My action" defined at "./.github/actions/my-action". available inputs are "addition", "message", "name" [unknown-input]
    |
-13 |           additions: foo, bar
+11 |           additions: foo, bar
    |           ^~~~~~~~~~
 ```
 
 <!-- Skip playground link -->
 
-When a local or self-repository action is run in `uses:` of `step:`, actionlint reads `action.yml` from the repository and
-validates inputs at `with:` in the workflow are correct. Missing required inputs and unexpected inputs can be detected.
-
-<a id="check-popular-action-inputs"></a>
-
-## Popular action inputs validation at `with:`
-
-Example input:
-
-```yaml
-on: push
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/cache@v6
-        with:
-          keys: |
-            ${{ hashFiles('**/*.lock') }}
-            ${{ hashFiles('**/*.cache') }}
-          path: ./packages
-      - run: make
-```
-
-Output:
-
-```console
-test.yaml:7:15: missing input "key" which is required by action "actions/cache@v6". all required inputs are "key", "path" [action]
-  |
-7 |       - uses: actions/cache@v6
-  |               ^~~~~~~~~~~~~~~~
-test.yaml:9:11: input "keys" is not defined in action "actions/cache@v6". available inputs are "enableCrossOsArchive", "fail-on-cache-miss", "key", "lookup-only", "path", "restore-keys", "save-always", "upload-chunk-size" [action]
-  |
-9 |           keys: |
-  |           ^~~~~
-```
-
-[Playground](https://kjanat.github.io/actionlint/#eNqEjrHKwkAQhPs8xRQ/5DeQpLO4ysr32ByLFy/eHdlbRWLeXRIliI3VsvN9MBODQVJxRXGOnZgCyCx5ucCoQepF0E5D1nqgha1IMid5WUANFRYDsrmPQVpL1vHhun9j4NZnZ7YP8HwXg8dHAvxNExyJO/YDy39ZVW3VDNH6cod5/mmuld9qouwMmjaR9XRi2eaOGgwu5PkZAAD///yrRBc=)
-
-actionlint checks inputs of many popular actions such as `actions/checkout@v7`. It checks
-
-- some input is required by the action but it is not set at `with:`
-- input set at `with:` is not defined in the action (this commonly occurs by a typo)
-
-this is done by checking `with:` section items with a small database collected at building `actionlint` binary. actionlint
-can check popular actions without fetching any `action.yml` of the actions from the remote so that it can run efficiently.
-
-Note that it only supports the case of specifying major versions like `actions/checkout@v7`. Fixing version of action like
-`actions/checkout@v7.0.1` and using the HEAD of action like `actions/checkout@main` are not supported for now.
-
-So far, actionlint supports more than 100 popular actions The data set is embedded at [`popular_actions.go`](../popular_actions.go)
-and were automatically collected by [a script][generate-popular-actions]. If you want more checks for other actions, please
-make a request [as an issue][issue-form].
-
-<a id="detect-outdated-popular-actions"></a>
-
-## Outdated popular actions detection at `uses:`
-
-Example input:
-
-```yaml
-on: push
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      # ERROR: actions/checkout@v3 is using the outdated runner 'node16'
-      - uses: actions/checkout@v3
-```
-
-Output:
-
-```console
-test.yaml:8:15: the runtime or service used by "actions/checkout@v3" action is retired on GitHub.com. update the action's version to fix this issue [action]
-  |
-8 |       - uses: actions/checkout@v3
-  |               ^~~~~~~~~~~~~~~~~~~
-```
-
-[Playground](https://kjanat.github.io/actionlint/#eNokyjEOxCAMRNGeU8wF0BbbUe1VAFlik8hGGTvnj0iqX/xnWjCDI6XNGksCXOirwBnKvEC0UI981PWeRZfJVwEZQWFB7f435acP6buF/67vHQAA//90iR3O)
-
-In addition to the checks for inputs of actions described in [the previous section](#check-popular-action-inputs), actionlint
-reports an error when a popular action declares a deprecated or removed runtime, or uses a known retired service.
-Node 20 deprecation is reported while its metadata remains available for input and output checks. Local JavaScript
-actions receive the same runtime lifecycle checks. Runtime metadata is generated from GitHub's runner source.
-
-This check does not require the newest release of an action. An older release remains accepted if it uses a current
-runtime and service. SHA references whose metadata is absent from the popular-action data set are not resolved online.
-If you want to keep actions used by your workflows up-to-date, consider to use [Dependabot][dependabot-doc].
+In a composite action, actionlint checks each `inputs.<name>` reference in step and output expressions against the names in the action's `inputs` section.
 
 <a id="check-shell-names"></a>
 
@@ -2104,7 +1639,6 @@ jobs:
     runs-on: macos-latest
     defaults:
       run:
-        # ERROR: default config is also checked. fish is not supported
         shell: fish
     steps:
       - run: echo 'hello'
@@ -2114,11 +1648,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - run: echo 'hello'
-        # ERROR: 'sh' is only available on Windows
         shell: sh
       - run: echo 'hello'
         # OK: 'powershell' is only available on Windows
         shell: powershell
+permissions: {}
 ```
 
 Output:
@@ -2132,20 +1666,17 @@ test.yaml:11:16: shell name "powershell" is invalid on macOS or Linux. available
    |
 11 |         shell: powershell
    |                ^~~~~~~~~~
-test.yaml:17:16: shell name "fish" is invalid. available names are "bash", "pwsh", "python", "sh" [shell-name]
+test.yaml:16:16: shell name "fish" is invalid. available names are "bash", "pwsh", "python", "sh" [shell-name]
    |
-17 |         shell: fish
+16 |         shell: fish
    |                ^~~~
-test.yaml:27:16: shell name "sh" is invalid on Windows. available names are "bash", "cmd", "powershell", "pwsh", "python" [shell-name]
+test.yaml:25:16: shell name "sh" is invalid on Windows. available names are "bash", "cmd", "powershell", "pwsh", "python" [shell-name]
    |
-27 |         shell: sh
+25 |         shell: sh
    |                ^~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqkkM2qgzAQhfd5ioMbV8Jd522ijsTLmAlOBgul715ipRRX/dmd5HwkH0eSRzaN7l969Q7gOdmlBmC1pF0FrLdUrONQSMteaaGsDwroKulBQxS0kZilPRpA69ljDBrfp7NstO7ZAUsYTjpLGERfbUaagnF5CtUPzm9O82HwqXqTaWVc/26NA7Y5jbLpSei4/WWg7+a5BwAA//84lH6a)
-
-Available shells for runners are defined in [the documentation][shell-doc]. actionlint checks shell names at `shell:`
-configuration are properly using the available shells.
+[Playground](https://kjanat.github.io/actionlint/#eNqkkEGKhTAQRPc5ReHGlTDr3CZqSzLEdEincUC8+xBHho+rj39XST2SR3GyyCrefPMo1gAxJP1pASiaZGiAjpqqDtFVknpWUinLHwUMjbSgyTN6TzFyfzWAtLPF7MS/T2feqJzZAKubbjqrm1hebWZanMb6L9Q+uL+5BPGP1LtMJWL/OjoDbCHNvMlN6Lr9ZKCH82QqaxAJnMRiP34HAFUzhLI=)
 
 <a id="check-job-step-ids"></a>
 
@@ -2169,8 +1700,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo 'hello'
-        # OK. Step ID uniqueness is job-local
         id: step_id
+permissions: {}
 ```
 
 Output:
@@ -2180,16 +1711,84 @@ test.yaml:10:13: step ID "STEP_ID" duplicates. previously defined at line:7,col:
    |
 10 |         id: STEP_ID
    |             ^~~~~~~
-test.yaml:12:3: key "TEST" is duplicated in "jobs" section. previously defined at line:3,col:3. note that this key is case insensitive [syntax-check]
+test.yaml:12:3: duplicate-key: key "TEST" is duplicated in "jobs" section. previously defined at line:3,col:3. note that this key is case insensitive [syntax-check]
    |
 12 |   TEST:
    |   ^~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNrKz7NSKCgtzuDKyk8qtuJSUChJLS4B0QoKRaV5xbog+dKk0rySUt2cRJAcWKq4JLWgGKJKQUEXpNJKITU5I19BPSM1JydfHSqjoJCZYgVWHJ+Zgk11UmUqqtrgENeAeE8XLgWFENfgEJq4AxAAAP//ioFDag==)
+[Playground](https://kjanat.github.io/actionlint/#eNq0zqEOwjAQxnG/p/jcVF/gNBM4ktUvlF3SktJrdj1BCO9OOjAkWNQn/j/xSSFU0zhcJSgNQGNtfYHNirreLVhp5vK5tz1p46pvBbguCXyJgjFyzjJ+CpBW2vGS1l863Pnbzn46LcfDAPhp9v/5UXm7JdUkRQmP52sA8+RJgg==)
 
-Job IDs and step IDs in each jobs must be unique. IDs are compared in case-insensitive. actionlint checks all job IDs
-and step IDs, and reports errors when some IDs duplicate.
+<a id="check-duplicate-workflow-names"></a>
+
+## Workflow name uniqueness
+
+Example input:
+
+```yaml
+name: Publish packages
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+.github/workflows/release-go.yml:1:7: workflow name "Publish packages" is also used by .github/workflows/publish-crates.yml; the Actions tab cannot tell these workflows apart [duplicate-workflow-name]
+  |
+1 | name: Publish packages
+  |       ^~~~~~~
+```
+
+<!-- Skip playground link -->
+
+<a id="check-step-name-truncated-in-job-log"></a>
+
+## Step names cut short in the job log
+
+GitHub's job log page shows each step name in one line and ends a longer name with an ellipsis. The nursery rule `step-name-truncated-in-job-log` reports step names wider than 73 columns. Enable it with `lint.rules.conventions.step-name-truncated-in-job-log: on` or `--experimental`.
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # INFO: GitHub's job log page may cut this name short
+      - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+        run: echo ok
+      - name: Select checks from build dependencies and PR head commit trailers
+        run: echo ok
+      - name: Select the checks to run from the build dependencies and the commit trailers of ${{ github.ref_name }}
+        run: echo ok
+permissions: {}
+```
+
+Output:
+
+<!-- Skip update output -->
+
+```console
+test.yaml:7:15: step name is 101 columns wide. GitHub's job log page may end names wider than 73 columns with an ellipsis [step-name-truncated-in-job-log]
+  |
+7 |       - name: Select the checks to run from the build dependencies and the commit trailers of the pull request head
+  |               ^~~~~~
+```
+
+<!-- Skip playground link -->
+
+The rule measures the name after HTML collapses whitespace runs into one space. It counts each grapheme cluster as one column, and East Asian wide characters and emoji as two columns. It skips names that contain `${{ }}`. The width of those names is known only at run time.
+
+In a 1012 px wide browser window, GitHub's job log page gives a signed-in user about 506 px for a step name. Step names in prose measure between 6.1 and 6.9 px per column in GitHub's 14 px font stack, so about 73 columns fill the line. Wider windows show longer names.
 
 <a id="check-hardcoded-credentials"></a>
 
@@ -2217,6 +1816,7 @@ jobs:
           password: pass
     steps:
       - run: echo 'hello'
+permissions: {}
 ```
 
 Output:
@@ -2232,11 +1832,7 @@ test.yaml:17:21: "password" section in "redis" service should be specified via s
    |                     ^~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNp0kLFuxSAMRff3FdZb3pRm528IuWqowEY2NP38CpqiDumEdY4vFyHsqDQ7Hh+ymXsQVVjtJ5E2tqX7tjWubUm+u6GCcPWRoT+bRDH7dzh64svnkvAWJK9yMnQd5nmtBcUOrtEn+00SNYOyz3Bjmrh4s1N0d2Ma2KCfMWBmFXv8c9H1iEEnvK38t/S+tqLM8NL/xRHCIfQ6kJK8vgMAAP//SSdduQ==)
-
-[Credentials for container][credentials-doc] can be put in `container:` configuration. Password should be put in secrets
-and the value should be expanded with `${{ }}` syntax at `password:`. actionlint checks hardcoded credentials, and reports
-them as an error.
+[Playground](https://kjanat.github.io/actionlint/#eNp0kEFuxCAMRfc5hTWbWaWz5zYM+WqowEY2NJWq3r2CpnSTrrDe8+cjhB2VZvvyJk9zC1GF1X4SaWNbu2/PxrWtyXc3VBCuPjL0Z5MoZv8KRzd8+FwSXoLkhxwMfQxzO9eCYgPX6JP9JomaQdlnuDFNXLzZIbq5MQ1s0PcYMLOKLdrfRecjBp3wsvLf0uvaijLDa/8XRwi70H1HSnJfCjRHsyhsjj6/vgcAV5hj0Q==)
 
 <a id="check-env-var-names"></a>
 
@@ -2254,6 +1850,7 @@ jobs:
       FOO BAR: foo
     steps:
       - run: echo 'hello'
+permissions: {}
 ```
 
 Output:
@@ -2269,12 +1866,48 @@ test.yaml:7:7: environment variable name "FOO BAR" is invalid. '&', '=' and spac
   |       ^~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNrKz7NSKCgtzuDKyk8qtuJSUChJLS4B0QoKRaV5xbog+dKk0rySUt2cRJAcWCo1rwyiRkHBzd/f1skxyEohLT8fIaSAIlRcklpQDNOgCzLYSiE1OSNfQT0jNScnXx0QAAD///hYJMc=)
+[Playground](https://kjanat.github.io/actionlint/#eNpUjDGqAkEQRPM5RWUbzQUafvANTBe8gSstszJ2D1vTJuLdZRQRo4L3qspN0IIlXXyhJKAr+0hgC2MePpawHrkeh3sptdu7A+zn+W/3fxCc3b8IP4hdGz+DPI4FeiqOqWitPqWm23UlVzcK7o/nAHd8Kt8=)
 
-`=` must not be included in environment variable names. And `&` and spaces should not be included in them. In almost all
-cases they are mistakes, and they may cause some issues on using them in shell since they have special meaning in shell syntax.
+<a id="check-step-local-env-reference"></a>
 
-actionlint checks environment variable names are correct in `env:` configuration.
+## Step-local environment variables
+
+Example input:
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build
+        env:
+          FILE: artifact.txt
+        run: printf 'artifact\n' > "${FILE}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:12:21: "FILE" is declared only at line 8, in the env of an earlier step. The runner scopes a step's env to that step. env.FILE is empty here unless an earlier step writes FILE to GITHUB_ENV [step-local-env-reference]
+   |
+12 |           name: ${{ env.FILE }}
+   |                     ^~~~~~~~
+test.yaml:13:21: "FILE" is declared only at line 8, in the env of an earlier step. The runner scopes a step's env to that step. env.FILE is empty here unless an earlier step writes FILE to GITHUB_ENV [step-local-env-reference]
+   |
+13 |           path: ${{ env.FILE }}
+   |                     ^~~~~~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNpkjsFKQzEQRff9ikspdJW6FLIQERQEP8FNXpvyIq+TkJmpQsi/y1gbCt0lc+6dOZk8ivK8+soT+xUwaVoO9gCqEjsL6KQk6pYgkeUPscTClxTgQOEUPV6s+j8DIp39+ABv7x+vHqFKOoa97ORHBqxqEjWRHLG9Jj5piyesN82KfT1OKUf2CHtJmfhBy5LDwV1Lz+fHsfU7yXwrcHHctGZmO9uK3m94CTLf8xLrKTHbMY/WfwcA5F9WRQ==)
+
+Linux and macOS runners compare `env` names case-sensitively, and Windows runners ignore case. actionlint compares names
+the way the job's runner does. On Linux, a job `env` entry named `file` leaves `env.FILE` reported.
 
 <a id="cache-mode"></a>
 
@@ -2291,46 +1924,23 @@ jobs:
     cache-mode: read-write
     steps:
       - run: echo ok
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:2:13: "restore" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
+test.yaml:2:13: type-mismatch: "restore" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
   |
 2 | cache-mode: restore
   |             ^~~~~~~
-test.yaml:6:17: "read-write" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
+test.yaml:6:17: type-mismatch: "read-write" is invalid for "cache-mode". expected one of "read", "write", "write-only", "none" [syntax-check]
   |
 6 |     cache-mode: read-write
   |                 ^~~~~~~~~~
 ```
 
 <!-- Skip playground link -->
-
-The [`cache-mode` key](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#cache-mode)
-controls cache access independently of `permissions`. actionlint accepts it at workflow level and on ordinary jobs
-or jobs that call reusable workflows. It checks that the value is one of these strings:
-
-| Value        | Restore caches | Save caches |
-| ------------ | -------------- | ----------- |
-| `read`       | Yes            | No          |
-| `write`      | Yes            | Yes         |
-| `write-only` | No             | Yes         |
-| `none`       | No             | No          |
-
-A job's declaration overrides its workflow's declaration. Omitted settings retain GitHub's trigger-dependent
-defaults. Explicit `write` and `write-only` declarations are valid even on low-trust events; GitHub warns about
-their security implications. Cache operations skipped by the selected mode do not fail the workflow.
-
-For local reusable workflows referenced through `./` or `$/`, actionlint checks that the called jobs' declarations
-fit within the caller's explicit limit. The check follows nested local calls, including intermediate workflows
-that omit `cache-mode`. It compares restore and save access separately: a `read` caller cannot grant `write-only`,
-and a `write-only` caller cannot grant `read`. Diagnostics identify the called job and point to the caller's `uses`.
-
-An unspecified caller mode leaves the callee free to declare its own mode, including write access on a low-trust
-trigger. Invalid declarations produce syntax diagnostics and are excluded from access comparisons. Cache access
-validation covers workflows available in the local repository.
 
 <a id="cache-policies"></a>
 
@@ -2354,6 +1964,7 @@ jobs:
     steps:
       - uses: actions/cache/restore@v5
         with: { path: .cache, key: build }
+permissions: {}
 ```
 
 Output:
@@ -2375,17 +1986,6 @@ test.yaml:14:15: "actions/cache/restore" cannot restore caches with effective ca
 
 <!-- Skip playground link -->
 
-These three policies are enabled by default. `cache-write-untrusted` reports write grants on low-trust events that
-can use default-branch caches. `cache-call-unrestricted` requires an explicit cap on reusable calls from those events,
-because the callee can otherwise request write access. `cache-operation` reports official cache steps that an
-explicit mode makes ineffective. An ordinary job without `cache-mode` retains GitHub's trigger default and is not
-reported for omission. Ordinary pull request caching is not treated as the default-branch cache risk.
-
-See [policy configuration and inline exceptions](config.md#policy-checks)
-for the event list, exact action/mode combinations, limitations, and ways to document reviewed exceptions.
-Use [`policy.disallow-suppressions`](config.md#disallow-suppressions) to prohibit those inline exceptions for all
-or selected cache rules, reporting the prohibited comment, the original violation, or both.
-
 <a id="permissions"></a>
 
 ## Permissions
@@ -2395,7 +1995,6 @@ Example input:
 ```yaml
 on: push
 
-# ERROR: Available values for whole permissions are "write-all", "read-all" or "none"
 permissions: write
 
 jobs:
@@ -2417,52 +2016,35 @@ jobs:
 Output:
 
 ```console
-test.yaml:4:14: "write" is invalid for permission for all the scopes. available values are "read-all", "write-all" or {} [permissions]
+test.yaml:3:14: "write" is invalid for permission for all the scopes. available values are "read-all", "write-all" or {} [permissions]
   |
-4 | permissions: write
+3 | permissions: write
   |              ^~~~~
-test.yaml:11:7: unknown permission scope "check". all available permission scopes are "actions", "artifact-metadata", "attestations", "checks", "code-quality", "contents", "copilot-requests", "deployments", "discussions", "drives", "id-token", "issues", "models", "packages", "pages", "pull-requests", "repository-projects", "security-events", "statuses", "vulnerability-alerts" [permissions]
+test.yaml:10:7: unknown permission scope "check". all available permission scopes are "actions", "artifact-metadata", "attestations", "checks", "code-quality", "contents", "copilot-requests", "deployments", "discussions", "drives", "id-token", "issues", "models", "packages", "pages", "pull-requests", "repository-projects", "security-events", "statuses", "vulnerability-alerts" [permissions]
    |
-11 |       check: write
+10 |       check: write
    |       ^~~~~~
-test.yaml:13:15: "readable" is invalid as permission of scope "issues". available values are "read", "write", "none" [permissions]
+test.yaml:12:15: "readable" is invalid as permission of scope "issues". available values are "read", "write", "none" [permissions]
    |
-13 |       issues: readable
+12 |       issues: readable
    |               ^~~~~~~~
-test.yaml:15:15: "write" is invalid as permission of scope "models". available values are "read", "none" [permissions]
+test.yaml:14:15: "write" is invalid as permission of scope "models". available values are "read", "none" [permissions]
    |
-15 |       models: write
+14 |       models: write
    |               ^~~~~
-test.yaml:17:29: "write" is invalid as permission of scope "vulnerability-alerts". available values are "read", "none" [permissions]
+test.yaml:16:29: "write" is invalid as permission of scope "vulnerability-alerts". available values are "read", "none" [permissions]
    |
-17 |       vulnerability-alerts: write
+16 |       vulnerability-alerts: write
    |                             ^~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNpUjtGtwyAMRf+ZwguwANtAYgnecwD52q26fUWqVM2XpXOvjz16oumoIUzWowFtdCR6ajMO4W8UpEBkDFuTSL0jriUv3s2j5JWd0a/gBERb5e3/sn1QA5yRSDnvuciFj7Gz4F59uHTWXJo0e8UsrHZrwHh+T8X1WiLe6qDKIuMdAAD//6u/RE0=)
 
-Permissions of `GITHUB_TOKEN` token can be configured at workflow-level or job-level by [`permissions:` section][perm-config-doc].
-Each permission scopes have their access levels. The default levels and available levels are described in
-[the document][permissions-doc].
-
-actionlint checks permission scopes and access levels in a workflow are correct.
-
 <a id="check-reusable-workflows"></a>
 
 ## Reusable workflows
 
-[Reusable workflows][reusable-workflow-doc] is a feature to call a workflow from another workflow.
-
-actionlint does several checks for both workflow calls (caller) and reusable workflows (callee):
-
-- syntax of workflow calls and reusable workflows
-- type checks for inputs (respecting `type:` field of each input) in both workflow calls and reusable workflows
-- type checks for `inputs`, `outputs` and `secrets` context objects in reusable workflows
-- optional/required/undefined inputs and secrets at `uses:` in workflow calls
-- type checks for `outputs` objects used by downstream jobs of workflow calls
-- permissions required by the jobs of a reusable workflow against the permissions the calling job grants
-
-These checks are described in this section.
+actionlint checks calls of local reusable workflows, referenced with `./` or `$/`, against the called workflow.
 
 ### Check input definitions of `workflow_call` event in reusable workflow
 
@@ -2492,7 +2074,6 @@ on:
       path:
         description: Path of URL
         required: true
-        # ERROR: Default value is never used since this input is required
         default: ""
         type: string
 jobs:
@@ -2500,6 +2081,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo "${{ inputs.scheme }}://${{ inputs.host }}:${{ inputs.port }}${{ inputs.path }}"
+permissions: {}
 ```
 
 Output:
@@ -2509,20 +2091,29 @@ test.yaml:15:18: input of workflow_call event "port" is typed as number but its 
    |
 15 |         default: ":1234"
    |                  ^~~~~~~
-test.yaml:20:15: invalid value "object" for input type of workflow_call event. it must be one of "boolean", "number", or "string" [syntax-check]
+test.yaml:20:15: invalid-value: invalid value "object" for input type of workflow_call event. it must be one of "boolean", "number", or "string" [syntax-check]
    |
 20 |         type: object
    |               ^~~~~~
-test.yaml:25:18: input "path" of workflow_call event has the default value "", but it is also required. if an input is marked as required, its default value will never be used [events]
+test.yaml:24:18: input "path" of workflow_call event has the default value "", but it is also required. if an input is marked as required, its default value will never be used [events]
    |
-25 |         default: ""
+24 |         default: ""
    |                  ^~
+test.yaml:30:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
+   |
+30 |       - run: echo "${{ inputs.scheme }}://${{ inputs.host }}:${{ inputs.port }}${{ inputs.path }}"
+   |                        ^~~~~~~~~~~~~
+test.yaml:30:47: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
+   |
+30 |       - run: echo "${{ inputs.scheme }}://${{ inputs.host }}:${{ inputs.port }}${{ inputs.path }}"
+   |                                               ^~~~~~~~~~~
+test.yaml:30:84: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
+   |
+30 |       - run: echo "${{ inputs.scheme }}://${{ inputs.host }}:${{ inputs.port }}${{ inputs.path }}"
+   |                                                                                    ^~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNp8kbtu8zAMhff/KQjjX52gl0nP0KEXdC5kma6cyqJCUUiDQO9eKHYCw4272R/JwyMe8uofwIH4q3N0+DDauQIAeh+SxPEbIBqLA17+AFqMhvsgPXkFb+ciUAfvr0+zlk4nJwqsSIhXLMeACqJw7z8naCmK+j2H33oIDjeGhr+mA7GsGHsmllVblbq7f3isFtI+DQ3yBPcJ+bii/VJqS/FRg5odGrnY02LX7GmxSwXGfeoZWwXCCW+4rm7fYkfNOayWxmWcfKzLktQkL6l2WjCOnqJguAZbl04FaCxB9f90mnLfjIFDzmq7neESVYEzVO4POc9JeVfO1U8AAAD//6DQrqw=)
-
-Unlike inputs of action, inputs of a workflow must specify their types. actionlint validates input types and checks the default
-values are correctly typed. For more details, see [the official document][create-reusable-workflow-doc].
+[Playground](https://kjanat.github.io/actionlint/#eNp8kU1uAjEMhfecwhp1C6g/q5yhi/6o62ommCY0EwfbEUUod6/CABpRprvks/3y4kfRzAB2xN/rQLtP24ZQAYCPKasMZwCxDns83wBWKJZ9Uk/RwPuxCLSGj7fnUcu6zUENONUkF6z7hAZE2cevE3Qkav7O4U/bp4ALS/1/04lYJ4y9EOukrcbcPzw+NVfSMfcd8gluM/J+Qvu11q7FBw3qNmj1bK9VN2WvVXetwLjNnnFlQDnjDdfN7V1sqDuGtSJzbOAcZV4fyV2OmuehVZTBkyimS7Dz2mkArSNo7g6HU+6LIXAoxSyXI1yjqnCE6v6hlDGp/yqlmSXk3ot4imLgUH4HAL68tMQ=)
 
 ### Check workflow call syntax
 
@@ -2533,13 +2124,11 @@ on: push
 jobs:
   job1:
     uses: owner/repo/path/to/workflow.yml@v1
-    # ERROR: 'runs-on' is not available on calling reusable workflow
     runs-on: ubuntu-latest
   job2:
     # ERROR: Local file path with ref is not available
     uses: ./.github/workflows/ci.yml@main
   job3:
-    # ERROR: 'with' is only available on calling reusable workflow
     with:
       foo: bar
     runs-on: ubuntu-latest
@@ -2548,43 +2137,31 @@ jobs:
   job4:
     # ERROR: This workflow does not exist
     uses: ./.github/workflows/not-existing.yml
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:6:5: when a reusable workflow is called with "uses", "runs-on" is not available. only following keys are allowed: "name", "uses", "with", "secrets", "needs", "if", "permissions", "cache-mode", "strategy", and "concurrency" in job "job1" [syntax-check]
+test.yaml:5:5: unknown-key: when a reusable workflow is called with "uses", "runs-on" is not available. only following keys are allowed: "name", "uses", "with", "secrets", "needs", "if", "permissions", "cache-mode", "strategy", and "concurrency" in job "job1" [syntax-check]
   |
-6 |     runs-on: ubuntu-latest
+5 |     runs-on: ubuntu-latest
   |     ^~~~~~~~
-test.yaml:9:11: reusable workflow call "./.github/workflows/ci.yml@main" at "uses" is not following the format "owner/repo/path/to/workflow.yml@ref", "./path/to/workflow.yml", nor "$/path/to/workflow.yml". see https://docs.github.com/en/actions/learn-github-actions/reusing-workflows for more details [workflow-call]
+test.yaml:8:11: reusable workflow call "./.github/workflows/ci.yml@main" at "uses" is not following the format "owner/repo/path/to/workflow.yml@ref", "./path/to/workflow.yml", nor "$/path/to/workflow.yml". see https://docs.github.com/en/actions/learn-github-actions/reusing-workflows for more details [workflow-call]
   |
-9 |     uses: ./.github/workflows/ci.yml@main
+8 |     uses: ./.github/workflows/ci.yml@main
   |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:12:5: "with" is only available for a reusable workflow call with "uses" but "uses" is not found in job "job3" [syntax-check]
+test.yaml:10:5: unknown-key: "with" is only available for a reusable workflow call with "uses" but "uses" is not found in job "job3" [syntax-check]
    |
-12 |     with:
+10 |     with:
    |     ^~~~~
-test.yaml:19:11: could not read reusable workflow file for "./.github/workflows/not-existing.yml": open /path/to/repo/.github/workflows/not-existing.yml: no such file or directory [workflow-call]
+test.yaml:17:11: could not read reusable workflow file for "./.github/workflows/not-existing.yml": open /path/to/repo/.github/workflows/not-existing.yml: no such file or directory [workflow-call]
    |
-19 |     uses: ./.github/workflows/not-existing.yml
+17 |     uses: ./.github/workflows/not-existing.yml
    |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqEzjFywyAQBdBep9gLIEZJKqpcBTQrgYJYhl1CcnsPYuxxZVdQ/P/2UzKQK/vpIMdmAjjILf0FqIxsgFrCogtm0tmK10K6UfnZIrX5/4zfv8sVLjWx6lh1NUlV0QqyDO/j2Zv1vAfx1T0Y1mu4qNOGNBqfo9GC+PED2IgMOFteXwNgwcz3kupJA7h6Ao8x0uC/3g1KJAr/AktIe592CwAA//9tJVzI)
-
-When calling an external workflow, [only specific keys are available][reusable-workflow-call-keys] at job configuration.
-For example, `secrets:` is not available when running steps in a normal job. And `runs-on:` is not available when calling
-a reusable workflow since the called workflow determines which OS is used. actionlint checks such keys are used correctly
-to call a reusable workflow or to run steps in a normal job.
-
-And the workflow syntax at `uses:` must follow the format `owner/repo/path/to/workflow.yml@ref`,
-`./path/to/workflow.yml`, or `$/path/to/workflow.yml` as described in [the official document][create-reusable-workflow-doc].
-actionlint checks if the value follows the format.
-
-actionlint also validates the called workflow file is actually existing when it is local or self-repository referenced
-(starting with `./` or `$/`).
-actionlint reports an error when it does not exist.
+[Playground](https://kjanat.github.io/actionlint/#eNqEzkFORCEMBuD9O0UvwCOjrlh5FZh0ho68ltAiGuPdDUM0rnQFi///+gsHqF3zdpOkYQO4STrNF6AragAZjM03rOJrtOxN/JD2ciky9vejPL+e7uHWWd3Eeups3ZVoqLa8h9/e7vcrWe7ph1F/pjt1ROLVeFyNQZbXD+AiEiDF9vc1ADWs+l1yMxkAz1kgYymy+Kf/BrGYwzdSI77OaVvFdpAqCWuAj8+vAQBshmLg)
 
 ### Check types of `inputs.*` and `secrets.*` in reusable workflow
 
@@ -2614,77 +2191,27 @@ jobs:
         env:
           # ERROR: credentials is typo of credential
           TOKEN: ${{ secrets.credentials }}
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:20:23: property "uri" is not defined in object type {lucky_number: number; url: string} [expression]
+test.yaml:20:23: unknown-property: property "uri" is not defined in inputs; did you mean "url"? [expression-reference]
    |
 20 |         run: curl ${{ inputs.uri }} -d ${{ inputs.lucky_number }}
    |                       ^~~~~~~~~~
-test.yaml:23:22: property "credentials" is not defined in object type {actions_runner_debug: string; actions_step_debug: string; credential: string; github_token: string} [expression]
+test.yaml:20:44: unknown-script-value: interpolated scalar is not proved to occupy a script data argument; pass it through an environment variable and read that variable as data instead [script-interpolation]
+   |
+20 |         run: curl ${{ inputs.uri }} -d ${{ inputs.lucky_number }}
+   |                                            ^~~~~~~~~~~~~~~~~~~
+test.yaml:23:22: unknown-property: property "credentials" is not defined in secrets; did you mean "credential"? [expression-reference]
    |
 23 |           TOKEN: ${{ secrets.credentials }}
    |                      ^~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNp8UM1q8zAQvPspBvNdbT5KTrr31NJCf87BlrdFjbIyK22DCXr3Esu1Qw+5LbPzs7OBTQWcghw+fDjtbef9BQAcj5pimQEV/zsCA0UrbkwusEE9BRW8vzzW6z5NIxnEJI4/F9CrPUx71mNPctNoJqIQ/zoWdAYjWaHtPCs0ECfX3b5yo9VV9RX6WZ8opqIS5dhc2NorJ23udu3/XYlLNK5hDbg7ksEr8YChS90aKcoGVsXj3/m8fLBVccgZzXANXv8DOa8OxN9bA+Dt+eH+yczCpXG7dYjI+ScAAP//iUeEiA==)
-
-Inputs of reusable workflow calls are set to `inputs.*` properties following the definitions at `on.workflow_call.inputs`.
-And in a job of a reusable workflow, `secrets.*` are passed from caller of the workflow so it is set following the definitions at
-`on.workflow_call.secrets`. See [the official document][create-reusable-workflow-doc] for more details.
-
-actionlint contextually defines types of `inputs` and `secrets` contexts looking at `workflow_call` event. Keys of `inputs` only
-allow keys at `on.workflow_call.inputs` and their values are typed based on `on.workflow_call.inputs.<input_name>.type`. Type of
-`secrets` is also strictly typed following `on.workflow_call.secrets`.
-
-[From May 3, 2022][inherit-secrets-announce], GitHub Actions allows inheriting secrets by calling reusable workflows. The caller
-declares to inherit all secrets.
-
-```yaml
-jobs:
-  pass-secrets-to-workflow:
-    uses: ./.github/workflows/called-workflow.yml
-    secrets: inherit
-```
-
-This means that actionlint cannot know whether the workflow inherits secrets or not when checking a reusable workflow.
-To solve this issue, actionlint assumes that
-
-- when `secrets:` is omitted in a reusable workflow, the workflow inherits secrets from a caller
-- when `secrets:` exists in a reusable workflow, the workflow inherits no other secret
-
-Following the assumptions,
-
-```yaml
-on:
-  workflow_call:
-
-jobs:
-  pass-secret-to-action:
-    runs-on: ubuntu-latest
-    steps:
-      # OK: This reports no error. FOO is assumed to be inherited from caller
-      - run: echo ${{ secrets.FOO }}
-```
-
-this workflow causes no error. And
-
-```yaml
-on:
-  workflow_call:
-    secrets:
-
-jobs:
-  pass-secret-to-action:
-    runs-on: ubuntu-latest
-    steps:
-      # ERROR: Secret FOO is not defined
-      - run: echo ${{ secrets.FOO }}
-```
-
-this workflow causes 'no such secret' error at `secrets.FOO`.
+[Playground](https://kjanat.github.io/actionlint/#eNp8ULtqxEAM7P0Vg0lrE8JV26dKSCCP+rDXStjcWmu0qxzG+N+DH7GPK64To3loFNhkwDnI6cuH89FW3k8A4LjTFJcZUPH/I9BQtOK65AIb5H1Qwefbc77tU9+RQUzi+HsFvdpTf2Rta5KbRjMRC/HacUFnMJIV2s+zQg1xctXtK3danmU/oZ71iWJaVKIci4mttXLS4uFQ3h+WuETdFlaAq5YM3okbNFWqtkhRNrAqHnfDsH6wVHEYRxTNJXj5D4zj5kD8uzcAPl6fHl/MLFwbl3uHOAk7ktbF6AJHg2H8GwAE1Yqg)
 
 ### Check outputs in reusable workflow
 
@@ -2706,29 +2233,25 @@ jobs:
     steps:
       - run: ./output_image_tag.sh
         id: get_tag
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:7:20: property "imagetag" is not defined in object type {image_tag: string} [expression]
+test.yaml:7:20: unknown-property: property "imagetag" is not defined in jobs.gen-image-version.outputs; did you mean "image_tag"? [expression-reference]
   |
 7 |         value: ${{ jobs.gen-image-version.outputs.imagetag }}
   |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNp0j7FuxSAMRff3FVbUFboz9z8iXuJSGgoRNskQ5d8rxylSVZWNq2Of65LdA2AvdXlPZR8nn5IEAKXx2pj0AxC/fECzYaWoI/pmpKnGlSWE4a1MC1Zl4WaHzm4+NXTwchzwWZ5kA2bza629nfZK2Qc4z4eg4vtDa4naMhmRt2fL3EzyjMT/XjCyDw4G6UCMq5RgybparVr6In7Gjagc2Fclx77O0kc/Mc4O7o3fAQAA///Y5G5j)
-
-Outputs of a reusable workflow can be defined at `on.workflow_call.outputs` as described in [the document][reusable-workflow-outputs].
-The `jobs` context is available to define an output value to refer the outputs of jobs in the workflow. actionlint checks
-the context is used correctly.
+[Playground](https://kjanat.github.io/actionlint/#eNp0j8FuwyAQRO/+ipHVK/TOuf9hEWfr0hCw2CU5WP73aoONVFU9MnrMm83JDcAzl9tnzM9p9jFqAOQqaxVuDyDc/ULmQYVDTmcIXInnElbREONHnm9UGouDHTv78LGSw9u24Ttf2C6UzK9aezjtKxW/YN8HRdX3h24jSk1sVF4vNUk10Qux/HvBJH5xGHUDC606QjTr6mZto1/E+d2oysG+N3LqdZa/+onh6nA0DiuVe2Bdyg7b/jMA8gR0ew==)
 
 ### Check inputs and secrets in workflow call
 
 Example reusable workflow:
 
 ```yaml
-# .github/workflows/reusable.yaml
 on:
   workflow_call:
     inputs:
@@ -2747,7 +2270,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - run: echo '${{ outputs.required_input }}'
+      - run: echo hello
+permissions: {}
 ```
 
 Example input:
@@ -2779,6 +2303,7 @@ jobs:
       message: null
     secrets:
       password: p@ssw0rd
+permissions: {}
 ```
 
 Output:
@@ -2814,26 +2339,16 @@ test.yaml:24:16: input "message" is typed as string by reusable workflow "./.git
 
 <!-- Skip playground link -->
 
-Reusable workflows can define required/optional inputs and secrets. When they are missing or some undefined input is used in a
-workflow call, actionlint reports an error.
-
-And reusable workflows must define types of their inputs by `type:` field. Workflow calls pass constants (`input: 42`) or
-expressions (`inputs: ${{ ... }}`) to the inputs or secrets. actionlint checks types of values passed to inputs in workflow call.
-When a type of input doesn't match to its definition, actionlint reports an error.
-
-Note that this check only works with local or self-repository reusable workflows (starting with `./` or `$/`).
-
 ### Check outputs of workflow call in downstream jobs
 
 Example reusable workflow:
 
 ```yaml
-# .github/workflows/get-build-info.yaml
 on:
   workflow_call:
     outputs:
       version:
-        value: ${{ outputs.version }}
+        value: ${{ jobs.test.outputs.version }}
         description: version of software
 
 jobs:
@@ -2844,6 +2359,7 @@ jobs:
     steps:
       - run: ...
         id: get_version
+permissions: {}
 ```
 
 Example input:
@@ -2858,10 +2374,10 @@ jobs:
     needs: [get_build_info]
     runs-on: ubuntu-latest
     steps:
-      # OK. `version` is defined in the reusable workflow
       - run: echo '${{ needs.get_build_info.outputs.version }}'
       # ERROR: `tag` is not defined in the reusable workflow
       - run: echo '${{ needs.get_build_info.outputs.tag }}'
+permissions: {}
 ```
 
 Output:
@@ -2869,29 +2385,23 @@ Output:
 <!-- Skip update output -->
 
 ```console
-test.yaml:13:24: property "tag" is not defined in object type {version: string} [expression]
+test.yaml:10:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
-13 |       - run: echo '${{ needs.get_build_info.outputs.tag }}'
+10 |       - run: echo '${{ needs.get_build_info.outputs.version }}'
+   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+test.yaml:12:24: unknown-property: property "tag" is not defined in needs.get_build_info.outputs [expression-reference]
+   |
+12 |       - run: echo '${{ needs.get_build_info.outputs.tag }}'
    |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
 <!-- Skip playground link -->
-
-Outputs of workflow call are set to the job's outputs object. They can be accessed by downstream jobs specified with `needs:`.
-What outputs are set is defined in the reusable workflow. actionlint types outputs objects from workflow calls and check the
-object types in downstream jobs.
-
-In the above example, `get-build-info.yaml` has one output `version`. actionlint types the outputs object of workflow call job
-as `{version: string}`. In the downstream job, actionlint can report an error at undefined key `tag` in the object.
-
-Note that this check only works with local or self-repository reusable workflows (starting with `./` or `$/`).
 
 ### Check permissions of workflow call
 
 Example reusable workflow:
 
 ```yaml
-# .github/workflows/reusable.yaml
 on:
   workflow_call:
 
@@ -2915,6 +2425,7 @@ jobs:
   # ERROR: The calling job does not grant "pull-requests: write", which the called job requires
   caller:
     uses: ./.github/workflows/reusable.yaml
+permissions: {}
 ```
 
 Output:
@@ -2930,14 +2441,9 @@ test.yaml:8:11: nested job "snapshot" of "./.github/workflows/reusable.yaml" req
 
 <!-- Skip playground link -->
 
-A reusable workflow can only use the permissions its caller passes on. GitHub rejects the whole run before any job starts
-when a job of the called workflow asks for more, so actionlint compares each job of the called workflow against what the
-calling job grants. The grant is the calling job's `permissions:`, or the caller workflow's `permissions:` when the job has
-none. When neither exists the grant depends on the repository's "Workflow permissions" setting, which actionlint cannot
-read from a workflow file; the [`assume-default-permissions`](config.md#configuration-file) configuration selects which
-setting to assume.
-
-Note that this check only works with local or self-repository reusable workflows (starting with `./` or `$/`).
+GitHub rejects the whole run when a called job needs more permissions than the caller grants. When the caller has no
+`permissions:`, set [`repository.default-workflow-permissions`](config.md#configuration-file) to the repository's
+default.
 
 <a id="id-naming-convention"></a>
 
@@ -2966,6 +2472,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo 'oops'
+permissions: {}
 ```
 
 Output:
@@ -2989,10 +2496,10 @@ test.yaml:17:3: invalid job ID "2d-game". job ID must start with a letter or _ a
    |   ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqkzTEOgzAMheGdU7yNyUilG3OXHgOKaUBpHooTuH6VNjdgtPzp/QwD9myuaTZONjTAQspx6/ruXi4g5mBSWJ5ySFn8mNTS72VJd/srQIocoC9HtBsnPB841+RwaLSVoa0OWOfKFkbUMXHqPeVk9LNcCJO7lVI/y3v86NWlbwAAAP//gyJUhw==)
+[Playground](https://kjanat.github.io/actionlint/#eNqkzjGugzAQBNCeU0xHtUif37lOk2NAWGIj47W8NhRR7h458Q0oV/s0MxIMYlHbdZvMajpgFaHjbxiH/3oBqQSlyspcQi7kp8yavy/NHPWnAKrSgB9W0G8y437D6bLFwUmdhL45wC2NrZLQwsiy90KnJL/QhWKRqLVpXOg57Xw5KXLandb9avB6fwYA/mRanw==)
 
-IDs must start with a letter or `_` and contain only alphanumeric characters, `-` or `_`. actionlint checks the naming
-convention, and reports invalid IDs as errors.
+Input and output IDs in action metadata follow the same pattern. actionlint reports an invalid input or output ID as a
+warning. The runner still loads an action with such an ID.
 
 <a id="ctx-spfunc-availability"></a>
 
@@ -3035,55 +2542,37 @@ jobs:
         run: echo 'Success? ${{ success() }}'
         # OK: 'success()' function is available here
         if: success()
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:6:16: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [expression]
+test.yaml:6:16: unavailable-context: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
   |
 6 |     shell: ${{ env.SHELL }}
-  |                ^~~~~~~~~
-test.yaml:16:17: context "runner" is not allowed here. available contexts are "github", "inputs", "needs", "vars". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [expression]
+  |                ^~~
+test.yaml:16:17: unavailable-context: context "runner" is not allowed here. available contexts are "github", "inputs", "needs", "vars". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
    |
 16 |           - ${{ runner.temp }}
-   |                 ^~~~~~~~~~~
-test.yaml:24:16: context "env" is not allowed here. available contexts are "github", "inputs", "matrix", "needs", "secrets", "strategy", "vars". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [expression]
+   |                 ^~~~~~
+test.yaml:24:16: unavailable-context: context "env" is not allowed here. available contexts are "github", "inputs", "matrix", "needs", "secrets", "strategy", "vars". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
    |
 24 |       FOO: ${{ env.BAR }}
-   |                ^~~~~~~
-test.yaml:30:20: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [expression]
+   |                ^~~
+test.yaml:30:20: unavailable-context: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
    |
 30 |         shell: ${{ env.SHELL}}
-   |                    ^~~~~~~~~~~
-test.yaml:32:33: calling function "success" is not allowed here. "success" is only available in "jobs.<job_id>.if", "jobs.<job_id>.steps.if", "jobs.<job_id>.snapshot.if". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [expression]
+   |                    ^~~
+test.yaml:32:33: unavailable-function: calling function "success" is not allowed here. "success" is only available in "jobs.<job_id>.if", "jobs.<job_id>.steps.if", "jobs.<job_id>.snapshot.if". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
    |
 32 |         run: echo 'Success? ${{ success() }}'
-   |                                 ^~~~~~~~~
+   |                                 ^~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNp8j81qwzAQhO96ijkU0h6cB/CltNDSQyDQPIHtrGO3imT2J2kIfvciJ45NIT2J0Xy7MxtDjs6kcW5LdWFeJXcAW0gPIA15n+PhfAaFw3Lz8bZaoe+d+4rlQCqJXlHlQml3uihgXyi3P6MCti1TpZFP0xeQDat3rTZWLo+Rv2sfjyngL8IWAvFSad+NNluQLPW30oJa5otUZrDmt1zRKfXeTcmjcBjB9/V6gl5fPkdElLrb4mw+8d/UveCZnUqCqiZisbGqIpHngZWLeHxC3y9udFvnk/MbAAD//3L9fcg=)
+[Playground](https://kjanat.github.io/actionlint/#eNp8j8Fq8zAQhO96ijn8kL8H+wF8KS209BAINE9gO+tYrS0Z7W7TYPTuRU4cm0J6EqP5dmfWuwKDcmvMgZpSO+HCAEFdegBuqesK/BtHkPvK928v2y1iNObDVxMpxHJFJZRCx/NFAX0pwX7PCjjYQLX4cF6+gGxafbTSapWffPhsOn9KAb+RoM5RyIX6YbaDOs5Sf63UiWZdmcpM1vqWK7qk3rsJQPqYwdfdboGen95nhIWG2+JsPfHX1L3glZ1KgurWY7PXuibmx4nli/j/gBg3N9o2xeKYgUJvma13XGCMPwMAgnyD4A==)
 
-Some contexts are only available in some places. For example, `env` context is not available at `jobs.<job_id>.env`, but it is
-available at `jobs.<job_id>.steps.env`.
-
-Similarly, some status functions are special since they limit where they can be called. For example, `success()`, `failure()`,
-`always()`, and `cancelled()` are only available at `if:` section. At the time of writing this document, the following functions
-are special.
-
-- `hashFiles()`
-- `always()`
-- `success()`
-- `failure()`
-- `cancelled()`
-
-[The official contexts document][availability-doc] describes which contexts and special functions are available at which workflow
-keys.
-
-actionlint checks if these contexts and special functions are used correctly. It reports an error when it finds that some context
-or special function is not available in your workflow.
-
-<a id="#check-deprecated-workflow-commands"></a>
+<a id="check-deprecated-workflow-commands"></a>
 
 ## Check deprecated workflow commands
 
@@ -3102,28 +2591,19 @@ jobs:
       - run: echo "foo=bar" >> "$GITHUB_OUTPUT"
       # OK: 'debug' command is not deprecated
       - run: echo "::debug::Set the Octocat variable"
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:8:14: workflow command "set-output" was deprecated. use `echo "{name}={value}" >> $GITHUB_OUTPUT` instead: https://docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions [deprecated-commands]
+test.yaml:8:22: workflow command "set-output" was deprecated. use `echo "{name}={value}" >> "${GITHUB_OUTPUT}"` instead: https://docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions [deprecated-commands]
   |
 8 |       - run: echo '::set-output name=foo::bar'
-  |              ^~~~
+  |                      ^~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpsyjGOgzAQRuGeU/yyVqLyBUaCYpvdrVgpUEc2GUIi4kH2TM4fOWmpXvE+SYTdyto0d4mFGkC5aC2QLRVfgUVLan4L9b1XUd7LRwG+SgLPq6AlKqxeTHdTpPDgbhEhiiG3B9wtIl0M2aHv4b5+/sbf6fs8TOP/NLojT3ThaFeiEyt0ZQyzyhwUz5BvIW7sXgEAAP//zI0+6A==)
-
-GitHub deprecated the following workflow commands.
-
-- [`set-output`][deprecate-set-output-save-state]
-- [`save-state`][deprecate-set-output-save-state]
-- [`set-env`][deprecate-set-env-add-path]
-- [`add-path`][deprecate-set-env-add-path]
-
-actionlint detects these commands are used in `run:` and reports them as errors suggesting alternatives. See
-[the official document][workflow-commands-doc] for the comprehensive list of workflow commands to know the usage.
+[Playground](https://kjanat.github.io/actionlint/#eNpsyjFOAzEQRuHep/hlIaXyBUZKChqgChK7NbKXCbso8VieGRrE3ZFJu9Ur3ieV0FzXEL6kKAXAWG0U6F41DeDFq3m65vH+lxo3vSsgDUngZRUciJQtiVtzQ803Pl5EiEruhx0eLyLHknvE6YT48PQyPc+P7+d5ep2nuOeJPrj4J9EbG2xlnBeTJRu+c99yuXIMjfttU92kKuHn928A7dBFAA==)
 
 <a id="if-cond-constant"></a>
 
@@ -3161,12 +2641,13 @@ jobs:
       - run: echo 'Commit is pushed to main'
         # ERROR: It is always evaluated to true
         if: ${{ github.event_name == 'push' }} && ${{ github.ref_name == 'main' }}
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:9:13: constant expression "false" in condition. remove the if: section [if-cond]
+test.yaml:9:13: constant expression "false" in condition is always falsy. this step or job will be skipped [if-cond]
   |
 9 |         if: false
   |             ^~~~~
@@ -3184,39 +2665,21 @@ test.yaml:29:13: if: condition "${{ github.event_name == 'push' }} && ${{ github
    |             ^~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNq0zz1OxDAQBeA+p3hYyK7CASxtw484ATVyYEKM1vZqZ0yz+O7Iy18iohBAVFH03nwzTtFil3lomsfUsW0AIZb6BfY5clsLuctRcrt1NTtGLLTj1xbQ1qYF3Q0J6vLq/Ob6BKeHAx68DLk7oyeKchtdIJSi3mYA31v0bss0o5iLFIIXeD4eR/dmMjaPbzYwtW1Qys/N548/LNl/g//jcPU9CrWGhSQE5+OUX5K1fo/31H+GY+QXG1e8R+tx6+tylPISAAD//9rl1qA=)
+[Playground](https://kjanat.github.io/actionlint/#eNq0kM1OxCAUhfd9iiMxsKoPQDIbf+ITuDZUby1mgKb34qby7obxbyZOatW4IuR897sHUrQYMw9N85g6tg0gxFJPYMqR2wrkLkfJ7dbVbBex0MivFNBW0oLuhgR1eXV+c32C03nGg5chd2f0RFFuowuEUtTbDOB7i95tmY5YzEUKwQs878rRvTkYOy7fbGAqbVDKz53PHzcsuf8m/o/i6nsp1BotJCE4Hw/1S2at3+OJ+s9wX/KLjSveo/U+9XV5/ciRpuCZfYpsMZeXAQB4Pty4)
 
-actionlint reports constant conditions at `if:` like `if: true` as error because they are usually leftover debug code like
-`#if 0` in C. `if: true` should be removed because it doesn't affect the workflow behavior. `if: false` should be replaced with
-commenting out because it is more obvious (or simply remove the step or job if not needed).
-
-In addition, evaluation of `${{ }}` at `if:` condition is tricky. When the expression in `${{ }}` is evaluated to boolean value
-and there is no extra characters around the `${{ }}`, the condition is evaluated to the boolean value. Otherwise the condition is
-treated as string hence it is **always** evaluated to `true`.
-
-It means that multi-line string must not be used at `if:` condition (`if: |`) because the condition is always evaluated to true.
-Multi-line string inserts newline character at end of each line.
+Characters outside `${{ }}` in `if:` turn the condition into a nonempty string, which is `true`. `if: |` adds a newline:
 
 ```yaml
 if: |
   ${{ false }}
 ```
 
-is equivalent to
-
-```yaml
-if: "${{ false }}\n"
-```
-
-Unlike using `${{ }}`, putting an expression directly ignores white spaces around it. It's the reason why the following `if:`
-condition works as intended.
+A bare expression ignores surrounding whitespace:
 
 ```yaml
 if: |
   false
 ```
-
-actionlint also checks extra characters around `${{ }}` in `if:` which unexpectedly make the conditions true.
 
 <a id="action-metadata-syntax"></a>
 
@@ -3225,8 +2688,6 @@ actionlint also checks extra characters around `${{ }}` in `if:` which unexpecte
 Example action metadata:
 
 ```yaml
-# .github/actions/my-invalid-action/action.yml
-
 name: "My action"
 author: "..."
 # ERROR: 'description' section is required
@@ -3256,8 +2717,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      # actionlint checks an action when it is actually used in a workflow
       - uses: ./.github/actions/my-invalid-action
+permissions: {}
 ```
 
 Output:
@@ -3265,133 +2726,63 @@ Output:
 <!-- Skip update output -->
 
 ```console
-test.yaml:8:15: description is required in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml" [action]
+.github/actions/my-invalid-action/action.yml:15:3: file "this-file-does-not-exist.js" does not exist in "/path/to/repo/.github/actions/my-invalid-action". it is specified at "main" key in "runs" section in "My action" action [missing-file]
+   |
+15 |   main: "this-file-does-not-exist.js"
+   |   ^~~~~
+test.yaml:7:15: unexpected-field: "env" is not allowed in "runs" section because "My action" is a JavaScript action. the action is defined at "/path/to/repo/.github/actions/my-invalid-action" [syntax-check]
   |
-8 |       - uses: ./.github/actions/my-invalid-action
+7 |       - uses: ./.github/actions/my-invalid-action
   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:8:15: incorrect icon name "dog" at branding.icon in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported icons: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingicon [action]
+test.yaml:7:15: missing-field: description is required in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml" [syntax-check]
   |
-8 |       - uses: ./.github/actions/my-invalid-action
+7 |       - uses: ./.github/actions/my-invalid-action
   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:8:15: incorrect color "gray-white" at branding.icon in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported colors: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingcolor [action]
+test.yaml:7:15: invalid-branding-color: incorrect color "gray-white" at branding.color in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported colors: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingcolor [action-branding]
   |
-8 |       - uses: ./.github/actions/my-invalid-action
+7 |       - uses: ./.github/actions/my-invalid-action
   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:8:15: runtime "node16" is no longer bundled with current GitHub Actions runners. update runs.using in local action "My action" to a current runtime [action]
+test.yaml:7:15: invalid-branding-icon: incorrect icon name "dog" at branding.icon in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported icons: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingicon [action-branding]
   |
-8 |       - uses: ./.github/actions/my-invalid-action
+7 |       - uses: ./.github/actions/my-invalid-action
   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:8:15: file "this-file-does-not-exist.js" does not exist in "/path/to/repo/.github/actions/my-invalid-action". it is specified at "main" key in "runs" section in "My action" action [action]
+test.yaml:7:15: runtime-deprecated: runtime "node16" is deprecated; current GitHub Actions runners use "node24" instead. update runs.using in local action "My action" to a current runtime [action-runtime]
   |
-8 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:8:15: "env" is not allowed in "runs" section because "My action" is a JavaScript action. the action is defined at "/path/to/repo/.github/actions/my-invalid-action" [action]
-  |
-8 |       - uses: ./.github/actions/my-invalid-action
+7 |       - uses: ./.github/actions/my-invalid-action
   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
+An input default can read the `github`, `job`, `matrix`, `runner` and `strategy` contexts. actionlint reports any other context in an input default, and it reports an unknown property of these contexts.
+
+Composite action steps can read the `env`, `inputs` and `steps` contexts. When a composite action input default uses one of them, the diagnostic shows a step-level fallback such as `${{ inputs.endpoint || env.DEFAULT_ENDPOINT }}`. The runner applies an input default only when the caller omits the input. The step-level fallback also applies when the caller passes an empty input.
+
+`actionlint fix --include-suggested` applies the fallback when the default is one `env` property, the input omits `required: true`, and one step `env` or `with` value is the only reader of the input. The fix removes the default and appends the fallback to that value.
+
 <!-- Skip playground link -->
 
-All actions require a metadata file `action.yml` or `action.yaml`. The syntax is defined in [the official document][action-metadata-doc].
+In a composite step, actionlint infers the type of an expression at `continue-on-error`, `env` and `with`. It reports a string or another known type that differs from the boolean or mapping the field requires.
 
-actionlint checks metadata files used in workflows and reports errors when they are not following the syntax.
+actionlint parses `runs.pre-if` and `runs.post-if` of JavaScript and Docker actions as bare conditions. A condition can
+use the `env`, `github`, `inputs`, `job`, `matrix`, `needs`, `runner`, `secrets`, `steps`, `strategy` and `vars`
+contexts and the `always()`, `cancelled()`, `failure()`, `success()` and `hashFiles()` functions.
 
-- `name:`, `description:`, `runs:` sections are required
-- Runner name at `using:` is `composite`, `docker`, or a JavaScript runtime accepted by GitHub's manifest parser.
-  The generated runtime table currently includes `node12`, `node16`, `node20`, and `node24`. Accepted metadata syntax
-  is separate from lifecycle: `node12` and `node16` are no longer bundled, `node20` is deprecated, and `node24` is current.
-  GitHub can execute a legacy declaration on a newer runtime. `node22` is a valid Node.js release but is not accepted
-  as an action's `runs.using` value. The check does not infer action runtime support from Node.js release numbers.
-- Keys under `runs:` section are correct. Required/Valid keys are different depending on the type of action; Docker action or
-  Composite action or JavaScript action (e.g. `image:` is required for Docker action).
-- Each step in `steps:` of Composite action is a mapping the runner accepts; a script step with `run:` and `shell:`, or
-  an action step with `uses:`.
-- Files specified in some keys under `runs` are existing. For example, JavaScript action defines a script file path for
-  entrypoint at `main:`.
-- Icon name at `icon:` in `branding:` section is correct. Supported icon names are listed in
-  [the official document][branding-icons-doc].
-- Icon color at `color:` in `branding:` section is correct. Supported icon colors are white, yellow, blue, green, orange, red,
-  purple, or gray-dark.
-
-actionlint checks action metadata files which are used by workflows. Currently, it is not supported to specify `action.yml`
-directly via command line arguments.
-
-For a Composite action, each item in `steps:` must be a mapping in one of the two shapes the runner accepts: a script step
-with `run:` and `shell:` keys, or an action step with `uses:` key. actionlint reports a step which mixes the two shapes, misses
-`shell:` next to `run:`, has a key the runner does not know such as `parallel:` or `timeout-minutes:`, has a non-string value
-at `run:`, `shell:`, or `uses:`, has an empty `uses:` value, is `null`, or calls a reusable workflow at `uses:`.
-`working-directory:` is only allowed in a script step and `with:` is only allowed in an action step.
-
-Inside a Composite action's `steps:`, actionlint checks expression contexts at
-`if:`, `run:`, `working-directory:`, `name:`, `shell:`, `continue-on-error:`, `with:`,
-and `env:`, including expressions supplying a whole `with:` or `env:` mapping.
-The `secrets`, `vars`, and `needs` contexts are not available to a
-composite action and are reported as errors. `secrets` and `vars` values must be
-passed to the action as `inputs:` instead.
-An `if:` expression is also checked without the optional `${{ }}` wrapper. Delimiters inside quoted expression strings
-are treated as literal text.
-
-Input `default:` expressions in JavaScript, Docker, and Composite actions have a narrower set of contexts:
-`github`, `job`, `matrix`, `runner`, and `strategy`, as defined in the runner's
-[`action_yaml.json`](https://github.com/actions/runner/blob/main/src/Runner.Worker/action_yaml.json).
-References to `inputs`, `env`, `steps`, `secrets`, `vars`, or `needs` in a default are reported
-at the value in the action metadata file.
-
-The step keys, expression contexts, and special-function availability come from the runner's template schema.
-`hashFiles()` accepts 1 to 255 arguments in input defaults and composite step expressions.
-The status functions `always()`, `cancelled()`, `failure()`, and `success()` are available in composite `if:` conditions
-and accept no arguments. Using one in a step name or input default is reported at that value.
-These checks do not perform full expression type checking or apply every workflow step rule inside the action.
-The schema-derived data ships with actionlint; linting does not download the schema.
+A missing `runs.main`, `runs.pre`, `runs.post` or local Dockerfile path that a `.gitignore` file in the repository
+ignores is build output. actionlint reports it at the `info` level, below the failure threshold of `--strict`. A path
+that only `core.excludesFile` or `.git/info/exclude` ignores stays an error, as do all other missing paths.
 
 <a id="deprecated-inputs-usage"></a>
 
 ## Deprecated inputs usage
 
-Example input:
-
-```yaml
-on: push
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: reviewdog/action-actionlint@v1
-        with:
-          # ERROR: Using a deprecated input
-          fail_on_error: true
-```
-
-Output:
-
-```console
-test.yaml:9:11: avoid using deprecated input "fail_on_error" in action "reviewdog/action-actionlint@v1": Deprecated, use `fail_level` instead [action]
-  |
-9 |           fail_on_error: true
-  |           ^~~~~~~~~~~~~~
-```
-
-[Playground](https://kjanat.github.io/actionlint/#eNo8yksKwkAQhOF9TlEXGMTtrLxJmGhrWobu0I/k+jJGXBXF96tUbOnr9NbF6wQEeYwFLMXL8FxSIktvw77kQZufFVCQTl5htDMdD31d2j1YpZzTWeK2X38xcHCs9f+AZ+M+q8xkplYRlvQJAAD//4fnLew=)
-
-Action inputs can be deprecated by setting [`deprecationMessage`][dep-msg]. When deprecated inputs are used in a
-workflow, actionlint reports the usage as error.
-
-actionlint also checks local actions. In addition to the usage of deprecated inputs, it checks the input definitions in
-the action metadata `action.yml` or `action.yaml`.
-
 Example action metadata:
 
 ```yaml
-# .github/actions/my-action/action.yml
-
 name: "My action"
 author: "..."
 description: "..."
 
 inputs:
   new-input:
-  # This input is deprecated.
   old-input:
     deprecationMessage: This input is deprecated. Use new-input instead.
   # ERROR: Empty deprecation message is not allowed
@@ -3414,6 +2805,7 @@ jobs:
         with:
           # ERROR: Using a deprecated input
           old-input: some value
+permissions: {}
 ```
 
 Output:
@@ -3421,11 +2813,11 @@ Output:
 <!-- Skip update output -->
 
 ```console
-test.yaml:6:15: input "empty-message" is deprecated but "deprecationMessage" is empty in metadata of "My action" action at "/path/to/.github/actions/my-action/action.yaml" [action]
+test.yaml:6:15: empty-deprecation-message: input "empty-message" is deprecated but "deprecationMessage" is empty in metadata of "My action" action at "/path/to/repo/.github/actions/my-action/action.yaml" [action-input-deprecation]
   |
 6 |       - uses: ./.github/actions/my-action
   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:9:11: avoid using deprecated input "old-input" in action "My action" defined at "./.github/actions/my-action": This input is deprecated. Use new-input instead [action]
+test.yaml:9:11: avoid using deprecated input "old-input" in action "My action" defined at "./.github/actions/my-action": This input is deprecated. Use new-input instead [deprecated-input]
   |
 9 |           old-input: some value
   |           ^~~~~~~~~~
@@ -3433,25 +2825,11 @@ test.yaml:9:11: avoid using deprecated input "old-input" in action "My action" d
 
 <!-- Skip playground link -->
 
-Note that the usage of deprecated inputs marked as 'required' are not reported as error because it is not possible to avoid using
-them.
-
 <a id="yaml-anchors"></a>
 
 ## YAML anchors
 
-GitHub Actions [supports][anochor-support-announce] YAML [anchor and alias nodes][yaml-anchor-spec]. actionlint checks them in
-workflows.
-
-Anchor and alias names containing `+`, such as `&git+opts` and `*git+opts`, are rejected by GitHub Actions and reported as errors.
-
-If an alias supplies the wrong value type, actionlint reports the error at that alias use and includes the anchor's location.
-For example, `- &Runner { uses: example/action@v1 }` defines a complete step mapping. Reusing it as `- *Runner` is valid, but
-`- uses: *Runner` is a type error because `uses` requires a scalar string. Each incorrect use gets its own diagnostic.
-
-actionlint detects errors under YAML anchors. When an alias node references an erroneous anchor, actionlint checks them as if the
-alias node is replaced with the anchor node. This means that one anchor node may be checked multiple times and actionlint may
-report multiple similar errors at the same source location.
+actionlint checks each alias as a copy of its anchor and can report one error several times at the anchor.
 
 Example input:
 
@@ -3463,7 +2841,7 @@ jobs:
     services:
       nginx:
         image: nginx:latest
-        credentials: &credentials # ERROR: Credentials are embedded directly in workflow
+        credentials: &credentials
           username: my-user-name
           password: P@ssw0rd
           # ERROR: Unexpected key 'email'
@@ -3474,6 +2852,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: ./do_something.sh
+permissions: {}
 ```
 
 Output:
@@ -3487,16 +2866,13 @@ test.yaml:10:21: "password" section in "redis" service should be specified via s
    |
 10 |           password: P@ssw0rd
    |                     ^~~~~~~~
-test.yaml:12:11: unexpected key "email" for "credentials" section. expected one of "password", "username" [syntax-check]
+test.yaml:12:11: unknown-key: unexpected key "email" for "credentials" section. expected one of "password", "username" [syntax-check]
    |
 12 |           email: me@example.com
    |           ^~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNp8kMtK9DAcxfd9igMffAuh1XVWA+Ja6QtI2hzbaC4l/8TOvL3EGUtAcBV+55JwEoPCVmTtuvc4ieqATMn1BITp086UKwFhseH8A4D1eqG6qU7X3uHNiYYhW+1E4X9D+IencXweFR4bUSeCfqIxNDA2cc7uAhuwx/Tx5uJ+XAwUYQraU8Ff+gp9pSawaZE9JqPwchLZH5JpTHptnYLniWftN8dhjv7mJxorv/Zd1b/23TX0nUglSF9/tkwl5NI3Zcncjjf6mlQY7k18leiZVxuWQdavAAAA///OgHrq)
-
-actionlint also checks usage of anchors and aliases. In the following example actionlint reports recursive aliases and unused
-anchors as error.
+[Playground](https://kjanat.github.io/actionlint/#eNp8kM9KxDAQxu99ijl5EFo9z2kfwTeQbDO0I51JyJe4K+K7S9i1FAVP4ff9IR+TnCk3rMPwls7ggagKan+JIOVdZ8GNiHxRv/4AkVpYhO/qFnpv9+YiUbxq2MD0cKA9QdQgxYMJk32MHcZOh0AOwCWVyPRyAi7PJR5MsaAbk8lJrsHyJtOc7O4XiYo/Q2/qf0Mffw8tzTH2E7Vz89rGQxlV8v7H2JNM01NMr0gmdVVfJqxDlmIKaHIwfX59DwBCfG2Z)
 
 Example input:
 
@@ -3523,32 +2899,31 @@ jobs:
         run: ./some_script.sh
         # ERROR: Recursively referencing the anchor
         env: *recursive
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:18:14: anchor "credentials" is defined but not used [syntax-check]
+test.yaml:18:14: alias: anchor "credentials" is defined but not used [syntax-check]
    |
 18 |         env: &credentials
    |              ^~~~~~~~~~~~
-test.yaml:18:14: expecting a single ${{...}} expression or mapping value for "env" section, but found plain text node [syntax-check]
+test.yaml:18:14: expression-form: expecting a single ${{...}} expression or mapping value for "env" section, but found plain text node [syntax-check]
    |
 18 |         env: &credentials
    |              ^~~~~~~~~~~~
-test.yaml:22:14: "env" section is alias node but mapping node is expected [syntax-check]
+test.yaml:22:14: type-mismatch: "env" section is alias node but mapping node is expected [syntax-check]
    |
 22 |         env: *recursive
    |              ^~~~~~~~~~
-test.yaml:22:14: recursive alias "recursive" is found. anchor was declared at line:19, column:9 [syntax-check]
+test.yaml:22:14: alias: recursive alias "recursive" is found. anchor was declared at line:19, column:9 [syntax-check]
    |
 22 |         env: *recursive
    |              ^~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpsj8FqwzAQRO/+ijkUHwp27/qZothLomKvxI7kFEL+vYjGwiE5mRm/p92N6pAKL133E090HZCFuX4Bim1hEv4nQM9Bf/cAhNWfxT3axVev/ZtMZtEc/EKH/pAaARSKqV/F4eN2A2UyyRxri/v9wCVPXqPNz9ze7qwV5VCvKaeiuQyHhZgltSOGSjqMX3O86hL9PPLSholuDp+v6zappLdK/07pTaZiDJs0+PEK4yrfnCyk/Dq9WX8BAAD//wHceU8=)
-
-actionlint reports dangling aliases at the alias use when no matching anchor has been defined.
+[Playground](https://kjanat.github.io/actionlint/#eNpsj8FugzAQRO98xRwqDpWgd/9M5cAqcQVra8cmlRD/XqEGlyo5oRne8+5GdUiFt6b5ihe6BsjCvH8Bii1hEP4mQK9Bv48AhNlfxT3aye9e/TeYjKI5+IkO7SlVAigUUz+Lw9u6gjKYZPZ7i207ccmT92jjf+5oD9aKstuvKZeiuXSnhZgl1SO6nXToP8Z41yn6seetDhNdHN6f161SSS+V9pXSmgzFGBap8OMVxlk+OVhI+Xn6n5XE5kCGqHRYt58BAMm8f2c=)
 
 Example input:
 
@@ -3562,78 +2937,23 @@ jobs:
       - run: ./download.sh
         # ERROR: &credentials is not defined
         env: *credentials
+permissions: {}
 ```
 
 Output:
 
 ```console
-test.yaml:9:14: could not parse as YAML: unknown anchor 'credentials' referenced [syntax-check]
+test.yaml:9:14: yaml: could not parse as YAML: unknown anchor 'credentials' referenced [syntax-check]
   |
 9 |         env: *credentials
   |              ^~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNosyjEOwjAMheE9p3gzUsqe26TEUkGRXeXZcH1k6PQP/2facAaPUl62sxXAhZ4FVihrgthDPers+X6LLif/CqgpG7b7sI9O62PjcS1A9N1weywZov7sk98AAAD//6p1Iic=)
+[Playground](https://kjanat.github.io/actionlint/#eNosyjEOAiEQheGeU7zahLXnNqxMshgcCG9GC+PdDbrVX/xf14ThPEK4950pACa0VWC6Mi7gu6t5bHm936LJ4F8BccmE7Vr6S1vPZeNxLkD0mXC5TSmiVnNjGDIflaxdmfD+fAcA/4ooPw==)
 
 ---
 
-[Installation](install.md) | [Usage](usage.md) | [Configuration](config.md) | [Go API](api.md) | [References](reference.md)
+[Installation](install.md) | [Usage](usage.md) | [Configuration](config.md) | [Integration interfaces](api.md) | [References](reference.md)
 
-[yamllint]: https://github.com/adrienverge/yamllint
-[issue-form]: https://github.com/kjanat/actionlint/issues/new
-[syntax-doc]: https://docs.github.com/en/actions/learn-github-actions/workflow-syntax-for-github-actions
-[filter-pattern-doc]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#filter-pattern-cheat-sheet
 [shellcheck]: https://github.com/koalaman/shellcheck
-[shellcheck-install]: https://github.com/koalaman/shellcheck#installing
-[SC1091]: https://github.com/koalaman/shellcheck/wiki/SC1091
-[SC2050]: https://github.com/koalaman/shellcheck/wiki/SC2050
-[SC2194]: https://github.com/koalaman/shellcheck/wiki/SC2194
-[SC2154]: https://github.com/koalaman/shellcheck/wiki/SC2154
-[SC2157]: https://github.com/koalaman/shellcheck/wiki/SC2157
-[SC2043]: https://github.com/koalaman/shellcheck/wiki/SC2043
-[shellcheck-env-var]: https://github.com/koalaman/shellcheck/wiki/Integration#environment-variables
-[pyflakes]: https://github.com/PyCQA/pyflakes
-[expr-doc]: https://docs.github.com/en/actions/learn-github-actions/expressions
-[contexts-doc]: https://docs.github.com/en/actions/learn-github-actions/contexts
-[funcs-doc]: https://docs.github.com/en/actions/learn-github-actions/expressions#functions
-[needs-doc]: https://docs.github.com/en/actions/learn-github-actions/workflow-syntax-for-github-actions#jobsjob_idneeds
-[needs-context-doc]: https://docs.github.com/en/actions/learn-github-actions/contexts#needs-context
-[shell-doc]: https://docs.github.com/en/actions/learn-github-actions/workflow-syntax-for-github-actions#using-a-specific-shell
-[matrix-doc]: https://docs.github.com/en/actions/learn-github-actions/workflow-syntax-for-github-actions#jobsjob_idstrategymatrix
-[webhook-doc]: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#webhook-events
-[schedule-event-doc]: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#scheduled-events
-[cron-syntax]: https://pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html#tag_20_25_07
-[schedule-item-doc]: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onschedule
-[gh-hosted-runner]: https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners
-[self-hosted-runner]: https://docs.github.com/en/actions/hosting-your-own-runners/about-self-hosted-runners
-[action-uses-doc]: https://docs.github.com/en/actions/learn-github-actions/workflow-syntax-for-github-actions#jobsjob_idstepsuses
-[dependabot-doc]: https://docs.github.com/en/code-security/dependabot/working-with-dependabot/keeping-your-actions-up-to-date-with-dependabot
-[credentials-doc]: https://docs.github.com/en/actions/learn-github-actions/workflow-syntax-for-github-actions#jobsjob_idcontainercredentials
-[actions-cache]: https://github.com/actions/cache
-[permissions-doc]: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions
-[perm-config-doc]: https://docs.github.com/en/actions/learn-github-actions/workflow-syntax-for-github-actions#permissions
-[generate-webhook-events]: https://github.com/kjanat/actionlint/tree/HEAD/scripts/generate-webhook-events
-[generate-popular-actions]: https://github.com/kjanat/actionlint/tree/HEAD/scripts/generate-popular-actions
-[issue-25]: https://github.com/rhysd/actionlint/issues/25
-[issue-40]: https://github.com/rhysd/actionlint/issues/40
-[security-doc]: https://docs.github.com/en/actions/reference/security/secure-use
-[reusable-workflow-doc]: https://docs.github.com/en/actions/learn-github-actions/reusing-workflows
-[create-reusable-workflow-doc]: https://docs.github.com/en/actions/learn-github-actions/reusing-workflows#creating-a-reusable-workflow
-[reusable-workflow-call-keys]: https://docs.github.com/en/actions/learn-github-actions/reusing-workflows#supported-keywords-for-jobs-that-call-a-reusable-workflow
-[object-filter-syntax]: https://docs.github.com/en/actions/learn-github-actions/expressions#object-filters
-[github-script]: https://github.com/actions/github-script
-[workflow-dispatch-event]: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch
-[workflow-dispatch-input-type-announce]: https://github.blog/changelog/2021-11-10-github-actions-input-types-for-manual-workflows/
-[reusable-workflow-outputs]: https://docs.github.com/en/actions/using-workflows/reusing-workflows#using-outputs-from-a-reusable-workflow
-[inherit-secrets-announce]: https://github.blog/changelog/2022-05-03-github-actions-simplify-using-secrets-with-reusable-workflows/
-[specific-paths-doc]: https://docs.github.com/en/actions/using-workflows/triggering-a-workflow#using-filters-to-target-specific-paths-for-pull-request-or-push-events
-[availability-doc]: https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/accessing-contextual-information-about-workflow-runs#context-availability
-[deprecate-set-output-save-state]: https://github.blog/changelog/2022-10-11-github-actions-deprecating-save-state-and-set-output-commands/
-[deprecate-set-env-add-path]: https://github.blog/changelog/2020-10-01-github-actions-deprecating-set-env-and-add-path-commands/
-[workflow-commands-doc]: https://docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions
-[action-metadata-doc]: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions
-[branding-icons-doc]: https://github.com/github/docs/blob/main/content/actions/creating-actions/metadata-syntax-for-github-actions.md#exhaustive-list-of-all-currently-supported-icons
-[operators-doc]: https://docs.github.com/en/actions/learn-github-actions/expressions#operators
-[dep-msg]: https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#inputsinput_iddeprecationmessage
-[anochor-support-announce]: https://github.blog/changelog/2025-09-18-actions-yaml-anchors-and-non-public-workflow-templates/
-[yaml-anchor-spec]: https://yaml.org/spec/1.2.2/#71-alias-nodes
+[larger-runner]: https://docs.github.com/en/actions/how-tos/manage-runners/larger-runners/manage-larger-runners
