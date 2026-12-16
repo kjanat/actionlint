@@ -88,17 +88,19 @@ func directShellScript(arguments []string) bool {
 }
 
 type scriptArgumentProofs struct {
-	scalars     map[int]bool
-	wordLists   map[int]bool
-	environment map[int]scriptEnvironmentReplacement
+	scalars          map[int]bool
+	wordLists        map[int]bool
+	doubleQuotedData map[int]bool
+	environment      map[int]scriptEnvironmentReplacement
 }
 
 // Scalar exceptions cover echo/printf data arguments. Closed literal word lists
-// may occupy a whole literal argument of a statically named command. Neither
-// proof validates the command's own argument semantics.
+// may occupy a whole literal argument of a statically named command. No proof
+// validates the command's own argument semantics.
 func proveScriptArguments(source, shell string) scriptArgumentProofs {
 	variant, ok := scriptShellVariant(shell)
-	if !ok {
+	unknownShell := !ok && strings.TrimSpace(shell) == ""
+	if !ok && !unknownShell {
 		return scriptArgumentProofs{}
 	}
 	masked := []byte(source)
@@ -135,7 +137,7 @@ func proveScriptArguments(source, shell string) scriptArgumentProofs {
 	if err != nil {
 		return scriptArgumentProofs{}
 	}
-	proofs := scriptArgumentProofs{scalars: map[int]bool{}, wordLists: map[int]bool{}, environment: map[int]scriptEnvironmentReplacement{}}
+	proofs := scriptArgumentProofs{scalars: map[int]bool{}, wordLists: map[int]bool{}, doubleQuotedData: map[int]bool{}, environment: map[int]scriptEnvironmentReplacement{}}
 	shellsyntax.Walk(file, func(node shellsyntax.Node) bool {
 		call, ok := node.(*shellsyntax.CallExpr)
 		if !ok || len(call.Args) < 2 {
@@ -161,6 +163,10 @@ func proveScriptArguments(source, shell string) scriptArgumentProofs {
 							if expression.last > last {
 								break
 							}
+							proofs.doubleQuotedData[expression.first] = true
+							if unknownShell {
+								continue
+							}
 							if expression.environment.Name() != "" && !escapedScriptDollar(source, expression.first) {
 								proofs.environment[expression.first] = scriptEnvironmentReplacement{end: expression.last, environment: expression.environment}
 							}
@@ -168,7 +174,7 @@ func proveScriptArguments(source, shell string) scriptArgumentProofs {
 					}
 				}
 			}
-			if !literalScriptWord(argument.Parts) {
+			if unknownShell || !literalScriptWord(argument.Parts) {
 				continue
 			}
 			first, last := int(argument.Pos().Offset()), int(argument.End().Offset())
@@ -230,31 +236,4 @@ func literalScriptWord(parts []shellsyntax.WordPart) bool {
 		}
 	}
 	return true
-}
-
-// insideDoubleQuotes reports whether the offset lies in a double-quoted span that opens on its own
-// line. A POSIX shell reads text there as part of one word.
-func insideDoubleQuotes(script string, offset int) bool {
-	if offset < 0 || offset > len(script) {
-		return false
-	}
-	line := script[strings.LastIndexByte(script[:offset], '\n')+1 : offset]
-	inSingle, inDouble := false, false
-	for i := 0; i < len(line); i++ {
-		switch line[i] {
-		case '\\':
-			if !inSingle {
-				i++
-			}
-		case '\'':
-			if !inDouble {
-				inSingle = !inSingle
-			}
-		case '"':
-			if !inSingle {
-				inDouble = !inDouble
-			}
-		}
-	}
-	return inDouble
 }

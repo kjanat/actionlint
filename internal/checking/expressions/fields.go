@@ -428,27 +428,23 @@ func (rule *Visitor) checkScriptString(str *definition.String, workflowKey strin
 	}
 
 	previous, previousLists, previousPosition := rule.scriptScalarArgs, rule.scriptWordLists, rule.scriptInsertion
-	previousEnvironment := rule.scriptEnvironment
+	previousEnvironment, previousDoubleQuotedData := rule.scriptEnvironment, rule.scriptDoubleQuotedData
 	rule.scriptScalarArgs = nil
 	rule.scriptWordLists = nil
 	rule.scriptEnvironment = nil
+	rule.scriptDoubleQuotedData = nil
 	rule.scriptInsertion = correctness.UnknownScriptInsertion
-	previousText, previousQuotes := rule.scriptText, rule.scriptQuotesPOSIX
-	rule.scriptText, rule.scriptQuotesPOSIX = str.Value, false
 	if len(shell) > 0 {
-		rule.scriptQuotesPOSIX = strings.TrimSpace(shell[0]) == ""
 		proofs := proveScriptArguments(str.Value, shell[0])
 		rule.scriptScalarArgs, rule.scriptWordLists = proofs.scalars, proofs.wordLists
-		rule.scriptEnvironment = proofs.environment
+		rule.scriptEnvironment, rule.scriptDoubleQuotedData = proofs.environment, proofs.doubleQuotedData
 		if _, ok := scriptShellVariant(shell[0]); ok {
 			rule.scriptInsertion = correctness.ShellWordInsertion
-			rule.scriptQuotesPOSIX = true
 		}
 	}
 	defer func() {
 		rule.scriptScalarArgs, rule.scriptWordLists, rule.scriptInsertion = previous, previousLists, previousPosition
-		rule.scriptEnvironment = previousEnvironment
-		rule.scriptText, rule.scriptQuotesPOSIX = previousText, previousQuotes
+		rule.scriptEnvironment, rule.scriptDoubleQuotedData = previousEnvironment, previousDoubleQuotedData
 	}()
 	ts, ok := rule.checkExprsIn(str.Value, scalarPosition(str), str.Quoted, true, workflowKey)
 	if !ok {

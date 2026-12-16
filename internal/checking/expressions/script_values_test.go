@@ -44,6 +44,10 @@ func TestUnusedFormatArgumentDoesNotHideScriptSafety(t *testing.T) {
 		{"unknown shell and safe result as the command word", "${{ vars.RUNNER }}", "{0}{1}", "1, 2", `%s`, false, true},
 		{"known shell and safe result before a redirection", "ubuntu-latest", "{0}{1}", "1, 2", `echo %s>log`, false, true},
 		{"known shell and safe result as the command word", "ubuntu-latest", "{0}{1}", "1, 2", `%s`, false, true},
+		{"known shell and safe result inside double quotes of another command", "ubuntu-latest", "{0}{1}", "1, 2", `tool --name "%s"`, false, false},
+		{"known shell and safe result inside double quotes of the command word", "ubuntu-latest", "{0}{1}", "1, 2", `"%s" --version`, false, true},
+		{"known shell and safe result inside double quotes of a redirection", "ubuntu-latest", "{0}{1}", "1, 2", `echo >"%s"`, false, true},
+		{"unknown shell and safe result inside double quotes of eval", "${{ vars.RUNNER }}", "{0}{1}", "1, 2", `eval "%s"`, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
