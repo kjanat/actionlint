@@ -418,6 +418,10 @@ test.yaml:10:24: startsWith() tests whether the string literal "hello, world" st
    |
 10 |       - run: echo "${{ startsWith('hello, world', github.event) }}"
    |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+test.yaml:10:51: argument-type: 2nd argument of startsWith() is an object of type object, and the function gives false for an object. pass a string [expression-type]
+   |
+10 |       - run: echo "${{ startsWith('hello, world', github.event) }}"
+   |                                                   ^~~~~~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqckUFO6zAQhvc9xch6ktsnJwfIEVgAEgsWVRU5YYoNzjh4xhQpyt2RSwUtol10lcV83z8T/5EaWI+ZnQHPnJE3i5fYcbMAEGQpX4CUiatC5i6T5CrYMtuPWHDkLwqgKmQD2LsI+t80QaZXijtq+0iCHwLzrM+hz15c7mp8RxI+A6oCstgkj17cUjsMIRrYxRSetAEdotErmGd10eU/5Ossc3L1xYzyAtYTX3H0t3q8rN63VQfbYeD6f012QAMayVnqcUCSX6F+2/wkbVMcbh7ubpd6rUr5yoAacwhtwreMLGqjV6c/15YFq0MaHJd3n9lBTFB8OPh6MWIaPLOPxA1M8+cAkFHBYQ==)
