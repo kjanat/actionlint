@@ -9,7 +9,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/rulefixture"
 )
 
-func TestChoiceInputWithEmptyOptionsLoads(t *testing.T) {
+func TestChoiceInputWithEmptyOptionsIsAWarningAtTheInputKey(t *testing.T) {
 	t.Parallel()
 	rulefixture.Require(t, correctness.EventsRule, `on:
   workflow_dispatch:
@@ -20,6 +20,7 @@ func TestChoiceInputWithEmptyOptionsLoads(t *testing.T) {
       absent:
         type: choice
 `+rulefixture.JobThatEchoes,
+		`4:7: warning: input type of "empty" is "choice" but its "options" is empty. GitHub loads the workflow and the input offers nothing to choose`,
 		`7:7: error: input type of "absent" is "choice" but "options" is not set`,
 	)
 }

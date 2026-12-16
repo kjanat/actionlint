@@ -229,6 +229,11 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 				rule.Errorf(sourcetext.NilUnlessPresent(i.Name.Position()), "input type of %q is \"choice\" but \"options\" is not set", n)
 				continue
 			}
+			if len(i.Options) == 0 {
+				// GitHub loads a choice input with "options: []".
+				rule.Findings = append(rule.Findings, reporting.Warning("events", "choice-without-options", sourcetext.NilUnlessPresent(i.Name.Position()), "input type of %q is \"choice\" but its \"options\" is empty. GitHub loads the workflow and the input offers nothing to choose", n))
+				continue
+			}
 			seen := make(map[string]struct{}, len(i.Options))
 			for _, o := range i.Options {
 				if _, ok := seen[o.Value]; ok {
