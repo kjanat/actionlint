@@ -19,12 +19,13 @@ import (
 )
 
 var IfCondRule = &define.Rule{
-	Name:        "if-cond",
-	Description: "Report conditions that always evaluate to true or false",
-	Category:    "correctness",
-	Subcategory: "expressions",
-	Recommended: true,
-	Help:        "Fix the expression, or remove a condition that is always true.",
+	Name:            "if-cond",
+	Description:     "Report conditions that always evaluate to true or false",
+	Category:        "correctness",
+	Subcategory:     "expressions",
+	Recommended:     true,
+	SupportsActions: true,
+	Help:            "Fix the expression, or remove a condition that is always true.",
 	Examples: []rule.Example{rule.WorkflowExample("",
 		"    if: true\n", "")},
 	Checks: define.Fixed(define.Checks{Job: checkJobConditions, Step: checkStepCondition}),

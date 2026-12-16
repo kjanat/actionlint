@@ -1468,7 +1468,7 @@
 				}
 			]
 		},
-		"supports_actions": false,
+		"supports_actions": true,
 		"scope": 0,
 		"options": "",
 		"execution": "build",

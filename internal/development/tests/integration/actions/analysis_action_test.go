@@ -68,6 +68,7 @@ func TestStandaloneActionMetadata(t *testing.T) {
 		{"post-if without post", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  post-if: success()\n", "", 0},
 		{"input", testutil.CompositeAction + "inputs:\n  old:\n    deprecationMessage: ''\n", "deprecationMessage", 10},
 		{"expression", strings.Replace(testutil.CompositeAction, "echo ok", "echo ${{ secrets.TOKEN }}", 1), "secrets", 6},
+		{"constant step condition", "name: x\ndescription: x\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n      if: fromJSON('[1]') == 'one'\n", "is always falsy", 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
