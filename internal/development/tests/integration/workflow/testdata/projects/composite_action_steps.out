@@ -10,6 +10,7 @@
 /invalid_steps/action\.yaml:23:7: "runs\.steps\[8\]" in metadata of "Composite steps" action has unexpected key "with"\. expected one of "continue-on-error", "env", "id", "if", "name", "run", "shell", "working-directory" \[syntax-check\]/
 /invalid_steps/action\.yaml:27:7: "runs\.steps\[9\]" in metadata of "Composite steps" action has unexpected key "timeout-minutes"\. expected one of "continue-on-error", "env", "id", "if", "name", "run", "shell", "working-directory" \[syntax-check\]/
 /invalid_steps/action\.yaml:28:7: "runs\.steps\[10\]" in metadata of "Composite steps" action must be a mapping with "run" or "uses" key \[syntax-check\]/
+/invalid_steps/action\.yaml:32:14: shell name "42" is invalid\. available names are "bash", "cmd", "powershell", "pwsh", "python", "sh" \[shell-name\]/
 //invalid_steps/action\.yaml:33:12: "runs\.steps\[13\]" in metadata of "Composite steps" action must have a string value at "run" key \[syntax-check\]/
 //invalid_steps/action\.yaml:35:13: "runs\.steps\[14\]" in metadata of "Composite steps" action has empty "uses" value \[invalid-action-reference\]/
 /ok/action\.yaml:26:7: YAML anchors are not supported in action metadata; remove anchor "greet" \[syntax-check\]/
