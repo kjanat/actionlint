@@ -459,3 +459,34 @@ func TestWorkspaceRelativeUsesOffersNoFixWhenTheSourceTextIsNoPlainPath(t *testi
 		})
 	}
 }
+
+func TestWorkspacePathThatASelfRepositoryReferenceCannotSpellOffersNoSelfRepositoryReference(t *testing.T) {
+	t.Parallel()
+	const uses = "./packages/@acme/build"
+	for _, tc := range []struct {
+		name     string
+		findings func(t *testing.T) []reporting.StepFinding
+		wantHelp string
+	}{
+		{"self-hosted runner", func(t *testing.T) []reporting.StepFinding {
+			return workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, selfHostedJobWithSteps("      - uses: "+uses+"\n"))
+		}, "check out this repository in an earlier step"},
+		{"GitHub-hosted runner before a checkout", func(t *testing.T) []reporting.StepFinding {
+			return workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, gitHubHostedJobWithSteps("      - uses: "+uses+"\n"))
+		}, "check out the repository first"},
+		{"action manifest", func(t *testing.T) []reporting.StepFinding {
+			return workspaceRelativeUsesFindingsInActionManifest(t, define.RuleInputs{}, "name: n\ndescription: d\nruns:\n  using: composite\n  steps:\n    - uses: "+uses+"\n")
+		}, "check out the repository of this action in the calling job"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			findings := tc.findings(t)
+			if len(findings) != 1 {
+				t.Fatalf("findings: %+v", findings)
+			}
+			if findings[0].Help != tc.wantHelp || len(findings[0].Fixes) != 0 {
+				t.Fatalf("help %q with %d fixes, want %q without a fix", findings[0].Help, len(findings[0].Fixes), tc.wantHelp)
+			}
+		})
+	}
+}

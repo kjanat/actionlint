@@ -12,6 +12,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/applicability"
+	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
 	"actionlint.kjanat.dev/v2/internal/model/runners"
 	"actionlint.kjanat.dev/v2/internal/model/severity"
@@ -65,9 +66,12 @@ func WorkspaceRelativeUsesChecks(localActionSources configuration.LocalActionSou
 			}
 			// The runner resolves "./path" in a composite step against the workspace of the calling job and "$/path" against the repository of the composite action.
 			// https://github.com/actions/runner/blob/4f3a1023d8715cf4e18d94a16429ba99901182ac/src/Runner.Worker/ActionManager.cs#L855-L866
+			help := "check out the repository of this action in the calling job"
+			if reference, expressible := selfRepositoryReference(path); expressible {
+				help = fmt.Sprintf("write \"%s\" to run the action from the repository of this action at the same revision", reference)
+			}
 			return []reporting.StepFinding{workspaceRelativeUsesFinding(step, uses, WorkspacePathWithoutAKnownCheckoutCode, severity.Warning,
-				fmt.Sprintf("\"%s\" reads the workspace of the calling job, which holds what the caller checked out", uses.Value),
-				fmt.Sprintf("write \"$/%s\" to run the action from the repository of this action at the same revision", path))}
+				fmt.Sprintf("\"%s\" reads the workspace of the calling job, which holds what the caller checked out", uses.Value), help)}
 		},
 	}
 }
@@ -111,9 +115,12 @@ func workspacePathsWithoutAKnownCheckout(job workflows.BoundJob, githubHosted bo
 		if nothingCheckedOut || checkedOutByAnEarlierStep {
 			return
 		}
+		help := "check out this repository in an earlier step"
+		if reference, expressible := selfRepositoryReference(path); expressible {
+			help = fmt.Sprintf("write \"%s\" to run the action from this repository at the revision of the run", reference)
+		}
 		findings = append(findings, workspaceRelativeUsesFinding(step, uses, WorkspacePathWithoutAKnownCheckoutCode, severity.Info,
-			fmt.Sprintf("\"%s\" reads the runner workspace, and no earlier step is known to check out this repository there", uses.Value),
-			fmt.Sprintf("write \"$/%s\" to run the action from this repository at the revision of the run", path)))
+			fmt.Sprintf("\"%s\" reads the runner workspace, and no earlier step is known to check out this repository there", uses.Value), help))
 	})
 	return findings
 }
@@ -132,9 +139,12 @@ func LocalActionsBeforeCheckout(job workflows.BoundJob, githubHosted bool, local
 		if !nothingCheckedOut {
 			return
 		}
+		help := "check out the repository first"
+		if reference, expressible := selfRepositoryReference(path); expressible {
+			help = fmt.Sprintf("check out the repository first, or write \"%s\" to run the action from this repository", reference)
+		}
 		finding := workspaceRelativeUsesFinding(step, uses, LocalActionBeforeCheckoutCode, severity.Error,
-			fmt.Sprintf("\"%s\" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there", uses.Value),
-			fmt.Sprintf("check out the repository first, or write \"$/%s\" to run the action from this repository", path))
+			fmt.Sprintf("\"%s\" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there", uses.Value), help)
 		finding.Rule = missingLocalActionRuleName
 		findings = append(findings, finding)
 	})
@@ -252,11 +262,20 @@ func checksOutThisRepositoryUnmodified(action *definition.ExecAction) bool {
 	return known && (clean == "" || strings.EqualFold(clean, "true"))
 }
 
+func selfRepositoryReference(path string) (reference string, expressible bool) {
+	reference = "$/" + path
+	local, parsed := callreferences.SelfRepositoryLocal(reference)
+	return reference, parsed && local == "./"+path
+}
+
 func workspaceRelativeUsesFinding(step workflows.BoundStep, uses *definition.String, code string, level severity.Severity, statement, help string) reporting.StepFinding {
 	finding := reporting.StepFinding{Code: code, Severity: level, Message: statement, Help: help, Start: sourcetext.ZeroIfNil(uses.Pos), Step: step}
 	rest, startsWithDotSlash := strings.CutPrefix(uses.Value, "./")
 	source := step.Workflow().ScalarSource(uses)
 	if !startsWithDotSlash || source == nil || !strings.HasPrefix(source.Value, "./") {
+		return finding
+	}
+	if _, expressible := selfRepositoryReference(rest); !expressible {
 		return finding
 	}
 	dotStart, startKnown := source.Position(1, 1)
