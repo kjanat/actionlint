@@ -162,7 +162,7 @@ func (rule *workflowCallCheck) rejectionBehind(called string, metadata *calls.Me
 			}
 			_, local := callreferences.LocalWorkflow(next)
 			// A local reference in a remote workflow names a file of that remote repository and
-			// revision, not of the caller's repository, so the local cache cannot resolve it.
+			// revision. The local cache holds only files of the caller's repository, so skip it.
 			if remote && local {
 				continue
 			}
