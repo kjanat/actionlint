@@ -199,6 +199,10 @@ func (s *analysisSession) analyzeDocument(path, sourcePath string, captured capt
 			return all, outline, nil, errors.Join(analysisErr, err)
 		}
 	}
+	publishedSources, err := s.admitCalledWorkflows(all, composed.Sources, references, settings)
+	if err != nil {
+		return all, outline, nil, errors.Join(analysisErr, err)
+	}
 	for _, check := range composed.IncompleteChecks {
 		s.checkCompletion.markUnavailableInvocation(check.Source, check.Invocation, check.Rule, check.Reason)
 	}
@@ -253,7 +257,7 @@ func (s *analysisSession) analyzeDocument(path, sourcePath string, captured capt
 			}
 		}
 	}
-	publication = &policy.Batch{Processor: policy.Processor{RuleSet: settings.rules, CanonicalPaths: canonicalPaths}, Policy: resultPolicy, Sources: composed.Sources, References: reported, EntryAliases: entryAliases}
+	publication = &policy.Batch{Processor: policy.Processor{RuleSet: settings.rules, CanonicalPaths: canonicalPaths}, Policy: resultPolicy, Sources: publishedSources, References: reported, EntryAliases: entryAliases}
 	s.log("Collected", len(all), "findings in", time.Since(start).Milliseconds(), "ms for", path)
 	return all, outline, publication, analysisErr
 }

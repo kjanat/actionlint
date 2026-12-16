@@ -30,6 +30,8 @@ type Finding struct {
 	Site                             *Site
 	MetadataIdentity                 *MetadataIdentity
 	MetadataParseSource              sourcetext.Revision
+	// CalledWorkflowSource is the revision of the called workflow file a finding points into.
+	CalledWorkflowSource sourcetext.Revision
 }
 
 func (e *Finding) String() string {
