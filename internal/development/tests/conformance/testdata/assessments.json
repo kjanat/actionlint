@@ -2032,7 +2032,7 @@
   },
   {
     "cases": {
-      "schemastore/src/test/github-action/composite-run-steps.json": "848ee2aa60816108cf572fef194ebc779a90cd47d683b3ec79da7bf3b6da4088"
+      "schemastore/src/test/github-action/composite-run-steps.json": "8155ebf1a6da9aa75509698a84267a21428b8b62e7d2bb8c70766637ea78cc0f"
     },
     "findings": [
       {
