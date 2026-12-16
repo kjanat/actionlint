@@ -222,7 +222,11 @@ func (rule *Visitor) checkConcurrency(c *definition.Concurrency, workflowKey str
 		cancel, _ = expressionLiteral(c.CancelInProgress.Expression.Text())
 	}
 	if queue == "max" && cancel == true {
-		rule.Error(scalarPosition(c.Queue), `"queue: max" cannot be combined with "cancel-in-progress: true" in "concurrency" section`)
+		position := scalarPosition(c.Queue)
+		if c.CancelInProgress.Expression != nil {
+			position = scalarPosition(c.CancelInProgress.Expression)
+		}
+		rule.Error(position, `"queue: max" cannot be combined with "cancel-in-progress: true" in "concurrency" section`)
 	}
 }
 

@@ -153,3 +153,27 @@ jobs:
 		`test.yaml:8:18: matrix include must be an array of objects but got {} [expression]`,
 	)
 }
+
+func TestQueueConflictFromAnExpressionIsReportedAtThatExpression(t *testing.T) {
+	t.Parallel()
+	const conflict = `"queue: max" cannot be combined with "cancel-in-progress: true" in "concurrency" section [expression]`
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+concurrency:
+  group: build
+  queue: max
+  cancel-in-progress: ${{ true }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: test
+      queue: ${{ 'max' }}
+      cancel-in-progress: true
+    steps:
+      - run: echo
+`,
+		`test.yaml:6:23: `+conflict,
+		`test.yaml:12:14: `+conflict,
+	)
+}
