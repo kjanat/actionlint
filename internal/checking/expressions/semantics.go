@@ -253,8 +253,8 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	if workflowKey == "" && result.Valid {
 		if _, literal := expr.(*syntax.StringNode); !literal {
 			position := &base
-			if mapped := rule.expressionPosition(rule.expressionOffset, false); mapped != nil {
-				position = mapped
+			if rule.expressionValue.Line > 0 {
+				position = &rule.expressionValue
 			}
 			rule.Error(position, "expressions are not allowed in this static workflow field")
 			result.Valid = false

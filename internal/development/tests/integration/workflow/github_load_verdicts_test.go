@@ -112,3 +112,44 @@ jobs:
 		`test.yaml:5:12: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]`,
 	)
 }
+
+func TestExpressionInAStaticFieldIsReportedAtTheStartOfTheValue(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `name: prefix ${{ 1 }}
+on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`,
+		`test.yaml:1:7: expressions are not allowed in this static workflow field [expression]`,
+	)
+}
+
+func TestObjectAsTheWholeMatrixIncludeIsRejected(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        include: ${{ fromJSON('{}') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo
+  listed:
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        include: ${{ fromJSON('[{"os":"ubuntu-latest"}]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo
+`,
+		`test.yaml:8:18: matrix include must be an array of objects but got {} [expression]`,
+	)
+}

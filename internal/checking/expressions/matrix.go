@@ -93,7 +93,7 @@ func (rule *Visitor) checkMatrix(m *definition.Matrix, resolution matrix.Resolut
 		if m.Include != nil {
 			rule.checkMatrixSourceKey(m.Include.Name, m.Include.Evaluated)
 			if m.Include.Expression != nil {
-				rule.checkMatrixCombinationExpression(m.Include.Expression, "include")
+				rule.checkMatrixCombinationExpression(m.Include.Expression, "include", true)
 			} else {
 				for _, combination := range m.Include.Combinations {
 					rule.checkMatrixCombination(combination, "include")
@@ -110,7 +110,7 @@ func (rule *Visitor) checkMatrixCombination(combination *definition.MatrixCombin
 		return
 	}
 	if combination.Expression != nil {
-		rule.checkMatrixCombinationExpression(combination.Expression, section)
+		rule.checkMatrixCombinationExpression(combination.Expression, section, false)
 		return
 	}
 	for _, assignment := range combination.Assigns {
@@ -142,9 +142,14 @@ func (rule *Visitor) checkMatrixRow(r *definition.MatrixRow) exprtypes.Type {
 	return elements.merged()
 }
 
-func (rule *Visitor) checkMatrixCombinationExpression(s *definition.String, section string) {
+func (rule *Visitor) checkMatrixCombinationExpression(s *definition.String, section string, wholeSection bool) {
 	ty, ok := rule.checkOneExpression(s, "matrix combination at element of "+section+" section", "jobs.<job_id>.strategy")
 	if !ok {
+		return
+	}
+	// GitHub fails the run at startup when the whole include is no sequence.
+	if wholeSection && ty.Kind() == exprtypes.KindObject {
+		rule.Errorf(scalarPosition(s), "matrix %s must be an array of objects but got %s", section, ty)
 		return
 	}
 	if array, ok := ty.Array(); ok {
