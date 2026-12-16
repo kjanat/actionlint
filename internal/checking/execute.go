@@ -389,7 +389,7 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 	})
 	// Initialize shared caches before any analysis goroutines access them.
 	for _, source := range request.Sources {
-		root := dependencyRoot(source.Project, request.LocalDependencyRoot)
+		root := dependencyRoot(source.Project, request.LocalDependencyRoot, source.InputPath)
 		mirrors := source.Config.MetadataMirrorAccess()
 		if _, exists := session.remoteActions[mirrors]; !exists {
 			actionProvider := request.RemoteActions
@@ -441,7 +441,7 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 			path = source.Path
 		}
 		inputs.add(path)
-		root := dependencyRoot(source.Project, request.LocalDependencyRoot)
+		root := dependencyRoot(source.Project, request.LocalDependencyRoot, source.InputPath)
 		ac, wc := localActionFactory.GetCache(lifetime, root), workflows[workflowCacheKey{root, source.Config.MetadataMirrorAccess()}]
 		group.Go(func() error {
 			file := &result.files[i]
