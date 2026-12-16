@@ -2,6 +2,7 @@ package reusableworkflows
 
 import (
 	"errors"
+	"path/filepath"
 
 	"actionlint.kjanat.dev/v2/internal/model/calls"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
@@ -37,4 +38,19 @@ func (r *ResolvedWorkflows) LookupForCall(spec string) (*calls.Metadata, error) 
 		return nil, failure.at(spec)
 	}
 	return metadata, err
+}
+
+// SourceForCall returns the workflow file a local call names.
+func (r *ResolvedWorkflows) SourceForCall(spec string) (calls.WorkflowSource, bool) {
+	key, local := callreferences.LocalWorkflow(spec)
+	if r == nil || r.cache == nil || !local {
+		return calls.WorkflowSource{}, false
+	}
+	r.cache.mu.RLock()
+	result, cached := r.cache.cache[key]
+	r.cache.mu.RUnlock()
+	if !cached || !result.captured.Valid() || r.cache.captures.VerifyHandle(result.captured) != nil {
+		return calls.WorkflowSource{}, false
+	}
+	return calls.WorkflowSource{Path: filepath.Join(r.cache.sourceRoot, filepath.FromSlash(key)), Content: result.captured.Bytes(), Revision: result.captured.Revision()}, true
 }

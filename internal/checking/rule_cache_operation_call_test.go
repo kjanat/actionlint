@@ -52,12 +52,8 @@ jobs:
 							}
 							return
 						}
-						line := 4
-						if grant != "" {
-							line++
-						}
-						if len(diagnostics) != 1 || diagnostics[0].Rule != "cache-operation" || filepath.Base(diagnostics[0].Path) != "caller.yaml" || diagnostics[0].Start.Line != line || !strings.Contains(diagnostics[0].Message, `of "`+prefix+`.github/workflows/callee.yaml"`) || !strings.Contains(diagnostics[0].Message, `caller-imposed cache-mode "`+mode+`"`) {
-							t.Fatalf("want exactly one source-spelled call-site diagnostic: %v", diagnostics)
+						if len(diagnostics) != 1 || diagnostics[0].Rule != "cache-operation" || filepath.Base(diagnostics[0].Path) != "callee.yaml" || diagnostics[0].Start.Line != 6 || !strings.Contains(diagnostics[0].Message, `of "`+prefix+`.github/workflows/callee.yaml"`) || !strings.Contains(diagnostics[0].Message, `caller-imposed cache-mode "`+mode+`"`) {
+							t.Fatalf("want exactly one diagnostic at the cache step of the called workflow: %v", diagnostics)
 						}
 					})
 				})
@@ -95,7 +91,7 @@ jobs:
   nested:
     uses: $/.github/workflows/leaf.yaml
 permissions: {}
-`, leaf: save, kind: "cache-operation", file: "caller.yaml", fragment: `of "$/.github/workflows/leaf.yaml"`},
+`, leaf: save, kind: "cache-operation", file: "leaf.yaml", fragment: `of "$/.github/workflows/leaf.yaml"`},
 		{name: "nested explicit ceiling stays at callee", caller: `on: push
 jobs:
   call:
@@ -219,7 +215,7 @@ permissions: {}
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(diagnostics) != 1 || diagnostics[0].Rule != "cache-operation" || filepath.Base(diagnostics[0].Path) != "read.yaml" {
+		if len(diagnostics) != 1 || diagnostics[0].Rule != "cache-operation" || filepath.Base(diagnostics[0].Path) != "callee.yaml" || !strings.Contains(diagnostics[0].Message, `caller-imposed cache-mode "read"`) {
 			t.Fatal(diagnostics)
 		}
 	}
@@ -300,14 +296,9 @@ permissions: {}
 					if len(diagnostics) != wantCount {
 						t.Fatalf("want operation=%t unused=%t in %q, got %v", wantOperation, wantUnused, entry, diagnostics)
 					}
-					before, _, found := strings.Cut(files[tc.owner], "    uses:")
-					if !found {
-						t.Fatal("fixture has no workflow call")
-					}
-					line := strings.Count(before, "\n") + 1
 					for _, finding := range diagnostics {
 						switch {
-						case wantOperation && finding.Rule == "cache-operation" && filepath.Base(finding.Path) == tc.owner && finding.Start.Line == line && strings.Contains(finding.Message, `of "$/.github/workflows/leaf.yaml"`):
+						case wantOperation && finding.Rule == "cache-operation" && filepath.Base(finding.Path) == "leaf.yaml" && finding.Start.Line == 6 && strings.Contains(finding.Message, `of "$/.github/workflows/leaf.yaml"`):
 							wantOperation = false
 						case wantUnused && finding.Rule == "unused-suppression" && finding.UnusedSuppressionRule == "cache-operation" && filepath.Base(finding.Path) == suppressed:
 							wantUnused = false
@@ -383,8 +374,12 @@ jobs:
 							}
 							return
 						}
-						if len(diagnostics) != 1 || diagnostics[0].Rule != wantRule || filepath.Base(diagnostics[0].Path) != "caller.yaml" || diagnostics[0].Start.Line != 5 || wantRule == "cache-operation" && !strings.Contains(diagnostics[0].Message, action) {
-							t.Fatalf("wanted one call-site cache-operation diagnostic: %v", diagnostics)
+						wantFile, wantLine := "caller.yaml", 5
+						if wantRule == "cache-operation" {
+							wantFile, wantLine = "callee.yaml", 8
+						}
+						if len(diagnostics) != 1 || diagnostics[0].Rule != wantRule || filepath.Base(diagnostics[0].Path) != wantFile || diagnostics[0].Start.Line != wantLine || wantRule == "cache-operation" && !strings.Contains(diagnostics[0].Message, action) {
+							t.Fatalf("wanted one %s diagnostic at %s:%d: %v", wantRule, wantFile, wantLine, diagnostics)
 						}
 					})
 				})

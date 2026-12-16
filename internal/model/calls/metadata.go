@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
@@ -128,7 +129,20 @@ type CacheAccess struct {
 	Mode       CacheModeDeclaration
 	Uses       string
 	SourceUses string
-	Operations []string
+	Operations []CacheOperation
+}
+
+// WorkflowSource is the file a local reusable workflow was read from.
+type WorkflowSource struct {
+	Path     string
+	Content  []byte
+	Revision sourcetext.Revision
+}
+
+type CacheOperation struct {
+	Action string
+	// Uses is the position of the step's uses value in the workflow file that declares the job.
+	Uses sourcetext.Position
 }
 
 func jobCacheAccess(mode *definition.CacheMode, uses string, steps []*definition.Step) (CacheAccess, bool) {
@@ -137,11 +151,11 @@ func jobCacheAccess(mode *definition.CacheMode, uses string, steps []*definition
 		local = ""
 		uses = ""
 	}
-	var operations []string
+	var operations []CacheOperation
 	for step := range definition.AllSteps(steps) {
 		if exec, ok := step.Exec.(*definition.ExecAction); ok && exec.Uses != nil {
 			if name := callreferences.CacheAction(exec.Uses.Value); name != "" {
-				operations = append(operations, name)
+				operations = append(operations, CacheOperation{Action: name, Uses: sourcetext.ZeroIfNil(exec.Uses.Pos)})
 			}
 		}
 	}
