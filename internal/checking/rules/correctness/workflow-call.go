@@ -1,6 +1,9 @@
 package correctness
 
 import (
+	"maps"
+	"slices"
+
 	"actionlint.kjanat.dev/v2/internal/checking/cachepolicy"
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/workflowcall"
@@ -103,6 +106,35 @@ func (rule *workflowCallCheck) checkJob(n workflows.BoundJob) {
 	)
 }
 
+func (rule *workflowCallCheck) calledWorkflowIsInALoopOfCalls(called string, metadata *calls.Metadata) bool {
+	start, local := callreferences.LocalWorkflow(called)
+	if !local {
+		return false
+	}
+	visited := map[string]bool{}
+	var leadsBackToStart func(*calls.Metadata) bool
+	leadsBackToStart = func(current *calls.Metadata) bool {
+		for _, id := range slices.Sorted(maps.Keys(current.JobCacheAccess)) {
+			next := current.JobCacheAccess[id].Uses
+			if next == "" {
+				continue
+			}
+			if next == start {
+				return true
+			}
+			if visited[next] {
+				continue
+			}
+			visited[next] = true
+			if nested, err := rule.cache.LookupForCall(next); err == nil && nested != nil && leadsBackToStart(nested) {
+				return true
+			}
+		}
+		return false
+	}
+	return leadsBackToStart(metadata)
+}
+
 func (rule *workflowCallCheck) checkWorkflowCall(call *definition.WorkflowCall, jobPerms *definition.Permissions, jobCacheMode *definition.CacheMode) {
 	u := call.Uses
 	m, err := rule.cache.LookupForCall(u.Value)
@@ -113,6 +145,12 @@ func (rule *workflowCallCheck) checkWorkflowCall(call *definition.WorkflowCall, 
 	}
 	if m == nil {
 		rule.debug("Skip workflow call %q since no metadata was found", u.Value)
+		return
+	}
+
+	if rule.calledWorkflowIsInALoopOfCalls(u.Value, m) {
+		// GitHub rejects a workflow file in a loop of workflow calls.
+		rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q is in a loop of workflow calls, and GitHub rejects a workflow file whose calls lead back to a workflow that is already running", u.Value)
 		return
 	}
 

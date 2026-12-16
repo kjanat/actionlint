@@ -1,1 +1,2 @@
+.github/workflows/recursive.yaml:19:11: reusable workflow "./.github/workflows/recursive.yaml" is in a loop of workflow calls, and GitHub rejects a workflow file whose calls lead back to a workflow that is already running [workflow-call]
 .github/workflows/recursive.yaml:30:24: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]

@@ -2,6 +2,7 @@ package workflow_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
@@ -25,7 +26,7 @@ jobs:
 			t.Errorf("in-memory workflow metadata was read from disk: %s", path)
 			return nil, os.ErrNotExist
 		}}, []workspace.InputFile{{Path: ".github/workflows/memory.yml", Content: content, Project: project}})
-		if err != nil || len(result.Diagnostics) != 0 {
+		if err != nil || len(result.Diagnostics) != 1 || result.Diagnostics[0].Rule != "workflow-call" || !strings.Contains(result.Diagnostics[0].Message, "is in a loop of workflow calls") {
 			t.Fatalf("in-memory metadata lost for working directory %q: %+v, %v", cwd, result, err)
 		}
 	}

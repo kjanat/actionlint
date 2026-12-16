@@ -236,8 +236,15 @@ jobs:
 jobs:
   nested:
     uses: ` + uses + "\n"
-		if errs := checkCacheModeCall(t, caller, map[string]string{"middle.yaml": middle}, false); len(errs) != 0 {
-			t.Fatal(errs)
+		errs := checkCacheModeCall(t, caller, map[string]string{"middle.yaml": middle}, false)
+		if strings.HasPrefix(uses, "owner/") {
+			if len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			continue
+		}
+		if len(errs) != 1 || !strings.Contains(errs[0].Message, "is in a loop of workflow calls") {
+			t.Fatalf("%s: want the loop finding alone: %v", uses, errs)
 		}
 	}
 }

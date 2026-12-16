@@ -113,7 +113,7 @@ jobs:
   recurse:
     uses: $/.github/workflows/callee.yaml
 permissions: {}
-`},
+`, kind: "workflow-call", file: "caller.yaml", fragment: "is in a loop of workflow calls"},
 		{name: "remote", caller: strings.ReplaceAll(caller, "$/.github/workflows/callee.yaml", "owner/repo/.github/workflows/callee.yaml@main")},
 		{name: "missing", caller: caller, kind: "workflow-call", file: "caller.yaml", fragment: "could not read reusable workflow"},
 		{name: "malformed", caller: caller, callee: "on: [", kind: "workflow-call", file: "caller.yaml", fragment: "error while parsing reusable workflow"},
