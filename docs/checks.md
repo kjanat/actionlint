@@ -975,6 +975,10 @@ permissions: {}
 Output:
 
 ```console
+test.yaml:3:3: no-job-without-needs: every job has "needs", so no job can start and GitHub rejects the workflow. give at least one job no "needs" [job-needs]
+  |
+3 |   prepare:
+  |   ^~~~~~~~
 test.yaml:4:13: cyclic dependencies in "needs" job configurations are detected. detected cycle is "prepare" -> "build" -> "install" -> "prepare" [job-needs]
   |
 4 |     needs: [build]
@@ -1012,6 +1016,10 @@ permissions: {}
 Output:
 
 ```console
+test.yaml:3:3: no-job-without-needs: every job has "needs", so no job can start and GitHub rejects the workflow. give at least one job no "needs" [job-needs]
+  |
+3 |   foo:
+  |   ^~~~
 test.yaml:9:13: job "bar" needs job "unknown" which does not exist in this workflow [job-needs]
   |
 9 |     needs: [unknown]

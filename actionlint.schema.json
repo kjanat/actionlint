@@ -394,8 +394,8 @@
           "const": "invalid-output-file"
         },
         {
-          "description": "Report undefined job dependencies and dependency cycles",
-          "markdownDescription": "Report undefined job dependencies and dependency cycles",
+          "description": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
+          "markdownDescription": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
           "type": "string",
           "const": "job-needs"
         },
@@ -2085,8 +2085,8 @@
                             },
                             "job-needs": {
                               "title": "job-needs",
-                              "description": "Report undefined job dependencies and dependency cycles",
-                              "markdownDescription": "Report undefined job dependencies and dependency cycles",
+                              "description": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
+                              "markdownDescription": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -4356,8 +4356,8 @@
                                       },
                                       "job-needs": {
                                         "title": "job-needs",
-                                        "description": "Report undefined job dependencies and dependency cycles",
-                                        "markdownDescription": "Report undefined job dependencies and dependency cycles",
+                                        "description": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
+                                        "markdownDescription": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"

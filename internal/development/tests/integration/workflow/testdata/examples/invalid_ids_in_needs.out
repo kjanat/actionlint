@@ -1,1 +1,2 @@
+test.yaml:3:3: every job has "needs", so no job can start and GitHub rejects the workflow. give at least one job no "needs" [job-needs]
 test.yaml:9:13: job "bar" needs job "unknown" which does not exist in this workflow [job-needs]

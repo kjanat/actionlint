@@ -642,9 +642,9 @@ jobs:
 
 ## job-needs
 
-Report undefined job dependencies and dependency cycles.
+Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs.
 
-Reference an existing job ID and remove dependency cycles.
+Reference an existing job ID, remove dependency cycles, and keep one job without needs.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.job-needs`

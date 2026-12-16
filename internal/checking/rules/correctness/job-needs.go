@@ -13,11 +13,11 @@ import (
 
 var JobNeedsRule = &define.Rule{
 	Name:        "job-needs",
-	Description: "Report undefined job dependencies and dependency cycles",
+	Description: "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
 	Category:    "correctness",
 	Subcategory: "jobs",
 	Recommended: true,
-	Help:        "Reference an existing job ID and remove dependency cycles.",
+	Help:        "Reference an existing job ID, remove dependency cycles, and keep one job without needs.",
 	Examples: []rule.Example{rule.WorkflowExample("Remove the missing dependency.",
 		"    needs: missing\n", "")},
 	Checks: define.Fixed(define.Checks{Workflow: checkJobDependencies}),

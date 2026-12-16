@@ -816,14 +816,14 @@
 	{
 		"descriptor": {
 			"name": "job-needs",
-			"description": "Report undefined job dependencies and dependency cycles",
+			"description": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
 			"category": "correctness",
 			"subcategory": "jobs",
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report undefined job dependencies and dependency cycles.",
-			"help": "Reference an existing job ID and remove dependency cycles.",
+			"explanation": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs.",
+			"help": "Reference an existing job ID, remove dependency cycles, and keep one job without needs.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#job-needs",
 			"examples": [
 				{

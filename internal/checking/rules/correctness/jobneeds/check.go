@@ -26,11 +26,15 @@ type node struct {
 	start sourcetext.Position
 }
 
-// Check walks sorted IDs for deterministic cycle selection.
+// Check walks sorted IDs for deterministic cycle selection. It takes the jobs in source order.
 func Check(jobs []JobDependencies) []results.Diagnostic {
 	var findings []results.Diagnostic
 	report := func(pos sourcetext.Position, message string) {
 		findings = append(findings, results.Diagnostic{Start: pos, Message: message})
+	}
+	if len(jobs) != 0 && !slices.ContainsFunc(jobs, func(job JobDependencies) bool { return len(job.Needs) == 0 }) {
+		// GitHub rejects a workflow whose jobs all have "needs" at the first job key.
+		findings = append(findings, results.Diagnostic{Start: jobs[0].ID.Start, Code: "no-job-without-needs", Message: "every job has \"needs\", so no job can start and GitHub rejects the workflow. give at least one job no \"needs\""})
 	}
 	nodes := map[string]node{}
 	for _, job := range jobs {
