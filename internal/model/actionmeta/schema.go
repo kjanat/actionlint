@@ -122,10 +122,13 @@ func (rule *schemaChecker) checkExtraBrandingKeys(meta *Metadata) {
 // https://github.com/actions/runner/blob/b48fb9722f7a73c5ccdc6701d795c34c4158d81f/src/Runner.Worker/ActionManifestManager.cs#L521-L551
 func (rule *schemaChecker) checkRequiredIsABoolean(meta *Metadata, value *codec.Node, location schemaPath) {
 	value = Node(value)
-	if value == nil || isBoolean(value) || isNull(value) {
+	if value == nil || isBoolean(value) {
 		return
 	}
 	message := fmt.Sprintf("the value at %q in action metadata is a %s, and a boolean is expected. write true or false", location.Display(), nonBooleanKindName(value))
+	if isNull(value) {
+		message = fmt.Sprintf("the value at %q in action metadata is null, and a boolean is expected. write true or false", location.Display())
+	}
 	if value.Kind == codec.ScalarNode && value.Tag == "!!str" {
 		message = fmt.Sprintf("GitHub reads %q as a string at %q in action metadata, and a boolean is expected. write true or false", value.Value, location.Display())
 	}

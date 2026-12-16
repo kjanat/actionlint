@@ -133,7 +133,9 @@ func TestValidationAdvisesAValueThatIsNoBooleanAtRequiredAndReadsTheInputAsOptio
 		{"sequence", "[a]", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is a sequence, and a boolean is expected. write true or false`}},
 		{"true", "true", true, nil},
 		{"FALSE", "FALSE", false, nil},
-		{"no value", "", false, nil},
+		{"no value", "", false, []string{`4:14: non-boolean-required: the value` + atRequired + ` is null, and a boolean is expected. write true or false`}},
+		{"tilde", "~", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is null, and a boolean is expected. write true or false`}},
+		{"null", "null", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is null, and a boolean is expected. write true or false`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
