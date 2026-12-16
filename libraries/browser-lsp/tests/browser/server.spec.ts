@@ -257,7 +257,7 @@ test('JavaScript action entry files are checked through the virtual workspace ho
 		[entry]: 'export {};\n',
 	});
 	const workflow =
-		'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n\npermissions: {}\n';
+		'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./local\n\npermissions: {}\n';
 	expect(await check(page, workflow)).toEqual([]);
 	expect(await page.evaluate(() => window.browserSession?.reads)).toContain(entry);
 	await page.evaluate(uri => {
