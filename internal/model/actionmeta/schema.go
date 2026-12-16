@@ -118,6 +118,18 @@ func (rule *schemaChecker) checkExtraBrandingKeys(meta *Metadata) {
 	}
 }
 
+// GitHub reads YAML 1.2, where yes, no, on and off are strings.
+func (rule *schemaChecker) checkRequiredIsABoolean(meta *Metadata, value *codec.Node, location schemaPath) {
+	value = Node(value)
+	if value == nil || value.Kind != codec.ScalarNode || value.Tag != "!!str" {
+		return
+	}
+	rule.advisories = append(rule.advisories, MetadataProblem{
+		Code: CodeStringForBoolean, Path: meta.Path(), Start: sourcetext.Position{Line: value.Line, Column: value.Column},
+		Message: fmt.Sprintf("GitHub reads %q as a string at %q in action metadata, and a boolean is expected. write true or false", value.Value, location.Display()),
+	})
+}
+
 func containsKey(keys []string, name string) bool {
 	return slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, name) })
 }
@@ -348,6 +360,9 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 				if documented := documentedLooseMappingKeys[definitionName]; documented != nil && !containsKey(documented, *name) && !rule.checkLooseKeySpelling(meta, n, key, *name, documented, location, evaluated, scalar) {
 					rule.extraKeyAdvisory(meta, key, *name, location.Display())
 				}
+			}
+			if definitionName == "input" && lower == "required" {
+				rule.checkRequiredIsABoolean(meta, value, childPath)
 			}
 			rule.checkActionSchemaValue(meta, value, child, childPath, depth+1, evaluated)
 		}

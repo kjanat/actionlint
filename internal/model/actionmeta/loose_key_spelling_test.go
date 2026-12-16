@@ -116,3 +116,36 @@ func TestValidationAdvisesExtraKeysOfTheRootAnInputAndBranding(t *testing.T) {
 		})
 	}
 }
+
+func TestValidationAdvisesAStringWhereRequiredTakesABoolean(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, required string
+		want           []string
+	}{
+		{"yes", "yes", []string{`4:15: string-for-boolean: GitHub reads "yes" as a string at "inputs.probe.required" in action metadata, and a boolean is expected. write true or false`}},
+		{"off", "off", []string{`4:15: string-for-boolean: GitHub reads "off" as a string at "inputs.probe.required" in action metadata, and a boolean is expected. write true or false`}},
+		{"true", "true", nil},
+		{"FALSE", "FALSE", nil},
+		{"no value", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			meta, err := ParseActionMetadata("action.yml", []byte("name: Probe\ninputs:\n  probe:\n    required: "+tc.required+"\nruns: {using: composite, steps: []}\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			validation := Validate(meta)
+			if len(validation.Problems) != 0 {
+				t.Fatalf("required value produced schema problems: %+v", validation.Problems)
+			}
+			var got []string
+			for _, advisory := range validation.Advisories {
+				got = append(got, fmt.Sprintf("%d:%d: %s: %s", advisory.Start.Line, advisory.Start.Column, advisory.Code, advisory.Message))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("advisories differ\n got: %q\nwant: %q", got, tc.want)
+			}
+		})
+	}
+}
