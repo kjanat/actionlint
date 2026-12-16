@@ -1,0 +1,10 @@
+on: issues
+permissions: {}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: S1 newline-only replacement leaves carriage return
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::notice::${TITLE//$'\n'/%0A}"

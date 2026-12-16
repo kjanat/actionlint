@@ -606,6 +606,12 @@
           "const": "uncancellable-condition"
         },
         {
+          "description": "Detect untrusted values written into workflow commands without encoding",
+          "markdownDescription": "Detect untrusted values written into workflow commands without encoding",
+          "type": "string",
+          "const": "unencoded-workflow-command-value"
+        },
+        {
           "description": "Report action inputs absent from the available input declaration",
           "markdownDescription": "Report action inputs absent from the available input declaration",
           "type": "string",
@@ -731,6 +737,7 @@
         "swapped-startswith-endswith-arguments",
         "syntax-check",
         "uncancellable-condition",
+        "unencoded-workflow-command-value",
         "unknown-input",
         "unpinned-reference",
         "unsound-ternary",
@@ -1773,6 +1780,7 @@
                                 "deprecated-commands",
                                 "errexit-status",
                                 "workflow-command-syntax",
+                                "unencoded-workflow-command-value",
                                 "invalid-output-file",
                                 "if-cond",
                                 "numeric-values",
@@ -2394,6 +2402,7 @@
                                 "misspelled-action-metadata-key",
                                 "errexit-status",
                                 "workflow-command-syntax",
+                                "unencoded-workflow-command-value",
                                 "empty-triggers",
                                 "duplicate-workflow-name",
                                 "empty-run",
@@ -2614,6 +2623,16 @@
                               "title": "script-injection",
                               "description": "Detect untrusted values and secrets interpolated into scripts",
                               "markdownDescription": "Detect untrusted values and secrets interpolated into scripts",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
+                            "unencoded-workflow-command-value": {
+                              "title": "unencoded-workflow-command-value",
+                              "description": "Detect untrusted values written into workflow commands without encoding",
+                              "markdownDescription": "Detect untrusted values written into workflow commands without encoding",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -3018,6 +3037,7 @@
                                 "workflow-call",
                                 "expression",
                                 "deprecated-commands",
+                                "unencoded-workflow-command-value",
                                 "invalid-output-file",
                                 "if-cond",
                                 "numeric-values",
@@ -4031,6 +4051,7 @@
                                           "deprecated-commands",
                                           "errexit-status",
                                           "workflow-command-syntax",
+                                          "unencoded-workflow-command-value",
                                           "invalid-output-file",
                                           "if-cond",
                                           "numeric-values",
@@ -4652,6 +4673,7 @@
                                           "misspelled-action-metadata-key",
                                           "errexit-status",
                                           "workflow-command-syntax",
+                                          "unencoded-workflow-command-value",
                                           "empty-triggers",
                                           "duplicate-workflow-name",
                                           "empty-run",
@@ -4872,6 +4894,16 @@
                                         "title": "script-injection",
                                         "description": "Detect untrusted values and secrets interpolated into scripts",
                                         "markdownDescription": "Detect untrusted values and secrets interpolated into scripts",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
+                                      "unencoded-workflow-command-value": {
+                                        "title": "unencoded-workflow-command-value",
+                                        "description": "Detect untrusted values written into workflow commands without encoding",
+                                        "markdownDescription": "Detect untrusted values written into workflow commands without encoding",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
@@ -5276,6 +5308,7 @@
                                           "workflow-call",
                                           "expression",
                                           "deprecated-commands",
+                                          "unencoded-workflow-command-value",
                                           "invalid-output-file",
                                           "if-cond",
                                           "numeric-values",

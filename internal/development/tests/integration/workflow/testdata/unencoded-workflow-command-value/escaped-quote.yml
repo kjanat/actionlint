@@ -1,0 +1,20 @@
+on: issues
+permissions: {}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: R1 bash, escaped double quotes around the value
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::error::Title \"${TITLE}\" is invalid"
+      - name: R2 sh, escaped double quotes around the value
+        shell: sh
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::error::Title \"${TITLE}\" is invalid"
+      - name: R3 bash, tab escape printed literally
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::notice::\t${TITLE}"
+      - name: R4 control, no backslash
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: echo "::error::Title '${TITLE}' is invalid"

@@ -1,0 +1,15 @@
+name: c
+description: c
+inputs:
+  version: { description: v, required: false }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TITLE: ${{ github.event.issue.title }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        echo "::warning::Requested '${VERSION}'"
+        echo "::notice::${TITLE}"
+        echo "::error::Title \"${TITLE}\" is invalid"

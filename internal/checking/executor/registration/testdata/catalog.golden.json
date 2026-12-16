@@ -1390,6 +1390,33 @@
 	},
 	{
 		"descriptor": {
+			"name": "unencoded-workflow-command-value",
+			"description": "Detect untrusted values written into workflow commands without encoding",
+			"category": "security",
+			"subcategory": "scripts",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Detect untrusted values written into workflow commands without encoding.",
+			"help": "Encode % as %25, \\r as %0D and \\n as %0A in the value before the script writes it into a workflow command. See https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#unencoded-workflow-command-value",
+			"examples": [
+				{
+					"description": "Bash parameter expansion encodes the commit message before the notice command prints it.",
+					"before": "# wrong: raw value in the command\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        env:\n          MESSAGE: ${{ github.event.head_commit.message }}\n        run: echo \"::notice::${MESSAGE}\"\n",
+					"after": "# correct: encoded value in the command\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: bash\n        env:\n          MESSAGE: ${{ github.event.head_commit.message }}\n        run: |\n          MESSAGE=\"${MESSAGE//'%'/'%25'}\"\n          MESSAGE=\"${MESSAGE//$'\\r'/'%0D'}\"\n          MESSAGE=\"${MESSAGE//$'\\n'/'%0A'}\"\n          echo \"::notice::${MESSAGE}\"\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "build",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
 			"default_level": "error",
 			"name": "invalid-output-file",
 			"description": "Check literal writes to GITHUB_OUTPUT",
