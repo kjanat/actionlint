@@ -102,10 +102,12 @@ func expressionResult(expr syntax.Node, variables, properties func(string) (any,
 		}
 		if items, ok := receiver.Value.([]any); ok {
 			if index, ok := index.Value.(float64); ok && !math.IsNaN(index) && !math.IsInf(index, 0) && math.Trunc(index) == index {
-				if index < 0 || index >= float64(len(items)) {
-					return knownResult(nil)
+				for position, item := range items {
+					if float64(position) == index {
+						return knownResult(item)
+					}
 				}
-				return knownResult(items[int(index)])
+				return knownResult(nil)
 			}
 		}
 		return unknownResult()
