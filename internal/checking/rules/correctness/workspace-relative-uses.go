@@ -159,7 +159,7 @@ func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, local
 			nothingCheckedOut = false
 			continue
 		}
-		report(step, nothingCheckedOut)
+		report(step, nothingCheckedOut && !skippedByItsCondition(step))
 		earlier = append(earlier, step)
 		nothingCheckedOut = nothingCheckedOut && (leavesWorkspaceAsItWas(step) || findsNoActionInAnEmptyWorkspace(step))
 	}
@@ -195,9 +195,10 @@ func leavesWorkspaceAsItWas(step workflows.BoundStep) bool {
 	if _, isCancel := step.Cancel(); isCancel {
 		return true
 	}
-	if step.Exec == nil {
-		return false
-	}
+	return step.Exec != nil && skippedByItsCondition(step)
+}
+
+func skippedByItsCondition(step workflows.BoundStep) bool {
 	enabled, known := conditions.Condition(step.Condition())
 	return known && !enabled
 }

@@ -334,6 +334,8 @@ func TestLocalActionBeforeCheckoutIsReportedOnlyForAnEmptyWorkspaceOfAGitHubHost
 	}{
 		{"first step", gitHubHostedJobWithSteps("      - uses: ./local\n"), define.RuleInputs{}, []string{"6:15 error missing-local-action/local-action-before-checkout"}},
 		{"after a checkout", gitHubHostedJobWithSteps("      - uses: actions/checkout@v6\n      - uses: ./local\n"), define.RuleInputs{}, nil},
+		{"step with if false", gitHubHostedJobWithSteps("      - uses: ./local\n        if: false\n"), define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
+		{"after a step with if false", gitHubHostedJobWithSteps("      - uses: ./local\n        if: false\n      - uses: ./local\n"), define.RuleInputs{}, []string{"8:15 error missing-local-action/local-action-before-checkout", "6:15" + withoutAKnownCheckout}},
 		{"after a run step", gitHubHostedJobWithSteps("      - run: make\n      - uses: ./local\n"), define.RuleInputs{}, []string{"7:15" + withoutAKnownCheckout}},
 		{"job container", "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    container: node:24\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"7:15" + withoutAKnownCheckout}},
 		{"reusable workflow", "on: workflow_call\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
