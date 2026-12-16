@@ -22,7 +22,7 @@ var formerActionCodeRules = map[string]string{
 	"invalid-branding-color":    "action-branding",
 	"empty-deprecation-message": "action-input-deprecation",
 	"metadata-read":             "action-metadata-read",
-	"metadata-parse":            "syntax-check",
+	"yaml":                      "syntax-check",
 	"metadata-empty":            "syntax-check",
 	"missing-field":             "syntax-check",
 	"unexpected-field":          "syntax-check",

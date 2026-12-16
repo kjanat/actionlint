@@ -126,11 +126,11 @@ func (rule *validator) checkRunsFileExists(file, dir, prop, name string, fallbac
 		return
 	}
 	if meta := rule.metadata; meta != nil && meta.Root != nil {
-		position := actionMetadataFieldPosition(meta, pos, "runs", prop)
+		position := actionMetadataValuePosition(meta, pos, "runs", prop)
 		rule.metadataErrorfAt(meta, position.Line, position.Column, nil, actionmeta.CodeMissingFile, "%s", message)
 		rule.attachMetadataDeclarationSuppressionOrigin(rule.errs[len(rule.errs)-1], "runs", prop)
 	} else {
-		rule.metadataDeclarationErrorf(fallback, []string{"runs", prop}, actionmeta.CodeMissingFile, "%s", message)
+		rule.metadataValueErrorf(fallback, []string{"runs", prop}, actionmeta.CodeMissingFile, "%s", message)
 	}
 	if availability == actionmeta.FileMissingMatchedByGitIgnoreRules {
 		rule.errs[len(rule.errs)-1].Severity = severity.Info
@@ -405,7 +405,7 @@ func (rule *validator) checkLifecycleConditions(meta *actionmeta.Metadata) {
 func (rule *validator) checkLocalActionInputs(meta *actionmeta.Metadata, pos *sourcetext.Position) {
 	for _, i := range meta.Inputs {
 		if i.Deprecated && i.DeprecationMessage == "" {
-			rule.metadataDeclarationErrorf(
+			rule.metadataValueErrorf(
 				pos,
 				[]string{"inputs", i.Name, "deprecationMessage"},
 				actionmeta.CodeEmptyDeprecationMessage,
@@ -461,10 +461,10 @@ func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, caller *s
 		if _, ok := actionmeta.Runtimes[using]; !ok {
 			rule.metadataValueErrorf(caller, []string{"runs", "using"}, actionmeta.CodeRuntimeUnsupported, `invalid runner name %q at runs.using in %q action defined at %q. valid runners are %s. see https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#runs`, r.Using, meta.Name, meta.Dir(), actionmeta.ValidRuntimes())
 		} else if problem := actionmeta.RuntimeProblem(using, rule.lifecycle); problem.Code != "" {
-			rule.runtimeFinding(pos, problem, fmt.Sprintf("update runs.using in local action %q to a current runtime", meta.Name))
+			rule.runtimeFinding(actionMetadataValuePosition(rule.standalone, pos, "runs", "using"), problem, fmt.Sprintf("update runs.using in local action %q to a current runtime", meta.Name))
 			item := rule.errs[len(rule.errs)-1]
 			if called := rule.calledMetadataWithSource(); called != nil {
-				item.Start = *actionMetadataFieldPosition(called, pos, "runs", "using")
+				item.Start = *actionMetadataValuePosition(called, pos, "runs", "using")
 				item.Path, item.Source.Content, item.IgnoreOrigin = called.Path(), rule.content, &workflows.IgnoreOrigin{Metadata: true}
 			}
 			rule.attachMetadataDeclarationSuppressionOrigin(item, "runs", "using")

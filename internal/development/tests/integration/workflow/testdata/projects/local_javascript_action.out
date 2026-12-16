@@ -5,9 +5,9 @@
 /all_invalid_keys/action\.yaml:13:3: "post-entrypoint" is not allowed in "runs" section because "Composite action" is a JavaScript action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /all_invalid_keys/action\.yaml:14:3: "args" is not allowed in "runs" section because "Composite action" is a JavaScript action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /all_invalid_keys/action\.yaml:15:3: "env" is not allowed in "runs" section because "Composite action" is a JavaScript action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
-/missing_files/action\.yaml:7:3: file "index\.js" does not exist in ".+missing_files"\. it is specified at "main" key in "runs" section in "JavaScript action" action \[missing-file\]/
-/missing_files/action\.yaml:8:3: file "pre\.js" does not exist in ".+missing_files"\. it is specified at "pre" key in "runs" section in "JavaScript action" action \[missing-file\]/
-/missing_files/action\.yaml:9:3: file "pre\.js" does not exist in ".+missing_files"\. it is specified at "post" key in "runs" section in "JavaScript action" action \[missing-file\]/
+/missing_files/action\.yaml:7:9: file "index\.js" does not exist in ".+missing_files"\. it is specified at "main" key in "runs" section in "JavaScript action" action \[missing-file\]/
+/missing_files/action\.yaml:8:8: file "pre\.js" does not exist in ".+missing_files"\. it is specified at "pre" key in "runs" section in "JavaScript action" action \[missing-file\]/
+/missing_files/action\.yaml:9:9: file "pre\.js" does not exist in ".+missing_files"\. it is specified at "post" key in "runs" section in "JavaScript action" action \[missing-file\]/
 /missing_main/action\.yaml:5:1: "main" is required in "runs" section because "JavaScript action" is a JavaScript action\. the action is defined at ".+missing_main" \[syntax-check\]/
 workflows/test.yaml:7:15: "./ok" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/test.yaml:8:15: "./ok_all_optional" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]

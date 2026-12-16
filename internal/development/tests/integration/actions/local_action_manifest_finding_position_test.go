@@ -33,11 +33,11 @@ func TestLocalActionManifestDefectIsReportedInTheManifest(t *testing.T) {
 	for _, tc := range []struct {
 		name, manifest, want string
 	}{
-		{"deprecated runtime", "name: inner\ndescription: test\nruns:\n  using: node16\n  main: index.js\n", "inner/action.yml:4:3 action-runtime/runtime-deprecated"},
+		{"deprecated runtime", "name: inner\ndescription: test\nruns:\n  using: node16\n  main: index.js\n", "inner/action.yml:4:10 action-runtime/runtime-deprecated"},
 		{"unknown runtime", "name: inner\ndescription: test\nruns:\n  using: node14\n  main: index.js\n", "inner/action.yml:4:10 action-runtime/runtime-unsupported"},
 		{"unknown branding icon", "name: inner\ndescription: test\nbranding:\n  icon: not-an-icon\nruns:\n  using: composite\n  steps: []\n", "inner/action.yml:4:9 action-branding/invalid-branding-icon"},
 		{"forbidden runs key", "name: inner\ndescription: test\nruns:\n  using: composite\n  steps: []\n  env:\n    NAME: value\n", "inner/action.yml:6:3 syntax-check/unexpected-field"},
-		{"unparsable manifest", "name: inner\ndescription: test\nruns:\n  using: [composite\n", "inner/action.yml:5:1 syntax-check/metadata-parse"},
+		{"unparsable manifest", "name: inner\ndescription: test\nruns:\n  using: [composite\n", "inner/action.yml:4:10 syntax-check/yaml"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -74,8 +74,8 @@ func TestLocalActionManifestDefectIsReportedOnceForTwoCallingWorkflows(t *testin
 	for _, tc := range []struct {
 		name, manifest, want string
 	}{
-		{"deprecated runtime", "name: inner\ndescription: test\nruns:\n  using: node16\n  main: index.js\n", "inner/action.yml:4:3 action-runtime/runtime-deprecated"},
-		{"unparsable manifest", "name: inner\ndescription: test\nruns:\n  using: [composite\n", "inner/action.yml:5:1 syntax-check/metadata-parse"},
+		{"deprecated runtime", "name: inner\ndescription: test\nruns:\n  using: node16\n  main: index.js\n", "inner/action.yml:4:10 action-runtime/runtime-deprecated"},
+		{"unparsable manifest", "name: inner\ndescription: test\nruns:\n  using: [composite\n", "inner/action.yml:4:10 syntax-check/yaml"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -186,9 +186,9 @@ func TestLocalActionManifestCheckedAsAnInputKeepsItsFindingWhenACallingSiteSuppr
 	for _, tc := range []struct {
 		name, manifest, rule, want string
 	}{
-		{"deprecated runtime", "name: inner\ndescription: test\nruns:\n  using: node16\n  main: index.js\n", "action-runtime", "inner/action.yml:4:3 action-runtime/runtime-deprecated"},
-		{"missing file", "name: inner\ndescription: test\nruns:\n  using: node24\n  main: missing.js\n", "missing-file", "inner/action.yml:5:3 missing-file/missing-file"},
-		{"unparsable manifest", "name: inner\ndescription: test\nruns:\n  using: [composite\n", "syntax-check", "inner/action.yml:5:1 syntax-check/yaml"},
+		{"deprecated runtime", "name: inner\ndescription: test\nruns:\n  using: node16\n  main: index.js\n", "action-runtime", "inner/action.yml:4:10 action-runtime/runtime-deprecated"},
+		{"missing file", "name: inner\ndescription: test\nruns:\n  using: node24\n  main: missing.js\n", "missing-file", "inner/action.yml:5:9 missing-file/missing-file"},
+		{"unparsable manifest", "name: inner\ndescription: test\nruns:\n  using: [composite\n", "syntax-check", "inner/action.yml:4:10 syntax-check/yaml"},
 	} {
 		for _, manifestFirst := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/manifest first=%t", tc.name, manifestFirst), func(t *testing.T) {

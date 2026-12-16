@@ -49,7 +49,7 @@ const (
 	CodeYAMLAnchor                         ProblemCode = "yaml-anchor"
 	CodeYAMLAlias                          ProblemCode = "yaml-alias"
 	CodeYAMLTag                            ProblemCode = "yaml-tag"
-	CodeMetadataParse                      ProblemCode = "metadata-parse"
+	CodeMetadataParse                      ProblemCode = "yaml"
 	CodeMetadataRead                       ProblemCode = "metadata-read"
 	CodeMetadataEmpty                      ProblemCode = "metadata-empty"
 )
