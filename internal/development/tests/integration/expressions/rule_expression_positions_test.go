@@ -84,7 +84,7 @@ func TestWorkflowConditionScalarPositions(t *testing.T) {
 	}
 }
 
-func TestWorkflowExpressionEOFPosition(t *testing.T) {
+func TestWorkflowExpressionThatEndsTooEarlyIsReportedAtItsLastToken(t *testing.T) {
 	t.Parallel()
 	for _, field := range []string{
 		"    if: |\n      github.actor &&\n",
@@ -100,12 +100,12 @@ func TestWorkflowExpressionEOFPosition(t *testing.T) {
 			t.Fatalf("got %+v", result.Diagnostics)
 		}
 		d := result.Diagnostics[0]
-		if d.End != d.Start {
-			t.Fatalf("EOF must be zero-width: %+v", d)
-		}
 		line := strings.Split(src, "\n")[d.Start.Line-1]
-		if d.Start.Column > utf8.RuneCountInString(line)+1 {
-			t.Fatalf("EOF exceeds source: %+v", d)
+		if d.End.Line != d.Start.Line || d.End.Column > utf8.RuneCountInString(line)+1 {
+			t.Fatalf("range exceeds its line: %+v", d)
+		}
+		if got := line[d.Start.Column-1 : d.End.Column-1]; got != "&&" {
+			t.Fatalf("range %q, want %q: %+v", got, "&&", d)
 		}
 	}
 }

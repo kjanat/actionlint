@@ -24,8 +24,18 @@ func NewParser() *Parser {
 
 func (p *Parser) error(msg string) {
 	if p.err == nil {
-		p.err = issueAtToken(*p.cur, locatedWithinExpression(msg, p.lexer.src, p.cur.Offset))
+		token := p.tokenThatGitHubNamesForAnErrorAt(p.cur)
+		p.err = issueAtToken(*token, locatedWithinExpression(msg, p.lexer.src, token.Offset))
 	}
+}
+
+// GitHub names the last token before the end for an expression that ends too early:
+// "Unexpected end of expression: '=='. Located at position 3 within expression: 1 ==".
+func (p *Parser) tokenThatGitHubNamesForAnErrorAt(token *Token) *Token {
+	if token.Kind == TokenKindEnd && p.last != nil {
+		return p.last
+	}
+	return token
 }
 
 func (p *Parser) errorf(format string, args ...any) {
@@ -347,6 +357,7 @@ func (p *Parser) Err() *SyntaxError {
 
 func (p *Parser) ParseExpression(l *Lexer) (Node, *SyntaxError) {
 	p.err = nil
+	p.last = nil
 	p.lexer = l
 	p.cur = l.Next()
 

@@ -225,14 +225,14 @@ test.yaml:7:26: invalid-syntax: got unexpected character '+' while lexing expres
   |
 7 |       - run: echo '${{ 1 + 1 }}'
   |                          ^
-test.yaml:8:65: invalid-syntax: unexpected end of input while parsing arguments of function call. expecting ",", ")". located at position 42 within the expression [expression-syntax]
+test.yaml:8:63: invalid-syntax: unexpected end of input while parsing arguments of function call. expecting ",", ")". located at position 40 within the expression [expression-syntax]
   |
 8 |       - run: echo "${{ toJson(hashFiles('**/lock', '**/cache/') }}"
-  |                                                                 ^~
-test.yaml:9:38: invalid-syntax: unexpected end of input while parsing object property dereference like 'a.b' or array element dereference like 'a.*'. expecting "IDENT", "*". located at position 15 within the expression [expression-syntax]
+  |                                                               ^
+test.yaml:9:36: invalid-syntax: unexpected end of input while parsing object property dereference like 'a.b' or array element dereference like 'a.*'. expecting "IDENT", "*". located at position 13 within the expression [expression-syntax]
   |
 9 |       - run: echo '${{ github.event. }}'
-  |                                      ^~
+  |                                    ^
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNp0zUGqgzAQxvG9p/gID+KzVXGbA3TRW2gYmrRpRpykG8ndS+za1Qz8f/BxNFizuObJi5gGSCSpXmDLUfra85Jjyn2YazuSJFrlp4C+SgOyjqH/9h3KUQisUIo+IxMumE6AqiDxXTi2bhZ384Gk1V03BrYvfUV97WwdjfofpaizkYdPLi8DfSim4RhbaXt7Ec9RDPbyHQA94UpL)

@@ -23,7 +23,8 @@ func ParseConditionExpression(source string) (Node, *SyntaxError, int) {
 	if LiteralExpressionValue(source) != nil || !ContainsExpression(source) {
 		folded := ConditionSource(source) + "}}"
 		lex := NewLexer(folded)
-		expr, err := NewParser().ParseExpression(lex)
+		parser := NewParser()
+		expr, err := parser.ParseExpression(lex)
 		if err != nil && err.EndOffset > len(folded)-2 {
 			// The closing delimiter is synthetic for a bare condition.
 			err.EndOffset = len(folded) - 2
@@ -35,8 +36,8 @@ func ParseConditionExpression(source string) (Node, *SyntaxError, int) {
 			}
 		}
 		if err == nil && lex.Offset() != len(folded) {
-			lex.error("unexpected trailing text in condition")
-			return nil, lex.Err(), 0
+			closingBraces := *parser.cur
+			return nil, issueAtToken(closingBraces, locatedWithinExpression("unexpected trailing text in condition", folded, closingBraces.Offset)), 0
 		}
 		return expr, err, 0
 	}

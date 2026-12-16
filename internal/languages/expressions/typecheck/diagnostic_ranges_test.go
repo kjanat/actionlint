@@ -85,7 +85,10 @@ func TestExpressionSyntaxErrorSpans(t *testing.T) {
 	for _, tc := range []struct{ source, want string }{
 		{`foo + bar}}`, `+`},
 		{`foo § bar}}`, `§`},
-		{`foo.}}`, `}}`},
+		{`foo.}}`, `.`},
+		{`github.sha == }}`, `==`},
+		{`toJson(hashFiles('a') }}`, `)`},
+		{` }}`, `}}`},
 		{`contains('a', )}}`, `)`},
 		{`'unclosed`, ``},
 	} {
@@ -107,7 +110,7 @@ func TestExpressionSyntaxErrorSpans(t *testing.T) {
 
 func TestBareConditionSyntheticDelimiterSpans(t *testing.T) {
 	t.Parallel()
-	for _, source := range []string{"github.actor &&", "github.actor &&\n", "'unclosed", "'unclosed\n", "contains('é"} {
+	for _, source := range []string{"'unclosed", "'unclosed\n", "contains('é"} {
 		t.Run(source, func(t *testing.T) {
 			t.Parallel()
 			_, err, _ := syntax.ParseConditionExpression(source)
@@ -116,6 +119,30 @@ func TestBareConditionSyntheticDelimiterSpans(t *testing.T) {
 			}
 			if err.Offset != len(source) || err.EndOffset != len(source) {
 				t.Fatalf("EOF span %d:%d, want %d:%d", err.Offset, err.EndOffset, len(source), len(source))
+			}
+		})
+	}
+}
+
+func TestBareConditionSyntaxErrorIsReportedAtTheTokenThatGitHubNames(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, wantText, wantMessage string }{
+		{"github.actor &&", "&&", "located at position 14 within the expression"},
+		{"github.actor &&\n", "&&", "located at position 14 within the expression"},
+		{" github.ref == ", "==", "located at position 12 within the expression"},
+		{"github.sha }} x", "}}", "unexpected trailing text in condition. located at position 12 within the expression"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			t.Parallel()
+			_, err, _ := syntax.ParseConditionExpression(tc.source)
+			if err == nil {
+				t.Fatal("expected syntax error")
+			}
+			if got := tc.source[err.Offset:err.EndOffset]; got != tc.wantText {
+				t.Fatalf("range %q, want %q (%s)", got, tc.wantText, err.Message)
+			}
+			if !strings.HasSuffix(err.Message, tc.wantMessage) {
+				t.Fatalf("message %q, want suffix %q", err.Message, tc.wantMessage)
 			}
 		})
 	}

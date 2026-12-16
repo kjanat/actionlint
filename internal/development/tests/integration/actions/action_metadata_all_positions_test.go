@@ -45,7 +45,7 @@ func TestMetadataExpressionDiagnosticPositions(t *testing.T) {
 		{"special-function", composite + "run: echo ${{ always() }}\n", "always", "not available"},
 		{"json-collision", composite + "run: |\n        echo ${{ fromJSON('{\"a\":1,\"A\":2}') }}\n", "fromJSON", "collide"},
 		{"syntax", composite + "run: echo ${{ github.ref + 'main' }}\n", "+", "invalid expression"},
-		{"syntax-delimiter", composite + "run: echo ${{ github.ref. }}\n", "}}", "invalid expression"},
+		{"syntax-last-token-before-the-end", composite + "run: echo ${{ github.ref == }}\n", "==", "invalid expression"},
 		{"later-syntax", composite + "run: echo ${{ github.ref }} ${{ github.ref + 'main' }}\n", "+", "invalid expression"},
 		{"syntax-eof", composite + "run: echo ${{ github.ref", "github.ref", "invalid expression"},
 		{"syntax-eof-unclosed-string", composite + "run: echo ${{ 'abc }}", "'abc", "invalid expression"},
@@ -56,6 +56,7 @@ func TestMetadataExpressionDiagnosticPositions(t *testing.T) {
 		{"syntax-eof-literal-no-newline", composite + "run: |\n        echo ${{ github.ref", "github.ref", "invalid expression"},
 		{"syntax-eof-folded-no-newline", composite + "run: >\n        echo ${{ github.ref", "github.ref", "invalid expression"},
 		{"bare-syntax", composite + "run: echo ok\n      if: github.ref + 'main'\n", "+", "invalid expression"},
+		{"bare-condition-that-ends-too-early", composite + "run: echo ok\n      if: github.ref == \n", "==", "invalid expression"},
 		{"later-context", composite + "run: echo ${{ github.ref }} ${{ forbidden_context.value }}\n", "forbidden_context", "not available"},
 		{"input-default", "inputs:\n  test:\n    description: test\n    default: prefix ${{ forbidden_context.value }}\n" + composite + "run: echo ok\n", "forbidden_context", "not available"},
 		{"schema-value", "outputs:\n  test:\n    description: test\n    value: prefix ${{ forbidden_context.value }}\n" + composite + "run: echo ok\n", "forbidden_context", "not available"},
@@ -96,8 +97,8 @@ func TestMetadataExpressionDiagnosticPositions(t *testing.T) {
 			if matched[0].Start != want {
 				t.Fatalf("want %+v got %+v: %s", want, matched[0].Start, matched[0].Message)
 			}
-			if tc.name == "syntax-delimiter" && matched[0].End != (sourcetext.Position{Line: want.Line, Column: want.Column + 2}) {
-				t.Fatalf("closing delimiter must retain its two-character range: %+v", matched[0])
+			if tc.name == "syntax-last-token-before-the-end" && matched[0].End != (sourcetext.Position{Line: want.Line, Column: want.Column + 2}) {
+				t.Fatalf("the last token must retain its two-character range: %+v", matched[0])
 			}
 			if strings.HasPrefix(tc.name, "syntax-eof") && matched[0].End != want {
 				t.Fatalf("EOF must have a zero-width range at %+v, got %+v", want, matched[0])

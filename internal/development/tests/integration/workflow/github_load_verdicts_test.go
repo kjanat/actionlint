@@ -263,3 +263,39 @@ on:
 		`test.yaml:8:15: invalid value "notatype" for input type of workflow_call event. it must be one of "boolean", "number", or "string" [syntax-check]`,
 	)
 }
+
+func TestExpressionThatEndsTooEarlyIsReportedAtItsLastToken(t *testing.T) {
+	t.Parallel()
+	// On github.com, run 49587819243 failed with "Unexpected end of expression: '=='. Located at position 3 within expression: 1 ==".
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+        env:
+          A: ${{ github.sha == }}
+          B: ${{ toJson(hashFiles('a') }}
+          C: ${{ github.event. }}
+`,
+		`test.yaml:9:29: unexpected end of input while parsing variable access, function call, null, bool, int, float or string. expecting "IDENT", "(", "INTEGER", "FLOAT", "STRING". located at position 12 within the expression [expression-syntax]`,
+		`test.yaml:10:38: unexpected end of input while parsing arguments of function call. expecting ",", ")". located at position 21 within the expression [expression-syntax]`,
+		`test.yaml:11:30: unexpected end of input while parsing object property dereference like 'a.b' or array element dereference like 'a.*'. expecting "IDENT", "*". located at position 13 within the expression [expression-syntax]`,
+	)
+}
+
+func TestTrailingTextInAConditionIsReportedAtTheClosingBraces(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+        if: github.sha }} x
+`,
+		`test.yaml:8:24: unexpected trailing text in condition. located at position 12 within the expression [expression-syntax]`,
+	)
+}
