@@ -11,10 +11,13 @@ import (
 	"actionlint.kjanat.dev/v2/internal/results"
 )
 
-func findingsOfALocalActionManifestThroughACallAndByItself(t *testing.T, manifestSource string) (called, standalone []results.PublishedDiagnostic) {
+func findingsOfALocalActionManifestThroughACallAndByItself(t *testing.T, manifestSource string, emptyFiles ...string) (called, standalone []results.PublishedDiagnostic) {
 	t.Helper()
 	root, _ := testutil.ExecutableFixture(t, "shellcheck")
 	fixturefiles.Write(t, root, ".github/actionlint.yaml", configurationWithoutToolsAndWorkspaceRelativeUses)
+	for _, file := range emptyFiles {
+		fixturefiles.Write(t, root, file, "")
+	}
 	manifest := fixturefiles.Write(t, root, "inner/action.yml", manifestSource)
 	workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", workflowCallingLocalAction("./inner"))
 	for _, check := range []struct {

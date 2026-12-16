@@ -52,8 +52,12 @@ func TestActionManifestLoadsLikeTheRunnerLoadsIt(t *testing.T) {
 		want         []string
 	}{
 		{"without name and description", "runs: {using: composite, steps: []}\n", nil},
-		{"pre-if without pre", "name: example\ndescription: example\nruns:\n  using: node24\n  main: index.js\n  pre-if: always()\n", nil},
-		{"post-if without post", "name: example\ndescription: example\nruns:\n  using: node24\n  main: index.js\n  post-if: always()\n", nil},
+		{"pre-if without pre", "name: example\ndescription: example\nruns:\n  using: node24\n  main: index.js\n  pre-if: always()\n", []string{"6:11 action-lifecycle-condition/pre-if-without-pre"}},
+		{"post-if without post", "name: example\ndescription: example\nruns:\n  using: node24\n  main: index.js\n  post-if: always()\n", []string{"6:12 action-lifecycle-condition/post-if-without-post"}},
+		{"pre-if and post-if with their scripts", "name: example\ndescription: example\nruns:\n  using: node24\n  main: index.js\n  pre: index.js\n  pre-if: always()\n  post: index.js\n  post-if: always()\n", nil},
+		{"pre-if without pre-entrypoint", "name: example\ndescription: example\nruns:\n  using: docker\n  image: docker://alpine:3\n  pre-if: always()\n", []string{"6:11 action-lifecycle-condition/pre-if-without-pre"}},
+		{"post-if without post-entrypoint", "name: example\ndescription: example\nruns:\n  using: docker\n  image: docker://alpine:3\n  post-if: always()\n", []string{"6:12 action-lifecycle-condition/post-if-without-post"}},
+		{"pre-if and post-if with their entrypoints", "name: example\ndescription: example\nruns:\n  using: docker\n  image: docker://alpine:3\n  pre-entrypoint: pre.sh\n  pre-if: always()\n  post-entrypoint: post.sh\n  post-if: always()\n", nil},
 		{"self-repository reference with a ref", "name: example\ndescription: example\nruns:\n  using: composite\n  steps:\n    - uses: $/actions/setup@v1\n", nil},
 		{"Dockerfile with a prefix", "name: example\ndescription: example\nruns:\n  using: docker\n  image: build.Dockerfile\n", []string{"5:10 missing-file/missing-file"}},
 		{"Dockerfile with a suffix", "name: example\ndescription: example\nruns:\n  using: docker\n  image: Dockerfile.dev\n", []string{"5:10 missing-file/missing-file"}},

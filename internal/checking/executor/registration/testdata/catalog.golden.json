@@ -1112,6 +1112,27 @@
 	},
 	{
 		"descriptor": {
+			"default_level": "warn",
+			"name": "action-lifecycle-condition",
+			"description": "Report pre-if and post-if in action metadata without the script they guard",
+			"category": "suspicious",
+			"subcategory": "actions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "The runner reads runs.pre-if and runs.post-if of every JavaScript and Docker action, and evaluates each only when the action has the script it guards: runs.pre and runs.post in a JavaScript action, runs.pre-entrypoint and runs.post-entrypoint in a Docker action. A condition without its script loads and has no effect.",
+			"help": "Add the pre or post script, or remove the condition.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#action-lifecycle-condition"
+		},
+		"supports_actions": true,
+		"scope": 0,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
 			"name": "invalid-dockerfile",
 			"description": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
 			"category": "correctness",

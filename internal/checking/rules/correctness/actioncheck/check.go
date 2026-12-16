@@ -386,11 +386,28 @@ func (rule *validator) checkLocalJavaScriptActionRuns(r *actionmeta.Runs, dir, n
 
 func (rule *validator) checkLifecycleConditions(meta *actionmeta.Metadata) {
 	_, runs := actionmeta.FirstMappingEntryNamed(actionmeta.Node(meta.Root), "runs")
-	for _, condition := range [...]struct{ key, schemaPath string }{{"pre-if", actionmeta.PreIfField}, {"post-if", actionmeta.PostIfField}} {
+	script := map[string]string{"pre": meta.Runs.Pre, "post": meta.Runs.Post}
+	scriptKeySuffix := ""
+	if strings.EqualFold(meta.Runs.Using, "docker") {
+		script = map[string]string{"pre": meta.Runs.PreEntrypoint, "post": meta.Runs.PostEntrypoint}
+		scriptKeySuffix = "-entrypoint"
+	}
+	for _, condition := range [...]struct {
+		key, schemaPath, stage string
+		withoutScript          actionmeta.ProblemCode
+	}{
+		{"pre-if", actionmeta.PreIfField, "pre", actionmeta.CodePreIfWithoutPre},
+		{"post-if", actionmeta.PostIfField, "post", actionmeta.CodePostIfWithoutPost},
+	} {
 		schemaPath := condition.schemaPath
 		_, node := actionmeta.FirstMappingEntryNamed(runs, condition.key)
 		if node == nil || node.Kind != codec.ScalarNode || node.Tag == "!!null" || node.Value == "" {
 			continue
+		}
+		if script[condition.stage] == "" {
+			scriptKey := condition.stage + scriptKeySuffix
+			// The runner reads the condition and runs a pre or post step only for an action that names its script (ActionManifestManager.cs, ActionManager.cs, ActionRunner.cs).
+			rule.metadataErrorfAt(meta, node.Line, node.Column, nil, condition.withoutScript, "the runner evaluates runs.%s only for an action with runs.%s, and \"runs\" has no %q. add runs.%s, or remove runs.%s", condition.key, scriptKey, scriptKey, scriptKey, condition.key)
 		}
 		rule.checkConstantLifecycleCondition(meta, condition.key, node)
 		if node.Tag != "!!str" {
@@ -755,6 +772,8 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 		ruleName = "invalid-dockerfile"
 	case actionmeta.CodeRuntimeUnsupported, actionmeta.CodeRuntimeRemoved, actionmeta.CodeRuntimeDeprecated:
 		ruleName = "action-runtime"
+	case actionmeta.CodePreIfWithoutPre, actionmeta.CodePostIfWithoutPost:
+		ruleName = "action-lifecycle-condition"
 	case actionmeta.CodeBrandingIcon, actionmeta.CodeBrandingColor:
 		ruleName = "action-branding"
 	case actionmeta.CodeEmptyDeprecationMessage:

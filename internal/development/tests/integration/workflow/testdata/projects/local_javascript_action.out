@@ -6,7 +6,9 @@
 /all_invalid_keys/action\.yaml:14:3: "args" is not allowed in "runs" section because "Composite action" is a JavaScript action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /all_invalid_keys/action\.yaml:15:3: "env" is not allowed in "runs" section because "Composite action" is a JavaScript action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /invalid_if_sections/action\.yaml:8:11: constant expression "true" in runs\.pre-if is always truthy\. remove runs\.pre-if \[if-cond\]/
+/invalid_if_sections/action\.yaml:8:11: the runner evaluates runs\.pre-if only for an action with runs\.pre, and "runs" has no "pre"\. add runs\.pre, or remove runs\.pre-if \[action-lifecycle-condition\]/
 /invalid_if_sections/action\.yaml:9:12: constant expression "true" in runs\.post-if is always truthy\. remove runs\.post-if \[if-cond\]/
+/invalid_if_sections/action\.yaml:9:12: the runner evaluates runs\.post-if only for an action with runs\.post, and "runs" has no "post"\. add runs\.post, or remove runs\.post-if \[action-lifecycle-condition\]/
 /missing_files/action\.yaml:7:9: file "index\.js" does not exist in ".+missing_files"\. it is specified at "main" key in "runs" section in "JavaScript action" action \[missing-file\]/
 /missing_files/action\.yaml:8:8: file "pre\.js" does not exist in ".+missing_files"\. it is specified at "pre" key in "runs" section in "JavaScript action" action \[missing-file\]/
 /missing_files/action\.yaml:9:9: file "pre\.js" does not exist in ".+missing_files"\. it is specified at "post" key in "runs" section in "JavaScript action" action \[missing-file\]/

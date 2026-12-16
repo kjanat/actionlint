@@ -42,6 +42,8 @@ const (
 	CodeRuntimeUnsupported                 ProblemCode = "runtime-unsupported"
 	CodeRuntimeRemoved                     ProblemCode = "runtime-removed"
 	CodeRuntimeDeprecated                  ProblemCode = "runtime-deprecated"
+	CodePreIfWithoutPre                    ProblemCode = "pre-if-without-pre"
+	CodePostIfWithoutPost                  ProblemCode = "post-if-without-post"
 	CodeBrandingIcon                       ProblemCode = "invalid-branding-icon"
 	CodeBrandingColor                      ProblemCode = "invalid-branding-color"
 	CodeEmptyDeprecationMessage            ProblemCode = "empty-deprecation-message"

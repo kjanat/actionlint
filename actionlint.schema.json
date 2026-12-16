@@ -164,6 +164,12 @@
           "const": "action-input-deprecation"
         },
         {
+          "description": "Report pre-if and post-if in action metadata without the script they guard",
+          "markdownDescription": "Report pre-if and post-if in action metadata without the script they guard",
+          "type": "string",
+          "const": "action-lifecycle-condition"
+        },
+        {
           "description": "Report action metadata that could not be read",
           "markdownDescription": "Report action metadata that could not be read",
           "type": "string",
@@ -665,6 +671,7 @@
       "enum": [
         "action-branding",
         "action-input-deprecation",
+        "action-lifecycle-condition",
         "action-metadata-read",
         "action-runtime",
         "cache-call-unrestricted",
@@ -1768,6 +1775,7 @@
                                 "action-branding",
                                 "action-input-deprecation",
                                 "misspelled-action-metadata-key",
+                                "action-lifecycle-condition",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -2410,6 +2418,7 @@
                                 "disallow-suppressions",
                                 "credentials",
                                 "misspelled-action-metadata-key",
+                                "action-lifecycle-condition",
                                 "errexit-status",
                                 "workflow-command-syntax",
                                 "empty-triggers",
@@ -2751,6 +2760,7 @@
                                 "action-branding",
                                 "action-input-deprecation",
                                 "misspelled-action-metadata-key",
+                                "action-lifecycle-condition",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -2796,6 +2806,16 @@
                         {
                           "type": "object",
                           "properties": {
+                            "action-lifecycle-condition": {
+                              "title": "action-lifecycle-condition",
+                              "description": "Report pre-if and post-if in action metadata without the script they guard",
+                              "markdownDescription": "Report pre-if and post-if in action metadata without the script they guard",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
                             "case-insensitive-conditions": {
                               "title": "case-insensitive-conditions",
                               "description": "Flag case-insensitive identity comparisons. Stable; not enabled by the recommended preset.",
@@ -4039,6 +4059,7 @@
                                           "action-branding",
                                           "action-input-deprecation",
                                           "misspelled-action-metadata-key",
+                                          "action-lifecycle-condition",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -4681,6 +4702,7 @@
                                           "disallow-suppressions",
                                           "credentials",
                                           "misspelled-action-metadata-key",
+                                          "action-lifecycle-condition",
                                           "errexit-status",
                                           "workflow-command-syntax",
                                           "empty-triggers",
@@ -5022,6 +5044,7 @@
                                           "action-branding",
                                           "action-input-deprecation",
                                           "misspelled-action-metadata-key",
+                                          "action-lifecycle-condition",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -5067,6 +5090,16 @@
                                   {
                                     "type": "object",
                                     "properties": {
+                                      "action-lifecycle-condition": {
+                                        "title": "action-lifecycle-condition",
+                                        "description": "Report pre-if and post-if in action metadata without the script they guard",
+                                        "markdownDescription": "Report pre-if and post-if in action metadata without the script they guard",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
                                       "case-insensitive-conditions": {
                                         "title": "case-insensitive-conditions",
                                         "description": "Flag case-insensitive identity comparisons. Stable; not enabled by the recommended preset.",

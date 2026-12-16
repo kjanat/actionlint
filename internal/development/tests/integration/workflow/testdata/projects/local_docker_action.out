@@ -1,8 +1,10 @@
 /all_invalid_keys/action\.yaml:8:3: "main" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /all_invalid_keys/action\.yaml:9:3: "pre" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /all_invalid_keys/action\.yaml:10:11: constant expression "true" in runs\.pre-if is always truthy\. remove runs\.pre-if \[if-cond\]/
+/all_invalid_keys/action\.yaml:10:11: the runner evaluates runs\.pre-if only for an action with runs\.pre-entrypoint, and "runs" has no "pre-entrypoint"\. add runs\.pre-entrypoint, or remove runs\.pre-if \[action-lifecycle-condition\]/
 /all_invalid_keys/action\.yaml:11:3: "post" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /all_invalid_keys/action\.yaml:12:12: constant expression "true" in runs\.post-if is always truthy\. remove runs\.post-if \[if-cond\]/
+/all_invalid_keys/action\.yaml:12:12: the runner evaluates runs\.post-if only for an action with runs\.post-entrypoint, and "runs" has no "post-entrypoint"\. add runs\.post-entrypoint, or remove runs\.post-if \[action-lifecycle-condition\]/
 /all_invalid_keys/action\.yaml:13:3: "steps" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
 /invalid_dockerfile/action\.yaml:7:10: "image" key names the registry image "Dockerfile2" without the docker:// prefix in "Docker action" action, and a call through owner/repository@ref fails when the job sets up\. write it as "docker://Dockerfile2"\. the action is defined at ".+invalid_dockerfile" \[invalid-dockerfile\]/
 /missing_files/action\.yaml:7:10: file "Dockerfile" does not exist in ".+missing_files"\. it is specified at "image" key in "runs" section in "Docker action" action \[missing-file\]/

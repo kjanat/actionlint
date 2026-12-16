@@ -22,6 +22,15 @@ Say what replaces the input, or remove deprecationMessage.
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.action-input-deprecation`
 
+## action-lifecycle-condition
+
+The runner reads runs.pre-if and runs.post-if of every JavaScript and Docker action, and evaluates each only when the action has the script it guards: runs.pre and runs.post in a JavaScript action, runs.pre-entrypoint and runs.post-entrypoint in a Docker action. A condition without its script loads and has no effect.
+
+Add the pre or post script, or remove the condition.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.action-lifecycle-condition`
+
 ## action-metadata-read
 
 Report action metadata that could not be read.
