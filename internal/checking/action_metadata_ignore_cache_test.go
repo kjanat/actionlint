@@ -43,8 +43,8 @@ func TestMetadataCacheWithReusableIgnores(t *testing.T) {
 				if d.Rule != "syntax-check" {
 					t.Fatalf("unexpected diagnostic: %+v", d)
 				}
-				if filepath.ToSlash(d.Path) != "inner/action.yml" || d.Start.Line != 2 || d.Start.Column != 1 {
-					t.Fatalf("expected finding at the runs key of inner/action.yml, got %+v", d)
+				if filepath.ToSlash(d.Path) != "inner/action.yml" || d.Start.Line != 3 || d.Start.Column != 3 {
+					t.Fatalf("expected finding at the runs mapping of inner/action.yml, got %+v", d)
 				}
 			}
 		})

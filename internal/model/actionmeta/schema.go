@@ -460,11 +460,12 @@ func (rule *schemaChecker) checkStepKeys(meta *Metadata, step *CompositeStep, in
 		}
 		suggestion := messages.CloseKey(name, allowed)
 		pos := step.Position
+		if sourcePos.Line > 0 {
+			pos = sourcePos
+		}
 		hint := keycheck.Hint(suggestion)
 		if suggestion == "" {
 			hint = ". expected one of " + messages.SortedQuotes(allowed)
-		} else if sourcePos.Line > 0 {
-			pos = sourcePos
 		}
 		rule.addKeyRename(&rule.problems, MetadataProblem{
 			Code: CodeUnexpectedField, Path: meta.Path(), Start: pos, StepIndex: &index,

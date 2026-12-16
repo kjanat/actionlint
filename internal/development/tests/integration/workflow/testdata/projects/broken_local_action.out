@@ -1,7 +1,7 @@
 /broken_input/action\.yml:7:7: could not parse action metadata in ".+broken_input": line 7: .+ \[syntax-check\]/
 /broken_output/action\.yml:4:10: could not parse action metadata in ".+broken_output": line 4: yaml: outputs must be mapping node but scalar node was found at line:4, col:10 \[syntax-check\]/
-/duplicate_input/action\.yml:5:3: could not parse action metadata in ".+duplicate_input": line 5: input "FOO" is duplicated \[syntax-check\]/
-/duplicate_output/action\.yml:5:3: could not parse action metadata in ".+duplicate_output": line 5: output "FOO" is duplicated \[syntax-check\]/
+/duplicate_input/action\.yml:7:3: could not parse action metadata in ".+duplicate_input": line 7: input "FOO" is duplicated \[syntax-check\]/
+/duplicate_output/action\.yml:7:3: could not parse action metadata in ".+duplicate_output": line 7: output "FOO" is duplicated \[syntax-check\]/
 /multiple_unmarshal_errors/action\.yml:4:9: could not parse action metadata in ".+multiple_unmarshal_errors": yaml: construct errors: line 4: yaml: .+; line 5: yaml: .+ \[syntax-check\]/
 workflows/test.yaml:7:15: "./action/broken_input" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/test.yaml:10:15: "./action/broken_output" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]

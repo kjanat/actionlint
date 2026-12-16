@@ -97,7 +97,7 @@ func TestNestedLocalActionCallSiteSuppressionCoversInnerDeclarationFinding(t *te
 		name, config, outerDirective string
 		want                         []string
 	}{
-		{"no suppression", "", "", []string{filepath.Join("inner", "action.yml") + ":2 syntax-check/missing-field"}},
+		{"no suppression", "", "", []string{filepath.Join("inner", "action.yml") + ":3 syntax-check/missing-field"}},
 		{"inline suppression at outer call site", "", " # ignore[syntax-check]", nil},
 		{"configured ignore of outer action", "ignores: [{rule: syntax-check, file: outer/action.yml}]\n", "", nil},
 	} {

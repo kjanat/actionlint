@@ -1,6 +1,6 @@
 /invalid_node_version/action\.yaml:6:10: invalid runner name "nodenext" at runs\.using in "Invalid node version" action defined at ".+invalid_node_version"\. valid runners are "composite", "docker", "node12", "node16", "node20", "node24"\. see https://.+ \[action-runtime\]/
 /missing_runs/action\.yaml:1:1: "runs\.using" is missing in local action "Missing runner name" defined at ".+missing_runs" \[syntax-check\]/
-/missing_using/action\.yaml:5:1: "runs\.using" is missing in local action "No using" defined at ".+missing_using" \[syntax-check\]/
+/missing_using/action\.yaml:5:6: "runs\.using" is missing in local action "No using" defined at ".+missing_using" \[syntax-check\]/
 /node12/action\.yaml:6:10: runtime "node12" is deprecated; current GitHub Actions runners use "node24" instead\. update runs\.using in local action "Node\.js v12 runner" to a current runtime \[action-runtime\]/
 /old_node/action\.yaml:6:10: runtime "node16" is deprecated; current GitHub Actions runners use "node24" instead\. update runs\.using in local action "Old Node\.js" to a current runtime \[action-runtime\]/
 /unknown_runner/action\.yaml:6:10: invalid runner name "what-is-this-runner" at runs\.using in "Unknown runner name" action defined at ".+unknown_runner"\. valid runners are "composite", "docker", "node12", "node16", "node20", "node24"\. see https://.+ \[action-runtime\]/

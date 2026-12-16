@@ -62,7 +62,7 @@ func TestStandaloneActionMetadata(t *testing.T) {
 		{"using", strings.Replace(testutil.CompositeAction, "composite", "nonsense", 1), "invalid runner", 4},
 		{"missing using", "name: x\ndescription: x\nruns: {}\n", "runs.using", 3},
 		{"main", "name: x\ndescription: x\nruns:\n  using: node24\n  main: missing.js\n", "does not exist", 5},
-		{"missing main", "name: x\ndescription: x\nruns:\n  using: node24\n", "is required", 3},
+		{"missing main", "name: x\ndescription: x\nruns:\n  using: node24\n", "is required", 4},
 		{"invalid field", "name: x\ndescription: x\nruns:\n  using: composite\n  steps: []\n  main: invalid.js\n", "not allowed", 6},
 		{"pre-if without pre", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  pre-if: success()\n", "", 0},
 		{"post-if without post", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  post-if: success()\n", "", 0},

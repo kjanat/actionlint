@@ -85,7 +85,7 @@ func Inputs(metadata actionmeta.Definition, exec *definition.ExecAction, descrip
 }
 
 func (rule *validator) missingRunsProp(pos *sourcetext.Position, prop, ty, action, path string) {
-	rule.metadataDeclarationErrorf(pos, []string{"runs", prop}, actionmeta.CodeMissingField, `%q is required in "runs" section because %q is a %s action. the action is defined at %q`, prop, action, ty, path)
+	rule.metadataValueErrorf(pos, []string{"runs"}, actionmeta.CodeMissingField, `%q is required in "runs" section because %q is a %s action. the action is defined at %q`, prop, action, ty, path)
 }
 
 func (rule *validator) checkInvalidRunsProps(pos *sourcetext.Position, r *actionmeta.Runs, ty, action, path string, props []string) {
@@ -451,7 +451,7 @@ func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, caller *s
 	switch using {
 	case "":
 		if r.Plugin == "" {
-			rule.metadataDeclarationErrorf(caller, []string{"runs", "using"}, actionmeta.CodeMissingField, `"runs.using" is missing in local action %q defined at %q`, meta.Name, meta.Dir())
+			rule.metadataValueErrorf(caller, []string{"runs"}, actionmeta.CodeMissingField, `"runs.using" is missing in local action %q defined at %q`, meta.Name, meta.Dir())
 		}
 	case "docker":
 		rule.checkLocalDockerActionRuns(r, meta.Dir(), meta.Name, pos)

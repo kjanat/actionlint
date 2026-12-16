@@ -20,7 +20,7 @@ func TestActionManifestFindingsPointAtTheDefectiveValue(t *testing.T) {
 		{"unknown runtime", "name: example\ndescription: example\nruns:\n  using: python3\n", []string{"4:10 action-runtime/runtime-unsupported"}},
 		{"unknown branding icon", "name: example\ndescription: example\nbranding:\n  icon: bad-icon\nruns: {using: composite, steps: []}\n", []string{"4:9 action-branding/invalid-branding-icon"}},
 		{"unknown branding color", "name: example\ndescription: example\nbranding:\n  color: pink\nruns: {using: composite, steps: []}\n", []string{"4:10 action-branding/invalid-branding-color warning"}},
-		{"deprecated runtime", "name: example\ndescription: example\nruns:\n  using: node16\n", []string{"3:1 syntax-check/missing-field", "4:10 action-runtime/runtime-deprecated"}},
+		{"deprecated runtime", "name: example\ndescription: example\nruns:\n  using: node16\n", []string{"4:10 action-runtime/runtime-deprecated", "4:3 syntax-check/missing-field"}},
 		{"empty deprecation message", "name: example\ndescription: example\ninputs:\n  old:\n    deprecationMessage: ''\nruns: {using: composite, steps: []}\n", []string{"5:25 action-input-deprecation/empty-deprecation-message"}},
 		{"empty uses", compositeSteps + "    - uses: ''\n", []string{"6:13 invalid-action-reference/invalid-reference"}},
 		{"uses with a workflow file", compositeSteps + "    - uses: octo/repo/.github/workflows/reuse.yml@v1\n", []string{"6:13 workflow-call/reusable-workflow"}},
