@@ -27,3 +27,15 @@ func TestLocalActionManifestExtraKeyIsAWarningAtTheKey(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalActionManifestExpressionKeyGetsNoExtraKeyFinding(t *testing.T) {
+	t.Parallel()
+	const manifest = "name: inner\ndescription: test\n${{ github.job }}: hello\nruns:\n  using: composite\n  steps: []\n"
+	want := []string{"inner/action.yml:3:1 syntax-check/expression-forbidden"}
+	called, standalone := findingsOfALocalActionManifestThroughACallAndByItself(t, manifest)
+	for route, findings := range map[string][]results.PublishedDiagnostic{"workflow check": called, "standalone check": standalone} {
+		if got := diagnosticPositionsRulesAndCodes(findings); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", route, got, want)
+		}
+	}
+}

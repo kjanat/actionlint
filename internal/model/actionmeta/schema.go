@@ -375,7 +375,7 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 					}, editableKeyPosition(key, evaluated), *name, suggestion)
 					continue
 				}
-				if documented := documentedLooseMappingKeys[definitionName]; documented != nil && !containsKey(documented, *name) && !rule.checkLooseKeySpelling(meta, n, key, *name, documented, location, evaluated, scalar) {
+				if documented := documentedLooseMappingKeys[definitionName]; documented != nil && !containsKey(documented, *name) && !strings.Contains(*name, "${{") && !rule.checkLooseKeySpelling(meta, n, key, *name, documented, location, evaluated, scalar) {
 					rule.extraKeyAdvisory(meta, key, *name, location.Display())
 				}
 			}
