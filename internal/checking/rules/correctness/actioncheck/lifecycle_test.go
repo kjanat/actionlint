@@ -33,11 +33,12 @@ func TestRuntimeLifecycleEvidencePreservesValidationLocations(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		findings []*finding.Finding
+		path     string
 		line     int
 	}{
-		{"standalone", actioncheck.StandaloneWithAdvisories(meta, actionmeta.ReferencedFiles{}, context), 4},
-		{"local call", actioncheck.CheckWithAdvisories(meta, caller, actionmeta.ReferencedFiles{}, context), 8},
-		{"repository call", actioncheck.Repository(exec, actionmeta.NewDefinition(meta), context), 8},
+		{"standalone", actioncheck.StandaloneWithAdvisories(meta, actionmeta.ReferencedFiles{}, context), "", 4},
+		{"local call", actioncheck.CheckWithAdvisories(meta, caller, actionmeta.ReferencedFiles{}, context), "action.yml", 4},
+		{"repository call", actioncheck.Repository(exec, actionmeta.NewDefinition(meta), context), "", 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -45,7 +46,7 @@ func TestRuntimeLifecycleEvidencePreservesValidationLocations(t *testing.T) {
 				t.Fatalf("findings: %+v", tc.findings)
 			}
 			f := tc.findings[0]
-			if f.Start.Line != tc.line || f.LifecycleEvidence == nil || f.LifecycleEvidence.Current || f.LifecycleEvidence.AsOf != date || f.LifecycleEvidence.Service != service || f.Code != string(actionmeta.CodeRuntimeDeprecated) {
+			if f.Path != tc.path || f.Start.Line != tc.line || f.LifecycleEvidence == nil || f.LifecycleEvidence.Current || f.LifecycleEvidence.AsOf != date || f.LifecycleEvidence.Service != service || f.Code != string(actionmeta.CodeRuntimeDeprecated) {
 				t.Fatalf("lost future evidence or source location: %+v", f)
 			}
 		})

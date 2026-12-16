@@ -34,6 +34,8 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 	contexts := suppression.Contexts(source, syntax.LiteralExpressionValue)
 	filtered := make([]*finding.Finding, 0, len(findings))
 	for _, finding := range findings {
+		manifestFindingWithCallSiteOrigin := finding.SuppressionOrigin != nil && finding.IgnoreOrigin != nil && finding.IgnoreOrigin.Metadata
+		callSiteFile := filepath.ToSlash(processor.projectRelativePath(root, path))
 		reportedPath := path
 		if finding.Path != "" {
 			reportedPath = finding.Path
@@ -57,7 +59,7 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 				if processor.RuleSet.ResolveAlias(finding.Rule) != processor.RuleSet.ResolveAlias(ignore.Rule) || processor.RuleSet.ValidateIgnore(ignore, policy.additional...) != nil {
 					continue
 				}
-				if !configuredIgnoreMatchesFile(ignore, file) {
+				if !configuredIgnoreMatchesFile(ignore, file) && !(manifestFindingWithCallSiteOrigin && configuredIgnoreMatchesFile(ignore, callSiteFile)) {
 					continue
 				}
 				matches := contexts.Match(line, column, ignore.Job, ignore.Step, ignore.Uses)
@@ -96,6 +98,8 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 		}
 		if mode != configuration.SuppressionsAllowed && mode != configuration.ReportSuppression {
 			filtered = append(filtered, finding)
+		} else if finding.MetadataIdentity != nil {
+			finding.MetadataIdentity.Suppressed = true
 		}
 	}
 	return filtered

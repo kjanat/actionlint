@@ -2686,7 +2686,6 @@ Example action metadata:
 ```yaml
 name: "My action"
 author: "..."
-# ERROR: 'description' section is required
 
 branding:
   # ERROR: Invalid icon name
@@ -2722,30 +2721,26 @@ Output:
 <!-- Skip update output -->
 
 ```console
-.github/actions/my-invalid-action/action.yml:15:3: file "this-file-does-not-exist.js" does not exist in "/path/to/repo/.github/actions/my-invalid-action". it is specified at "main" key in "runs" section in "My action" action [missing-file]
+.github/actions/my-invalid-action/action.yml:6:9: invalid-branding-icon: incorrect icon name "dog" at branding.icon in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported icons: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingicon [action-branding]
+  |
+6 |   icon: dog
+  |         ^~~
+.github/actions/my-invalid-action/action.yml:8:10: invalid-branding-color: incorrect color "gray-white" at branding.color in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported colors: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingcolor [action-branding]
+  |
+8 |   color: gray-white
+  |          ^~~~~~~~~~
+.github/actions/my-invalid-action/action.yml:12:3: runtime-deprecated: runtime "node16" is deprecated; current GitHub Actions runners use "node24" instead. update runs.using in local action "My action" to a current runtime [action-runtime]
    |
-15 |   main: "this-file-does-not-exist.js"
+12 |   using: "node16"
+   |   ^~~~~~
+.github/actions/my-invalid-action/action.yml:14:3: file "this-file-does-not-exist.js" does not exist in "/path/to/repo/.github/actions/my-invalid-action". it is specified at "main" key in "runs" section in "My action" action [missing-file]
+   |
+14 |   main: "this-file-does-not-exist.js"
    |   ^~~~~
-test.yaml:7:15: unexpected-field: "env" is not allowed in "runs" section because "My action" is a JavaScript action. the action is defined at "/path/to/repo/.github/actions/my-invalid-action" [syntax-check]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:7:15: missing-field: description is required in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml" [syntax-check]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:7:15: invalid-branding-color: incorrect color "gray-white" at branding.color in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported colors: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingcolor [action-branding]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:7:15: invalid-branding-icon: incorrect icon name "dog" at branding.icon in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported icons: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingicon [action-branding]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:7:15: runtime-deprecated: runtime "node16" is deprecated; current GitHub Actions runners use "node24" instead. update runs.using in local action "My action" to a current runtime [action-runtime]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.github/actions/my-invalid-action/action.yml:16:3: unexpected-field: "env" is not allowed in "runs" section because "My action" is a JavaScript action. the action is defined at "/path/to/repo/.github/actions/my-invalid-action" [syntax-check]
+   |
+16 |   env:
+   |   ^~~~
 ```
 
 An input default can read the `github`, `job`, `matrix`, `runner` and `strategy` contexts. actionlint reports any other context in an input default, and it reports an unknown property of these contexts.

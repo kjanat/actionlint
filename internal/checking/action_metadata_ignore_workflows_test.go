@@ -15,11 +15,11 @@ func TestMetadataIgnoresAcrossWorkflows(t *testing.T) {
 		name, config, firstIgnore string
 		wantPaths, wantSeverities []string
 	}{
-		{"shared-finding", "", "", []string{".github/workflows/a.yml"}, []string{""}},
-		{"first-inline-ignored", "", "      # actionlint:ignore-next-line syntax-check -- covered elsewhere\n", []string{".github/workflows/b.yml"}, []string{""}},
-		{"first-file-ignored", "ignores: [{rule: syntax-check, file: '.github/workflows/a.yml'}]\n", "", []string{".github/workflows/b.yml"}, []string{""}},
-		{"first-rule-off", "overrides:\n  - includes: ['.github/workflows/a.yml']\n    lint: {rules: {correctness: {syntax-check: off}}}\n", "", []string{".github/workflows/b.yml"}, []string{""}},
-		{"different-severities", "lint: {rules: {correctness: {syntax-check: error}}}\noverrides:\n  - includes: ['.github/workflows/a.yml']\n    lint: {rules: {correctness: {syntax-check: warn}}}\n", "", []string{".github/workflows/a.yml", ".github/workflows/b.yml"}, []string{"warning", "error"}},
+		{"shared-finding", "", "", []string{"inner/action.yml"}, []string{""}},
+		{"first-inline-ignored", "", "      # actionlint:ignore-next-line syntax-check -- covered elsewhere\n", nil, nil},
+		{"first-file-ignored", "ignores: [{rule: syntax-check, file: '.github/workflows/a.yml'}]\n", "", nil, nil},
+		{"first-rule-off", "overrides:\n  - includes: ['.github/workflows/a.yml']\n    lint: {rules: {correctness: {syntax-check: off}}}\n", "", []string{"inner/action.yml"}, []string{""}},
+		{"different-severities", "lint: {rules: {correctness: {syntax-check: error}}}\noverrides:\n  - includes: ['.github/workflows/a.yml']\n    lint: {rules: {correctness: {syntax-check: warn}}}\n", "", []string{"inner/action.yml", "inner/action.yml"}, []string{"warning", "error"}},
 		{"all-ignored", "ignores: [{rule: syntax-check, file: '.github/workflows/*.yml'}]\n", "", nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,11 +93,13 @@ func TestMetadataDedupKeepsInvocationErrorsAcrossWorkflows(t *testing.T) {
 func TestMetadataDedupKeepsDistinctSuppressionViolations(t *testing.T) {
 	t.Parallel()
 	root, _ := executableFixture(t)
-	writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\npolicy: {disallow-suppressions: {report: suppression}}\nignores:\n  - {rule: syntax-check, file: '.github/workflows/a.yml'}\n  - {rule: syntax-check, file: '.github/workflows/b.yml'}\n")
+	writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\npolicy: {disallow-suppressions: {report: suppression}}\nignores:\n  - {rule: syntax-check, file: '.github/workflows/a.yml'}\n")
 	writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n")
-	const workflow = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\npermissions: {}\n"
-	first := writeFixture(t, root, ".github/workflows/a.yml", workflow)
-	second := writeFixture(t, root, ".github/workflows/b.yml", workflow)
+	workflow := func(ignore string) string {
+		return "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + ignore + "      - uses: ./inner\npermissions: {}\n"
+	}
+	first := writeFixture(t, root, ".github/workflows/a.yml", workflow(""))
+	second := writeFixture(t, root, ".github/workflows/b.yml", workflow("      # actionlint:ignore-next-line syntax-check -- covered elsewhere\n"))
 	session := checking.Options{WorkingDir: root}
 	var err error
 
@@ -109,9 +111,15 @@ func TestMetadataDedupKeepsDistinctSuppressionViolations(t *testing.T) {
 		t.Fatalf("expected both forbidden suppressions, got %+v", result.Diagnostics)
 	}
 	for i, finding := range result.Diagnostics {
-		path := []string{".github/workflows/a.yml", ".github/workflows/b.yml"}[i]
-		if finding.Rule != "forbidden-suppression" || filepath.ToSlash(finding.Path) != path {
-			t.Fatalf("expected suppression policy finding at %s, got %+v", path, finding)
+		want := []struct {
+			path, message string
+			line          int
+		}{
+			{"inner/action.yml", "configured suppression of syntax-check is disallowed by policy.forbidden-suppression", 2},
+			{".github/workflows/b.yml", "inline suppression of syntax-check is disallowed by policy.forbidden-suppression", 6},
+		}[i]
+		if finding.Rule != "forbidden-suppression" || filepath.ToSlash(finding.Path) != want.path || finding.Message != want.message || finding.Start.Line != want.line {
+			t.Fatalf("expected suppression policy finding %+v, got %+v", want, finding)
 		}
 	}
 }

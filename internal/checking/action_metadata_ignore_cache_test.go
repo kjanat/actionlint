@@ -1,6 +1,7 @@
 package checking_test
 
 import (
+	"path/filepath"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
@@ -18,8 +19,8 @@ func TestMetadataCacheWithReusableIgnores(t *testing.T) {
 		{"shellcheck", "[{rule: shellcheck, job: first}]", 1},
 		{"missing-local-action", "[{rule: missing-local-action, job: first}]", 1},
 		{"action-file-matched", "[{rule: syntax-check, file: '.github/workflows/ci.yml'}]", 0},
-		{"action-first-job", "[{rule: syntax-check, job: first}]", 1},
-		{"action-second-job", "[{rule: syntax-check, job: second}]", 1},
+		{"action-first-job", "[{rule: syntax-check, job: first}]", 0},
+		{"action-second-job", "[{rule: syntax-check, job: second}]", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -42,9 +43,8 @@ func TestMetadataCacheWithReusableIgnores(t *testing.T) {
 				if d.Rule != "syntax-check" {
 					t.Fatalf("unexpected diagnostic: %+v", d)
 				}
-				wantLine := map[string]int{"action-first-job": 10, "action-second-job": 6}[tc.name]
-				if wantLine != 0 && d.Start.Line != wantLine {
-					t.Fatalf("expected finding at invocation line %d, got %+v", wantLine, d)
+				if filepath.ToSlash(d.Path) != "inner/action.yml" || d.Start.Line != 2 || d.Start.Column != 1 {
+					t.Fatalf("expected finding at the runs key of inner/action.yml, got %+v", d)
 				}
 			}
 		})

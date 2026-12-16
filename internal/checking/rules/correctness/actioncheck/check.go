@@ -128,6 +128,7 @@ func (rule *validator) checkRunsFileExists(file, dir, prop, name string, fallbac
 	if meta := rule.metadata; meta != nil && meta.Root != nil {
 		position := actionMetadataFieldPosition(meta, pos, "runs", prop)
 		rule.metadataErrorfAt(meta, position.Line, position.Column, nil, actionmeta.CodeMissingFile, "%s", message)
+		rule.attachMetadataDeclarationSuppressionOrigin(rule.errs[len(rule.errs)-1], "runs", prop)
 	} else {
 		rule.metadataDeclarationErrorf(fallback, []string{"runs", prop}, actionmeta.CodeMissingFile, "%s", message)
 	}
@@ -461,7 +462,12 @@ func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, caller *s
 			rule.metadataValueErrorf(caller, []string{"runs", "using"}, actionmeta.CodeRuntimeUnsupported, `invalid runner name %q at runs.using in %q action defined at %q. valid runners are %s. see https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#runs`, r.Using, meta.Name, meta.Dir(), actionmeta.ValidRuntimes())
 		} else if problem := actionmeta.RuntimeProblem(using, rule.lifecycle); problem.Code != "" {
 			rule.runtimeFinding(pos, problem, fmt.Sprintf("update runs.using in local action %q to a current runtime", meta.Name))
-			rule.attachMetadataDeclarationSuppressionOrigin(rule.errs[len(rule.errs)-1], "runs", "using")
+			item := rule.errs[len(rule.errs)-1]
+			if called := rule.calledMetadataWithSource(); called != nil {
+				item.Start = *actionMetadataFieldPosition(called, pos, "runs", "using")
+				item.Path, item.Source.Content, item.IgnoreOrigin = called.Path(), rule.content, &workflows.IgnoreOrigin{Metadata: true}
+			}
+			rule.attachMetadataDeclarationSuppressionOrigin(item, "runs", "using")
 		}
 
 		// Validate JavaScript fields even when the runtime declaration has a finding.
@@ -619,14 +625,31 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 }
 
 func (rule *validator) metadataDeclarationErrorf(fallback *sourcetext.Position, fields []string, code actionmeta.ProblemCode, format string, args ...any) *finding.Finding {
-	rule.Errorf(rule.metadataFieldPosition(fallback, fields...), code, format, args...)
+	if meta := rule.calledMetadataWithSource(); meta != nil {
+		position := actionMetadataFieldPosition(meta, fallback, fields...)
+		rule.metadataErrorfAt(meta, position.Line, position.Column, nil, code, format, args...)
+	} else {
+		rule.Errorf(rule.metadataFieldPosition(fallback, fields...), code, format, args...)
+	}
 	item := rule.errs[len(rule.errs)-1]
 	rule.attachMetadataDeclarationSuppressionOrigin(item, fields...)
 	return item
 }
 
+func (rule *validator) calledMetadataWithSource() *actionmeta.Metadata {
+	if rule.standalone != nil || rule.metadata == nil || rule.content == nil {
+		return nil
+	}
+	return rule.metadata
+}
+
 func (rule *validator) metadataValueErrorf(fallback *sourcetext.Position, fields []string, code actionmeta.ProblemCode, format string, args ...any) *finding.Finding {
-	rule.Errorf(actionMetadataValuePosition(rule.standalone, fallback, fields...), code, format, args...)
+	if meta := rule.calledMetadataWithSource(); meta != nil {
+		position := actionMetadataValuePosition(meta, fallback, fields...)
+		rule.metadataErrorfAt(meta, position.Line, position.Column, nil, code, format, args...)
+	} else {
+		rule.Errorf(actionMetadataValuePosition(rule.standalone, fallback, fields...), code, format, args...)
+	}
 	item := rule.errs[len(rule.errs)-1]
 	rule.attachMetadataDeclarationSuppressionOrigin(item, fields...)
 	return item

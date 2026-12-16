@@ -37,10 +37,10 @@ func TestCompositeOutputRequiresValue(t *testing.T) {
 			for _, call := range []struct {
 				name     string
 				findings []*finding.Finding
-				want     sourcetext.Position
+				path     string
 			}{
-				{"standalone", actioncheck.Standalone(meta, actionmeta.ReferencedFiles{}), sourcetext.ZeroIfNil(tc.standalone)},
-				{"local call", actioncheck.Check(meta, &caller, actionmeta.ReferencedFiles{}), caller},
+				{"standalone", actioncheck.Standalone(meta, actionmeta.ReferencedFiles{}), ""},
+				{"local call", actioncheck.Check(meta, &caller, actionmeta.ReferencedFiles{}), "action.yml"},
 			} {
 				if tc.standalone == nil {
 					for _, f := range call.findings {
@@ -54,8 +54,8 @@ func TestCompositeOutputRequiresValue(t *testing.T) {
 					t.Fatalf("%s: want one finding, got %+v", call.name, call.findings)
 				}
 				f := call.findings[0]
-				if f.Rule != "syntax-check" || f.Code != "missing-field" || f.Severity != severity.Warning || f.Start.Line != call.want.Line || f.Start.Column != call.want.Column || f.Message != message {
-					t.Fatalf("%s: want %s at %+v, got %+v", call.name, message, call.want, f)
+				if f.Rule != "syntax-check" || f.Code != "missing-field" || f.Severity != severity.Warning || f.Path != call.path || f.Start != *tc.standalone || f.Message != message {
+					t.Fatalf("%s: want %s in %q at %+v, got %+v", call.name, message, call.path, tc.standalone, f)
 				}
 			}
 		})

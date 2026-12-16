@@ -11,7 +11,16 @@ import (
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 )
 
-func retain(files []evaluatedBatch, authority map[*finding.Finding]obligation) (diagnostics []results.PublishedDiagnostic) {
+type manifestFindingLocation struct {
+	project, rule string
+	finding       finding.MetadataKey
+}
+
+type findingsSuppressedAtSomeCallingSite struct {
+	manifestFindings map[manifestFindingLocation]bool
+}
+
+func retain(files []evaluatedBatch, authority map[*finding.Finding]obligation, suppressedAtSomeCallingSite findingsSuppressedAtSomeCallingSite) (diagnostics []results.PublishedDiagnostic) {
 	type location struct {
 		project, path, rule string
 		start               sourcetext.Position
@@ -89,6 +98,9 @@ func retain(files []evaluatedBatch, authority map[*finding.Finding]obligation) (
 			}
 			_, required := authority[finding]
 			if !required && finding.MetadataParseSource.Valid() && parseDeclarations[finding.MetadataParseSource] {
+				continue
+			}
+			if identity := finding.MetadataIdentity; identity != nil && !required && !identity.Declaration && suppressedAtSomeCallingSite.manifestFindings[manifestFindingLocation{project, finding.Rule, identity.Key}] {
 				continue
 			}
 			published := finding.Publish(file.Policy.Content)

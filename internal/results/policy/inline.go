@@ -102,6 +102,9 @@ func (processor Processor) filterInlineSuppressionsAt(source []byte, findings []
 			}
 		}
 		if applies && evaluation.SuppressesDiagnostic(finding.Rule, finding.Code, lines) {
+			if finding.MetadataIdentity != nil {
+				finding.MetadataIdentity.Suppressed = true
+			}
 			continue
 		}
 		filtered = append(filtered, finding)

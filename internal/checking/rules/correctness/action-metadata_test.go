@@ -161,15 +161,16 @@ func TestMetadataValidationTemplatesDetached(t *testing.T) {
 	for i, finding := range rule.Errs() {
 		if strings.Contains(finding.Message, `"value" is required`) {
 			required++
-			if finding.Start.Line != i/len(templates)+1 {
-				t.Fatalf("missing-field finding not at its caller: %+v", finding)
+			caller := i/len(templates) + 1
+			if finding.Path != filepath.Join(root, "inner", "action.yml") || finding.Start.Line != 3 || finding.Start.Column != 3 || finding.SuppressionOrigin == nil || finding.SuppressionOrigin.Lines.First != caller {
+				t.Fatalf("missing-field finding not at its output with its caller as suppression origin: %+v", finding)
 			}
 		}
 		if finding.IgnoreOrigin != nil {
 			originated++
 		}
 	}
-	if required != 3 || originated != 3 {
+	if required != 3 || originated != 6 {
 		t.Fatalf("missing-field findings=%d origin findings=%d", required, originated)
 	}
 	// Annotation must not reach the cached templates the next visit replays.

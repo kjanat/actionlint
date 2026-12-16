@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/actioncheck"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
@@ -12,6 +13,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/localactions"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/remote"
+	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/parsing"
@@ -129,6 +131,9 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
+	if parseError, unparsable := errors.AsType[*localactions.ParseError](result.Err()); unparsable && err == nil {
+		err = parseError
+	}
 	if err != nil {
 		if _, unresolved := errors.AsType[localactions.UnresolvedError](err); unresolved {
 			rule.Report(finding.At(reporting.SourcePosition(action.Uses), "missing-local-action", err.Error()))
@@ -142,6 +147,14 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 				if !item.MetadataParseSource.Valid() {
 					return fmt.Errorf("metadata parse source %q has no captured revision: %w", parseError.Path(), err)
 				}
+				item.SuppressionOrigin = suppressionOriginAtCallSite(action)
+				item.Path, item.Source.Content, item.IgnoreOrigin = parseError.Path(), source.Content(), &workflows.IgnoreOrigin{Metadata: true}
+				item.Start = sourcetext.Position{Line: 1, Column: 1}
+				if diagnostics := codec.LoadDiagnostics(parseError); len(diagnostics) != 0 && diagnostics[0].Mark().Line > 0 {
+					item.Start = sourcetext.Position{Line: diagnostics[0].Mark().Line, Column: max(diagnostics[0].Mark().Column, 1)}
+				}
+				rule.validation.visits++
+				item.MetadataIdentity = &finding.MetadataIdentity{Key: finding.MetadataKey{Path: item.MetadataParseSource.Document(), Message: item.Message, Start: item.Start}, Visit: rule.validation.visits}
 			}
 			rule.Report(item)
 		}
@@ -173,7 +186,9 @@ func (rule *ruleAction) CheckStandaloneMetadata(meta *actionmeta.Metadata, snaps
 	}
 	rule.Report(actioncheck.StandaloneWithAdvisories(meta, files, rule.lifecycle)...)
 	rule.AnnotateSince(0, func(item *finding.Finding) {
-		item.MetadataIdentity = &finding.MetadataIdentity{Key: metadataFindingKey(meta, snapshot.Reference().Document, item), Declaration: true}
+		key := metadataFindingKey(meta, snapshot.Reference().Document, item)
+		key.Start = item.Start
+		item.MetadataIdentity = &finding.MetadataIdentity{Key: key, Declaration: true}
 	})
 	return nil
 }

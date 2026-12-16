@@ -46,7 +46,7 @@ runs:
 		{"workflow only, action directives", suppressed, "", false, ""},
 		{"workflow and action, action directives", suppressed, "", true, ""},
 		{"workflow only, call site directive", unsuppressed, " # ignore[action-branding, id, syntax-check]", false, ""},
-		{"workflow only, no directives", unsuppressed, "", false, filepath.Join(".github", "workflows", "ci.yml")},
+		{"workflow only, no directives", unsuppressed, "", false, filepath.Join("inner", "action.yml")},
 		{"workflow and action, no directives", unsuppressed, "", true, filepath.Join("inner", "action.yml")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,7 +97,7 @@ func TestNestedLocalActionCallSiteSuppressionCoversInnerDeclarationFinding(t *te
 		name, config, outerDirective string
 		want                         []string
 	}{
-		{"no suppression", "", "", []string{filepath.Join("outer", "action.yml") + ":6 syntax-check/missing-field"}},
+		{"no suppression", "", "", []string{filepath.Join("inner", "action.yml") + ":2 syntax-check/missing-field"}},
 		{"inline suppression at outer call site", "", " # ignore[syntax-check]", nil},
 		{"configured ignore of outer action", "ignores: [{rule: syntax-check, file: outer/action.yml}]\n", "", nil},
 	} {

@@ -60,6 +60,7 @@ func Publish(batches []Batch, incomplete []report.IncompleteCheck) (Publication,
 	sourceCopies := sourceCopies{}
 	records := finding.NewCopier()
 	declared := make(map[report.InlineSuppression]struct{})
+	suppressedAtSomeCallingSite := findingsSuppressedAtSomeCallingSite{manifestFindings: make(map[manifestFindingLocation]bool)}
 	failedSources := make(map[checkRevision]bool)
 	for _, check := range incomplete {
 		if check.Rule == "" {
@@ -124,6 +125,11 @@ func Publish(batches []Batch, incomplete []report.IncompleteCheck) (Publication,
 			markIncomplete(batch)
 			continue
 		}
+		for _, evaluated := range input {
+			if identity := evaluated.MetadataIdentity; identity != nil && identity.Suppressed {
+				suppressedAtSomeCallingSite.manifestFindings[manifestFindingLocation{batch.Project, evaluated.Rule, identity.Key}] = true
+			}
+		}
 		InferReferences(findings, p.ConfigPath, batch.References, batch.EntryAliases...)
 		files[i].Policy = p
 		files[i].Findings = findings
@@ -131,7 +137,7 @@ func Publish(batches []Batch, incomplete []report.IncompleteCheck) (Publication,
 	incomplete = append(incomplete, configuredInventoryFailures(files)...)
 	usage.discardUnproven(files, incomplete)
 	addUnusedSuppressionFixes(files)
-	result := Publication{Diagnostics: retain(files, authority), Findings: make([][]*finding.Finding, len(files)), IncompleteChecks: incomplete, InlineSuppressions: slices.SortedFunc(maps.Keys(declared), compareInlineSuppressions), AddedDuringSuppressionEvaluationByRule: map[string]int{}}
+	result := Publication{Diagnostics: retain(files, authority, suppressedAtSomeCallingSite), Findings: make([][]*finding.Finding, len(files)), IncompleteChecks: incomplete, InlineSuppressions: slices.SortedFunc(maps.Keys(declared), compareInlineSuppressions), AddedDuringSuppressionEvaluationByRule: map[string]int{}}
 	result.ConfiguredIgnores = configuredIgnoreEvidence(files, incomplete, configuredUses)
 	for i, file := range files {
 		result.Findings[i] = file.Findings

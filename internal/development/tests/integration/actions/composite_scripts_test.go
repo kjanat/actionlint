@@ -400,7 +400,7 @@ runs:
 func TestCompositeNestedMetadataErrors(t *testing.T) {
 	t.Parallel()
 	root, _ := testutil.ExecutableFixture(t, "shellcheck")
-	outer := fixturefiles.Write(t, root, "outer/action.yml", `name: outer
+	fixturefiles.Write(t, root, "outer/action.yml", `name: outer
 description: test
 runs:
   using: composite
@@ -417,7 +417,7 @@ runs:
 		inner := fixturefiles.Write(t, root, "inner/action.yml", content)
 		result := testutil.Composite(t, root, "- uses: ./outer\n- uses: ./inner", checking.Options{})
 		if !slices.ContainsFunc(result.Diagnostics, func(d results.PublishedDiagnostic) bool {
-			return (d.Rule == "syntax-check" && filepath.Join(root, d.Path) == outer && strings.Contains(d.Message, "could not parse") || d.Rule == "shell-name" && filepath.Join(root, d.Path) == inner && strings.Contains(d.Message, "shell"))
+			return (d.Rule == "syntax-check" && filepath.Join(root, d.Path) == inner && d.Start.Line == 2 && d.Start.Column == 1 && strings.Contains(d.Message, "could not parse") || d.Rule == "shell-name" && filepath.Join(root, d.Path) == inner && strings.Contains(d.Message, "shell"))
 		}) {
 			t.Fatalf("nested metadata error lost: %+v", result.Diagnostics)
 		}

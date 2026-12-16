@@ -273,10 +273,17 @@ func TestWorkflowFixturesBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	findingsInCalledLocalAction := map[string]string{
+		filepath.Join(dir, "action_metadata_syntax_validation.yaml"): filepath.Join(dir, ".github", "actions", "my-invalid-action", "action.yml"),
+	}
 CheckFiles:
 	for _, f := range files {
+		reported := f
+		if manifest, moved := findingsInCalledLocalAction[f]; moved {
+			reported = manifest
+		}
 		for _, e := range errs {
-			if e.Path == f {
+			if e.Path == reported {
 				continue CheckFiles
 			}
 		}

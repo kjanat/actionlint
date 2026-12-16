@@ -11,7 +11,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 )
 
-func TestReusableIgnoresMetadataPerJob(t *testing.T) {
+func TestReusableIgnoreOfAnyCallingJobSuppressesMetadataFinding(t *testing.T) {
 	t.Parallel()
 	for _, metadata := range []string{
 		`name: inner
@@ -57,8 +57,8 @@ permissions: {}
 			ignores string
 			want    int
 		}{
-			{"[{rule: " + rule + ", job: a, step: inner}]", 1},
-			{"[{rule: " + rule + ", job: b, step: inner}]", 1},
+			{"[{rule: " + rule + ", job: a, step: inner}]", 0},
+			{"[{rule: " + rule + ", job: b, step: inner}]", 0},
 			{"[{rule: " + rule + ", job: a, step: inner}, {rule: " + rule + ", job: b, step: inner}]", 0},
 			{"[{rule: " + rule + ", job: a, step: outer}, {rule: " + rule + ", job: b, step: outer}]", 1},
 		} {

@@ -155,7 +155,7 @@ func TestSelectedActionDeclarationPreference(t *testing.T) {
 		}{
 			{"severity", "name: inner\ndescription: inner\nruns: {using: node24}\n", "overrides: [{includes: [inner/action.yml], lint: {rules: {correctness: {syntax-check: warn}}}}]", "syntax-check", "inner/action.yml", "warning"},
 			{"malformed", "name: [\n", "", "syntax-check", "inner/action.yml", ""},
-			{"malformed-declaration-disabled", "name: [\n", "overrides: [{includes: [inner/action.yml], lint: {rules: {correctness: {syntax-check: off}}}}]", "syntax-check", "ci.yml", ""},
+			{"malformed-declaration-disabled", "name: [\n", "overrides: [{includes: [inner/action.yml], lint: {rules: {correctness: {syntax-check: off}}}}]", "syntax-check", "inner/action.yml", ""},
 		} {
 			t.Run(fmt.Sprintf("%s/reverse=%t", tc.name, reverse), func(t *testing.T) {
 				t.Parallel()

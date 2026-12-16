@@ -82,14 +82,14 @@ runs:
 	if err := os.WriteFile(filepath.Join(root, "incomplete", "action.yml"), []byte("name: incomplete\nruns: {using: composite}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ name, uses, extra, want string }{
-		{"missing action metadata", "./missing-action", "", "has no action.yml, action.yaml"},
-		{"malformed metadata", "./malformed", "", "could not parse action metadata"},
-		{"incomplete metadata", "./incomplete", "", `"steps" is required`},
-		{"required input", "./action", "", "missing input"},
-		{"provided input", "./action", "\n        with: {token: value}", ""},
-		{"invalid spec", "not-an-action", "", "invalid"},
-		{"known outputs", "actions/checkout@v6", "\n      - run: echo ${{ steps.action.outputs.missing }}", `property "missing"`},
+	for _, tc := range []struct{ name, uses, extra, want, manifest string }{
+		{"missing action metadata", "./missing-action", "", "has no action.yml, action.yaml", ""},
+		{"malformed metadata", "./malformed", "", "could not parse action metadata", "malformed/action.yml"},
+		{"incomplete metadata", "./incomplete", "", `"steps" is required`, "incomplete/action.yml"},
+		{"required input", "./action", "", "missing input", ""},
+		{"provided input", "./action", "\n        with: {token: value}", "", ""},
+		{"invalid spec", "not-an-action", "", "invalid", ""},
+		{"known outputs", "actions/checkout@v6", "\n      - run: echo ${{ steps.action.outputs.missing }}", `property "missing"`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -114,7 +114,25 @@ jobs:
 					t.Fatalf("wanted %q, got %v", tc.want, diagnostics)
 				}
 				for _, diagnostic := range diagnostics {
-					line := strings.Split(source, "\n")[diagnostic.Start.Line-1]
+					path, text := "workflow.yml", source
+					if tc.manifest != "" {
+						content, err := os.ReadFile(filepath.Join(root, tc.manifest))
+						if err != nil {
+							t.Fatal(err)
+						}
+						path, text = tc.manifest, string(content)
+					}
+					if filepath.ToSlash(diagnostic.Path) != path {
+						t.Fatalf("want finding in %s: %+v", path, diagnostic)
+					}
+					lines := strings.Split(text, "\n")
+					if diagnostic.Start.Line == len(lines)+1 {
+						if diagnostic.Snippet != "" || diagnostic.Start.Column != 1 || diagnostic.End.Line != diagnostic.Start.Line || diagnostic.End.Column != 2 {
+							t.Fatalf("invalid source range after the last line: %+v", diagnostic)
+						}
+						continue
+					}
+					line := lines[diagnostic.Start.Line-1]
 					if diagnostic.Snippet != line || diagnostic.End.Line != diagnostic.Start.Line || diagnostic.End.Column <= diagnostic.Start.Column || diagnostic.End.Column > len([]rune(line))+1 {
 						t.Fatalf("invalid source range: %+v", diagnostic)
 					}
