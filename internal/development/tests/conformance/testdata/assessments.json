@@ -16,7 +16,7 @@
   },
   {
     "cases": {
-      "languageservices/expressions/testdata/basic.json/empty_expression/0": "0ffc3434043beb466eb7a26ce48c8a0fd3b9554d74337e394d52b9c3cf200b82"
+      "languageservices/expressions/testdata/basic.json/empty_expression/0": "6351a773df5f67c861c37a9a92ca666e5c0592d77e26e52632dba29ceb052df7"
     },
     "findings": [
       {
@@ -31,7 +31,7 @@
   },
   {
     "cases": {
-      "languageservices/workflow-parser/testdata/reader/bad-character.yml": "43d4e09fe0357cc78c84758a3cdf70d57d82b1a3d193c24c6917797acb0e15f9"
+      "languageservices/workflow-parser/testdata/reader/bad-character.yml": "b74c5cff8862c65ddca726b2f52e55502cca0b1be2abbafae138b9e9bf049156"
     },
     "findings": [
       {
@@ -67,67 +67,67 @@
       "languageservices/expressions/testdata/coerce_number.json/string/15": "6e6c836e6349b902c1d2cfbfb6a08f32aa814ceb6c205aece5ed7f8a427bbaba",
       "languageservices/expressions/testdata/coerce_number.json/string/16": "362191e1f35f6cf225e913750e3702f516d0f76f3ac794f1f339bb5cf382cab1",
       "languageservices/expressions/testdata/coerce_number.json/string/7": "df8f6cc70c257b6a7a21b833793b978108903e0e641cceec1b78d93464a48621",
-      "languageservices/expressions/testdata/coerce_number.json/string/8": "1de0eb5db73e053e5b1a9bdbdd210c0cd4bb729e2fcff2b9324ac469cd9b12ff",
+      "languageservices/expressions/testdata/coerce_number.json/string/8": "aeb6a3ee0b5fa7a307dbdb4b36cfb570d925180d6f49814a7483e0dcf0fcca9e",
       "languageservices/expressions/testdata/coerce_number.json/string/9": "30d2f661a9e360ea2deeccc6154db47755cafa53d35dc9a3312f3d05aa1b8b3a",
       "languageservices/expressions/testdata/coerce_string.json/number/27": "e3ee9f0b2f6a9058ec6a86699bf0c6157e10bf692bda53b80be6f7f8098f44f9",
-      "languageservices/expressions/testdata/coerce_string.json/number/28": "090264086980a733abf3f8e714250364445b6cc55ac724b9ccd956a7128af06b",
+      "languageservices/expressions/testdata/coerce_string.json/number/28": "5503d7c03f1c1531a1ecfe0e3f1e33bf734e52f21029d7a8cecda5bd1ce0b94c",
       "languageservices/expressions/testdata/coerce_string.json/number/29": "3040702ae951473f5b7fd0ae0047c4a59d52c77ef5ae3fbc9eaf9b6ded6d5be0",
       "languageservices/expressions/testdata/format.json/format/16": "bd574d3fe4e58c57a02d8428f5c81959de94bf23280c29d804fd1c4a561b31c7",
-      "languageservices/expressions/testdata/format.json/format/17": "16489cb43be862613350d205e048a6e43ed57ae10393e97d61cb76cf86f817dc",
+      "languageservices/expressions/testdata/format.json/format/17": "73a06d2445b9e02d27d2445fa373214ac5f7b4b628226b504b791997eca14285",
       "languageservices/expressions/testdata/format.json/format/18": "7ff3371e6cca6c916cbca700c832dad03b78615a4dfe7d4100451080737408b3",
       "languageservices/expressions/testdata/number.json/number/11": "398b83afbe4ade503c31d7e723e026b463923066c23346fc6e3cdfc66ddf4b01",
-      "languageservices/expressions/testdata/number.json/number/8": "bbf70a02371a66bf175c3e312d0c70165416f578cadedc808aec289d62adcc41",
+      "languageservices/expressions/testdata/number.json/number/8": "05da57f4d11611031604e0392bc68dc3145d6256d09f9e1d8adc7439959e8bd6",
       "languageservices/expressions/testdata/number.json/number/9": "f4d4c8ac0383ee6f9b3320751c2eb5548cbd3148ec2472d7b88ee3b2b9880d31",
       "languageservices/expressions/testdata/op_eq.json/coerce_bool_number/2": "f123acb22b8d494420647fd20aeb46016d49e4f4ded09cd3c048dbc47f7946b2",
       "languageservices/expressions/testdata/op_eq.json/coerce_number_bool/2": "dfe1c0e2e00018bd6a59ea8f18de42ff347fd22c4d1fce1e258f08c54461c291",
       "languageservices/expressions/testdata/op_eq.json/coerce_number_string/11": "ee8ecdaeddde7e7933f18a88d20c75d3dcc549567018b2bbc3f9d9474cb0484e",
-      "languageservices/expressions/testdata/op_eq.json/coerce_number_string/12": "cb3b0df52d8e37b519b8a29f9148019202628adcd3451f7bfca8a1aa2b66d456",
+      "languageservices/expressions/testdata/op_eq.json/coerce_number_string/12": "373a39c45a422e3fb8d7a5ebf133849f7d95f8f90f78f9556e408ea941af3e0b",
       "languageservices/expressions/testdata/op_eq.json/coerce_number_string/13": "bcfef0ab1edc4413551cdc1373275abb99e5f1673c83b46bd7f93393f7369990",
       "languageservices/expressions/testdata/op_eq.json/coerce_string_number/11": "92036f4590bed17f6cfb21734162aa98bed591afe314fd1238112cc366ff1299",
-      "languageservices/expressions/testdata/op_eq.json/coerce_string_number/12": "571e4f2cc5db28ab97be5905d353e1240431634964d22e05db270b53ffc1951f",
+      "languageservices/expressions/testdata/op_eq.json/coerce_string_number/12": "84169a515fd6eae591b25e7f692d463faf52afa1e52cdfed793b683940b3de5b",
       "languageservices/expressions/testdata/op_eq.json/coerce_string_number/13": "b79aa916ed24b31382573f8640d6db3f3ce93ec1b70abffee5621b6c0041e63d",
       "languageservices/expressions/testdata/op_eq.json/number/5": "39b2dc4c6166de5f3c57951ba36c89b63d11158c4825668c7eaebfa22b902ba0",
       "languageservices/expressions/testdata/op_eq.json/number/6": "de5280a1496e22ab3aa23d04a496907948d0bbf180a7669d4b6d4b837a858442",
-      "languageservices/expressions/testdata/op_eq.json/number/7": "b6cc33ca6af3302f2c83ad8d2fc05a01ca774723a5edaaa7a80ed0832d2e6037",
+      "languageservices/expressions/testdata/op_eq.json/number/7": "2d914f5ba829a0f533079e54e26732648ff9024f32edb3ef8bafc6ef8f4570ba",
       "languageservices/expressions/testdata/op_eq.json/number/8": "236aa94789dee7f3e3d85203993b4521b8db0713fb4b98767925ac65c6e2dae1",
       "languageservices/expressions/testdata/op_eq.json/number/9": "34b55500e1a8f4c78e8a0ce4a73a0edbc679602aaff936f6b8390badec615fa3",
       "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/4": "ffd7d777cf2655b3fc92e6465f4c482bcb22dda23d0bf0a6bc4fc4429a640bb4",
       "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/5": "03624ab8d6c06ba7267ca0375f5b648e9911c1fc0eeb514c9b7e3e42560078e1",
       "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/6": "ab992bd27ff67887e5c12740a3d1e1cde2ad19ff7ff75fc298f56d6ea958e3bd",
       "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/7": "aa576fb5a4f9e16a2b71e6fcb06c3bd9dc4eacddd27e8a004b47eb2969adc381",
-      "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/8": "d2df641370276f3ef75007c1cae4e0077dd78e995140e03048249b7d251fea78",
-      "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/9": "39aa1aaffaa8ac3065226b6c2e730dc251d4c1b20a6eb2f7143fe90d2cb28f35",
+      "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/8": "4166f0ba152e9cbe0e62d1467709699d04f4edae54a8d66b709402d9fa64d9a7",
+      "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/9": "345cc553e7e23da613c5e9e255b304c623d3223e3380e3b65f8c5b5b40fc72d5",
       "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/4": "ab9324146a44f6ab929a989f6dddb451a65e8e037c62fbda631c3ae6d256433d",
       "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/5": "530bbd46f263ddc99020901e0b5b9ecdb516f53a41ea1f7552512f09f6780ba7",
       "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/6": "b6820934df2ca3f0f84dbc5e9f8b1f4e96014f82d7b19c35818956d5f1eb816b",
       "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/7": "c366578d9c5dfc432e915929ef435bb8ed0006ae3b10e70feee15b2844d5ac59",
-      "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/8": "c3652e025620e3b58f06b77285abf670ce48eea84e6d0c87bff8a0abe29da709",
-      "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/9": "cf8dcd216567f566a22d7baaaef734c00e93a826e2b511fe750a5aa5f1e1a662",
-      "languageservices/expressions/testdata/op_idx.json/array-index-out-of-range/2": "a4c993d89de3b3b718bc975d96f4dc76347e5364e204690930e9a17e2b985490",
+      "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/8": "b8d2426050c4c634837af120cb9ec48c559b629d9e0885dab3670f7262ecba9d",
+      "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/9": "e69b809a520560c8e2fed15b3884590569730c94b2f6a46d34dc1532544d0d6a",
+      "languageservices/expressions/testdata/op_idx.json/array-index-out-of-range/2": "223ab1e281a6bc3d5573f2d504ce6b25946a06fcc44beb33ed4c7c677d24757d",
       "languageservices/expressions/testdata/op_idx.json/array-index-out-of-range/3": "cf7e3d9dfd1ebe1121908eec318dfcddc9e35c82da96319c57488cffff3e916a",
       "languageservices/expressions/testdata/op_idx.json/array-index-out-of-range/4": "dbf11710f07b34143af2866daaf4499cde92e978a72e8a939d42dbe44c8f7ba1",
       "languageservices/expressions/testdata/op_idx.json/object-index-coercion/4": "2b10acc686dd0e362ac4f5409e71c079d1d208d6a5ef15a490b072a3ee8ecc3c",
       "languageservices/expressions/testdata/op_idx.json/object-index-coercion/5": "98b7429c619024d263d2f193d0d4aecaf303700c6bd974631c2c1606881b6495",
-      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/6": "26b78ed36755fef3c1a5db357c883514779ee043b823a92b5b344e858d25e0cc",
+      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/6": "41d696d997b74254ec0be33c7b5cb43962c0c968397dfd5ccf2f92958dd8e109",
       "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/4": "49bbc08a209240c0f8d1a0c4b778330f6c49d3a96a8976bfe7361eb6b25439ff",
       "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/5": "62481691d1cbf58c14d333ce729883dc73f3d6e481e63fa70861fe6b2dd1b20d",
       "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/6": "b6b957a5173e13f7aa28951fa0023f8233c33d56972011c73154c8586a91c490",
       "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/7": "abfe33775bc16f6bb687c0e55534b985229366cddb13fd5bd5fb9eb6690bf162",
-      "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/8": "a0f45a7b830acc3538967f6d4a859e6dacc5b80133aebaaf9e42ec8c581c25ba",
-      "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/9": "f3d0728c43f52710b94981887e4e3951f46c55914ede217d358223fa23ee8d9a",
+      "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/8": "eefca7b7248fe3cda540b0f9ec5013ace7880ef5066e84523333795bc487c862",
+      "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/9": "88a47ec88c506f6d9c2130b3c69e498d3adfb5e87ac92c7f8db205e636400331",
       "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/4": "29a9f4aced3c81e0fd2637a37165e70a5af1cee0f475bfb24fbe9444e83fd46b",
       "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/5": "1fa254c9433a366c2ba0a8fab59e278fd0b8f0e24c564c7d81ace654d54e84fc",
       "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/6": "bcf3018b127959c7f00065d300de040678e82f56c7ca45d60b9e589c60843a88",
       "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/7": "912b9b3db4b14959be4588bf64a4505daf45af5f2ed5251cbc56c5bfeaf2ab6a",
-      "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/8": "8a41e9809b60250b8c8c57c8e4f3bf6c43603e2532a4ac52dced448ba46b1b07",
-      "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/9": "3f55899ac013138dc559ed01c9061185255e21fe9026e29ea14e182de1aa00d8",
+      "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/8": "3bb132b6303b4cc06e98476e780fc3b982c0c37eb6de444d97739e1097beaaa6",
+      "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/9": "44aaadbfc06f2726cab581f70078d73abb093eddca70a4dfafeb24aef12a8ee0",
       "languageservices/expressions/testdata/op_ne.json/coerce_bool_number/3": "0bfa244df3c739b9ef99630cd7d27f44f227814a219a32e30a206830b7414c73",
       "languageservices/expressions/testdata/op_ne.json/coerce_number_bool/4": "ae1df2acc063b4138508bcd25c0c43166e2d063c7d2e4bd10cc5dc8cf55ad8f3",
       "languageservices/expressions/testdata/op_ne.json/coerce_number_string/11": "f3a6c09b16c7f561254e92f28ba1fb24cee740034dab48bf320a8e3f0ef6cb84",
-      "languageservices/expressions/testdata/op_ne.json/coerce_number_string/12": "72f8ca38e93e686143d7e90715d2f4c96e18efd8c448804a5e7dbd1e327f1465",
+      "languageservices/expressions/testdata/op_ne.json/coerce_number_string/12": "fd88314b468e4efa9cf2dc853ca945b5db31d07ba1bbc6b4def6489c9f1c2118",
       "languageservices/expressions/testdata/op_ne.json/coerce_number_string/13": "f138e83fefb33cc9ee3f3cb3f1cf4ef210d1d073c5b6daba3f09ee6555ee5951",
       "languageservices/expressions/testdata/op_ne.json/coerce_string_number/11": "1ea50061fc578b5092f5fe408d33858dd1479446c84ba42814a4aa6cfc7d71f4",
-      "languageservices/expressions/testdata/op_ne.json/coerce_string_number/12": "9cda5b6304db3811f1d91b3648a3e32658fb63d0538e085344ac1edc4da09638",
+      "languageservices/expressions/testdata/op_ne.json/coerce_string_number/12": "a3e13175ac4f0bf61776bdc04be77060f967eb3a188dba5a6bc9ff0799b2dce7",
       "languageservices/expressions/testdata/op_ne.json/coerce_string_number/13": "e86b4f2ca58b8b0343cb2ba56158fce0de70d8bf519ee124fdee68001484f977",
       "languageservices/expressions/testdata/op_ne.json/number/10": "72065e92aa86edf914c253f3f944dfe84a846910d0b699cd7f881ff5fb9f6b03",
       "languageservices/expressions/testdata/op_ne.json/number/11": "2d213d4802d670097c1092746fa613b96b05d693f7d644f51913f0dff4f5d39a",
@@ -135,10 +135,10 @@
       "languageservices/expressions/testdata/op_ne.json/number/6": "97eadb8ed2d1c35f33bafd9a92f6374913fb3f757adfa3c46bd73976b6c63a81",
       "languageservices/expressions/testdata/op_ne.json/number/7": "a5d93151ca34aa5f35561798319cde5a7244e82d43b27007f98517679dfaf43b",
       "languageservices/expressions/testdata/op_ne.json/number/8": "bd97c1c5fcaf776011c36828aa524ee972a0dcdf1480664d10f025a9fe8f02f6",
-      "languageservices/expressions/testdata/op_ne.json/number/9": "e13a7c9abc824300bf3904ae7d17b077048bf0e9e553e8ebab2df26dc584fadb",
+      "languageservices/expressions/testdata/op_ne.json/number/9": "3e663dc37d589041c883d5d3958333bea06f63df96aa0f69cc512ed07cb9d1f0",
       "languageservices/expressions/testdata/op_not.json/not/10": "f4a69cc3f6e382b607955476987c87d7d44833b616d4a932a196b03fe0af7811",
       "languageservices/expressions/testdata/op_not.json/not/11": "f46ad5246b37b955858abfefd1f38cc77c5c384188c09133d05f9aa3648f1c20",
-      "languageservices/expressions/testdata/op_not.json/not/9": "ddbe667852b80080a1f17e7a333a6a0376c948386ebcac824bd140f4ec0dd8d9"
+      "languageservices/expressions/testdata/op_not.json/not/9": "ecac1db863fb907ae063e16e43c32801048f5fe7fb3b0779fcc501acc4f1470b"
     },
     "findings": [
       {
@@ -256,24 +256,24 @@
   },
   {
     "cases": {
-      "languageservices/expressions/testdata/coerce_string.json/number/1": "e6c79fa5c1fc6841da8a48fa17063bac1fc60167a94c7c4986ce9834ddb890d6",
-      "languageservices/expressions/testdata/coerce_string.json/number/13": "f935359019764d8e4880f194aa8f7c37f4a19a870fac6f2735b618727f8a4cbc",
-      "languageservices/expressions/testdata/coerce_string.json/number/20": "4898667ec1e8ca6bf47b70910f96136ebb07749ae5261649554d591126436b1d",
-      "languageservices/expressions/testdata/coerce_string.json/number/5": "b4f1f7969aecc105fee96161fcbf1eaa0970473ae344b937b850eb115a91a6de",
-      "languageservices/expressions/testdata/number.json/number/1": "4d3ea2e943e557d06c9890252bf684f474e130ae98d6ca318accb308b40e015e",
-      "languageservices/expressions/testdata/number.json/number/10": "6d1130e96d3616db26c1cbc6ca9880d49e1fedcaf97cc8fdb0268faec8c3e2a2",
-      "languageservices/expressions/testdata/number.json/number/17": "098be4a98b9d348e3599bdf35c25a1e5abe970101c82782e07471385a9564ac3",
-      "languageservices/expressions/testdata/number.json/number/21": "e81dae34f8569944ba468a27de35778b09693680dc9a9e0eadf4f1dd0b7592b1",
-      "languageservices/expressions/testdata/number.json/number/22": "d36fd71cc94ad0256c8ce3d6c53dc6b15b3f948e6a40f262494b1a96a6c5f378",
-      "languageservices/expressions/testdata/number.json/number/23": "51a0add131af4ddac52e45ca6504d566917cc3d05436e2bfdca586a353393e52",
-      "languageservices/expressions/testdata/number.json/number/24": "57b58ad86ef4b9ca3a4535d2d0eea130c58b5cd2eb11a92081538d9e549742eb",
-      "languageservices/expressions/testdata/number.json/number/5": "8cea218126dc4acb05d71333850cbf8e0e23afa80fcc6ac1ea281d89aecd80dc",
-      "languageservices/expressions/testdata/number.json/number/6": "aff097b67ad31985feaae643105a8ec44818ae6084f09b1469959da624afe767",
-      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/1": "7ddaf163304e7859f6ff1e6e80f69e253bc7f05bea2e40570f51f24021c87426",
-      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/2": "717f548474b4d5cf7ce6a13d862ac8c37f11e8c72d932e2ea97bb105df608eb0",
-      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/3": "585bfec9d7941950518f4ffa7e20c188aacbbd68e22b6f41e59f1370fe4c8db9",
-      "languageservices/expressions/testdata/op_not.json/not/3": "736deae8f735bb806214670da456e7d339b0e77de9f95cc525f9475be16928e8",
-      "languageservices/expressions/testdata/op_not.json/not/7": "1a8786fccebd9ce67dd02088d703c41ad87a59f99bcece1fba1893e90524e4e3"
+      "languageservices/expressions/testdata/coerce_string.json/number/1": "ac21c559936559803a591daf9b1fdd39ced7d1e95a5a49e10479e3a3e23a456a",
+      "languageservices/expressions/testdata/coerce_string.json/number/13": "cfb019bb89858d305961aa0f2d776a45d4e5aaa06f7cc2b45632407f564d6a09",
+      "languageservices/expressions/testdata/coerce_string.json/number/20": "55cecc6288b0847bcf6e97ccce6663dc4ba445d654bdcf5bdb5df057b4e06950",
+      "languageservices/expressions/testdata/coerce_string.json/number/5": "7ed0795a57f659ce0d2fd0e6d086a9407e2dde02836c57e90344e2a27d1d3469",
+      "languageservices/expressions/testdata/number.json/number/1": "9d151024a6ca826f0417d35457c33c0ba28c5faa683d033a6d259134c073f41e",
+      "languageservices/expressions/testdata/number.json/number/10": "954a03324028ee1cffc8418db1835416b22f80ab92ab34f39a44fc6e59417053",
+      "languageservices/expressions/testdata/number.json/number/17": "3a97272c8bfc46a4296d50a048541d448b08cb6bde215723b2031a676b6e82cc",
+      "languageservices/expressions/testdata/number.json/number/21": "ddbeef24544a903dde663ceeb26c7c811869cff2c0c18319cc94b464f3dbb263",
+      "languageservices/expressions/testdata/number.json/number/22": "4fbe7be15168ef4ed65d6fe28336bd95af35052636abd7e0b3b7021ce7110da8",
+      "languageservices/expressions/testdata/number.json/number/23": "c25cd3c98d7a0894fc8e91e7b06d02eeaceff2be58b87f5b58782d2782403ef2",
+      "languageservices/expressions/testdata/number.json/number/24": "95c763f83692eb17658870aef16f604a3a9fabae891412be5b2954d181998040",
+      "languageservices/expressions/testdata/number.json/number/5": "8ef6a37b8d46e5f718ee5c24e0e1f937157fb79a6f2479720cf7d18b9782ddf0",
+      "languageservices/expressions/testdata/number.json/number/6": "5266734b23d26e21f52edb5927f9933dbf5986c6dec99f77d2780f598d3d6706",
+      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/1": "91925b7a9f2687af3ba99dfc4b1e6229a1343f3a94b6b5e1b7b62b7683252e9c",
+      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/2": "0f44c28b07279afdc2b8ef16513b56de1a65b963a5efa664d71b87cd2c1654ce",
+      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/3": "6494f7e8393a71d35391074a97174f2099034f8c522353125a63dd8616f2e095",
+      "languageservices/expressions/testdata/op_not.json/not/3": "d699f17d07508b66091245d7199a58e0122aadfc6e5d9c77c0ca1b8d85667620",
+      "languageservices/expressions/testdata/op_not.json/not/7": "af783367d9f1587aaffde6ef0be5d66b82f9349a7096e585457a48fd1a3771e6"
     },
     "findings": [
       {
@@ -306,37 +306,37 @@
   },
   {
     "cases": {
-      "languageservices/expressions/testdata/op_dot.json/property-basics/9": "a2d80cdc59d97e9928864a986e109d7c4b5022ee0952cc848be4aadc8c22cf8b",
-      "languageservices/expressions/testdata/op_idx.json/index-star/0": "865aa76b7c810dd933c8f99306b1d8d54f225dd129de48adf31e07a97aa428d7",
-      "languageservices/expressions/testdata/op_idx.json/index-star/2": "72d9dd0f8d32c2f2fac8f5b00e64700a4e2504bea55e1193425691396c731cad",
-      "languageservices/expressions/testdata/op_idx_star.json/double-index/0": "168c924c3f6a61b20ab55aca3fe20f9519569a092194a45d9449d5f39218d66b",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/0": "c65ca5a37e201d2ac71d5faec40f5dad11b511ae51190b40750839284ba9872e",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/1": "37ee6b58b4b9fd9fbdb9f07cb55895c29238e46f6e54d3456d6a636d34c36f1e",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/2": "937247a5ee3ae3a0eb0d161d51b65e551cb56b50720bbb9bc212e851228c3643",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/3": "0a8b36f1881eb0cac0c1434a4f2a9306ed809ccfd26160b84133b3bdb87024b1",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/4": "3aa26c57f7f725ea94d003760d1f64da15a3d59b3313d6c5130ffa6814e8ba46",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/5": "d559fc0dff0bcff9630eb4a62741434b5e75a6dcbc4d1478c50d1a0c7456477a",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/6": "3d13ad0c3fde863d772cb2f003ede7e2d939e7c24a0e2d1c1645e140a7f98116",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/7": "c3739f99a79db51b19bea2e68171f26436c17c8a4833cfd6f4db494de84028c8",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/0": "06d26dfbec3e69bb4ab9e6848636400608f7411bfe058dfc53a40e64ecf727eb",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/1": "f1a0050e9317897e5f345a74fea2cecdfd4e6493da5ac87b0db5137f1b248b47",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/2": "6fe7282726e228688d98b57482f80bf8dffa178daa867ec7c8248ddbfa5f109d",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/3": "1489fc4fcdda5fc705fad4bed7f138530693392b60ec6ca82304011bf219bd46",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/4": "ec87768e520fe1b0228ca2283bbc3a42e21e2df2dced75677fec51b3f9743fa2",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-array/0": "e072364b46f001c8d347db3927567aaa14eb46d1007a24b468fb7a0cb014fbe0",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/0": "077accd1c54653a5d2f4bd36f0274428d3bd4efa9c7d210522f00b05af1df73f",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/1": "e805275adf5cbdd2f7ce944fc9523115ede280fa44da19361759ea8542b56f66",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/2": "083589291237db7ebd644f564cdb66ec5a188cc2a13c05cf057a38641f60f5d9",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/3": "7c6f3feae3a348ada730489be532132dc8611b2d51c6226aff2c1aa41548a3e9",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/4": "439d5176c76723e10004971436bc8a1e5f437dcccfd6b4b891c02aa1e334bdb8",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/5": "d6d77419221c5197c00657b13646cf6f12ba23a1cd142456a77075e197479808",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/6": "2f8644fc92379da2e403d725ad78640d650391a47bde602314ff21db25e06cd8",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/7": "1d038342188e5e101afbb2374b06ca27ed2c1048ee227566c4c298437022d999",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/8": "eeeb601a8f7ac72030ada58e4783fe2a53b2ea3c8703a684fe73dda3939a6937",
-      "languageservices/expressions/testdata/op_idx_star.json/nested-object/1": "524ba24bf16bb5dd8a2c0109babc0aee292c17b7bea092711abc663896d20a99",
-      "languageservices/expressions/testdata/op_idx_star.json/not-found-always-returns-empty-array/0": "4e90b67f9b370ee9cfbf6d69d77389aa139414637053c0cfb1ab58f4958895e7",
-      "languageservices/expressions/testdata/op_idx_star.json/not-found-always-returns-empty-array/1": "f87bef346a203919cc986645fa51fe3c9077ba9247b4be82b2d02bae9db6f748",
-      "languageservices/expressions/testdata/syntax-errors.json/depth-errors/9": "72ba623510198af5a9a53b53b7cbe1e5676dc967bef7d90dbfc0d662ead538ff"
+      "languageservices/expressions/testdata/op_dot.json/property-basics/9": "e87b4c59dc030e733e1b5a0e30de2a0951a9886236c275dd29f169802f9d8c66",
+      "languageservices/expressions/testdata/op_idx.json/index-star/0": "76c9c05bee6865f63dc9e1b8e61ccb685725c879e65b12a57f1ca981cf89ecc1",
+      "languageservices/expressions/testdata/op_idx.json/index-star/2": "fa63586ecdd2b1a30f691fc823455385043ca3be96c40fe35e4b39e75bb7e3fe",
+      "languageservices/expressions/testdata/op_idx_star.json/double-index/0": "25cf4372b1e9c98db05015ee51fee4234de1c88796db1f6c29c15a5fde61f11d",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/0": "b6724c18c8c92564dafa02f6903e4509323f5e2c47f302944eb2d31015ce0fb3",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/1": "20413f9e9c27b8b4386e283808f7bc4f033dbfc6d43d37c085560674895d995f",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/2": "b34281386e9da5fef9943cb3ef5226291f32d4c8728c58e7d50d212f302f3d92",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/3": "6c296a17621cbc678dadaffae5eceefcdd917406442f275e4a229df75b9cbf98",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/4": "33e8a0caf698e3901d19c39b9b03f72bbc940c76d81c4efca412b35c09f6eb5d",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/5": "a4a8b2f93fb006c984695b6556866f8ef037b412efb136af17561b38e7d2a349",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/6": "dde4b060760bd07c3031dd9b8bd728f28c884223a453f13d477d2d6365cceca4",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/7": "4d717c43a7481519c9ad22252cd3e84592b313afcac83081b0762c02e8c1f7d3",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/0": "f43b71eb541c54713eb27a536bc551a2ec27167e900cff9631b822afb6363518",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/1": "f65c1728f7d666f745b25927c52ed10676ae24d7bf48e16123af47d5eaf45d4e",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/2": "ef5beaca8320f5cfecfde84467a8ceb2d1a78f76ef44f90bd05c68d2f56e996c",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/3": "cf8142b06694e8e1de71b4099fe66e6ab64403df789fcbbe47581472b8061ed9",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/4": "9c184a86a477afb91cb7771d8578a119bc3e520f2296dded94cbbf9b7cb0dfa0",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-array/0": "63be32e637b97ee1b48e0186937f7e71b46582b32ff52d2c9a235ce761f96fc7",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/0": "2d2b350e05069f0d2e9bd915c5debdae7cba5e68ed7f1e71f237550b27dd0158",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/1": "d3d7ae6c74566ad0f777fed4f880bb4589cf23facbd9cbbeb801e7947cc25a82",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/2": "f5234952938e67c734d078998048cdf119dd7455685d179d6989784286c56f95",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/3": "67e6a4703add446a0b8a2f7d730f1b80d493832dc1dc92083ae5a0062e02aa1d",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/4": "acd7caf57dbd702c81f25f71678a8ceeb19b5b74f5008331ec8f382de8834e1c",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/5": "6dccd885fd3fa9353984640933c5ae87d52ad892fad2cbc204553f9eedaa2ec7",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/6": "3827673a9e691d4402161a3256f2a351b88079a1e2eb41e04a603d260b8a230e",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/7": "67295cd8b4b9c9e0bb2071402231087a769ca6f378097426e4138854de9301d7",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/8": "cd36e056c2008e1b377aa2921ca27ae0ce5d5b5ab8de6225bbcff191c984bc36",
+      "languageservices/expressions/testdata/op_idx_star.json/nested-object/1": "758bc30679d7952b9ffc251d975588af815cb6d83943976233a8ae0b0f83b76b",
+      "languageservices/expressions/testdata/op_idx_star.json/not-found-always-returns-empty-array/0": "39b8c15630e9b2157f9d3ecb0020fd5f227aeb3a0465eca9ea5e51f46ae40e6f",
+      "languageservices/expressions/testdata/op_idx_star.json/not-found-always-returns-empty-array/1": "c14d14ec5af82bceebfc238b08b9962be852e0c6062f7a63caeee3eade5fb115",
+      "languageservices/expressions/testdata/syntax-errors.json/depth-errors/9": "7bbbd46cf652e6090b5164534166451928f71e85a691be3b30e49c73bc8349ef"
     },
     "findings": [
       {
@@ -396,7 +396,7 @@
   },
   {
     "cases": {
-      "languageservices/workflow-parser/testdata/reader/step-run.yml": "ad5b5ff37075ca2a868b9e591169bd9d0420308034c2d68c483de61247a9a5e6"
+      "languageservices/workflow-parser/testdata/reader/step-run.yml": "e32167072ddd22c20b9601829d8b1198cb79e7afb0701a63ad3a5646dbcd5f92"
     },
     "findings": [
       {
@@ -426,13 +426,13 @@
   },
   {
     "cases": {
-      "runner/src/Test/TestData/node16action.yml": "b86db1b9adf7063051ed545b179583d12af03ff8fbc16f0870faa96209a9b01c",
-      "runner/src/Test/TestData/node20action.yml": "d65e605abd0ddc44e0ee3fc979ccd0fbf840ea6e0b9c4a50adb809ec5b52dec0",
-      "runner/src/Test/TestData/nodeaction.yml": "572831f9710dc754f8a1df680e09da734e760dcca69331a75ed650a4f62be99e",
-      "runner/src/Test/TestData/nodeaction_cleanup.yml": "3e9bdb90766c52baa5f86d21ee2a350f64ecdca42398b9fe72327c1d995b9211",
-      "runner/src/Test/TestData/nodeaction_cleanup_default.yml": "95e48bd89ab47e548a4b8913a38b2c1bb39fcc376051fbf0b7bf454f23457a61",
-      "runner/src/Test/TestData/nodeaction_init.yml": "89913d852258ad9253cadf04398c3408a21c68c0359129d0f3f4909aa966c7f2",
-      "runner/src/Test/TestData/nodeaction_init_default.yml": "16a65b143ac8976e4afbcf7dd6ffb48d5119cfde6fb84b08975f5fce86e5043a"
+      "runner/src/Test/TestData/node16action.yml": "4cb6b9e0d3c2e2de635c05392d600db9a40d651a9dca808a536ff6a5523ff529",
+      "runner/src/Test/TestData/node20action.yml": "3f5b87ed8cf776a0f6c624865a42b59e58a67f1f4c9923fc8517760138b124df",
+      "runner/src/Test/TestData/nodeaction.yml": "eb5fde6ec1df6759ef73be1ce782d071c799aef46e7c7dd5d578fde7ea945d0b",
+      "runner/src/Test/TestData/nodeaction_cleanup.yml": "297a828c65cc83d09c9786e3e332861e66091602e80a92e0c29236c80d5846b7",
+      "runner/src/Test/TestData/nodeaction_cleanup_default.yml": "04da598374fcf9994f7eb23ddf4ae091ed463e075814a5d9b190812aaa073635",
+      "runner/src/Test/TestData/nodeaction_init.yml": "927c6287cafa71b7e3c0863f737707dcd3e103ed0f3dc3605d1d59670ba6b361",
+      "runner/src/Test/TestData/nodeaction_init_default.yml": "3787f3b089e0e9612e43feb61db1c8bc8b79bb61311487b965a0cef124ce1581"
     },
     "findings": [
       {
@@ -475,7 +475,7 @@
   },
   {
     "cases": {
-      "languageservices/workflow-parser/testdata/reader/job-defaults.yml": "9af85f3d4f33100010ef1714b016df7b2ac0a633f659252b5f8295527eed5680"
+      "languageservices/workflow-parser/testdata/reader/job-defaults.yml": "2d4539e86e9421ff09b6ac516521c1b5bfac20c88630ee9df421dee2cba45b7a"
     },
     "findings": [
       {
@@ -490,7 +490,7 @@
   },
   {
     "cases": {
-      "languageservices/workflow-parser/testdata/reader/step-if.yml": "a3e600c0e8a7c40849ff42271bf3a0805a349b4d6f0aa40afe48fc8d2fe64d0c"
+      "languageservices/workflow-parser/testdata/reader/step-if.yml": "d57b8d3deb3662d190624718159746c24bdc4deba233642cc7a24c1d7d4a629d"
     },
     "findings": [
       {
@@ -505,7 +505,7 @@
   },
   {
     "cases": {
-      "languageservices/workflow-parser/testdata/reader/job-environment.yml": "d9a16d5c8708bd24d4e7c0a733adf85645f5151949a800587406de600d06a132"
+      "languageservices/workflow-parser/testdata/reader/job-environment.yml": "818812b0ff24343d286af1d5dc2494eb6c1fb55293aecdb9c1de7c56d6764e60"
     },
     "findings": [
       {
@@ -603,7 +603,7 @@
   },
   {
     "cases": {
-      "languageservices/workflow-parser/testdata/reader/misc-jobs.yml": "041c4c7ade37db1c2bee6db61b47c7a37cecc131718efc53b8635cb00e19757f"
+      "languageservices/workflow-parser/testdata/reader/misc-jobs.yml": "3eaed7120e88a1dd3b6d01aafe59768ea63b397ac4109dcfd11c6a3538a9d6b9"
     },
     "findings": [
       {
@@ -666,7 +666,7 @@
   },
   {
     "cases": {
-      "languageservices/workflow-parser/testdata/reader/job-if.yml": "1e4c792885d2a44185fb16c98834e65b3c4836b7f3f4847acd856615559d0bb5"
+      "languageservices/workflow-parser/testdata/reader/job-if.yml": "96acb2d9d49ef6cf414ec01cff902987ee69e0d9a6bcdefb707df09fc96c512e"
     },
     "findings": [
       {
@@ -782,13 +782,13 @@
   },
   {
     "cases": {
-      "schemastore/src/test/github-action/javascript.json": "f06ef7e221b19f2a40be3567b77118ae1151d4b289dbd3664f69baee1a081b5a"
+      "schemastore/src/test/github-action/javascript.json": "247e06dda661eb899ade0aadf96642b2fcdd80915404a38064f015c59f61bbce"
     },
     "findings": [
       {
         "category": "extra-lint",
         "scope": "fixture",
-        "rationale": "This JavaScript action fixture omits description, declares node12 and compares runner.os with the bare name linux in pre-if and post-if. Actionlint requires a description and reports the declared runtime as deprecated. Current runners execute the action with Node 24. The runner evaluates pre-if and post-if as step conditions, where linux is an unknown named value. Actionlint reports linux as an unavailable context.",
+        "rationale": "This JavaScript action fixture declares node12 and compares runner.os with the bare name linux in pre-if and post-if. Actionlint reports the declared runtime as deprecated. Current runners execute the action with Node 24. The runner evaluates pre-if and post-if as step conditions, where linux is an unknown named value. Actionlint reports linux as an unavailable context.",
         "evidence": [
           "fixture:schemastore/src/test/github-action/javascript.json",
           "https://github.com/actions/runner/blob/77e8fff894e18527cddd3684b015475c3ca01532/src/Runner.Worker/Handlers/HandlerFactory.cs#L53-L61",
@@ -889,10 +889,10 @@
   },
   {
     "cases": {
-      "schemastore/src/test/github-workflow/matrix_from_json.yaml": "632a76ca12324ed200aca5950506d6947a092153430199e13a40df4ea3abda87",
-      "schemastore/src/test/github-workflow/matrix_include.yaml": "5c6df079dd9312b2d2929dbf3f0c3f9fc56c0043d3968816680022ab451039d5",
-      "schemastore/src/test/github-workflow/matrix_include_expression.yaml": "c70b3c97b17ba720ba36c800afd92a37b4ec9e222457429d1d60af306c757baf",
-      "schemastore/src/test/github-workflow/workflow_call_input_issue_2501.yaml": "21e2eaf8a4991de0416e062d38556399d60c95f22c2572982e85b9c0785cb0e5"
+      "schemastore/src/test/github-workflow/matrix_from_json.yaml": "5e33b483cffcc726e7a161d74e1e620be07c921e6cf890e677ab5a374348e954",
+      "schemastore/src/test/github-workflow/matrix_include.yaml": "5efa482dfb8c1cd0f32a5804df8c57093d950030aed164c443ac947d51bf157f",
+      "schemastore/src/test/github-workflow/matrix_include_expression.yaml": "c7b12f6a81265834b74fdbb63e8032df798455c4583df07dc4af71389771b226",
+      "schemastore/src/test/github-workflow/workflow_call_input_issue_2501.yaml": "bef0314d22c647f2aa98a758a56d3b1e45da41647ee35efa17378cb7c88a3bd1"
     },
     "findings": [
       {
@@ -971,7 +971,7 @@
   },
   {
     "cases": {
-      "schemastore/src/test/github-workflow/on-event_name-null.yaml": "75766c5968397ba50ef8b1008451e99f565d6f4f0bda4989ffabe1e13506051c"
+      "schemastore/src/test/github-workflow/on-event_name-null.yaml": "cb172dac0cb414aa2f03dc047d6dff545f8252d3d550df5c486d23e2b681e2e7"
     },
     "findings": [
       {
@@ -1005,7 +1005,7 @@
   },
   {
     "cases": {
-      "schemastore/src/test/github-workflow/defaults.yaml": "d34d0f0f65decb4434c372d5e6094778a99e8d9a0417a2f279747d2ec2ed64e8"
+      "schemastore/src/test/github-workflow/defaults.yaml": "760ebe59d00f02e5498578baacd6ef1624f1e37d4bd3bf31f4e575b82a64537d"
     },
     "findings": [
       {
@@ -1051,7 +1051,7 @@
   {
     "cases": {
       "schemastore/src/test/github-workflow/1162.yaml": "7ee37dfd16fb0724e144febfa5fca041af585cb7d4ea92b96626818ac88dd39c",
-      "schemastore/src/test/github-workflow/concurrency.yaml": "423fb147e51e916af05bdc92310e3e515f38a8cd4d033f1753dcc6063ba00215",
+      "schemastore/src/test/github-workflow/concurrency.yaml": "242a7c9cb64d0832bb807d7c66de972e140eb620831368ca45966c6d332e0fd2",
       "schemastore/src/test/github-workflow/containers.yaml": "bea02c76c9f8c5ddca1418230692c232531d48d9d4f661d3a0d75512f954f87b",
       "schemastore/src/test/github-workflow/environments.yaml": "99adf8454654bda63711929f3c6de7c1f721b264cbc7cd01b206c1c9a904aab9",
       "schemastore/src/test/github-workflow/fail-fast.yaml": "abe244b4d0bafa3d1fd941e13fccf93a6a5bc4584c3fce5d56c7d4f98edf8261"
@@ -1075,7 +1075,7 @@
   },
   {
     "cases": {
-      "languageservices/workflow-parser/testdata/reader/insert.yml": "40c26aaa22e870ba8cb3889424fef1a2c4bdf119892be5fb50057a79782e9789"
+      "languageservices/workflow-parser/testdata/reader/insert.yml": "48a827c10e0ed78e53d2ba44c928c32147b4a72ed440fc1279502cabf5f13597"
     },
     "findings": [
       {
