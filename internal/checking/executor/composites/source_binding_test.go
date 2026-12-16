@@ -48,7 +48,7 @@ func TestRejectedRunValuesDoNotBecomeScriptOccurrences(t *testing.T) {
 	for _, invalid := range []string{"*job", "[echo, bad]", "{command: bad}", "!unsupported bad"} {
 		t.Run(invalid, func(t *testing.T) {
 			t.Parallel()
-			content := []byte("on: push\njobs:\n  test: &job\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo before\n      - run: " + invalid + "\n      - run: echo after\n")
+			content := []byte("on: push\nenv: &job {NAME: value}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo before\n      - run: " + invalid + "\n      - run: echo after\n")
 			checkOnlySurroundingRuns(t, content)
 		})
 	}

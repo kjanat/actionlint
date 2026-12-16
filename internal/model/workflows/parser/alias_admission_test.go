@@ -55,24 +55,15 @@ func TestWorkflowAdmissionRejectsAmplificationBeforeASTConstruction(t *testing.T
 	}
 }
 
-func TestWorkflowAdmissionPreservesRecursiveDiagnostics(t *testing.T) {
+func TestWorkflowReadingStopsAtARecursiveAliasBeforeTheYAMLEventLimit(t *testing.T) {
 	t.Parallel()
 	source := append([]byte("env: {cycle: &cycle [*cycle]}\n"), aliasAdmissionWorkflow(9)...)
 	workflow, findings := ParseWorkflow(source)
 	if workflow != nil {
 		t.Fatal("over-budget document supplied semantic input")
 	}
-	var recursive, budget int
-	for _, finding := range findings {
-		if strings.Contains(finding.Message, "recursive alias") {
-			recursive++
-		}
-		if strings.Contains(finding.Message, "more than 50000 YAML events") {
-			budget++
-		}
-	}
-	if recursive != 1 || budget != 1 {
-		t.Fatalf("recovery diagnostic or admission error lost: %v", findings)
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, `recursive alias "cycle"`) || findings[0].Position.Line != 1 || findings[0].Position.Column != 22 {
+		t.Fatalf("want the recursive alias alone, got %v", findings)
 	}
 }
 
@@ -131,23 +122,14 @@ func TestWorkflowAdmissionAllowsNonAmplifyingReuse(t *testing.T) {
 	}
 }
 
-func TestWorkflowAdmissionSkipsRecursiveSlotsInsideAcceptedAnchors(t *testing.T) {
+func TestWorkflowReadingStopsAtARecursiveAliasBeforeALaterAliasToTheSameAnchor(t *testing.T) {
 	t.Parallel()
 	const source = "on: push\nenv:\n  base: &base {self: *base}\n  copy: *base\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps: [{run: echo ok}]\n"
 	workflow, findings := ParseWorkflow([]byte(source))
-	if workflow == nil {
-		t.Fatal("recursive recovery became an admission failure", findings)
+	if workflow != nil {
+		t.Fatalf("workflow: %+v", workflow)
 	}
-	var recursive int
-	for _, finding := range findings {
-		if strings.Contains(finding.Message, "recursive alias") {
-			recursive++
-		}
-		if strings.Contains(finding.Message, "contains itself") || strings.Contains(finding.Message, "excessive aliasing") {
-			t.Fatal("rejected recursive slot was followed", finding)
-		}
-	}
-	if recursive != 1 {
-		t.Fatalf("recursive use changed diagnostics: %v", findings)
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, `recursive alias "base"`) || findings[0].Position.Line != 3 || findings[0].Position.Column != 22 {
+		t.Fatalf("want the recursive alias alone, got %v", findings)
 	}
 }

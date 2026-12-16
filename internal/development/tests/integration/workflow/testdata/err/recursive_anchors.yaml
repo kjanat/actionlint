@@ -7,10 +7,9 @@ jobs:
       - &recursive1
         # ERROR
         env: *recursive1
-        # ERROR
+        # GitHub stops reading at the alias above
         run: *recursive2
-      # OK
       - *recursive1
-      # ERROR
       - *recursive2
+      - name: a step without run or uses
 permissions: {}

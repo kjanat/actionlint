@@ -1,0 +1,14 @@
+on: push
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - &recursive
+        run: ./some_script.sh
+        # ERROR: Recursively referencing the anchor
+        env: *recursive
+      - run: ./upload.sh
+        # GitHub stops reading at the alias above, before this anchor
+        env: &unread {}
+permissions: {}

@@ -2898,10 +2898,6 @@ jobs:
       - run: ./upload.sh
         # ERROR: Unused anchor 'credentials'
         env: &credentials
-      - &recursive
-        run: ./some_script.sh
-        # ERROR: Recursively referencing the anchor
-        env: *recursive
 permissions: {}
 ```
 
@@ -2920,13 +2916,41 @@ test.yaml:18:14: expression-form: expecting a single ${{...}} expression or mapp
    |
 18 |         env: &credentials
    |              ^~~~~~~~~~~~
-test.yaml:22:14: alias: recursive alias "recursive" is found. anchor was declared at line:19, column:9 [syntax-check]
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNpsj8FqwzAQRO/+ijmUHgp27/s3irUkKvZKaKSkYPzvRbQWDs1JzOgNOxNNkCpvw/AVL5QBKMrSXoCa72FW/irArsG+DwGE1V1V/tzFtVz/m7N6tRLcQsH7SXUCqNRsblXB27aBOmctnJqLfT9xyZGPmP0zd7gHm6txbGvqpVqp46kQi6Y+YmykYPr08WFLdH7irR9Tuws+/tftoZpeRp4WJs1rIEM0Crb9ZwANl2rc)
+
+GitHub stops reading a workflow file at the first alias it rejects, and actionlint reports that alias alone.
+
+Example input:
+
+```yaml
+on: push
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - &recursive
+        run: ./some_script.sh
+        # ERROR: Recursively referencing the anchor
+        env: *recursive
+      - run: ./upload.sh
+        # GitHub stops reading at the alias above, before this anchor
+        env: &unread {}
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:10:14: alias: recursive alias "recursive" is found. anchor was declared at line:7, column:9 [syntax-check]
    |
-22 |         env: *recursive
+10 |         env: *recursive
    |              ^~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpsj8FugzAQRO98xRwqDpWgd/9M5cAqcQVra8cmlRD/XqEGlyo5oRne8+5GdUiFt6b5ihe6BsjCvH8Bii1hEP4mQK9Bv48AhNlfxT3aye9e/TeYjKI5+IkO7SlVAigUUz+Lw9u6gjKYZPZ7i207ccmT92jjf+5oD9aKstuvKZeiuXSnhZgl1SO6nXToP8Z41yn6seetDhNdHN6f161SSS+V9pXSmgzFGBap8OMVxlk+OVhI+Xn6n5XE5kCGqHRYt58BAMm8f2c=)
+[Playground](https://kjanat.github.io/actionlint/#eNpkyzuqwzAQheFeqziViwvy7bWZ4MeAFWxJzNG4Md57kPMokmpg/vPlFFCMi3P3PDI4oApru4Baom8DGy1V8+vQ2pVYpfC5Ajw6lcmUcZfX68IB/T/zJjdOGkvtuXyqpD3g71v5t7Ky5mH+AZ0llWHGcboiukUy5sSA43wMAL/ROvw=)
 
 Example input:
 

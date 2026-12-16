@@ -3,6 +3,7 @@ package parser
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/model/severity"
@@ -357,19 +358,74 @@ func TestNullDefaultsIsReportedOnceAtTheValue(t *testing.T) {
 	)
 }
 
-func TestRecursiveAliasIsReportedOnce(t *testing.T) {
+func TestReadingStopsAtTheFirstRecursiveAlias(t *testing.T) {
 	t.Parallel()
-	requireWorkflowSyntaxFindings(t, `on: push
+	for name, source := range map[string]string{
+		"an alias inside its own anchor": `on: push
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: &unused ubuntu-latest
     env: &recursive
       SELF: *recursive
+      AGAIN: *recursive
     steps:
-      - run: echo
+      - name: no kind
 `,
-		`6:13: recursive alias "recursive" is found. anchor was declared at line:5, column:10`,
-	)
+		"an alias inside a second anchor inside its own anchor": `on: push
+jobs:
+  test:
+    runs-on: &unused ubuntu-latest
+    env: &recursive
+      INNER: &inner
+        SELF: *recursive
+      AGAIN: *inner
+    steps:
+      - name: no kind
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			workflow, findings := ParseWorkflow([]byte(source))
+			if workflow != nil {
+				t.Fatalf("workflow: %+v", workflow)
+			}
+			if len(findings) != 1 {
+				t.Fatalf("findings: %v", findings)
+			}
+			first := findings[0]
+			line := strings.Split(source, "\n")[first.Position.Line-1]
+			if !strings.HasPrefix(line[first.Position.Column-1:], "*recursive") || !strings.Contains(line, "SELF") || first.Kind != "syntax-check" ||
+				first.Message != `recursive alias "recursive" is found. anchor was declared at line:5, column:10` {
+				t.Fatalf("finding: %+v", first)
+			}
+		})
+	}
+}
+
+func TestReadingStopsAtAnAliasBeforeTheDeclarationOfItsAnchor(t *testing.T) {
+	t.Parallel()
+	workflow, findings := ParseWorkflow([]byte(`on: push
+env:
+  EARLY: *later
+  LATE: &later value
+  OTHER: *missing
+jobs:
+  test:
+    runs-on: &unused ubuntu-latest
+    steps:
+      - name: no kind
+`))
+	if workflow != nil {
+		t.Fatalf("workflow: %+v", workflow)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("findings: %v", findings)
+	}
+	first := findings[0]
+	if first.Position.Line != 3 || first.Position.Column != 10 || first.Kind != "syntax-check" ||
+		first.Message != `could not parse as YAML: unknown anchor 'later' referenced` {
+		t.Fatalf("finding: %+v", first)
+	}
 }
 
 func TestWorkflowCallRejectsNullSecrets(t *testing.T) {

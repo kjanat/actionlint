@@ -178,19 +178,14 @@ func TestWorkflowParseRejectsRecursiveMatrixAlias(t *testing.T) {
 	t.Parallel()
 	const source = "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        value: &cycle [*cycle]\n    steps: [{run: echo ok}]\n"
 	workflow, findings := ParseWorkflow([]byte(source))
-	if workflow == nil {
-		t.Fatal(findings)
+	if workflow != nil {
+		t.Fatalf("workflow: %+v", workflow)
 	}
-	recursive := 0
-	for _, finding := range findings {
-		if strings.Contains(finding.Message, `recursive alias "cycle"`) {
-			recursive++
-			if finding.Position.Line != 7 || finding.Position.Column != strings.Index(strings.Split(source, "\n")[6], "*cycle")+1 || finding.Kind != "syntax-check" {
-				t.Fatalf("recursive alias location lost: %+v", finding)
-			}
-		}
+	if len(findings) != 1 {
+		t.Fatalf("findings: %v", findings)
 	}
-	if recursive != 1 {
-		t.Fatalf("recursive reports=%d findings=%+v", recursive, findings)
+	finding := findings[0]
+	if !strings.Contains(finding.Message, `recursive alias "cycle"`) || finding.Position.Line != 7 || finding.Position.Column != strings.Index(strings.Split(source, "\n")[6], "*cycle")+1 || finding.Kind != "syntax-check" {
+		t.Fatalf("recursive alias location lost: %+v", finding)
 	}
 }
