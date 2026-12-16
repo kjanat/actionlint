@@ -59,7 +59,7 @@ func projectYAMLAliases(root *codec.Node, uses []yamlAliasUse) (*codec.Node, map
 	return projected, aliases
 }
 
-// AdmitYAMLAliases applies the codec's resource limit to dialect-approved uses.
+// AdmitYAMLAliases applies GitHub's limit on YAML events to a document with aliases.
 func AdmitYAMLAliases(root *codec.Node) error {
 	uses := inspectYAMLAliases(root, func(*codec.Node, YamlAliasDiagnostic, string) {})
 	return admitYAMLAliasUses(root, uses)
@@ -69,17 +69,10 @@ func admitYAMLAliasUses(root *codec.Node, uses []yamlAliasUse) error {
 	if !codec.RequiresAdmission(len(uses)) {
 		return nil
 	}
-	return codec.Admit(root, acceptedYAMLAliasUses(uses))
-}
-
-func acceptedYAMLAliasUses(uses []yamlAliasUse) func(*codec.Node, int) bool {
-	accepted := make(map[yamlAliasUse]bool, len(uses))
-	for _, use := range uses {
-		accepted[use] = true
+	if alias := aliasPastTheYAMLEventLimit(root); alias != nil {
+		return yamlEventLimitError(alias)
 	}
-	return func(parent *codec.Node, index int) bool {
-		return accepted[yamlAliasUse{parent, index}]
-	}
+	return nil
 }
 
 // ValidateYAMLAliases requires a complete, non-nil, structurally valid source

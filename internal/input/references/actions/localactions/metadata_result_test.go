@@ -25,7 +25,7 @@ func TestMetadataAdmissionFailureNeverPublishesUsableMetadata(t *testing.T) {
 	t.Parallel()
 	var source strings.Builder
 	source.WriteString("name: rejected\ninputs: invalid\nruns:\n  using: composite\n  steps:\n    - run: echo unsafe\n      shell: bash\n      a0: &a0 [value]\n")
-	for level := 1; level <= 8; level++ {
+	for level := 1; level <= 9; level++ {
 		fmt.Fprintf(&source, "      a%d: &a%d [*a%d, *a%d, *a%d]\n", level, level, level-1, level-1, level-1)
 	}
 	cache := newCapturedActionCache(t, t.TempDir(), nil)
@@ -37,7 +37,7 @@ func TestMetadataAdmissionFailureNeverPublishesUsableMetadata(t *testing.T) {
 		if cached != wantCached || result.Status() != MetadataParseFailed || result.Metadata() != nil || result.Err() == nil {
 			t.Fatalf("rejected metadata became usable: status=%v metadata=%v cached=%v error=%v", result.Status(), result.Metadata(), cached, result.Err())
 		}
-		if !strings.Contains(result.Err().Error(), "inputs must be mapping") || !strings.Contains(result.Err().Error(), "excessive aliasing") {
+		if !strings.Contains(result.Err().Error(), "inputs must be mapping") || !strings.Contains(result.Err().Error(), "more than 50000 YAML events") {
 			t.Fatal("cache formatting discarded a joined diagnostic", result.Err())
 		}
 		if _, rejected := errors.AsType[*codec.AdmissionError](result.Err()); !rejected {

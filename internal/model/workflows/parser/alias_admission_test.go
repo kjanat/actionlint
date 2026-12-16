@@ -22,7 +22,7 @@ func aliasAdmissionWorkflow(depth int) []byte {
 
 func TestWorkflowAdmissionRejectsAmplificationBeforeASTConstruction(t *testing.T) {
 	t.Parallel()
-	for _, depth := range []int{8, 12, 24} {
+	for _, depth := range []int{9, 12, 24} {
 		t.Run(strconv.Itoa(depth), func(t *testing.T) {
 			t.Parallel()
 			source := aliasAdmissionWorkflow(depth)
@@ -36,7 +36,7 @@ func TestWorkflowAdmissionRejectsAmplificationBeforeASTConstruction(t *testing.T
 				t.Fatalf("amplified AST recovered or physical findings lost: workflow=%v findings=%v", workflow, findings)
 			}
 			failure := findings[1]
-			if failure.Message != "could not parse as YAML: document contains excessive aliasing" || failure.Kind != "syntax-check" {
+			if failure.Message != "could not parse as YAML: the document expands to more than 50000 YAML events here, and GitHub rejects the file" || failure.Kind != "syntax-check" {
 				t.Fatal(failure)
 			}
 			physical := false
@@ -57,7 +57,7 @@ func TestWorkflowAdmissionRejectsAmplificationBeforeASTConstruction(t *testing.T
 
 func TestWorkflowAdmissionPreservesRecursiveDiagnostics(t *testing.T) {
 	t.Parallel()
-	source := append([]byte("env: {cycle: &cycle [*cycle]}\n"), aliasAdmissionWorkflow(8)...)
+	source := append([]byte("env: {cycle: &cycle [*cycle]}\n"), aliasAdmissionWorkflow(9)...)
 	workflow, findings := ParseWorkflow(source)
 	if workflow != nil {
 		t.Fatal("over-budget document supplied semantic input")
@@ -67,7 +67,7 @@ func TestWorkflowAdmissionPreservesRecursiveDiagnostics(t *testing.T) {
 		if strings.Contains(finding.Message, "recursive alias") {
 			recursive++
 		}
-		if strings.Contains(finding.Message, "excessive aliasing") {
+		if strings.Contains(finding.Message, "more than 50000 YAML events") {
 			budget++
 		}
 	}
@@ -111,7 +111,7 @@ func TestWorkflowAdmissionCoversSkippedValuesAndParallelSteps(t *testing.T) {
 			}
 			source.WriteString("jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps: *a8\n")
 			workflow, findings := ParseWorkflow([]byte(source.String()))
-			if workflow != nil || len(findings) == 0 || !strings.Contains(findings[len(findings)-1].Message, "excessive aliasing") {
+			if workflow != nil || len(findings) == 0 || !strings.Contains(findings[len(findings)-1].Message, "more than 50000 YAML events") {
 				t.Fatalf("non-matrix expansion bypassed admission: workflow=%v findings=%v", workflow, findings)
 			}
 		})

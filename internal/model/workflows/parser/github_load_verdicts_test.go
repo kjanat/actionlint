@@ -617,3 +617,50 @@ jobs:
       - run: echo
 `)
 }
+
+// GitHub rejects this file with "Maximum YAML nodes exceeded" and names no position.
+// The events before line 13 number 13612. The third *d of line 13 takes the count past 50000.
+//
+// https://github.com/kjanat/actionlint-rs/actions/runs/49695916225
+func TestAliasPastTheYAMLEventLimitIsReported(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - a: &a [x, x, x, x, x, x, x, x, x, x]
+            b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]
+            c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]
+            d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]
+            e: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]
+            f: [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
+    steps:
+      - run: echo
+`,
+		`13:28: could not parse as YAML: the document expands to more than 50000 YAML events here, and GitHub rejects the file`,
+	)
+}
+
+func TestAliasExpansionWithinTheYAMLEventLimitLoads(t *testing.T) {
+	t.Parallel()
+	requireWorkflowSyntaxFindings(t, `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - a: &a [x, x, x, x, x, x, x, x, x, x]
+            b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]
+            c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]
+            d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]
+            e: [*d, *d]
+    steps:
+      - run: echo
+`)
+}
