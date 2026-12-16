@@ -11,6 +11,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/base/capture"
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/model/calls"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
@@ -204,6 +205,10 @@ func (c *MetadataCache) LoadWorkflowMetadata(ctx context.Context, spec string) (
 func (c *MetadataCache) LoadForCall(ctx context.Context, sourceSpec string) (*calls.Metadata, error) {
 	localSpec, ok := callreferences.LocalWorkflow(sourceSpec)
 	if !ok {
+		return nil, nil
+	}
+	if c.root == "" && !syntax.ContainsExpression(sourceSpec) {
+		network.Warn(ctx, fmt.Sprintf("local call %q not checked: no project root", sourceSpec))
 		return nil, nil
 	}
 	m, err := c.LoadWorkflowMetadata(ctx, localSpec)

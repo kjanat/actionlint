@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/fixturefiles"
 	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
+	"actionlint.kjanat.dev/v2/internal/integrations/network"
 )
 
 func findingsOfTheWorkflowFile(t *testing.T, root, workflowPath string) []string {
@@ -65,11 +67,35 @@ func TestLocalCallsOfAFileInTheWorkflowsDirectoryAreCheckedWithAndWithoutAGitDir
 	}
 }
 
-func TestLocalCallOfAFileOutsideTheWorkflowsDirectoryHasNoRootWithoutAGitDirectory(t *testing.T) {
+func TestLocalCallWithoutAProjectRootIsNamedInAWarning(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	fixturefiles.Write(t, root, "workflows/caller.yml", "on: push\npermissions: {}\njobs:\n  call:\n    uses: ./.github/workflows/callee.yml\n")
-	if reported := findingsOfTheWorkflowFile(t, root, "workflows/caller.yml"); len(reported) != 0 {
-		t.Fatalf("got %q, want no finding", reported)
+	const caller = "on: push\npermissions: {}\njobs:\n  call:\n    uses: ./.github/workflows/callee.yml\n"
+	const warning = `local call "./.github/workflows/callee.yml" not checked: no project root`
+	for _, tc := range []struct {
+		name    string
+		request func(root string) checkrequest.Request
+	}{
+		{"a file outside .github/workflows", func(root string) checkrequest.Request {
+			return checkrequest.Request{Kind: checkrequest.Files, Paths: []string{fixturefiles.Write(t, root, "workflows/caller.yml", caller)}}
+		}},
+		{"standard input", func(string) checkrequest.Request {
+			return checkrequest.Request{Kind: checkrequest.Stdin, Name: "caller.yml", Reader: strings.NewReader(caller)}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			ctx, session := network.WithSession(t.Context(), network.Options{Offline: true})
+			result, err := checking.Check(ctx, checking.Options{WorkingDir: root}, tc.request(root))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Diagnostics) != 0 {
+				t.Fatalf("got findings %v, want none", result.Diagnostics)
+			}
+			if warnings := session.Warnings(); !slices.Equal(warnings, []string{warning}) {
+				t.Fatalf("got warnings %q, want %q", warnings, []string{warning})
+			}
+		})
 	}
 }
