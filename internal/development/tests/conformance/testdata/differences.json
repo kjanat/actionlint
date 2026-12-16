@@ -471,7 +471,6 @@
     "languageservices/workflow-parser/testdata/reader/errors-reusable-workflow-permissions-not-allowed-workflow-level-from-caller-default.yml": [],
     "languageservices/workflow-parser/testdata/reader/errors-reusable-workflow-permissions-not-allowed-workflow-level-from-caller-job-level.yml": [],
     "languageservices/workflow-parser/testdata/reader/errors-reusable-workflow-permissions-not-allowed-workflow-level-from-caller-workflow-level.yml": [],
-    "languageservices/workflow-parser/testdata/reader/errors-step-run-exceeds-length.yml": [],
     "languageservices/workflow-parser/testdata/reader/escape-html-values.yml": [
       "<stdin>:6:9: if: condition \"false || ${{ true && true }}\" is always evaluated to true because extra characters are around ${{ }} [if-cond]",
       "<stdin>:7:28: label \"linux\" conflicts with label \"macos-latest\" defined at line:7,col:15. note: to run your job on each workers, use matrix [runner-label]",

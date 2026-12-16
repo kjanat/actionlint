@@ -762,20 +762,18 @@
     "cases": {
       "languageservices/workflow-parser/testdata/reader/errors-max-file-size.yml": "b5e17fba6e7d1a4e6facd49ac8f6a685e84b94bf445fc4111b8fffaed035f611",
       "languageservices/workflow-parser/testdata/reader/errors-max-job-limit-with-reusable-workflow.yml": "82b0b61117e6e58fa1c36ee5e255fca80c8b6538f465bca55531377022fd597f",
-      "languageservices/workflow-parser/testdata/reader/errors-max-result-size.yml": "30410f8d3b7ad9b2fa4b276215f6519086af7a748a30f72d56fa9f047f78bd98",
-      "languageservices/workflow-parser/testdata/reader/errors-step-run-exceeds-length.yml": "ce5540023b8ee016de3b361144d8c59765a495a665a42d3e6fa4c05f7dff4c71"
+      "languageservices/workflow-parser/testdata/reader/errors-max-result-size.yml": "30410f8d3b7ad9b2fa4b276215f6519086af7a748a30f72d56fa9f047f78bd98"
     },
     "findings": [
       {
         "category": "adapter-limit",
         "scope": "fixture",
-        "rationale": "Adapter limits: these fixtures depend on remote workflow expansion, fixture-specific depth, file-size or result-size budgets, or the reader expression-length limit. In particular, errors-max-depth sets max-depth: 5 and errors-max-file-size sets max-file-size: 124; the adapter reads only their workflow document and does not apply those fixture options. The adapter neither supplies remote workflow bodies nor reproduces the complete reader limit configuration, so these acceptance differences are not scored as proven actionlint runtime defects.",
+        "rationale": "Adapter limits: these fixtures depend on remote workflow expansion, fixture-specific depth, file-size or result-size budgets. In particular, errors-max-depth sets max-depth: 5 and errors-max-file-size sets max-file-size: 124; the adapter reads only their workflow document and does not apply those fixture options. The adapter neither supplies remote workflow bodies nor reproduces the complete reader limit configuration, so these acceptance differences are not scored as proven actionlint runtime defects.",
         "evidence": [
           "fixture:languageservices/workflow-parser/testdata/reader/errors-max-depth.yml",
           "fixture:languageservices/workflow-parser/testdata/reader/errors-max-file-size.yml",
           "fixture:languageservices/workflow-parser/testdata/reader/errors-max-job-limit-with-reusable-workflow.yml",
-          "fixture:languageservices/workflow-parser/testdata/reader/errors-max-result-size.yml",
-          "fixture:languageservices/workflow-parser/testdata/reader/errors-step-run-exceeds-length.yml"
+          "fixture:languageservices/workflow-parser/testdata/reader/errors-max-result-size.yml"
         ]
       }
     ]
