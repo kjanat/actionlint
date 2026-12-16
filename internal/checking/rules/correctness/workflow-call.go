@@ -72,6 +72,7 @@ func (rule *workflowCallCheck) debug(format string, args ...any) {
 
 func (rule *workflowCallCheck) checkJob(n workflows.BoundJob) {
 	if n.WorkflowCall == nil {
+		rule.usesNamesAWorkflowFileOutsideTheWorkflowsDirectory(n.DeclaredUses)
 		return
 	}
 
@@ -82,19 +83,10 @@ func (rule *workflowCallCheck) checkJob(n workflows.BoundJob) {
 	if _, hosted := callreferences.ParseRepositoryURL(u.Value); hosted {
 		return // vendor-lock-in reports URL-form uses declarations.
 	}
-
-	_, local := callreferences.LocalWorkflow(u.Value)
-	_, remote := callreferences.WorkflowRef(u.Value)
-	if local || remote {
-		if !callreferences.WorkflowFileInWorkflowsDirectory(u.Value) {
-			// GitHub rejects the calling workflow: "references to workflows must be rooted in '.github/workflows'".
-			rule.Errorf(
-				reporting.SourcePosition(u),
-				"reusable workflow call %q at \"uses\" names a file outside \".github/workflows\". GitHub calls only a workflow file that lies directly in that directory",
-				u.Value,
-			)
-			return
-		}
+	if rule.usesNamesAWorkflowFileOutsideTheWorkflowsDirectory(u) {
+		return
+	}
+	if isWorkflowFileReference(u.Value) {
 		rule.checkWorkflowCall(n.WorkflowCall, n.Permissions, n.CacheMode)
 		return
 	}
@@ -104,6 +96,28 @@ func (rule *workflowCallCheck) checkJob(n workflows.BoundJob) {
 		"reusable workflow call %q at \"uses\" is not following the format \"owner/repo/path/to/workflow.yml@ref\", \"./path/to/workflow.yml\", nor \"$/path/to/workflow.yml\". see https://docs.github.com/en/actions/learn-github-actions/reusing-workflows for more details",
 		u.Value,
 	)
+}
+
+func isWorkflowFileReference(uses string) bool {
+	_, local := callreferences.LocalWorkflow(uses)
+	_, remote := callreferences.WorkflowRef(uses)
+	return local || remote
+}
+
+func (rule *workflowCallCheck) usesNamesAWorkflowFileOutsideTheWorkflowsDirectory(u *definition.String) bool {
+	if u == nil || u.ContainsExpression() || !isWorkflowFileReference(u.Value) || callreferences.WorkflowFileInWorkflowsDirectory(u.Value) {
+		return false
+	}
+	if _, hosted := callreferences.ParseRepositoryURL(u.Value); hosted {
+		return false
+	}
+	// GitHub rejects the calling workflow: "references to workflows must be rooted in '.github/workflows'".
+	rule.Errorf(
+		reporting.SourcePosition(u),
+		"reusable workflow call %q at \"uses\" names a file outside \".github/workflows\". GitHub calls only a workflow file that lies directly in that directory",
+		u.Value,
+	)
+	return true
 }
 
 func (rule *workflowCallCheck) calledWorkflowIsInALoopOfCalls(called string, metadata *calls.Metadata) bool {
