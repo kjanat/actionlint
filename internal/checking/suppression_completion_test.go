@@ -128,7 +128,7 @@ func TestUnavailableToolRetainsNestedActionSuppression(t *testing.T) {
 	root := t.TempDir()
 	writeSuppressionFixture(t, root, ".git/HEAD", "ref: refs/heads/master\n")
 	writeSuppressionFixture(t, root, ".github/actionlint.yaml", "lint: {rules: {disable: [workspace-relative-uses]}}\n")
-	path := writeSuppressionFixture(t, root, "workflow.yml", "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n      - uses: ./inner\npermissions: {}\n")
+	path := writeSuppressionFixture(t, root, "workflow.yml", "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\n      - uses: ./inner\npermissions: {}\n")
 	writeSuppressionFixture(t, root, "inner/action.yml", "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ok # ignore shellcheck expression-reference\n")
 	missing := filepath.Join(root, "scanner-not-installed")
 	result, err := Check(t.Context(), Options{

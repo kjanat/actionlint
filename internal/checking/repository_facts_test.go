@@ -76,7 +76,7 @@ func TestPreparedSourcesResolveLocalDependenciesWithoutRepositoryIdentity(t *tes
 	}
 	write(".github/workflows/reuse.yml", "on: {workflow_call: {inputs: {required: {type: string, required: true}}}}\njobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}}\npermissions: {}\n")
 	write(".github/actions/hello/action.yml", "name: Hello\ndescription: Greet the caller\nruns: {using: composite, steps: [{shell: bash, run: echo hello}]}\n")
-	content := "on: push\njobs:\n  caller: {uses: ./.github/workflows/reuse.yml}\n  action: {runs-on: ubuntu-latest, steps: [{uses: ./.github/actions/hello}]}\npermissions: {}\n"
+	content := "on: push\njobs:\n  caller: {uses: ./.github/workflows/reuse.yml}\n  action: {runs-on: ubuntu-latest, steps: [{uses: actions/checkout@v6}, {uses: ./.github/actions/hello}]}\npermissions: {}\n"
 	result, err := Analyze(t.Context(), Options{
 		WorkingDir: root,
 		Repository: func(context.Context, string) repository.Settings {

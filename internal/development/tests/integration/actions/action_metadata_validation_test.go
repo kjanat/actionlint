@@ -50,7 +50,7 @@ func TestMetadataFindingIsSuppressedByAnIgnoreOfAnyCallingJob(t *testing.T) {
 					for _, job := range []string{"c", "b", "a"} {
 						source.WriteString("  ")
 						source.WriteString(job)
-						source.WriteString(":\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n")
+						source.WriteString(":\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\n")
 					}
 					source.WriteString("permissions: {}\n")
 					result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, []workspace.InputFile{{Path: filepath.Join(root, ".github/workflows/ci.yml"), Content: []byte(source.String()), Config: config, Project: workspace.Identity(root)}})

@@ -1,3 +1,4 @@
+workflows/test.yaml:8:15: "./action_all" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/test.yaml:13:15: "./action_args" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 workflows/test.yaml:15:11: input "entrypoint" is not defined in action "My action" defined at "./action_args". available inputs are "args" [unknown-input]
 workflows/test.yaml:18:15: "./action_entrypoint" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -109,6 +110,20 @@ jobs:
 				diagnostics, err := testutil.Diagnostics(checking.Analyze(t.Context(), request, requestSources))
 				if err != nil {
 					t.Fatal(err)
+				}
+				if strings.HasPrefix(tc.uses, "./") {
+					beforeCheckout := slices.IndexFunc(diagnostics, func(diagnostic results.Diagnostic) bool {
+						return diagnostic.Code == "local-action-before-checkout"
+					})
+					if beforeCheckout < 0 {
+						t.Fatalf("wanted a local-action-before-checkout finding, got %v", diagnostics)
+					}
+					finding := diagnostics[beforeCheckout]
+					if finding.Rule != "missing-local-action" || finding.Path != "workflow.yml" || finding.Start != (sourcetext.Position{Line: 7, Column: 15}) ||
+						finding.Message != `"`+tc.uses+`" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there` {
+						t.Fatalf("unexpected local-action-before-checkout finding: %+v", finding)
+					}
+					diagnostics = slices.Delete(diagnostics, beforeCheckout, beforeCheckout+1)
 				}
 				if tc.want == "" && len(diagnostics) != 0 || tc.want != "" && (len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, tc.want)) {
 					t.Fatalf("wanted %q, got %v", tc.want, diagnostics)

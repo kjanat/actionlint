@@ -51,7 +51,8 @@ func WorkspaceRelativeUsesChecks(localActionSources configuration.LocalActionSou
 			if !job.Present() || job.ID == nil {
 				return nil
 			}
-			return workspacePathsWithoutAKnownCheckout(job, runnerKnowledge.Job(job).Ephemeral, localActionSources)
+			githubHosted := runnerKnowledge.Job(job).Ephemeral
+			return append(LocalActionsBeforeCheckout(job, githubHosted, localActionSources), workspacePathsWithoutAKnownCheckout(job, githubHosted, localActionSources)...)
 		},
 		ActionInvocation: func(call workflowvisit.ActionInvocation) []reporting.StepFinding {
 			step := call.Step
@@ -100,17 +101,48 @@ func workspaceRelativeUses(step workflows.BoundStep, localActionSources configur
 }
 
 func workspacePathsWithoutAKnownCheckout(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources) []reporting.StepFinding {
-	nothingCheckedOut := githubHosted && !calledByOtherWorkflows(job.Workflow()) && job.Container == nil && job.Services == nil
-	var earlier []workflows.BoundStep
 	var findings []reporting.StepFinding
-	report := func(step workflows.BoundStep, nothingCheckedOut bool) {
-		uses, path, readsWorkspace := workspaceRelativeUses(step, localActionSources)
-		if !readsWorkspace || nothingCheckedOut || anEarlierStepChecksOutThisRepository(earlier) {
+	workspaceRelativeUsesOfJob(job, githubHosted, localActionSources, func(step workflows.BoundStep, uses *definition.String, path string, nothingCheckedOut, checkedOutByAnEarlierStep bool) {
+		if nothingCheckedOut || checkedOutByAnEarlierStep {
 			return
 		}
 		findings = append(findings, workspaceRelativeUsesFinding(step, uses, WorkspacePathWithoutAKnownCheckoutCode, severity.Info,
 			fmt.Sprintf("\"%s\" reads the runner workspace, and no earlier step is known to check out this repository there", uses.Value),
 			fmt.Sprintf("write \"$/%s\" to run the action from this repository at the revision of the run", path)))
+	})
+	return findings
+}
+
+const (
+	LocalActionBeforeCheckoutCode = "local-action-before-checkout"
+	missingLocalActionRuleName    = "missing-local-action"
+)
+
+// LocalActionsBeforeCheckout reports a "./path" action that a job on a GitHub-hosted runner uses
+// while its workspace is still empty. The runner fails the step: "Can't find 'action.yml',
+// 'action.yaml' or 'Dockerfile' under".
+func LocalActionsBeforeCheckout(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources) []reporting.StepFinding {
+	var findings []reporting.StepFinding
+	workspaceRelativeUsesOfJob(job, githubHosted, localActionSources, func(step workflows.BoundStep, uses *definition.String, path string, nothingCheckedOut, _ bool) {
+		if !nothingCheckedOut {
+			return
+		}
+		finding := workspaceRelativeUsesFinding(step, uses, LocalActionBeforeCheckoutCode, severity.Error,
+			fmt.Sprintf("\"%s\" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there", uses.Value),
+			fmt.Sprintf("check out the repository first, or write \"$/%s\" to run the action from this repository", path))
+		finding.Rule = missingLocalActionRuleName
+		findings = append(findings, finding)
+	})
+	return findings
+}
+
+func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources, visit func(step workflows.BoundStep, uses *definition.String, path string, nothingCheckedOut, checkedOutByAnEarlierStep bool)) {
+	nothingCheckedOut := githubHosted && !calledByOtherWorkflows(job.Workflow()) && job.Container == nil && job.Services == nil
+	var earlier []workflows.BoundStep
+	report := func(step workflows.BoundStep, nothingCheckedOut bool) {
+		if uses, path, readsWorkspace := workspaceRelativeUses(step, localActionSources); readsWorkspace {
+			visit(step, uses, path, nothingCheckedOut, anEarlierStepChecksOutThisRepository(earlier))
+		}
 	}
 	for step := range job.Steps() {
 		if parallelSteps, isParallelGroup := step.ParallelSteps(); isParallelGroup {
@@ -126,7 +158,6 @@ func workspacePathsWithoutAKnownCheckout(job workflows.BoundJob, githubHosted bo
 		earlier = append(earlier, step)
 		nothingCheckedOut = nothingCheckedOut && leavesWorkspaceAsItWas(step)
 	}
-	return findings
 }
 
 func calledByOtherWorkflows(workflow workflows.BoundWorkflow) bool {
@@ -203,12 +234,13 @@ func workspaceRelativeUsesFinding(step workflows.BoundStep, uses *definition.Str
 	finding := reporting.StepFinding{Code: code, Severity: level, Message: statement, Help: help, Start: sourcetext.ZeroIfNil(uses.Pos), Step: step}
 	rest, startsWithDotSlash := strings.CutPrefix(uses.Value, "./")
 	source := step.Workflow().ScalarSource(uses)
-	if !startsWithDotSlash || source == nil {
+	if !startsWithDotSlash || source == nil || !strings.HasPrefix(source.Value, "./") {
 		return finding
 	}
 	dotStart, startKnown := source.Position(1, 1)
 	dotEnd, endKnown := source.EndPos(1, 2)
-	if !startKnown || !endKnown || dotEnd.Line != dotStart.Line || dotEnd.Column != dotStart.Column+1 {
+	slashStart, slashKnown := source.Position(1, 2)
+	if !startKnown || !endKnown || !slashKnown || dotEnd.Line != dotStart.Line || dotEnd.Column != dotStart.Column+1 || *slashStart != *dotEnd {
 		return finding
 	}
 	finding.Fixes = []results.Fix{{

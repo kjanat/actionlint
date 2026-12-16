@@ -37,6 +37,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - uses: ./broken
         id: broken
       - env: {RESULT: '${{ steps.broken.outputs.result }}'}

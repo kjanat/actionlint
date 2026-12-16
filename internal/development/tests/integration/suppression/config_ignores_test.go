@@ -15,6 +15,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - id: generated
         name: Generated action
         uses: ./generated
@@ -24,6 +25,7 @@ jobs:
   other:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - uses: ./generated
 permissions: {}
 `
@@ -86,7 +88,7 @@ func TestReusableIgnoreDisabledCompositeRule(t *testing.T) {
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "lint: {rules: {correctness: {context-availability: "+level+"}}}\nignores: [{rule: context-availability, file: inner/action.yml, step: validate}]\npolicy: {disallow-suppressions: {report: suppression}}\n")
 			fixturefiles.Write(t, root, "inner/action.yml", "name: Inner\ndescription: Inner\nruns:\n  using: composite\n  steps:\n    - id: validate\n      shell: bash\n      run: echo '${{ invalid }}'\n")
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if level == "off" {
 				if len(result.Diagnostics) != 0 {
 					t.Fatalf("disabled composite finding triggered policy: %+v", result.Diagnostics)
@@ -131,7 +133,7 @@ runs:
       shell: bash
       run: echo '${{ invalid }}'
 `)
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if got := diagnosticRules(result.Diagnostics); !slices.Equal(got, tc.want) {
 				t.Fatalf("got %v, want %v: %+v", got, tc.want, result.Diagnostics)
 			}

@@ -41,7 +41,7 @@ func TestStrictCheckReportsIgnoredEntryPointsAsBuildOutputInformation(t *testing
 			sources := map[string]string{
 				".gitignore":               "dist/\n",
 				"action.yml":               "name: Setup Zig Compiler\ndescription: Install Zig\nruns:\n  using: node24\n  main: dist/main.mjs\n  post: dist/post.mjs\n",
-				".github/workflows/ci.yml": "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./\n",
+				".github/workflows/ci.yml": "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: $/\n",
 			}
 			maps.Copy(sources, tc.extra)
 			for name, content := range sources {

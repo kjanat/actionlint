@@ -17,7 +17,7 @@ import (
 const configurationWithoutToolsAndWorkspaceRelativeUses = "tools: {shellcheck: false, ruff: false}\nlint: {rules: {disable: [workspace-relative-uses]}}\n"
 
 func workflowCallingLocalAction(uses string) string {
-	return "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: " + uses + "\n"
+	return "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: " + uses + "\n"
 }
 
 func diagnosticPositionsRulesAndCodes(diagnostics []results.PublishedDiagnostic) []string {

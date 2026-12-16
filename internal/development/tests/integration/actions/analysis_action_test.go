@@ -166,7 +166,7 @@ func TestStandaloneActionNestedAndReferenced(t *testing.T) {
 	inner := strings.Replace(testutil.CompositeAction, "echo ok", "echo '::set-output name=x::1'", 1)
 	fixturefiles.Write(t, root, "outer/action.yml", outer)
 	fixturefiles.Write(t, root, "inner/action.yml", inner)
-	workflow := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./outer\npermissions: {}\n"
+	workflow := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./outer\npermissions: {}\n"
 	result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, []workspace.InputFile{
 		{Path: "outer/action.yml", Content: []byte(outer), Project: workspace.Identity(root)},
 		{Path: "ci.yml", Content: []byte(workflow), Project: workspace.Identity(root)},
@@ -255,7 +255,7 @@ func TestMixedActionShellcheckLevels(t *testing.T) {
 			}
 			project := workspace.Identity(root)
 			manifest := strings.Replace(testutil.CompositeAction, "echo ok", "echo $UNQUOTED", 1)
-			workflow := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\npermissions: {}\n"
+			workflow := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\npermissions: {}\n"
 			result, err := checking.Analyze(t.Context(), checking.Options{
 				WorkingDir: root,
 

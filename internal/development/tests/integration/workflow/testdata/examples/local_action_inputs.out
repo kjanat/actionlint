@@ -1,3 +1,4 @@
+test.yaml:7:15: "./.github/actions/my-action" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 test.yaml:7:15: missing input "message" which is required by action "My action" defined at "./.github/actions/my-action". all required inputs are "message" [required-input]
 test.yaml:9:15: "./.github/actions/my-action" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 test.yaml:13:11: input "additions" is not defined in action "My action" defined at "./.github/actions/my-action". available inputs are "addition", "message", "name" [unknown-input]

@@ -41,7 +41,7 @@ runs: false
 					root, _ := testutil.ExecutableFixture(t, "shellcheck")
 					fixturefiles.Write(t, root, ".github/actionlint.yaml", "lint: {rules: {disable: [workspace-relative-uses]}}\n"+tc.config)
 					fixturefiles.Write(t, root, "inner/action.yml", fmt.Sprintf(metadata.source, tc.directive))
-					steps := "- uses: ./inner\n- uses: ./inner"
+					steps := "- uses: actions/checkout@v6\n- uses: ./inner\n- uses: ./inner"
 					if nested {
 						fixturefiles.Write(t, root, "outer/action.yml", `name: outer
 description: test
@@ -50,7 +50,7 @@ runs:
   steps:
     - uses: ./inner
 `)
-						steps = "- uses: ./outer\n- uses: ./outer"
+						steps = "- uses: actions/checkout@v6\n- uses: ./outer\n- uses: ./outer"
 					}
 					result := testutil.Composite(t, root, steps, checking.Options{})
 					var syntaxCount, directiveCount int
@@ -112,7 +112,7 @@ overrides:
 description: test
 runs:
   `+runtime.runs+"\n")
-				result := testutil.Composite(t, root, "- uses: ./inner "+tc.directive, checking.Options{})
+				result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner "+tc.directive, checking.Options{})
 				type report struct{ path, rule string }
 				want := make(map[report]string)
 				if tc.wantCaller != "" {
@@ -168,7 +168,7 @@ func TestLocalActionSuppressionsRespectCallerLintSwitch(t *testing.T) {
 description: test
 runs:
   `+runtime.runs+"\n")
-					result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+					result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 					if !enabled {
 						if len(result.Diagnostics) != 0 {
 							t.Fatalf("disabled caller emitted diagnostics: %+v", result.Diagnostics)
@@ -228,7 +228,7 @@ runs:
     - shell: bash
       run: echo ok
 `)
-			result := testutil.Composite(t, root, "- uses: ./outer\n- uses: ./outer", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./outer\n- uses: ./outer", checking.Options{})
 			if len(result.Diagnostics) != len(tc.want) {
 				t.Fatalf("want %v in inner/action.yml:1: %+v", tc.want, result.Diagnostics)
 			}
@@ -256,12 +256,12 @@ runs:
         echo $VALUE
 `
 	fixturefiles.Write(t, root, "local/action.yml", metadata)
-	result := testutil.Composite(t, root, "- uses: ./local", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command}})})
+	result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./local", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command}})})
 	if len(result.Diagnostics) != 0 {
 		t.Fatal(result.Diagnostics)
 	}
 	fixturefiles.Write(t, root, "local/action.yml", strings.Replace(metadata, " # actionlint:ignore shellcheck -- reviewed expansion", "", 1))
-	result = testutil.Composite(t, root, "- uses: ./local", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command}})})
+	result = testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./local", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command}})})
 	if len(result.Diagnostics) != 1 || result.Diagnostics[0].Rule != "shellcheck" || result.Diagnostics[0].Code != "SC2086" {
 		t.Fatalf("unsuppressed control did not run ShellCheck: %+v", result.Diagnostics)
 	}
@@ -299,7 +299,7 @@ overrides:
 description: test
 runs:
   `+runtime.runs+"\n")
-					steps := "- uses: ./inner\n- uses: ./inner"
+					steps := "- uses: actions/checkout@v6\n- uses: ./inner\n- uses: ./inner"
 					if invocation.nested {
 						fixturefiles.Write(t, root, "outer/action.yml", `name: outer
 description: test
@@ -308,7 +308,7 @@ runs:
   steps:
     - uses: ./inner
 `)
-						steps = "- uses: ./outer\n- uses: ./outer"
+						steps = "- uses: actions/checkout@v6\n- uses: ./outer\n- uses: ./outer"
 					}
 					result := testutil.Composite(t, root, steps, checking.Options{})
 					if len(result.Diagnostics) != len(tc.want) {

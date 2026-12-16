@@ -28,7 +28,7 @@ func TestMetadataIgnoresAcrossWorkflows(t *testing.T) {
 			writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n"+tc.config)
 			writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n")
 			workflow := func(ignore string) string {
-				return "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + ignore + "      - uses: ./inner\npermissions: {}\n"
+				return "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n" + ignore + "      - uses: ./inner\npermissions: {}\n"
 			}
 			first := writeFixture(t, root, ".github/workflows/a.yml", workflow(tc.firstIgnore))
 			second := writeFixture(t, root, ".github/workflows/b.yml", workflow(""))
@@ -57,7 +57,7 @@ func TestMetadataDedupKeepsInvocationErrorsAcrossWorkflows(t *testing.T) {
 	root, _ := executableFixture(t)
 	writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\nlint: {rules: {disable: [workspace-relative-uses]}}\n")
 	writeFixture(t, root, "inner/action.yml", "name: inner\ninputs:\n  token:\n    required: true\nruns:\n  using: composite\n")
-	const workflow = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n      - uses: ./inner\npermissions: {}\n"
+	const workflow = "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\n      - uses: ./inner\npermissions: {}\n"
 	first := writeFixture(t, root, ".github/workflows/a.yml", workflow)
 	second := writeFixture(t, root, ".github/workflows/b.yml", workflow)
 	session := checking.Options{WorkingDir: root}
@@ -84,7 +84,7 @@ func TestMetadataDedupKeepsInvocationErrorsAcrossWorkflows(t *testing.T) {
 	}
 	for _, path := range []string{".github/workflows/a.yml", ".github/workflows/b.yml"} {
 		lines := invocations[path]
-		if len(lines) != 2 || lines[0] != 6 || lines[1] != 7 {
+		if len(lines) != 2 || lines[0] != 7 || lines[1] != 8 {
 			t.Fatalf("missing per-invocation findings for %s: %v", path, lines)
 		}
 	}
@@ -96,7 +96,7 @@ func TestMetadataDedupKeepsDistinctSuppressionViolations(t *testing.T) {
 	writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\npolicy: {disallow-suppressions: {report: suppression}}\nignores:\n  - {rule: syntax-check, file: '.github/workflows/a.yml'}\n")
 	writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n")
 	workflow := func(ignore string) string {
-		return "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + ignore + "      - uses: ./inner\npermissions: {}\n"
+		return "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n" + ignore + "      - uses: ./inner\npermissions: {}\n"
 	}
 	first := writeFixture(t, root, ".github/workflows/a.yml", workflow(""))
 	second := writeFixture(t, root, ".github/workflows/b.yml", workflow("      # actionlint:ignore-next-line syntax-check -- covered elsewhere\n"))
@@ -116,7 +116,7 @@ func TestMetadataDedupKeepsDistinctSuppressionViolations(t *testing.T) {
 			line          int
 		}{
 			{"inner/action.yml", "configured suppression of syntax-check is disallowed by policy.forbidden-suppression", 2},
-			{".github/workflows/b.yml", "inline suppression of syntax-check is disallowed by policy.forbidden-suppression", 6},
+			{".github/workflows/b.yml", "inline suppression of syntax-check is disallowed by policy.forbidden-suppression", 7},
 		}[i]
 		if finding.Rule != "forbidden-suppression" || filepath.ToSlash(finding.Path) != want.path || finding.Message != want.message || finding.Start.Line != want.line {
 			t.Fatalf("expected suppression policy finding %+v, got %+v", want, finding)

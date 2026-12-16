@@ -96,7 +96,7 @@ runs:
         echo $VALUE
 `
 	path := fixturefiles.Write(t, root, "local/action.yml", input)
-	result := testutil.Composite(t, root, "- uses: ./local", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command}})})
+	result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./local", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command}})})
 	if len(result.Diagnostics) != 1 || len(result.Diagnostics[0].Fixes) != 1 {
 		t.Fatalf("composite fixes missing: %+v", result.Diagnostics)
 	}
@@ -113,7 +113,7 @@ runs:
 	if err := os.WriteFile(path, []byte(changed), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if checked := testutil.Composite(t, root, "- uses: ./local", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command}})}); len(checked.Diagnostics) != 0 {
+	if checked := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./local", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command}})}); len(checked.Diagnostics) != 0 {
 		t.Fatalf("fixed composite findings: %+v", checked.Diagnostics)
 	}
 }

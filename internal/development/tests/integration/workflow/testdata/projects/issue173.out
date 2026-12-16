@@ -1,4 +1,6 @@
+workflows/workflow1.yaml:9:15: "./action" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/workflow1.yaml:9:15: missing input "hello" which is required by action "My action" defined at "./action". all required inputs are "hello" [required-input]
 workflows/workflow1.yaml:11:11: input "goodbye" is not defined in action "My action" defined at "./action". available inputs are "hello" [unknown-input]
+workflows/workflow2.yaml:9:15: "./action" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/workflow2.yaml:9:15: missing input "hello" which is required by action "My action" defined at "./action". all required inputs are "hello" [required-input]
 workflows/workflow2.yaml:11:11: input "goodbye" is not defined in action "My action" defined at "./action". available inputs are "hello" [unknown-input]

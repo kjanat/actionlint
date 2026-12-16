@@ -70,7 +70,7 @@ runs:
   using: composite
   steps:
     `+strings.ReplaceAll(steps, "\n", "\n    ")+"\n")
-						steps = "- uses: ./local"
+						steps = "- uses: actions/checkout@v6\n- uses: ./local"
 					}
 					result := testutil.Composite(t, root, steps, checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
 					manifest := map[string]sourcetext.Position{}
@@ -152,7 +152,7 @@ runs:
   steps:
     - uses: ./local
 `)
-					steps = "- uses: ./outer"
+					steps = "- uses: actions/checkout@v6\n- uses: ./outer"
 				}
 				result := testutil.Composite(t, root, steps, checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
 				want := 1
@@ -235,7 +235,7 @@ runs:
 			if err := os.Symlink(filepath.Join(root, "local"), filepath.Join(root, "alias")); err != nil {
 				t.Skipf("symlinks unavailable: %v", err)
 			}
-			result := testutil.Composite(t, root, "- uses: ./local\n- uses: ./alias", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./local\n- uses: ./alias", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
 			var sourced, policy int
 			for _, diagnostic := range result.Diagnostics {
 				switch diagnostic.Rule {
@@ -292,7 +292,7 @@ runs:
   steps:
     - shell: bash
       run: . ./`+name+"\n")
-						steps = "- uses: ./local"
+						steps = "- uses: actions/checkout@v6\n- uses: ./local"
 					}
 					result := testutil.Composite(t, root, steps, checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
 					if len(result.Diagnostics) != 1 {

@@ -29,7 +29,7 @@ func TestEscapedLineBreakEOFDiagnostics(t *testing.T) {
 					var result *report.Analysis
 					if metadata {
 						fixturefiles.Write(t, root, "inner/action.yml", src)
-						result = testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+						result = testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 					} else {
 						var err error
 						result, err = checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, []workspace.InputFile{{Path: "ci.yml", Content: []byte(src)}})

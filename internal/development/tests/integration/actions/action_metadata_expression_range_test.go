@@ -31,7 +31,7 @@ func TestMetadataExpressionRangesAndOccurrences(t *testing.T) {
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 			metadata := "name: inner\ndescription: test\n" + tc.body
 			fixturefiles.Write(t, root, "inner/action.yml", metadata)
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if len(result.Diagnostics) != 2 {
 				t.Fatalf("expected both occurrences: %+v", result.Diagnostics)
 			}
@@ -72,7 +72,7 @@ func TestMetadataExpressionSyntaxRanges(t *testing.T) {
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 			fixturefiles.Write(t, root, "inner/action.yml", "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ${{ github.ref "+token+" }}\n")
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if len(result.Diagnostics) != 1 {
 				t.Fatalf("want one syntax diagnostic: %+v", result.Diagnostics)
 			}

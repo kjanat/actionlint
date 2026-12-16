@@ -30,7 +30,7 @@ overrides:
   - includes: ['alias/**']
     lint: {rules: {correctness: {inline-suppression: info}}}
 `)
-	result := testutil.Composite(t, root, "- uses: ./inner\n- uses: ./alias", checking.Options{})
+	result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner\n- uses: ./alias", checking.Options{})
 	counts := map[string]int{}
 	for _, diagnostic := range result.Diagnostics {
 		if diagnostic.Rule != "inline-suppression" {

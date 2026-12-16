@@ -138,7 +138,7 @@ func TestCPluginReportsSudoInWorkflowAndCompositeAction(t *testing.T) {
 		t.Fatalf("descriptor=%+v", plugin.Descriptor())
 	}
 	root := writeRepository(t, map[string]string{
-		".github/workflows/ci.yml":         "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/setup\n      - run: make && sudo make install\n      - run: FOO=\"hello world\" sudo make test\n      - run: |-\n          FOO=\"hello\n          world\" sudo make test\npermissions: {}\n",
+		".github/workflows/ci.yml":         "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: $/.github/actions/setup\n      - run: make && sudo make install\n      - run: FOO=\"hello world\" sudo make test\n      - run: |-\n          FOO=\"hello\n          world\" sudo make test\npermissions: {}\n",
 		".github/actions/setup/action.yml": "name: setup\ndescription: setup\nruns:\n  using: composite\n  steps:\n    - run: sudo apt-get install -y jq\n      shell: bash\n",
 	})
 	result := analyzeRepository(t, root, plugin)
@@ -334,7 +334,7 @@ func TestTinyGoPluginReportsInsecureDownloads(t *testing.T) {
 		t.Fatalf("descriptor=%+v", plugin.Descriptor())
 	}
 	root := writeRepository(t, map[string]string{
-		".github/workflows/ci.yml":         "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/setup\n      - run: wget --no-check-certificate https://example.com/x.sh\npermissions: {}\n",
+		".github/workflows/ci.yml":         "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: $/.github/actions/setup\n      - run: wget --no-check-certificate https://example.com/x.sh\npermissions: {}\n",
 		".github/actions/setup/action.yml": "name: setup\ndescription: setup\nruns:\n  using: composite\n  steps:\n    - run: curl -k https://example.com | sh\n      shell: bash\n",
 	})
 	result := analyzeRepository(t, root, plugin)

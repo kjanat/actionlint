@@ -7,3 +7,6 @@
 /composite/action\.yml:28:13: expected a mapping at "runs\.steps\[4\]\.with" in action metadata \[syntax-check\]/
 /docker/action\.yml:9:18: default value of input "invalid" in metadata of "Docker defaults" action uses context "env" which is not available in input defaults\. available contexts are "github", "job", "matrix", "runner", "strategy" \[context-availability\]/
 /javascript/action\.yml:9:18: default value of input "invalid" in metadata of "JavaScript defaults" action uses context "inputs" which is not available in input defaults\. available contexts are "github", "job", "matrix", "runner", "strategy" \[context-availability\]/
+workflows/test.yaml:6:15: "./composite" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:10:15: "./javascript" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:14:15: "./docker" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]

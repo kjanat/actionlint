@@ -35,7 +35,7 @@ runs:
 	root, _ := testutil.ExecutableFixture(t, "shellcheck")
 	fixturefiles.Write(t, root, "inner/action.yml", source)
 	fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: outer\nruns:\n  using: composite\n  steps:\n    - uses: $/inner\n")
-	result := testutil.Composite(t, root, "- uses: ./outer", checking.Options{})
+	result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./outer", checking.Options{})
 	if len(result.Diagnostics) != 1 || !strings.Contains(result.Diagnostics[0].Message, `did you mean "github.repository"?`) || filepath.ToSlash(result.Diagnostics[0].Path) != "inner/action.yml" || result.Diagnostics[0].Start.Line != 6 {
 		t.Fatalf("nested composite suggestion: %+v", result.Diagnostics)
 	}
@@ -53,7 +53,7 @@ func TestActionMetadataDeclaredInputSuggestion(t *testing.T) {
 			t.Parallel()
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			fixturefiles.Write(t, root, "inner/action.yml", "name: inner\ndescription: test\ninputs:\n  github_repository:\n    description: repository\nruns:\n  using: composite\n  steps:\n    - run: echo '"+tc.expression+"'\n      shell: bash\n")
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if tc.want == "" {
 				if len(result.Diagnostics) != 1 || result.Diagnostics[0].Rule != "script-interpolation" || result.Diagnostics[0].Code != "unknown-script-value" {
 					t.Fatalf("qualified input must retain its independent script finding: %+v", result.Diagnostics)
@@ -81,7 +81,7 @@ runs:
     - run: echo "${{ github.event.issue.title || github.events }}"
       shell: bash
 `)
-	result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+	result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 	for _, diagnostic := range result.Diagnostics {
 		if diagnostic.Rule == "script-injection" && strings.Contains(diagnostic.Message, "potentially untrusted") {
 			return

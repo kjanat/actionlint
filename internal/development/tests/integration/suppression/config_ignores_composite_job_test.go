@@ -44,7 +44,7 @@ func TestReusableIgnoreCompositeJob(t *testing.T) {
 				var source strings.Builder
 				source.WriteString("on: push\njobs:\n")
 				for _, job := range tc.jobs {
-					fmt.Fprintf(&source, "  %c:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: %s\n", job, uses)
+					fmt.Fprintf(&source, "  %c:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: %s\n", job, uses)
 				}
 				source.WriteString("permissions: {}\n")
 				path := fixturefiles.Write(t, root, ".github/workflows/ci.yml", source.String())

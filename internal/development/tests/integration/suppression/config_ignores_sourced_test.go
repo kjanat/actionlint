@@ -37,7 +37,7 @@ func TestReusableIgnoreSourcedFile(t *testing.T) {
 				steps := "- run: . ./scripts/check.sh\n  id: lint\n  shell: bash\n  working-directory: ."
 				if composite {
 					fixturefiles.Write(t, root, "local/action.yml", "name: local\ndescription: test\nruns:\n  using: composite\n  steps:\n    "+strings.ReplaceAll(steps, "\n", "\n    ")+"\n")
-					steps = "- uses: ./local"
+					steps = "- uses: actions/checkout@v6\n- uses: ./local"
 				}
 				result := testutil.Composite(t, root, steps, checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
 				want := tc.workflow

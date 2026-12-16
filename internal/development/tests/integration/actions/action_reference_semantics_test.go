@@ -21,6 +21,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - uses: ` + spec + "\n" + "\npermissions: {}\n"
 			check := func(errs []results.Diagnostic) {
 				if invalid {

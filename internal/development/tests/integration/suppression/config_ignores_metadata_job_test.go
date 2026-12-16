@@ -44,11 +44,13 @@ jobs:
   a:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - id: outer
         uses: ./inner
   b:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - id: outer
         uses: ./inner
 permissions: {}

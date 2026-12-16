@@ -25,14 +25,15 @@ func TestLinterMissingLocalAction(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	proj := workspace.Identity(root)
+	const beforeCheckout, unresolved = "local-action-before-checkout", ""
 	for _, tc := range []struct {
 		steps string
-		want  int
+		want  []string
 	}{
-		{"      - uses: ./missing\n      - uses: ./missing\n      - uses: $/missing\n", 3},
-		{"      - uses: ./missing # actionlint:ignore missing-local-action -- downloaded at runtime\n", 0},
-		{"      - uses: ./missing\n        id: missing\n", 1},
-		{"      - uses: ./missing # actionlint:ignore missing-local-action -- downloaded at runtime\n        id: missing\n", 0},
+		{"      - uses: ./missing\n      - uses: ./missing\n      - uses: $/missing\n", []string{"6:15 " + beforeCheckout, "6:15 " + unresolved, "7:15 " + unresolved, "8:15 " + unresolved}},
+		{"      - uses: ./missing # actionlint:ignore missing-local-action -- downloaded at runtime\n", nil},
+		{"      - uses: ./missing\n        id: missing\n", []string{"6:15 " + beforeCheckout, "6:15 " + unresolved}},
+		{"      - uses: ./missing # actionlint:ignore missing-local-action -- downloaded at runtime\n        id: missing\n", nil},
 	} {
 		request := checking.Options{}
 		var requestSources []workspace.InputFile
@@ -43,13 +44,22 @@ func TestLinterMissingLocalAction(t *testing.T) {
 		source := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + tc.steps + "permissions: {}\n"
 		requestSources = []workspace.InputFile{{Path: "test.yaml", InputPath: "test.yaml", Content: []byte(source), Project: proj, Config: lConfig}}
 		errs, err := testutil.Diagnostics(checking.Analyze(t.Context(), request, requestSources))
-		if err != nil || len(errs) != tc.want {
-			t.Fatalf("got %v, %v; want %d diagnostics", errs, err, tc.want)
+		if err != nil {
+			t.Fatal(err)
 		}
-		for i, diagnostic := range errs {
-			if diagnostic.Rule != "missing-local-action" || diagnostic.Start.Line != 6+i || !strings.Contains(diagnostic.Message, "has no action.yml, action.yaml") {
+		var got []string
+		for _, diagnostic := range errs {
+			wantMessage := "has no action.yml, action.yaml"
+			if diagnostic.Code == beforeCheckout {
+				wantMessage = `"./missing" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there`
+			}
+			if diagnostic.Rule != "missing-local-action" || !strings.Contains(diagnostic.Message, wantMessage) {
 				t.Fatalf("unexpected diagnostic: %+v", diagnostic)
 			}
+			got = append(got, fmt.Sprintf("%d:%d %s", diagnostic.Start.Line, diagnostic.Start.Column, diagnostic.Code))
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Fatalf("got %q, want %q", got, tc.want)
 		}
 	}
 }
@@ -58,10 +68,10 @@ func TestMissingLocalActionRuleSelection(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		rules string
-		want  string
+		want  []string
 	}{
-		{"invalid-action-reference: off", "missing-local-action"},
-		{"missing-local-action: off", "invalid-action-reference"},
+		{"invalid-action-reference: off", []string{"6:15 missing-local-action/local-action-before-checkout", "6:15 missing-local-action/"}},
+		{"missing-local-action: off", []string{"7:15 invalid-action-reference/invalid-reference"}},
 	} {
 		t.Run(tc.rules, func(t *testing.T) {
 			t.Parallel()
@@ -75,8 +85,15 @@ func TestMissingLocalActionRuleSelection(t *testing.T) {
 			source := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./missing\n      - uses: invalid\npermissions: {}\n"
 			requestSources = []workspace.InputFile{{Path: "workflow.yml", InputPath: "workflow.yml", Content: []byte(source), Project: workspace.Identity(t.TempDir()), Config: lConfig}}
 			findings, err := testutil.Diagnostics(checking.Analyze(t.Context(), request, requestSources))
-			if err != nil || len(findings) != 1 || findings[0].Rule != tc.want {
-				t.Fatalf("got %v, %v; want only %s", findings, err, tc.want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, finding := range findings {
+				got = append(got, fmt.Sprintf("%d:%d %s/%s", finding.Start.Line, finding.Start.Column, finding.Rule, finding.Code))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
 	}

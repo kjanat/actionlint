@@ -23,10 +23,23 @@ import (
 const (
 	workspacePathWithoutAKnownCheckoutMessage = `"./local" reads the runner workspace, and no earlier step is known to check out this repository there`
 	workspacePathInActionManifestMessage      = `"./inner" reads the workspace of the calling job, which holds what the caller checked out`
+	localActionBeforeCheckoutMessage          = `"./local" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there`
 )
 
 func selfHostedJobWithSteps(steps string) string {
 	return "on: push\njobs:\n  test:\n    runs-on: self-hosted\n    steps:\n" + steps
+}
+
+func gitHubHostedJobWithSteps(steps string) string {
+	return "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + steps
+}
+
+func positionsSeveritiesRulesAndCodes(findings []reporting.StepFinding) []string {
+	formatted := make([]string, 0, len(findings))
+	for _, finding := range findings {
+		formatted = append(formatted, fmt.Sprintf("%d:%d %s %s/%s", finding.Start.Line, finding.Start.Column, finding.Severity, finding.Rule, finding.Code))
+	}
+	return formatted
 }
 
 func workspaceRelativeUsesFindingsInWorkflow(t *testing.T, inputs define.RuleInputs, source string) []reporting.StepFinding {
@@ -263,30 +276,79 @@ func TestWorkspacePathAfterBackgroundCheckoutWithoutAnIDNeedsWaitAll(t *testing.
 	)
 }
 
-func TestWorkspacePathOnAGitHubHostedRunnerBeforeAnyStepThatFillsTheWorkspaceIsNoFinding(t *testing.T) {
+func TestWorkspacePathOnAGitHubHostedRunnerIsAnErrorBeforeAnyStepThatFillsTheWorkspaceAndInformationAfterIt(t *testing.T) {
 	t.Parallel()
+	const beforeCheckout, withoutAKnownCheckout = ": error: " + localActionBeforeCheckoutMessage, ": info: " + workspacePathWithoutAKnownCheckoutMessage
 	for _, tc := range []struct {
-		name, job string
-		want      []string
+		name, job, want string
 	}{
-		{"first step", "    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", nil},
-		{"after a skipped step", "    runs-on: ubuntu-latest\n    steps:\n      - run: make\n        if: false\n      - uses: ./local\n", nil},
-		{"after a wait and a cancel", "    runs-on: ubuntu-latest\n    steps:\n      - wait-all:\n      - cancel: server\n      - uses: ./local\n", nil},
-		{"after a run step", "    runs-on: ubuntu-latest\n    steps:\n      - run: make\n      - uses: ./local\n", []string{"7:15"}},
-		{"after another action", "    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v6\n      - uses: ./local\n", []string{"7:15"}},
-		{"after a skipped step and a run step", "    runs-on: ubuntu-latest\n    steps:\n      - run: make\n        if: false\n      - run: make\n      - uses: ./local\n", []string{"9:15"}},
-		{"self-hosted runner", "    runs-on: self-hosted\n    steps:\n      - uses: ./local\n", []string{"6:15"}},
-		{"runner from an expression", "    runs-on: ${{ matrix.runner }}\n    steps:\n      - uses: ./local\n", []string{"6:15"}},
-		{"job container", "    runs-on: ubuntu-latest\n    container: node:24\n    steps:\n      - uses: ./local\n", []string{"7:15"}},
-		{"job services", "    runs-on: ubuntu-latest\n    services:\n      database:\n        image: postgres:18\n    steps:\n      - uses: ./local\n", []string{"9:15"}},
+		{"first step", "    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", "6:15" + beforeCheckout},
+		{"after a skipped step", "    runs-on: ubuntu-latest\n    steps:\n      - run: make\n        if: false\n      - uses: ./local\n", "8:15" + beforeCheckout},
+		{"after a wait and a cancel", "    runs-on: ubuntu-latest\n    steps:\n      - wait-all:\n      - cancel: server\n      - uses: ./local\n", "8:15" + beforeCheckout},
+		{"after a run step", "    runs-on: ubuntu-latest\n    steps:\n      - run: make\n      - uses: ./local\n", "7:15" + withoutAKnownCheckout},
+		{"after another action", "    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v6\n      - uses: ./local\n", "7:15" + withoutAKnownCheckout},
+		{"after a skipped step and a run step", "    runs-on: ubuntu-latest\n    steps:\n      - run: make\n        if: false\n      - run: make\n      - uses: ./local\n", "9:15" + withoutAKnownCheckout},
+		{"self-hosted runner", "    runs-on: self-hosted\n    steps:\n      - uses: ./local\n", "6:15" + withoutAKnownCheckout},
+		{"runner from an expression", "    runs-on: ${{ matrix.runner }}\n    steps:\n      - uses: ./local\n", "6:15" + withoutAKnownCheckout},
+		{"job container", "    runs-on: ubuntu-latest\n    container: node:24\n    steps:\n      - uses: ./local\n", "7:15" + withoutAKnownCheckout},
+		{"job services", "    runs-on: ubuntu-latest\n    services:\n      database:\n        image: postgres:18\n    steps:\n      - uses: ./local\n", "9:15" + withoutAKnownCheckout},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			want := make([]string, len(tc.want))
-			for i, position := range tc.want {
-				want[i] = position + ": info: " + workspacePathWithoutAKnownCheckoutMessage
+			rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, "on: push\njobs:\n  test:\n"+tc.job, tc.want)
+		})
+	}
+}
+
+func TestLocalActionBeforeCheckoutIsAnErrorOfMissingLocalActionWithASuggestedFix(t *testing.T) {
+	t.Parallel()
+	source := gitHubHostedJobWithSteps("      - uses: ./local\n")
+	findings := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, source)
+	if len(findings) != 1 {
+		t.Fatalf("findings: %+v", findings)
+	}
+	finding := findings[0]
+	if finding.Rule != "missing-local-action" || finding.Code != "local-action-before-checkout" || finding.Severity != severity.Error ||
+		finding.Message != localActionBeforeCheckoutMessage ||
+		finding.Help != `check out the repository first, or write "$/local" to run the action from this repository` ||
+		finding.Start.Line != 6 || finding.Start.Column != 15 || !finding.Step.Present() {
+		t.Fatalf("finding: %+v", finding.Finding)
+	}
+	fixed := sourceWithEveryFixApplied(t, source, findings)
+	if finding.Fixes[0].Description != `Write "$/local"` || fixed != gitHubHostedJobWithSteps("      - uses: $/local\n") {
+		t.Fatalf("fix %q gives:\n%s", finding.Fixes[0].Description, fixed)
+	}
+	if again := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, fixed); len(again) != 0 {
+		t.Fatalf("findings after the fix: %+v", again)
+	}
+}
+
+func TestLocalActionBeforeCheckoutIsReportedOnlyForAnEmptyWorkspaceOfAGitHubHostedRunner(t *testing.T) {
+	t.Parallel()
+	const withoutAKnownCheckout = " info /workspace-path-without-a-known-checkout"
+	mappedToASourceDirectory := define.RuleInputs{Config: &configuration.Config{LocalActions: configuration.LocalActionSources{"./local": "./actions/source"}}}
+	for _, tc := range []struct {
+		name, source string
+		inputs       define.RuleInputs
+		want         []string
+	}{
+		{"first step", gitHubHostedJobWithSteps("      - uses: ./local\n"), define.RuleInputs{}, []string{"6:15 error missing-local-action/local-action-before-checkout"}},
+		{"after a checkout", gitHubHostedJobWithSteps("      - uses: actions/checkout@v6\n      - uses: ./local\n"), define.RuleInputs{}, nil},
+		{"after a run step", gitHubHostedJobWithSteps("      - run: make\n      - uses: ./local\n"), define.RuleInputs{}, []string{"7:15" + withoutAKnownCheckout}},
+		{"job container", "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    container: node:24\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"7:15" + withoutAKnownCheckout}},
+		{"reusable workflow", "on: workflow_call\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
+		{"self-hosted runner", selfHostedJobWithSteps("      - uses: ./local\n"), define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
+		{"runner from an expression", "on: push\njobs:\n  test:\n    runs-on: ${{ matrix.runner }}\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
+		{"path in this repository", gitHubHostedJobWithSteps("      - uses: $/local\n"), define.RuleInputs{}, nil},
+		{"path that local-actions maps to a source directory", gitHubHostedJobWithSteps("      - uses: ./local\n"), mappedToASourceDirectory, nil},
+		{"second use of the path", gitHubHostedJobWithSteps("      - uses: ./local\n      - uses: ./local\n"), define.RuleInputs{}, []string{"6:15 error missing-local-action/local-action-before-checkout", "7:15" + withoutAKnownCheckout}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := positionsSeveritiesRulesAndCodes(workspaceRelativeUsesFindingsInWorkflow(t, tc.inputs, tc.source))
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("findings differ\n got: %q\nwant: %q", got, tc.want)
 			}
-			rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, "on: push\njobs:\n  test:\n"+tc.job, want...)
 		})
 	}
 }
@@ -379,4 +441,17 @@ jobs:
   call:
     uses: ./.github/workflows/build.yml
 `)
+}
+
+func TestWorkspaceRelativeUsesOffersNoFixWhenTheSourceTextIsNoPlainPath(t *testing.T) {
+	t.Parallel()
+	for _, uses := range []string{`${{ './local' }}`, `"\x2e/local"`} {
+		t.Run(uses, func(t *testing.T) {
+			t.Parallel()
+			findings := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, selfHostedJobWithSteps("      - uses: "+uses+"\n"))
+			if len(findings) != 1 || len(findings[0].Fixes) != 0 {
+				t.Fatalf("want one finding without a fix: %+v", findings)
+			}
+		})
+	}
 }

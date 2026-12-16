@@ -31,7 +31,7 @@ func TestPreCommitDependencyChangesRecheckWorkflows(t *testing.T) {
 				actionPath = ".github/actions/build/action.yaml"
 			}
 			const action = "name: Build\ndescription: Build fixture\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n"
-			const workflow = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/build\npermissions: {}\n"
+			const workflow = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./.github/actions/build\npermissions: {}\n"
 			write(actionPath, action)
 			write(".github/workflows/ci.yml", workflow)
 			if kind == "deleted-callee" {

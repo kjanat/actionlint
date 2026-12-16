@@ -3,6 +3,7 @@
 /duplicate_input/action\.yml:5:3: could not parse action metadata in ".+duplicate_input": line 5: input "FOO" is duplicated \[syntax-check\]/
 /duplicate_output/action\.yml:5:3: could not parse action metadata in ".+duplicate_output": line 5: output "FOO" is duplicated \[syntax-check\]/
 /multiple_unmarshal_errors/action\.yml:4:9: could not parse action metadata in ".+multiple_unmarshal_errors": yaml: construct errors: line 4: yaml: .+; line 5: yaml: .+ \[syntax-check\]/
+workflows/test.yaml:7:15: "./action/broken_input" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/test.yaml:10:15: "./action/broken_output" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 workflows/test.yaml:11:15: "./action/duplicate_input" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
 workflows/test.yaml:14:15: "./action/duplicate_output" reads the runner workspace, and no earlier step is known to check out this repository there [workspace-relative-uses]
