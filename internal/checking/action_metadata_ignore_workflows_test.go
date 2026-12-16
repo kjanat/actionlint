@@ -115,11 +115,14 @@ func TestMetadataDedupKeepsDistinctSuppressionViolations(t *testing.T) {
 			path, message string
 			line          int
 		}{
-			{"inner/action.yml", "configured suppression of syntax-check is disallowed by policy.forbidden-suppression", 2},
+			{".github/actionlint.yaml", "configured suppression of syntax-check is disallowed by policy.forbidden-suppression", 4},
 			{".github/workflows/b.yml", "inline suppression of syntax-check is disallowed by policy.forbidden-suppression", 7},
 		}[i]
 		if finding.Rule != "forbidden-suppression" || filepath.ToSlash(finding.Path) != want.path || finding.Message != want.message || finding.Start.Line != want.line {
 			t.Fatalf("expected suppression policy finding %+v, got %+v", want, finding)
+		}
+		if want.path == ".github/actionlint.yaml" && finding.Excerpt.Line != "" {
+			t.Fatalf("finding in the configuration file shows a line of another file: %q", finding.Excerpt.Line)
 		}
 	}
 }

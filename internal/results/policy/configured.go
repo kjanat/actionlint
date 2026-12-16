@@ -12,6 +12,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/selection"
 	"actionlint.kjanat.dev/v2/internal/model/binding"
 
+	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 	"actionlint.kjanat.dev/v2/internal/results/suppression"
@@ -51,6 +52,7 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 			column = 0
 		}
 		var first *configuration.IgnoreConfig
+		firstIndex := -1
 		if applies {
 			for index, ignore := range cfg.Ignores {
 				if &cfg.Ignores[index] == policy.ignoreExcludedFromMatching {
@@ -76,7 +78,7 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 					policy.uses[configuredIgnorePosition(cfg, index)] = struct{}{}
 				}
 				if first == nil {
-					first = &cfg.Ignores[index]
+					first, firstIndex = &cfg.Ignores[index], index
 				}
 			}
 		}
@@ -94,7 +96,11 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 			policyError.Message = fmt.Sprintf("configured suppression of %s is disallowed by policy.forbidden-suppression", first.Rule)
 			policyError.Code, policyError.Severity, policyError.Fixes = "", "", nil
 			policyError.AddedDuringSuppressionEvaluation = true
-			filtered = append(filtered, &policyError)
+			if declaration := configuredIgnorePosition(cfg, firstIndex); declaration.File != "" && declaration.Position.Line != 0 {
+				filtered = append(filtered, forbiddenSuppressionAtItsDeclaration(policyError.Message, cfg.IgnoreLocation(firstIndex).File, declaration.Position))
+			} else {
+				filtered = append(filtered, &policyError)
+			}
 		}
 		if mode != configuration.SuppressionsAllowed && mode != configuration.ReportSuppression {
 			filtered = append(filtered, finding)
@@ -103,6 +109,15 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 		}
 	}
 	return filtered
+}
+
+func forbiddenSuppressionAtItsDeclaration(message, declarationPath string, position sourcetext.Position) *finding.Finding {
+	item := &finding.Finding{
+		Diagnostic:                       results.Diagnostic{Rule: "forbidden-suppression", Origin: results.ProjectOrigin, Message: message, Path: declarationPath, Start: position},
+		AddedDuringSuppressionEvaluation: true,
+	}
+	item.Source.Content = []byte{}
+	return item
 }
 
 func configuredIgnoreMatchesFile(ignore configuration.IgnoreConfig, file string) bool {
