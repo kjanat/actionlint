@@ -709,6 +709,7 @@ func (p *Parser) parseWebhookEvent(name *definition.String, n *codec.Node) *defi
 			ret.PathsIgnore = p.parseWebhookEventFilter(e.key, e.val)
 		case "workflows":
 			ret.WorkflowsName = e.key
+			ret.WorkflowsPos = PosAt(e.val)
 			ret.Workflows = p.parseStringOrStringSequence(e.key.Value, e.val, true)
 		default:
 			p.unexpectedKey(e.key, name.Value, []string{

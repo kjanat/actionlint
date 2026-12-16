@@ -34,13 +34,13 @@ func GlobWorkflow(n workflows.BoundWorkflow) []reporting.StepFinding {
 			rule.checkGitRefGlobs(webhook.TagsIgnore, "tag")
 			rule.checkFilePathGlobs(webhook.Paths)
 			rule.checkFilePathGlobs(webhook.PathsIgnore)
-			rule.checkWorkflowNameGlobs(webhook.Workflows)
+			rule.checkWorkflowNameGlobs(webhook.Workflows, webhook.WorkflowsPos)
 		}
 	}
 	return rule.Findings
 }
 
-func (rule *globCheck) checkWorkflowNameGlobs(workflowNames []*definition.String) {
+func (rule *globCheck) checkWorkflowNameGlobs(workflowNames []*definition.String, workflowsValuePosition *sourcetext.Position) {
 	allValid, positive := len(workflowNames) != 0, false
 	for _, name := range workflowNames {
 		if name == nil {
@@ -71,7 +71,7 @@ func (rule *globCheck) checkWorkflowNameGlobs(workflowNames []*definition.String
 		rule.globErrors(problems, name.Pos, name.Quoted && !evaluated)
 	}
 	if allValid && !positive {
-		rule.Error(workflowNames[0].Pos, "workflow_run.workflows requires at least one positive workflow-name pattern")
+		rule.Error(workflowsValuePosition, "workflow_run.workflows requires at least one positive workflow-name pattern")
 	}
 }
 

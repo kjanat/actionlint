@@ -164,6 +164,18 @@ func TestCarriageReturnInABranchPatternIsNamedByItsCodePoint(t *testing.T) {
 	)
 }
 
+func TestWorkflowsFilterOfOnlyNegatedPatternsIsReportedAtItsValue(t *testing.T) {
+	t.Parallel()
+	const finding = `error: workflow_run.workflows requires at least one positive workflow-name pattern`
+	for value, position := range map[string]string{
+		"['!CI']":         "3:16: ",
+		"'!CI'":           "3:16: ",
+		"\n      - '!CI'": "4:7: ",
+	} {
+		rulefixture.Require(t, correctness.GlobRule, "on:\n  workflow_run:\n    workflows: "+value+"\n"+rulefixture.JobThatEchoes, position+finding)
+	}
+}
+
 func TestImageVersionVersionsAreNotCheckedAsFilterPatterns(t *testing.T) {
 	t.Parallel()
 	rulefixture.Require(t, correctness.GlobRule, `on:

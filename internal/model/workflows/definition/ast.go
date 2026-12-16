@@ -214,6 +214,7 @@ type WebhookEvent struct {
 	PathsIgnore    *WebhookEventFilter
 	Workflows      []*String
 	WorkflowsName  *String
+	WorkflowsPos   *sourcetext.Position
 	Pos            *sourcetext.Position
 }
 
