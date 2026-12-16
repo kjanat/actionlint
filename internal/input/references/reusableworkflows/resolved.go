@@ -30,7 +30,8 @@ func (r *ResolvedWorkflows) LookupForCall(spec string) (*calls.Metadata, error) 
 		return r.cache.remote.Lookup(spec)
 	}
 	key, local := callreferences.LocalWorkflow(spec)
-	if !local {
+	// GitHub calls only a workflow file that lies directly in .github/workflows.
+	if !local || !callreferences.WorkflowFileInWorkflowsDirectory(key) {
 		return nil, nil
 	}
 	metadata, err, _ := r.cache.Lookup(key)
