@@ -18,6 +18,18 @@ jobs:
     with:
       str_input:
       num_input:
+  caller5:
+    uses: ./.github/workflows/reusable.yaml
+    with:
+      bool_input: True
+  caller6:
+    uses: ./.github/workflows/reusable.yaml
+    with:
+      bool_input: FALSE
+  caller7:
+    uses: ./.github/workflows/reusable.yaml
+    with:
+      bool_input: 'true'
   caller4:
     # GitHub refuses to call a workflow whose input declares no type.
     uses: ./.github/workflows/broken.yaml

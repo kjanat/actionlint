@@ -3,4 +3,5 @@
 .github/workflows/test.yaml:10:19: input "bool_input" is typed as bool by reusable workflow "./.github/workflows/reusable.yaml". string value cannot be assigned [expression]
 .github/workflows/test.yaml:15:18: input "num_input" is typed as number by reusable workflow "./.github/workflows/reusable.yaml". string value cannot be assigned [expression]
 .github/workflows/test.yaml:20:17: input "num_input" is typed as number by reusable workflow "./.github/workflows/reusable.yaml". null value cannot be assigned [expression]
-.github/workflows/test.yaml:23:11: error while parsing reusable workflow "./.github/workflows/broken.yaml": line:5, column:9: "type" is missing at "broken_input" input of workflow_call event [workflow-call]
+.github/workflows/test.yaml:32:19: input "bool_input" is typed as bool by reusable workflow "./.github/workflows/reusable.yaml". string value cannot be assigned [expression]
+.github/workflows/test.yaml:35:11: error while parsing reusable workflow "./.github/workflows/broken.yaml": line:5, column:9: "type" is missing at "broken_input" input of workflow_call event [workflow-call]

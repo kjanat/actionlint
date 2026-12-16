@@ -3,7 +3,6 @@ package expressions
 import (
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
@@ -257,6 +256,19 @@ func callInputTakes(declared definition.WorkflowCallEventInputType, value exprty
 	return true
 }
 
+func plainScalarType(scalar *definition.String) exprtypes.Type {
+	switch scalar.SourceScalar.Tag {
+	case definition.YamlTagNull:
+		return exprtypes.NullType()
+	case definition.YamlTagBool:
+		return exprtypes.BoolType()
+	case definition.YamlTagInt, definition.YamlTagFloat:
+		return exprtypes.NumberType()
+	default:
+		return exprtypes.StringType()
+	}
+}
+
 func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
 	if c == nil || c.Uses == nil {
 		return
@@ -282,23 +294,11 @@ func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
 			continue
 		}
 
-		v := strings.TrimSpace(i.Value.Value)
-
 		ty := exprtypes.StringType()
 		switch len(ts) {
 		case 0:
-			if i.Value.Quoted {
-				break
-			}
-			switch v {
-			case "null", "~", "":
-				ty = exprtypes.NullType()
-			case "true", "false":
-				ty = exprtypes.BoolType()
-			default:
-				if _, err := strconv.ParseFloat(v, 64); err == nil {
-					ty = exprtypes.NumberType()
-				}
+			if !i.Value.Quoted {
+				ty = plainScalarType(i.Value)
 			}
 		case 1:
 			if i.Value.IsExpressionAssigned() {
