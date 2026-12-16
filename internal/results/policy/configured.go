@@ -105,8 +105,6 @@ func (processor Processor) filterConfigured(path, root string, source []byte, fi
 		}
 		if mode != configuration.SuppressionsAllowed && mode != configuration.ReportSuppression {
 			filtered = append(filtered, finding)
-		} else if finding.MetadataIdentity != nil {
-			finding.MetadataIdentity.Suppressed = true
 		}
 	}
 	return filtered

@@ -142,15 +142,15 @@ func TestUnparsableLocalActionManifestFindingIsSuppressedFromTheCallSite(t *test
 	}
 }
 
-func TestLocalActionManifestFindingIsSuppressedWhenOneCallingSiteSuppressesIt(t *testing.T) {
+func TestLocalActionManifestFindingStaysWhileAnotherCallingSiteKeepsIt(t *testing.T) {
 	t.Parallel()
 	const directive = " # actionlint:ignore %s -- covered elsewhere"
 	for _, tc := range []struct {
-		name, manifest, rule string
+		name, manifest, rule, want string
 	}{
-		{"deprecated runtime", "name: inner\ndescription: test\nruns:\n  using: node16\n  main: index.js\n", "action-runtime"},
-		{"missing file", "name: inner\ndescription: test\nruns:\n  using: node24\n  main: missing.js\n", "missing-file"},
-		{"unparsable manifest", "name: inner\ndescription: test\nruns:\n  using: [composite\n", "syntax-check"},
+		{"deprecated runtime", "name: inner\ndescription: test\nruns:\n  using: node16\n  main: index.js\n", "action-runtime", "inner/action.yml:4:10 action-runtime/runtime-deprecated"},
+		{"missing file", "name: inner\ndescription: test\nruns:\n  using: node24\n  main: missing.js\n", "missing-file", "inner/action.yml:5:9 missing-file/missing-file"},
+		{"unparsable manifest", "name: inner\ndescription: test\nruns:\n  using: [composite\n", "syntax-check", "inner/action.yml:4:10 syntax-check/yaml"},
 	} {
 		for _, suppressing := range []string{"first", "second"} {
 			t.Run(tc.name+"/"+suppressing+" caller suppresses", func(t *testing.T) {
@@ -172,8 +172,8 @@ func TestLocalActionManifestFindingIsSuppressedWhenOneCallingSiteSuppressesIt(t 
 					if err != nil {
 						t.Fatal(err)
 					}
-					if len(result.Diagnostics) != 0 {
-						t.Fatalf("attempt %d: got %q, want no findings", attempt, diagnosticPositionsRulesAndCodes(result.Diagnostics))
+					if got := diagnosticPositionsRulesAndCodes(result.Diagnostics); !slices.Equal(got, []string{tc.want}) {
+						t.Fatalf("attempt %d: got %q, want %q", attempt, got, tc.want)
 					}
 				}
 			})

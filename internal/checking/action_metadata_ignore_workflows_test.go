@@ -2,6 +2,7 @@ package checking_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,10 +17,11 @@ func TestMetadataIgnoresAcrossWorkflows(t *testing.T) {
 		wantPaths, wantSeverities []string
 	}{
 		{"shared-finding", "", "", []string{"inner/action.yml"}, []string{""}},
-		{"first-inline-ignored", "", "      # actionlint:ignore-next-line syntax-check -- covered elsewhere\n", nil, nil},
-		{"first-file-ignored", "ignores: [{rule: syntax-check, file: '.github/workflows/a.yml'}]\n", "", nil, nil},
+		{"first-inline-ignored", "", "      # actionlint:ignore-next-line syntax-check -- covered elsewhere\n", []string{"inner/action.yml"}, []string{""}},
+		{"first-file-ignored", "ignores: [{rule: syntax-check, file: '.github/workflows/a.yml'}]\n", "", []string{"inner/action.yml"}, []string{""}},
+		{"first-warning-ignored-second-error", "lint: {rules: {correctness: {syntax-check: error}}}\nignores: [{rule: syntax-check, file: '.github/workflows/a.yml'}]\noverrides:\n  - includes: ['.github/workflows/a.yml']\n    lint: {rules: {correctness: {syntax-check: warn}}}\n", "", []string{"inner/action.yml"}, []string{"error"}},
 		{"first-rule-off", "overrides:\n  - includes: ['.github/workflows/a.yml']\n    lint: {rules: {correctness: {syntax-check: off}}}\n", "", []string{"inner/action.yml"}, []string{""}},
-		{"different-severities", "lint: {rules: {correctness: {syntax-check: error}}}\noverrides:\n  - includes: ['.github/workflows/a.yml']\n    lint: {rules: {correctness: {syntax-check: warn}}}\n", "", []string{"inner/action.yml", "inner/action.yml"}, []string{"warning", "error"}},
+		{"different-severities", "lint: {rules: {correctness: {syntax-check: error}}}\noverrides:\n  - includes: ['.github/workflows/a.yml']\n    lint: {rules: {correctness: {syntax-check: warn}}}\n", "", []string{"inner/action.yml", "inner/action.yml"}, []string{"error", "warning"}},
 		{"all-ignored", "ignores: [{rule: syntax-check, file: '.github/workflows/*.yml'}]\n", "", nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -34,18 +36,24 @@ func TestMetadataIgnoresAcrossWorkflows(t *testing.T) {
 			second := writeFixture(t, root, ".github/workflows/b.yml", workflow(""))
 			session := checking.Options{WorkingDir: root}
 
-			for attempt := range 3 {
-				result, err := checking.Check(t.Context(), session, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{first, second}})
+			for attempt, paths := range [][]string{{first, second}, {second, first}, {first, second}} {
+				result, err := checking.Check(t.Context(), session, checkrequest.Request{Kind: checkrequest.Files, Paths: paths})
 				if err != nil {
 					t.Fatal(err)
 				}
 				if len(result.Diagnostics) != len(tc.wantPaths) {
 					t.Fatalf("attempt %d: expected %d findings, got %+v", attempt, len(tc.wantPaths), result.Diagnostics)
 				}
+				severities := make([]string, 0, len(result.Diagnostics))
 				for i, d := range result.Diagnostics {
-					if d.Rule != "syntax-check" || !strings.Contains(d.Message, `"steps" is required`) || filepath.ToSlash(d.Path) != tc.wantPaths[i] || string(d.Severity) != tc.wantSeverities[i] {
-						t.Fatalf("attempt %d: finding %d = %+v; expected %s with severity %s", attempt, i, d, tc.wantPaths[i], tc.wantSeverities[i])
+					if d.Rule != "syntax-check" || !strings.Contains(d.Message, `"steps" is required`) || filepath.ToSlash(d.Path) != tc.wantPaths[i] {
+						t.Fatalf("attempt %d: finding %d = %+v; expected %s", attempt, i, d, tc.wantPaths[i])
 					}
+					severities = append(severities, string(d.Severity))
+				}
+				slices.Sort(severities)
+				if !slices.Equal(severities, tc.wantSeverities) {
+					t.Fatalf("attempt %d: severities %q, want %q", attempt, severities, tc.wantSeverities)
 				}
 			}
 		})

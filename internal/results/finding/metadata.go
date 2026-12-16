@@ -12,5 +12,4 @@ type MetadataIdentity struct {
 	Key         MetadataKey
 	Visit       uint64
 	Declaration bool
-	Suppressed  bool
 }

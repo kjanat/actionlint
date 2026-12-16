@@ -19,8 +19,8 @@ func TestMetadataCacheWithReusableIgnores(t *testing.T) {
 		{"shellcheck", "[{rule: shellcheck, job: first}]", 1},
 		{"missing-local-action", "[{rule: missing-local-action, job: first}]", 1},
 		{"action-file-matched", "[{rule: syntax-check, file: '.github/workflows/ci.yml'}]", 0},
-		{"action-first-job", "[{rule: syntax-check, job: first}]", 0},
-		{"action-second-job", "[{rule: syntax-check, job: second}]", 0},
+		{"action-first-job", "[{rule: syntax-check, job: first}]", 1},
+		{"action-second-job", "[{rule: syntax-check, job: second}]", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

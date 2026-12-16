@@ -11,7 +11,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 )
 
-func TestMetadataFindingIsSuppressedByAnIgnoreOfAnyCallingJob(t *testing.T) {
+func TestMetadataFindingStaysWhileAnyCallingJobKeepsIt(t *testing.T) {
 	t.Parallel()
 	for _, metadata := range []struct {
 		name, source, rule string
@@ -34,9 +34,9 @@ func TestMetadataFindingIsSuppressedByAnIgnoreOfAnyCallingJob(t *testing.T) {
 				{"unmatched file", "[{rule: $RULE, file: missing.yml}]", 1},
 				{"metadata file", "[{rule: $RULE, file: inner/action.yml}]", 0},
 				{"other rule", "[{rule: shellcheck, job: a}]", 1},
-				{"first", "[{rule: $RULE, job: c}]", 0},
-				{"second", "[{rule: $RULE, job: b}]", 0},
-				{"first two", "[{rule: $RULE, job: c}, {rule: $RULE, job: b}]", 0},
+				{"first", "[{rule: $RULE, job: c}]", 1},
+				{"second", "[{rule: $RULE, job: b}]", 1},
+				{"first two", "[{rule: $RULE, job: c}, {rule: $RULE, job: b}]", 1},
 				{"all", "[{rule: $RULE, job: a}, {rule: $RULE, job: b}, {rule: $RULE, job: c}]", 0},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
