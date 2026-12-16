@@ -7,8 +7,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginexecution/guestlimits"
 	"github.com/kjanat/wacogo"
 	"github.com/kjanat/wazero"
-	"github.com/kjanat/wazero/api"
-	"github.com/kjanat/wazero/experimental"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -24,8 +22,7 @@ func newComponentCompilation() *componentCompilation {
 }
 
 func (c *componentCompilation) newEngine(ctx context.Context, limits guestlimits.Limits) *wacogo.Engine {
-	config := wazero.NewRuntimeConfig().
-		WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExtendedConst).
+	config := wacogo.DefaultRuntimeConfig().
 		WithCloseOnContextDone(true).
 		WithMemoryLimitPages(limits.MemoryPages).
 		WithCompilationCache(c.cache)

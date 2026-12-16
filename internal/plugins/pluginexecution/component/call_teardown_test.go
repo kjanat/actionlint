@@ -13,7 +13,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/plugins/protocol/component/kjanat/actionlint/sourceannotations"
 
 	"github.com/kjanat/wacogo"
-	"github.com/kjanat/wacogo/wasi/cli/stdin"
 	"github.com/kjanat/wazero/experimental"
 )
 
@@ -27,10 +26,6 @@ func TestCallTeardownPreservesFailuresAndClosesRuntimeLast(t *testing.T) {
 	ctx := experimental.WithMemoryAllocator(t.Context(), p.memory)
 	teardown := callScope{plugin: p}
 	if err := teardown.prepareImports(ctx); err != nil {
-		t.Fatal(err)
-	}
-	input, err := stdin.NewInstance(ctx, p.engine, teardown.world.Streams, teardown.world.Error, teardown.world.Poll, nil)
-	if err != nil {
 		t.Fatal(err)
 	}
 	invocations, err := p.invocationFactory.NewInstance(ctx, invocationContext{}, nil)
@@ -52,9 +47,9 @@ func TestCallTeardownPreservesFailuresAndClosesRuntimeLast(t *testing.T) {
 	stdinErr := errors.New("stdin cleanup")
 	annotationsErr := errors.New("annotations cleanup")
 	hostErr := errors.New("host cleanup")
-	worldErr := errors.New("world cleanup")
-	teardown.world.Random.RegisterResource(teardownDrop{t, "world", worldErr, &order})
-	input.RegisterResource(teardownDrop{t, "stdin", stdinErr, &order})
+	invocationsErr := errors.New("invocation context cleanup")
+	teardown.world.Stdin.RegisterResource(teardownDrop{t, "stdin", stdinErr, &order})
+	invocations.RegisterResource(teardownDrop{t, "invocations", invocationsErr, &order})
 	annotations.RegisterResource(teardownDrop{t, "annotations", annotationsErr, &order})
 	teardown.host.RegisterResource(teardownDrop{t, "host", hostErr, &order})
 
@@ -89,27 +84,27 @@ func TestCallTeardownPreservesFailuresAndClosesRuntimeLast(t *testing.T) {
 	cancel()
 	primary := errors.New("analysis failed")
 	result := errors.Join(primary, context.Canceled)
-	teardown.guest, teardown.annotations, teardown.stdin = guest, annotations, input
+	teardown.guest, teardown.annotations = guest, annotations
 	teardown.finish(cancelled, &result)
-	for _, cause := range []error{primary, context.Canceled, guestErr, annotationsErr, stdinErr, worldErr, outputErr, hostErr, runtimeErr} {
+	for _, cause := range []error{primary, context.Canceled, guestErr, annotationsErr, invocationsErr, stdinErr, outputErr, hostErr, runtimeErr} {
 		if !errors.Is(result, cause) {
 			t.Errorf("cleanup lost %v: %v", cause, result)
 		}
 	}
-	for _, label := range []string{"close component", "close source annotations", "close stdin", "close WASI world", "close host imports", "close runtime"} {
+	for _, label := range []string{"close component", "close source annotations", "close invocation context", "close WASI world", "close host imports", "close runtime"} {
 		if !strings.Contains(result.Error(), label) {
 			t.Errorf("cleanup error missing %q: %v", label, result)
 		}
 	}
-	wantOrder := []string{"guest", "guest", "annotations", "stdin", "world", "output", "host", "runtime", "runtime"}
+	wantOrder := []string{"guest", "guest", "annotations", "invocations", "stdin", "output", "host", "runtime", "runtime"}
 	if !slices.Equal(order, wantOrder) {
 		t.Fatalf("cleanup order %v; want %v", order, wantOrder)
 	}
 	if p.engine != nil || teardown.host != nil || teardown.world != nil || teardown.output != nil || p.memory.used != 0 {
 		t.Fatalf("cleanup incomplete: runtime=%v host=%v world=%v output=%v memory=%d", p.engine != nil, teardown.host != nil, teardown.world != nil, teardown.output != nil, p.memory.used)
 	}
-	if teardown.guest != nil || teardown.annotations != nil || teardown.stdin != nil {
-		t.Fatal("cleanup left guest, annotations or stdin instances")
+	if teardown.guest != nil || teardown.annotations != nil || teardown.invocations != nil {
+		t.Fatal("cleanup left guest, annotation or invocation context instances")
 	}
 	if _, err := compiled.Instantiate(t.Context()); err == nil {
 		t.Fatal("failed guest cleanup left the runtime usable")

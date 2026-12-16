@@ -12,8 +12,8 @@ type callResource interface {
 
 // finish closes dependents before providers, and its defers keep later cleanup running after a panic.
 func (c *callScope) finish(ctx context.Context, result *error) {
-	guest, annotations, input, output := c.guest, c.annotations, c.stdin, c.output
-	c.guest, c.annotations, c.stdin, c.output = nil, nil, nil, nil
+	guest, annotations, output := c.guest, c.annotations, c.output
+	c.guest, c.annotations, c.output = nil, nil, nil
 	cleanup := context.WithoutCancel(ctx)
 	files := c.files
 	c.files = nil
@@ -59,9 +59,6 @@ func (c *callScope) finish(ctx context.Context, result *error) {
 			*result = errors.Join(*result, fmt.Errorf("plugin %s: close WASI world: %w", c.plugin.path, err))
 		}
 	}()
-	if input != nil {
-		defer c.closeResource(cleanup, "stdin", input, result)
-	}
 	if invocations != nil {
 		defer c.closeResource(cleanup, "invocation context", invocations, result)
 	}
