@@ -144,12 +144,14 @@ func (p *Parser) parseNestedExpr() parsedExprNode {
 	return p.node(nested, start)
 }
 
-func wrappedToSigned32Bits(bits uint64) int {
-	value := int64(bits)
-	if value > math.MaxInt32 {
-		value -= 1 << 32
+func wrappedToSigned32Bits(bits uint64) (int, bool) {
+	if bits <= math.MaxInt32 {
+		return int(bits), true
 	}
-	return int(value)
+	if below := math.MaxUint32 - bits; bits <= math.MaxUint32 && below <= math.MaxInt32 {
+		return -int(below) - 1, true
+	}
+	return 0, false
 }
 
 func (p *Parser) parseInt() parsedExprNode {
@@ -158,22 +160,24 @@ func (p *Parser) parseInt() parsedExprNode {
 		// The runner reads a hex literal as a signed 32-bit integer and rejects one that does not fit.
 		// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L208-L220
 		bits, err := strconv.ParseUint(digits, 16, 32)
-		if err != nil {
-			p.errorf("parsing invalid integer literal %q: %s", t.Value, err)
+		value, fits := wrappedToSigned32Bits(bits)
+		if err != nil || !fits {
+			p.errorf("parsing invalid integer literal %q: %v", t.Value, err)
 			return nil
 		}
 		p.next()
-		return p.node(&IntNode{First: *t, Value: wrappedToSigned32Bits(bits)}, t)
+		return p.node(&IntNode{First: *t, Value: value}, t)
 	}
 	if digits, octal := strings.CutPrefix(t.Value, "0o"); octal {
 		// The runner reads a 0o literal with Convert.ToInt32(digits, 8), which wraps at 32 bits.
 		bits, err := strconv.ParseUint(digits, 8, 32)
-		if err != nil {
-			p.errorf("parsing invalid integer literal %q: %s", t.Value, err)
+		value, fits := wrappedToSigned32Bits(bits)
+		if err != nil || !fits {
+			p.errorf("parsing invalid integer literal %q: %v", t.Value, err)
 			return nil
 		}
 		p.next()
-		return p.node(&IntNode{First: *t, Value: wrappedToSigned32Bits(bits)}, t)
+		return p.node(&IntNode{First: *t, Value: value}, t)
 	}
 	i, err := strconv.ParseInt(t.Value, 10, 32)
 	if errors.Is(err, strconv.ErrRange) {
