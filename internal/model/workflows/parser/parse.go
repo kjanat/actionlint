@@ -76,6 +76,7 @@ type workflowMappingEntry struct {
 type declaredMappingKey struct {
 	pos      *sourcetext.Position
 	spelling string
+	inserted bool
 }
 
 type delayedSprintf struct {
@@ -532,7 +533,7 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 							Position: *inserted.Pos, Kind: "syntax-check", Code: CodeDuplicateKey, LoadVerdict: GitHubLoadsTheFile,
 						})
 					} else {
-						keys[name] = declaredMappingKey{pos: inserted.Pos, spelling: inserted.Value}
+						keys[name] = declaredMappingKey{pos: inserted.Pos, spelling: inserted.Value, inserted: true}
 					}
 				}
 				empty = false
@@ -544,7 +545,13 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 				if !caseSensitive || previous.spelling != keyNode.Value {
 					note = ". note that this key is case insensitive"
 				}
-				p.errorfAt(k.Pos, CodeDuplicateKey, "key %q is duplicated in %s. previously defined at %s%s", k.Value, where.String(), previous.pos.String(), note)
+				message := fmt.Sprintf("key %q is duplicated in %s. previously defined at %s%s", k.Value, where.String(), previous.pos.String(), note)
+				if previous.inserted {
+					// GitHub loads the workflow file and fails the run at startup.
+					p.errs = append(p.errs, &SyntaxError{Message: message, Position: *k.Pos, Kind: "syntax-check", Code: CodeDuplicateKey, LoadVerdict: GitHubLoadsTheFile})
+				} else {
+					p.errorAt(k.Pos, CodeDuplicateKey, message)
+				}
 				continue
 			}
 
@@ -1351,7 +1358,20 @@ func (p *Parser) parseStrategy(pos *sourcetext.Position, n *codec.Node) *definit
 		return ret
 	}
 
-	for e := range p.parseSectionMapping("strategy", n, true, true) {
+	p.parseStrategyEntries(ret, n)
+	return ret
+}
+
+// GitHub runs a strategy that inserts a mapping of strategy keys (run 48331006818 of
+// kjanat/action-ref-lab).
+func (p *Parser) parseStrategyEntries(ret *definition.Strategy, n *codec.Node) {
+	for e := range p.parseMappingEntries(sprintf("%q section", "strategy"), n, true, true, true) {
+		if syntax.IsMappingInsertion(e.key.Value) {
+			if e.val.Kind == codec.MappingNode {
+				p.parseStrategyEntries(ret, e.val)
+			}
+			continue
+		}
 		switch e.id {
 		case "matrix":
 			ret.Matrix = p.parseMatrix(e.key.Pos, e.val)
@@ -1363,8 +1383,6 @@ func (p *Parser) parseStrategy(pos *sourcetext.Position, n *codec.Node) *definit
 			p.unexpectedKey(e.key, "strategy", []string{"matrix", "fail-fast", "max-parallel"})
 		}
 	}
-
-	return ret
 }
 
 func (p *Parser) parseCredentials(pos *sourcetext.Position, n *codec.Node) *definition.Credentials {

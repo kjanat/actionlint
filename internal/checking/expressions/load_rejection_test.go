@@ -114,6 +114,14 @@ func TestCalledWorkflowThatGitHubLoadsHasNoLoadRejection(t *testing.T) {
 			workflow: "on: workflow_call\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        os: [a]\n        ${{ insert }}: '${{ fromJSON(''{\"os\": [\"b\"]}'') }}'\n    steps:\n      - run: echo\n",
 		},
 		{
+			name:     "key that repeats an inserted key",
+			workflow: "on: workflow_call\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        ${{ insert }}: '${{ fromJSON(''{\"os\": [\"b\"]}'') }}'\n        os: [a]\n    steps:\n      - run: echo\n",
+		},
+		{
+			name:     "strategy that inserts max-parallel",
+			workflow: "on: workflow_call\njobs:\n  test:\n    runs-on: ubuntu-slim\n    strategy:\n      fail-fast: true\n      ${{ insert }}:\n        max-parallel: 2\n      matrix:\n        os: [literal]\n    steps:\n      - run: echo\n",
+		},
+		{
 			name:     "anchor without an alias",
 			workflow: "on: workflow_call\njobs:\n  test:\n    runs-on: &runner ubuntu-latest\n    steps:\n      - run: echo\n",
 		},

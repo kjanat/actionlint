@@ -350,3 +350,47 @@ jobs:
 		`test.yaml:11:14: context "runner" is not allowed here. available contexts are "github", "inputs", "matrix", "needs", "secrets", "strategy", "vars". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]`,
 	)
 }
+
+// GitHub ran this workflow, which inserts max-parallel into strategy (run 48331006818 of
+// kjanat/action-ref-lab, file probe-strategy-insert-max-parallel.yml at b6b5ad2ec).
+func TestStrategyThatInsertsMaxParallelLoads(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `name: probe strategy insert max parallel
+on:
+  push:
+    branches: ['probe/**']
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-slim
+    strategy:
+      fail-fast: true
+      ${{ insert }}:
+        max-parallel: 2
+      matrix:
+        os: [literal]
+    steps:
+      - run: echo "${OS}"
+        env:
+          OS: ${{ matrix.os }}
+`)
+}
+
+func TestMatrixKeyThatRepeatsAnInsertedKeyIsADuplicateInBothOrders(t *testing.T) {
+	t.Parallel()
+	const insertion = "        ${{ insert }}: '${{ fromJSON(''{\"os\": [\"b\"]}'') }}'\n"
+	const literal = "        os: [a]\n"
+	for name, matrix := range map[string]string{"insertion first": insertion + literal, "insertion last": literal + insertion} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			source := "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n" + matrix + "    steps:\n      - run: echo\n"
+			var codes []string
+			for _, diagnostic := range testutil.WorkflowDiagnostics(t, source, "") {
+				codes = append(codes, diagnostic.Rule+"/"+diagnostic.Code)
+			}
+			if want := []string{"syntax-check/duplicate-key"}; !slices.Equal(codes, want) {
+				t.Fatalf("codes %q, want %q", codes, want)
+			}
+		})
+	}
+}
