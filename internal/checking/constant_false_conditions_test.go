@@ -429,3 +429,27 @@ runs:
 		t.Errorf("findings (-expected +actual):\n%s", diff)
 	}
 }
+
+func TestMissingFormatPlaceholderIsDroppedUnderAConstantFalseStepConditionAndAnUnusedArgumentStays(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - if: false
+        run: echo "${{ format('{0}{1}', 'missing') }}"
+      - if: false
+        run: echo "${{ format('{0}', 'used', 'unused') }}"
+      - run: echo "${{ format('{0}{1}', 'running') }}"
+`}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call")
+	expected := []string{
+		`.github/workflows/ci.yml expression-call/unused-format-argument at "run: echo \"${{ format('{0}', 'used', 'unused') }}\""`,
+		`.github/workflows/ci.yml expression-call/format-placeholder at "- run: echo \"${{ format('{0}{1}', 'running') }}\""`,
+	}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}

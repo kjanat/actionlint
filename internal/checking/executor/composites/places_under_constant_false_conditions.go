@@ -30,6 +30,7 @@ var findingsGitHubRejectsWhileTheRunGoesOn = map[ruleAndCode]whenGitHubRejectsTh
 	{"container-runner", ""}:                     rejectedWhereGitHubEvaluatesThePlace,
 	{"vendor-lock-in", ""}:                       rejectedWhereGitHubEvaluatesThePlace,
 	{"expression-call", "invalid-json"}:          rejectedWhereGitHubEvaluatesThePlace,
+	{"expression-call", "format-placeholder"}:    rejectedWhereGitHubEvaluatesThePlace,
 	{"missing-file", ""}:                         rejectedWhenTheUsingStepLoadsTheActionManifest,
 	{"invalid-dockerfile", ""}:                   rejectedWhenTheUsingStepLoadsTheActionManifest,
 	{"action-runtime", "runtime-unsupported"}:    rejectedWhenTheUsingStepLoadsTheActionManifest,
