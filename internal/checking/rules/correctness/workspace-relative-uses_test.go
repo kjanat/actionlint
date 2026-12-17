@@ -567,3 +567,24 @@ func TestWorkspacePathAfterACheckoutIntoADirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestUnwaitedBackgroundCheckoutBeforeTheLastOneLeavesThePathUndetermined(t *testing.T) {
+	t.Parallel()
+	const backgroundCheckoutOfAnotherRepository = "      - id: other\n        uses: actions/checkout@v6\n        with: {repository: acme/other}\n        background: true\n"
+	for _, tc := range []struct {
+		name, steps string
+		want        []string
+	}{
+		{"without a wait", backgroundCheckoutOfAnotherRepository + "      - uses: actions/checkout@v6\n      - uses: ./local\n", []string{"11:15 info /workspace-path-without-a-known-checkout"}},
+		{"with a wait before the step", backgroundCheckoutOfAnotherRepository + "      - uses: actions/checkout@v6\n      - wait: other\n      - uses: ./local\n", nil},
+		{"into another directory", "      - id: other\n        uses: actions/checkout@v6\n        with: {repository: acme/other, path: tools}\n        background: true\n      - uses: actions/checkout@v6\n      - uses: ./local\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			findings := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, selfHostedJobWithSteps(tc.steps))
+			if got := positionsSeveritiesRulesAndCodes(findings); !slices.Equal(got, tc.want) {
+				t.Fatalf("findings: got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

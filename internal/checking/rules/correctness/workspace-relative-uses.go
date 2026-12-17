@@ -273,12 +273,31 @@ func lastCheckoutHolding(workspacePath string, earlier earlierSteps) checkoutBef
 		}
 		step := earlier.steps[holding]
 		action, _ := step.Action()
-		if _, known := checkoutDestination(action); !known || !checksOutThisRepository(action) || !completesBeforeLaterSteps(step, earlier.steps[holding+1:]) {
+		if _, known := checkoutDestination(action); !known || !checksOutThisRepository(action) || !completesBeforeLaterSteps(step, earlier.steps[holding+1:]) ||
+			anEarlierBackgroundCheckoutMayFinishLater(workspacePath, earlier.steps[:first], earlier.steps) {
 			return undeterminedCheckout
 		}
 		return checkoutOfThisRepository
 	}
 	return nothingCheckedOut
+}
+
+// A background checkout without a wait before the step can finish after a later checkout and
+// replace what it wrote.
+func anEarlierBackgroundCheckoutMayFinishLater(workspacePath string, before, earlier []workflows.BoundStep) bool {
+	for position, step := range before {
+		action, isAction := step.Action()
+		if !isAction || !isCheckoutAction(action) || skippedByItsCondition(step) || !conditions.BoolMayBeTrue(workflows.Bool(step.Background)) {
+			continue
+		}
+		if destination, known := checkoutDestination(action); known && !directoryHolds(destination, workspacePath) {
+			continue
+		}
+		if !waitedFor(step, earlier[position+1:]) {
+			return true
+		}
+	}
+	return false
 }
 
 func completesBeforeLaterSteps(step workflows.BoundStep, laterSteps []workflows.BoundStep) bool {
