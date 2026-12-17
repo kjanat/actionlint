@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/severity"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
@@ -69,6 +70,7 @@ const (
 	guardedByTheStepAndTheJobConditions
 	guardedByTheJobCondition
 	guardedByTheConditionOfEveryStepRunningJob
+	guardedByEveryCallOfTheActionManifest
 )
 
 type placeUnderConditions struct {
@@ -78,23 +80,26 @@ type placeUnderConditions struct {
 	skippedByTheConditionOfItsJobOrACaller bool
 }
 
-func (place placeUnderConditions) skipped(stepRunningJobsSkipped []bool) bool {
+func (place placeUnderConditions) skipped(document *documentPlacesUnderConditions) bool {
 	switch place.guards {
 	case guardedByTheStepAndTheJobConditions:
 		return place.skippedByTheConditionOfItsStep || place.skippedByTheConditionOfItsJobOrACaller
 	case guardedByTheJobCondition:
 		return place.skippedByTheConditionOfItsJobOrACaller
 	case guardedByTheConditionOfEveryStepRunningJob:
-		return !slices.Contains(stepRunningJobsSkipped, false)
+		return !slices.Contains(document.stepRunningJobsSkipped, false)
+	case guardedByEveryCallOfTheActionManifest:
+		return everyCallChainSkipped(document.callChainsReachingTheDocument)
 	default:
 		return false
 	}
 }
 
 type documentPlacesUnderConditions struct {
-	places                        []placeUnderConditions
-	callChainsReachingTheDocument []bool
-	stepRunningJobsSkipped        []bool
+	places                          []placeUnderConditions
+	manifestOutsideTheStepsRecorded bool
+	callChainsReachingTheDocument   []bool
+	stepRunningJobsSkipped          []bool
 }
 
 type placesUnderConditionsByDocument map[string]*documentPlacesUnderConditions
@@ -312,6 +317,40 @@ func (document *documentPlacesUnderConditions) recordStep(step workflows.BoundSt
 	}
 }
 
+func (document *documentPlacesUnderConditions) recordActionManifestOutsideTheSteps(root *codec.Node) {
+	if document.manifestOutsideTheStepsRecorded {
+		return
+	}
+	document.manifestOutsideTheStepsRecorded = true
+	byTheCalls := placeUnderConditions{guards: guardedByEveryCallOfTheActionManifest}
+	var visit func(node *codec.Node, underRuns bool)
+	visit = func(node *codec.Node, underRuns bool) {
+		if node == nil || node.Alias != nil {
+			return
+		}
+		document.add(&sourcetext.Position{Line: node.Line, Column: node.Column}, byTheCalls)
+		if node.Kind != codec.MappingNode {
+			for _, child := range node.Content {
+				visit(child, false)
+			}
+			return
+		}
+		for index := 0; index+1 < len(node.Content); index += 2 {
+			key, value := node.Content[index], node.Content[index+1]
+			visit(key, false)
+			if underRuns && key.Value == "steps" {
+				document.add(&sourcetext.Position{Line: value.Line, Column: value.Column}, byTheCalls)
+				continue
+			}
+			visit(value, !underRuns && node == root && key.Value == "runs")
+		}
+	}
+	if root != nil && root.Kind == codec.DocumentNode && len(root.Content) == 1 {
+		root = root.Content[0]
+	}
+	visit(root, false)
+}
+
 func comparePositions(left, right sourcetext.Position) int {
 	return cmp.Or(cmp.Compare(left.Line, right.Line), cmp.Compare(left.Column, right.Column))
 }
@@ -344,7 +383,7 @@ func (document *documentPlacesUnderConditions) skips(item *finding.Finding, when
 		return isActionManifest && everyCallChainSkipped(document.callChainsReachingTheDocument)
 	}
 	for _, place := range holding {
-		if !place.skipped(document.stepRunningJobsSkipped) {
+		if !place.skipped(document) {
 			return false
 		}
 	}

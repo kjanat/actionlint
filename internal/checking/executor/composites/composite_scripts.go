@@ -242,6 +242,7 @@ func (analysis *compositeAnalyzer) visitMetadataScripts(meta *actionmeta.Metadat
 		analysis.scriptScopes = append(analysis.scriptScopes, scope)
 	}
 	placesOfTheManifest := analysis.placesUnderConditionsOf(meta.Path())
+	placesOfTheManifest.recordActionManifestOutsideTheSteps(meta.Root)
 	for step := range body.Steps() {
 		if err := analysis.cancelled(); err != nil {
 			return false, err

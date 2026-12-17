@@ -506,3 +506,38 @@ func TestInvalidJSONIsReportedUnlessGitHubNeverEvaluatesTheOperand(t *testing.T)
 		})
 	}
 }
+
+func TestActionManifestOutputAfterASkippedStepTakesTheConditionOfTheCall(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, workflow string
+		expected       []string
+	}{
+		{"the call runs", workflowCallingTheCompositeAction, []string{`composite/action.yml expression-call/invalid-json at "value: ${{ fromJSON('{\"output\"') }}"`}},
+		{"every call is skipped", workflowCallingTheManifestOnlyFromASkippedStep, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{
+				"composite/action.yml": `name: composite
+description: test
+runs:
+  using: composite
+  steps:
+    - if: false
+      shell: bash
+      run: echo skipped
+outputs:
+  value:
+    description: test
+    value: ${{ fromJSON('{"output"') }}
+`,
+				".github/workflows/ci.yml": tc.workflow,
+			}
+			actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call")
+			if diff := cmp.Diff(tc.expected, actual); diff != "" {
+				t.Errorf("findings (-expected +actual):\n%s", diff)
+			}
+		})
+	}
+}
