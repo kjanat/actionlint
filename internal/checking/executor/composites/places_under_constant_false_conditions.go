@@ -54,15 +54,17 @@ func whenGitHubRejects(item *finding.Finding) (whenGitHubRejectsTheFinding, bool
 	return when, listed
 }
 
-// The runner reads the job `if`, `name`, `env`, `defaults`, `container`, `services`, `outputs` and
-// `environment.url` when it sets up the job, and downloads the actions of the job before the first
+// The runner reads the job `if`, `name`, `env`, `defaults`, `container`, `services`, `outputs`,
+// `snapshot` and `environment.url` when it sets up the job, and downloads the actions of the job before the first
 // step. It evaluates the `env` of a step before its `if`.
 //
 // - [`StepsRunner.cs`, lines 113 to 135][steps-runner]
 // - [`JobExtension.cs`, line 301][prepare-actions]
+// - [`JobExtension.cs`, lines 556 to 569][snapshot]
 //
 // [steps-runner]: https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Runner.Worker/StepsRunner.cs#L113-L135
 // [prepare-actions]: https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Runner.Worker/JobExtension.cs#L301
+// [snapshot]: https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Runner.Worker/JobExtension.cs#L556-L569
 type conditionsGuardingThePlace uint8
 
 const (
@@ -221,6 +223,12 @@ func (document *documentPlacesUnderConditions) recordJob(job workflows.BoundJob)
 	for _, output := range job.Outputs {
 		document.addString(output.Name, setUp)
 		document.addString(output.Value, setUp)
+	}
+	if snapshot := job.Snapshot; snapshot != nil {
+		document.addString(snapshot.Expression, setUp)
+		document.addString(snapshot.ImageName, setUp)
+		document.addString(snapshot.Version, setUp)
+		document.addString(snapshot.If, setUp)
 	}
 	atStartup := placeUnderConditions{guards: readWhenGitHubLoadsTheFileOrStartsTheRun}
 	document.add(job.Pos, atStartup)

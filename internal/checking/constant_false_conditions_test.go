@@ -541,3 +541,23 @@ outputs:
 		})
 	}
 }
+
+func TestSnapshotAfterTheStepsTakesTheConditionOfTheJob(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - if: false
+        run: echo
+    snapshot:
+      image-name: ${{ fromJSON('{"image"') }}
+`}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call")
+	expected := []string{`.github/workflows/ci.yml expression-call/invalid-json at "image-name: ${{ fromJSON('{\"image\"') }}"`}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
