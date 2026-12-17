@@ -426,6 +426,10 @@ func TestWorkspacePathAroundAParallelGroup(t *testing.T) {
 		{"after a group with a checkout", "      - parallel:\n          - uses: actions/checkout@v6\n          - run: make\n      - uses: ./local\n", nil},
 		{"inside a group after a checkout", "      - uses: actions/checkout@v6\n      - parallel:\n          - uses: ./local\n          - run: make\n", nil},
 		{"inside a group beside a checkout", "      - parallel:\n          - uses: actions/checkout@v6\n          - uses: ./local\n", []string{"8:19"}},
+		{"after a group with this repository and another one at the root", "      - parallel:\n          - uses: actions/checkout@v6\n            with: {repository: acme/other}\n          - uses: actions/checkout@v6\n      - uses: ./local\n", []string{"10:15"}},
+		{"after a group with another repository and this one at the root", "      - parallel:\n          - uses: actions/checkout@v6\n          - uses: actions/checkout@v6\n            with: {repository: acme/other}\n      - uses: ./local\n", []string{"10:15"}},
+		{"after a group with two checkouts of this repository at the root", "      - parallel:\n          - uses: actions/checkout@v6\n          - uses: actions/checkout@v6\n      - uses: ./local\n", []string{"9:15"}},
+		{"after a group with another repository in another directory", "      - parallel:\n          - uses: actions/checkout@v6\n            with: {repository: acme/tools, path: vendor-tools}\n          - uses: actions/checkout@v6\n      - uses: ./local\n", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

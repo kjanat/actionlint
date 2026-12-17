@@ -156,7 +156,7 @@ func LocalActionsBeforeCheckout(job workflows.BoundJob, githubHosted bool, local
 
 func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources, visit func(step workflows.BoundStep, uses *definition.String, target pathInThisRepository, nothingCheckedOut, checkedOutByAnEarlierStep bool)) {
 	nothingCheckedOut := githubHosted && !calledByOtherWorkflows(job.Workflow()) && job.Container == nil && job.Services == nil && !skippedByTheJobCondition(job)
-	var earlier []workflows.BoundStep
+	var earlier earlierSteps
 	report := func(step workflows.BoundStep, nothingCheckedOut bool) {
 		if uses, path, readsWorkspace := workspaceRelativeUses(step, localActionSources); readsWorkspace {
 			visit(step, uses, repositoryPathAfter(path, earlier), nothingCheckedOut, anEarlierStepChecksOutThisRepository(path, earlier))
@@ -167,13 +167,16 @@ func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, local
 			for parallelStep := range parallelSteps {
 				report(parallelStep, false)
 			}
-			earlier = append(earlier, step)
-			earlier = slices.AppendSeq(earlier, parallelSteps)
+			group := len(earlier.steps)
+			earlier.add(step, noParallelGroup)
+			for parallelStep := range parallelSteps {
+				earlier.add(parallelStep, group)
+			}
 			nothingCheckedOut = false
 			continue
 		}
 		report(step, nothingCheckedOut && !skippedByItsCondition(step))
-		earlier = append(earlier, step)
+		earlier.add(step, noParallelGroup)
 		nothingCheckedOut = nothingCheckedOut && (leavesWorkspaceAsItWas(step) || findsNoActionInAnEmptyWorkspace(step))
 	}
 }
@@ -221,7 +224,19 @@ func skippedByItsCondition(step workflows.BoundStep) bool {
 	return known && !enabled
 }
 
-func anEarlierStepChecksOutThisRepository(workspacePath string, earlier []workflows.BoundStep) bool {
+const noParallelGroup = -1
+
+type earlierSteps struct {
+	steps         []workflows.BoundStep
+	parallelGroup []int
+}
+
+func (earlier *earlierSteps) add(step workflows.BoundStep, parallelGroup int) {
+	earlier.steps = append(earlier.steps, step)
+	earlier.parallelGroup = append(earlier.parallelGroup, parallelGroup)
+}
+
+func anEarlierStepChecksOutThisRepository(workspacePath string, earlier earlierSteps) bool {
 	return lastCheckoutHolding(workspacePath, earlier) == checkoutOfThisRepository
 }
 
@@ -233,19 +248,39 @@ const (
 	undeterminedCheckout
 )
 
-func lastCheckoutHolding(workspacePath string, earlier []workflows.BoundStep) checkoutBeforeStep {
+// The children of a parallel group run at the same time, so two of them that check out into the
+// path leave it undetermined.
+func lastCheckoutHolding(workspacePath string, earlier earlierSteps) checkoutBeforeStep {
 	nothingCheckedOut := noCheckoutStep
-	for position, step := range slices.Backward(earlier) {
-		action, isAction := step.Action()
-		if !isAction || !isCheckoutAction(action) || skippedByItsCondition(step) {
+	for position := len(earlier.steps) - 1; position >= 0; position-- {
+		group := earlier.parallelGroup[position]
+		first := position
+		for first > 0 && group != noParallelGroup && earlier.parallelGroup[first-1] == group {
+			first--
+		}
+		holding := -1
+		for candidate := first; candidate <= position; candidate++ {
+			step := earlier.steps[candidate]
+			action, isAction := step.Action()
+			if !isAction || !isCheckoutAction(action) || skippedByItsCondition(step) {
+				continue
+			}
+			if destination, known := checkoutDestination(action); known && !directoryHolds(destination, workspacePath) {
+				nothingCheckedOut = undeterminedCheckout
+				continue
+			}
+			if holding != -1 {
+				return undeterminedCheckout
+			}
+			holding = candidate
+		}
+		position = first
+		if holding == -1 {
 			continue
 		}
-		destination, known := checkoutDestination(action)
-		if known && !directoryHolds(destination, workspacePath) {
-			nothingCheckedOut = undeterminedCheckout
-			continue
-		}
-		if !known || !checksOutThisRepository(action) || !completesBeforeLaterSteps(step, earlier[position+1:]) {
+		step := earlier.steps[holding]
+		action, _ := step.Action()
+		if _, known := checkoutDestination(action); !known || !checksOutThisRepository(action) || !completesBeforeLaterSteps(step, earlier.steps[holding+1:]) {
 			return undeterminedCheckout
 		}
 		return checkoutOfThisRepository
@@ -271,7 +306,7 @@ func (p pathInThisRepository) selfRepositoryReference() (reference string, expre
 	return selfRepositoryReference(p.path)
 }
 
-func repositoryPathAfter(workspacePath string, earlier []workflows.BoundStep) pathInThisRepository {
+func repositoryPathAfter(workspacePath string, earlier earlierSteps) pathInThisRepository {
 	return pathInThisRepository{path: workspacePath, known: lastCheckoutHolding(workspacePath, earlier) != undeterminedCheckout}
 }
 
