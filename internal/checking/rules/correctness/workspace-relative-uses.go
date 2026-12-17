@@ -2,8 +2,10 @@ package correctness
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/define"
@@ -66,11 +68,12 @@ func WorkspaceRelativeUsesChecks(localActionSources configuration.LocalActionSou
 			}
 			// The runner resolves "./path" in a composite step against the workspace of the calling job and "$/path" against the repository of the composite action.
 			// https://github.com/actions/runner/blob/4f3a1023d8715cf4e18d94a16429ba99901182ac/src/Runner.Worker/ActionManager.cs#L855-L866
+			target := pathInThisRepository{path: path, known: true}
 			help := "check out the repository of this action in the calling job"
-			if reference, expressible := selfRepositoryReference(path); expressible {
+			if reference, expressible := target.selfRepositoryReference(); expressible {
 				help = fmt.Sprintf("write \"%s\" to run the action from the repository of this action at the same revision", reference)
 			}
-			return []reporting.StepFinding{workspaceRelativeUsesFinding(step, uses, WorkspacePathWithoutAKnownCheckoutCode, severity.Warning,
+			return []reporting.StepFinding{workspaceRelativeUsesFinding(step, uses, target, WorkspacePathWithoutAKnownCheckoutCode, severity.Warning,
 				fmt.Sprintf("\"%s\" reads the workspace of the calling job, which holds what the caller checked out", uses.Value), help)}
 		},
 	}
@@ -111,15 +114,15 @@ func pathInTheRunnerWorkspace(step workflows.BoundStep) (uses *definition.String
 
 func workspacePathsWithoutAKnownCheckout(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources) []reporting.StepFinding {
 	var findings []reporting.StepFinding
-	workspaceRelativeUsesOfJob(job, githubHosted, localActionSources, func(step workflows.BoundStep, uses *definition.String, path string, nothingCheckedOut, checkedOutByAnEarlierStep bool) {
+	workspaceRelativeUsesOfJob(job, githubHosted, localActionSources, func(step workflows.BoundStep, uses *definition.String, target pathInThisRepository, nothingCheckedOut, checkedOutByAnEarlierStep bool) {
 		if nothingCheckedOut || checkedOutByAnEarlierStep {
 			return
 		}
 		help := "check out this repository in an earlier step"
-		if reference, expressible := selfRepositoryReference(path); expressible {
+		if reference, expressible := target.selfRepositoryReference(); expressible {
 			help = fmt.Sprintf("write \"%s\" to run the action from this repository at the revision of the run", reference)
 		}
-		findings = append(findings, workspaceRelativeUsesFinding(step, uses, WorkspacePathWithoutAKnownCheckoutCode, severity.Info,
+		findings = append(findings, workspaceRelativeUsesFinding(step, uses, target, WorkspacePathWithoutAKnownCheckoutCode, severity.Info,
 			fmt.Sprintf("\"%s\" reads the runner workspace, and no earlier step is known to check out this repository there", uses.Value), help))
 	})
 	return findings
@@ -135,15 +138,15 @@ const (
 // 'action.yaml' or 'Dockerfile' under".
 func LocalActionsBeforeCheckout(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources) []reporting.StepFinding {
 	var findings []reporting.StepFinding
-	workspaceRelativeUsesOfJob(job, githubHosted, localActionSources, func(step workflows.BoundStep, uses *definition.String, path string, nothingCheckedOut, _ bool) {
+	workspaceRelativeUsesOfJob(job, githubHosted, localActionSources, func(step workflows.BoundStep, uses *definition.String, target pathInThisRepository, nothingCheckedOut, _ bool) {
 		if !nothingCheckedOut {
 			return
 		}
 		help := "check out the repository first"
-		if reference, expressible := selfRepositoryReference(path); expressible {
+		if reference, expressible := target.selfRepositoryReference(); expressible {
 			help = fmt.Sprintf("check out the repository first, or write \"%s\" to run the action from this repository", reference)
 		}
-		finding := workspaceRelativeUsesFinding(step, uses, LocalActionBeforeCheckoutCode, severity.Error,
+		finding := workspaceRelativeUsesFinding(step, uses, target, LocalActionBeforeCheckoutCode, severity.Error,
 			fmt.Sprintf("\"%s\" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there", uses.Value), help)
 		finding.Rule = missingLocalActionRuleName
 		findings = append(findings, finding)
@@ -151,12 +154,12 @@ func LocalActionsBeforeCheckout(job workflows.BoundJob, githubHosted bool, local
 	return findings
 }
 
-func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources, visit func(step workflows.BoundStep, uses *definition.String, path string, nothingCheckedOut, checkedOutByAnEarlierStep bool)) {
+func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources, visit func(step workflows.BoundStep, uses *definition.String, target pathInThisRepository, nothingCheckedOut, checkedOutByAnEarlierStep bool)) {
 	nothingCheckedOut := githubHosted && !calledByOtherWorkflows(job.Workflow()) && job.Container == nil && job.Services == nil && !skippedByTheJobCondition(job)
 	var earlier []workflows.BoundStep
 	report := func(step workflows.BoundStep, nothingCheckedOut bool) {
 		if uses, path, readsWorkspace := workspaceRelativeUses(step, localActionSources); readsWorkspace {
-			visit(step, uses, path, nothingCheckedOut, anEarlierStepChecksOutThisRepository(earlier))
+			visit(step, uses, repositoryPathAfter(path, earlier), nothingCheckedOut, anEarlierStepChecksOutThisRepository(earlier))
 		}
 	}
 	for step := range job.Steps() {
@@ -183,7 +186,7 @@ func findsNoActionInAnEmptyWorkspace(step workflows.BoundStep) bool {
 
 func usesBeforeAnyCheckout(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources) map[*definition.String]struct{} {
 	beforeAnyCheckout := map[*definition.String]struct{}{}
-	workspaceRelativeUsesOfJob(job, githubHosted, localActionSources, func(_ workflows.BoundStep, uses *definition.String, _ string, nothingCheckedOut, _ bool) {
+	workspaceRelativeUsesOfJob(job, githubHosted, localActionSources, func(_ workflows.BoundStep, uses *definition.String, _ pathInThisRepository, nothingCheckedOut, _ bool) {
 		if nothingCheckedOut {
 			beforeAnyCheckout[uses] = struct{}{}
 		}
@@ -221,17 +224,50 @@ func skippedByItsCondition(step workflows.BoundStep) bool {
 func anEarlierStepChecksOutThisRepository(earlier []workflows.BoundStep) bool {
 	for position, step := range earlier {
 		action, isAction := step.Action()
-		if !isAction {
-			continue
-		}
-		enabled, known := conditions.Condition(step.Condition())
-		runsAndCompletes := known && enabled && !conditions.BoolMayBeTrue(workflows.Bool(step.ContinueOnError))
-		completesBeforeLaterSteps := !conditions.BoolMayBeTrue(workflows.Bool(step.Background)) || waitedFor(step, earlier[position+1:])
-		if runsAndCompletes && completesBeforeLaterSteps && checksOutThisRepositoryUnmodified(action) {
+		if isAction && completesBeforeLaterSteps(step, earlier[position+1:]) && checksOutThisRepositoryUnmodified(action) {
 			return true
 		}
 	}
 	return false
+}
+
+func completesBeforeLaterSteps(step workflows.BoundStep, laterSteps []workflows.BoundStep) bool {
+	enabled, known := conditions.Condition(step.Condition())
+	runsAndCompletes := known && enabled && !conditions.BoolMayBeTrue(workflows.Bool(step.ContinueOnError))
+	return runsAndCompletes && (!conditions.BoolMayBeTrue(workflows.Bool(step.Background)) || waitedFor(step, laterSteps))
+}
+
+type pathInThisRepository struct {
+	path  string
+	known bool
+}
+
+func (p pathInThisRepository) selfRepositoryReference() (reference string, expressible bool) {
+	if !p.known {
+		return "", false
+	}
+	return selfRepositoryReference(p.path)
+}
+
+// The local action resolver strips the checkout directory the same way.
+func repositoryPathAfter(workspacePath string, earlier []workflows.BoundStep) pathInThisRepository {
+	directory := ""
+	for position, step := range earlier {
+		action, isAction := step.Action()
+		if !isAction || !isCheckoutAction(action) || skippedByItsCondition(step) {
+			continue
+		}
+		checkoutDirectory, thisRepository := checkoutDirectoryOfThisRepository(action)
+		if !thisRepository || !completesBeforeLaterSteps(step, earlier[position+1:]) {
+			return pathInThisRepository{}
+		}
+		directory = checkoutDirectory
+	}
+	if directory == "" {
+		return pathInThisRepository{path: workspacePath, known: true}
+	}
+	rest, below := strings.CutPrefix(workspacePath, directory+"/")
+	return pathInThisRepository{path: rest, known: below && rest != ""}
 }
 
 func waitedFor(backgroundStep workflows.BoundStep, laterSteps []workflows.BoundStep) bool {
@@ -252,19 +288,41 @@ func waitedFor(backgroundStep workflows.BoundStep, laterSteps []workflows.BoundS
 	})
 }
 
-func checksOutThisRepositoryUnmodified(action *definition.ExecAction) bool {
+func isCheckoutAction(action *definition.ExecAction) bool {
 	name, ref, versioned := strings.Cut(action.Uses.Text(), "@")
-	if !versioned || ref == "" || !strings.EqualFold(name, "actions/checkout") {
-		return false
+	return versioned && ref != "" && strings.EqualFold(name, "actions/checkout")
+}
+
+func checksOutThisRepositoryUnmodified(action *definition.ExecAction) bool {
+	directory, thisRepository := checkoutDirectoryOfThisRepository(action)
+	return thisRepository && directory == ""
+}
+
+func checkoutDirectoryOfThisRepository(action *definition.ExecAction) (directory string, thisRepository bool) {
+	if !isCheckoutAction(action) {
+		return "", false
 	}
 	inputs := workflows.ResolvedInputs(action)
-	for _, input := range []string{"repository", "ref", "sparse-checkout", "github-server-url", "path"} {
+	for _, input := range []string{"repository", "ref", "sparse-checkout", "github-server-url"} {
 		if value, known := checkoutInput(inputs, input); !known || value != "" {
-			return false
+			return "", false
 		}
 	}
-	clean, known := checkoutInput(inputs, "clean")
-	return known && (clean == "" || strings.EqualFold(clean, "true"))
+	if clean, known := checkoutInput(inputs, "clean"); !known || clean != "" && !strings.EqualFold(clean, "true") {
+		return "", false
+	}
+	directory, known := checkoutInput(inputs, "path")
+	if !known || strings.Contains(directory, `\`) || strings.HasPrefix(directory, "/") {
+		return "", false
+	}
+	directory = path.Clean(directory)
+	if directory == "." {
+		return "", true
+	}
+	if directory == ".." || strings.HasPrefix(directory, "../") {
+		return "", false
+	}
+	return directory, true
 }
 
 func selfRepositoryReference(path string) (reference string, expressible bool) {
@@ -273,25 +331,23 @@ func selfRepositoryReference(path string) (reference string, expressible bool) {
 	return reference, parsed && local == "./"+path
 }
 
-func workspaceRelativeUsesFinding(step workflows.BoundStep, uses *definition.String, code string, level severity.Severity, statement, help string) reporting.StepFinding {
+func workspaceRelativeUsesFinding(step workflows.BoundStep, uses *definition.String, target pathInThisRepository, code string, level severity.Severity, statement, help string) reporting.StepFinding {
 	finding := reporting.StepFinding{Code: code, Severity: level, Message: statement, Help: help, Start: sourcetext.ZeroIfNil(uses.Pos), Step: step}
-	rest, startsWithDotSlash := strings.CutPrefix(uses.Value, "./")
+	reference, expressible := target.selfRepositoryReference()
+	replaced, endsWithThePath := strings.CutSuffix(uses.Value, target.path)
 	source := step.Workflow().ScalarSource(uses)
-	if !startsWithDotSlash || source == nil || !strings.HasPrefix(source.Value, "./") {
+	if !expressible || !endsWithThePath || !strings.HasPrefix(replaced, "./") || !strings.HasSuffix(replaced, "/") || source == nil || !strings.HasPrefix(source.Value, replaced) {
 		return finding
 	}
-	if _, expressible := selfRepositoryReference(rest); !expressible {
-		return finding
-	}
-	dotStart, startKnown := source.Position(1, 1)
-	dotEnd, endKnown := source.EndPos(1, 2)
-	slashStart, slashKnown := source.Position(1, 2)
-	if !startKnown || !endKnown || !slashKnown || dotEnd.Line != dotStart.Line || dotEnd.Column != dotStart.Column+1 || *slashStart != *dotEnd {
+	length := utf8.RuneCountInString(replaced)
+	start, startKnown := source.Position(1, 1)
+	end, endKnown := source.EndPos(1, length+1)
+	if !startKnown || !endKnown || end.Line != start.Line || end.Column != start.Column+length {
 		return finding
 	}
 	finding.Fixes = []results.Fix{{
-		Description: fmt.Sprintf("Write \"$/%s\"", rest), Applicability: applicability.Suggested,
-		Edits: []results.Edit{{Start: *dotStart, End: *dotEnd, Replacement: "$"}},
+		Description: fmt.Sprintf("Write \"%s\"", reference), Applicability: applicability.Suggested,
+		Edits: []results.Edit{{Start: *start, End: *end, Replacement: "$/"}},
 	}}
 	return finding
 }

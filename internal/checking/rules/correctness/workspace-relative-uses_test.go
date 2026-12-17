@@ -493,3 +493,39 @@ func TestWorkspacePathThatASelfRepositoryReferenceCannotSpellOffersNoSelfReposit
 		})
 	}
 }
+
+func TestWorkspacePathAfterACheckoutIntoADirectory(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, checkout, uses, wantUses string
+	}{
+		{"checkout of this repository", "      - uses: actions/checkout@v6\n        with: {path: src}\n", "./src/local", "$/local"},
+		{"checkout into a nested directory", "      - uses: actions/checkout@v6\n        with: {path: build/src}\n", "./build/src/local", "$/local"},
+		{"later checkout into another directory", "      - uses: actions/checkout@v6\n        with: {path: first}\n      - uses: actions/checkout@v6\n        with: {path: src}\n", "./src/local", "$/local"},
+		{"path outside the checkout directory", "      - uses: actions/checkout@v6\n        with: {path: src}\n", "./other/local", ""},
+		{"checkout of another repository", "      - uses: actions/checkout@v6\n        with: {path: src, repository: other/repository}\n", "./src/local", ""},
+		{"checkout of another ref", "      - uses: actions/checkout@v6\n        with: {path: src, ref: main}\n", "./src/local", ""},
+		{"checkout into a directory from an expression", "      - uses: actions/checkout@v6\n        with: {path: '${{ inputs.directory }}'}\n", "./src/local", ""},
+		{"checkout with a runtime condition", "      - uses: actions/checkout@v6\n        if: github.event_name == 'push'\n        with: {path: src}\n", "./src/local", ""},
+		{"checkout outside the workspace", "      - uses: actions/checkout@v6\n        with: {path: ../src}\n", "./src/local", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := selfHostedJobWithSteps(tc.checkout + "      - uses: " + tc.uses + "\n")
+			findings := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, source)
+			if len(findings) != 1 {
+				t.Fatalf("findings: %+v", findings)
+			}
+			if tc.wantUses == "" {
+				if len(findings[0].Fixes) != 0 {
+					t.Fatalf("want no fix, got %+v", findings[0].Fixes)
+				}
+				return
+			}
+			fixed := sourceWithEveryFixApplied(t, source, findings)
+			if want := selfHostedJobWithSteps(tc.checkout + "      - uses: " + tc.wantUses + "\n"); fixed != want {
+				t.Fatalf("fixed workflow:\n%s\nwant:\n%s", fixed, want)
+			}
+		})
+	}
+}
