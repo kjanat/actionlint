@@ -520,14 +520,15 @@ func (lex *Lexer) unreadableNumber() *Token {
 	for r := lex.scan.Peek(); r != scanner.EOF && !isNumberTokenBoundary(r); r = lex.scan.Peek() {
 		lex.scan.Next()
 	}
+	token := lex.src[lex.start.Offset:lex.scan.Pos().Offset]
+	// The runner reads -Infinity and +Infinity as numbers.
+	// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L204-L253
+	if token == "-Infinity" || token == "+Infinity" {
+		return lex.token(TokenKindFloat)
+	}
 	if lex.lexErr == nil {
-		token := lex.src[lex.start.Offset:lex.scan.Pos().Offset]
-		message := fmt.Sprintf("got unexpected number %q, which the runner cannot read as a number", token)
-		if strings.TrimLeft(token, "+-") == "Infinity" {
-			message = fmt.Sprintf("got unexpected number %q. actionlint does not read infinity literals", token)
-		}
 		lex.lexErr = &SyntaxError{
-			Message:   locatedWithinExpression(message, lex.src, lex.start.Offset),
+			Message:   locatedWithinExpression(fmt.Sprintf("got unexpected number %q, which the runner cannot read as a number", token), lex.src, lex.start.Offset),
 			Offset:    lex.start.Offset,
 			EndOffset: lex.scan.Pos().Offset,
 			Position:  sourcetext.Position{Line: lex.start.Line, Column: lex.start.Column},

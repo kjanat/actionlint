@@ -120,6 +120,9 @@ func (p *Parser) parseIdent() parsedExprNode {
 		return p.node(&BoolNode{First: *ident, Value: true}, ident)
 	case "false":
 		return p.node(&BoolNode{First: *ident, Value: false}, ident)
+	case "Infinity":
+		// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Tokens/LexicalAnalyzer.cs#L181-L185
+		return p.node(&FloatNode{First: *ident, Value: math.Inf(1)}, ident)
 	default:
 		// Variable name access is case insensitive. github.event and GITHUB.event are the same.
 		return p.node(&VariableNode{First: *ident, Name: strings.ToLower(ident.Value)}, ident)

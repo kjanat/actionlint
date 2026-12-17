@@ -715,6 +715,12 @@ func TestLexExprError(t *testing.T) {
 			col:   1,
 		},
 		{
+			what:  "negative infinity in lower case",
+			input: "-infinity",
+			want:  `got unexpected number "-infinity", which the runner cannot read as a number`,
+			col:   1,
+		},
+		{
 			what:  "plus followed by a name",
 			input: "+x",
 			want:  `got unexpected number "+x", which the runner cannot read as a number`,
