@@ -83,7 +83,7 @@ func manifestsWithSyntaxFindings(t *testing.T, dir, workflow string) []string {
 	return manifests
 }
 
-func TestWorkspaceRelativeUsesFixAfterACheckoutIntoADirectoryKeepsTheResolvedManifest(t *testing.T) {
+func TestFixLeavesAUsesPathThatACheckoutDirectoryCoversAndItsManifest(t *testing.T) {
 	t.Parallel()
 	const valid = "name: valid\ndescription: valid\nruns:\n  using: composite\n  steps:\n    - run: echo\n      shell: bash\n"
 	const withoutSteps = "name: broken\ndescription: broken\nruns:\n  using: composite\n"
@@ -124,8 +124,8 @@ func TestWorkspaceRelativeUsesFixAfterACheckoutIntoADirectoryKeepsTheResolvedMan
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(written) != workflow("$/local") {
-				t.Fatalf("fixed workflow:\n%s\nwant:\n%s", written, workflow("$/local"))
+			if string(written) != workflow("./src/local") {
+				t.Fatalf("fixed workflow:\n%s\nwant:\n%s", written, workflow("./src/local"))
 			}
 			if got := manifestsWithSyntaxFindings(t, dir, path); !slices.Equal(got, tc.wantManifests) {
 				t.Fatalf("after the fix, manifests with findings %q, want %q", got, tc.wantManifests)
