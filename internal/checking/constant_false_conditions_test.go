@@ -580,3 +580,31 @@ jobs:
 		t.Errorf("findings (-expected +actual):\n%s", diff)
 	}
 }
+
+// The runner requires a mapping for each item of include and exclude.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/WorkflowParser/Conversion/MatrixBuilder.cs#L428-L437
+func TestEveryElementOfAMatrixFilterExpressionIsAMapping(t *testing.T) {
+	t.Parallel()
+	for _, section := range []string{"include", "exclude"} {
+		t.Run(section, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        lane: [a, b]
+        ` + section + `: ${{ fromJSON('[{"lane":"a"},42]') }}
+    steps:
+      - run: echo
+`}
+			actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression")
+			expected := []string{".github/workflows/ci.yml expression/ at \"" + section + ": ${{ fromJSON('[{\\\"lane\\\":\\\"a\\\"},42]') }}\""}
+			if diff := cmp.Diff(expected, actual); diff != "" {
+				t.Errorf("findings (-expected +actual):\n%s", diff)
+			}
+		})
+	}
+}

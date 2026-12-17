@@ -57,11 +57,7 @@ func (rule *Visitor) checkMatrix(m *definition.Matrix, resolution matrix.Resolut
 		if m.Exclude != nil {
 			rule.checkMatrixSourceKey(m.Exclude.Name, m.Exclude.Evaluated)
 			if m.Exclude.Expression != nil {
-				if ty, ok := rule.checkArrayExpression(m.Exclude.Expression, "exclude", "jobs.<job_id>.strategy"); ok {
-					if array, ok := ty.Array(); ok {
-						rule.checkObjectTy(array.Elem(), scalarPosition(m.Exclude.Expression), "exclude")
-					}
-				}
+				rule.checkMatrixCombinationExpression(m.Exclude.Expression, "exclude", true)
 			} else {
 				for _, combination := range m.Exclude.Combinations {
 					rule.checkMatrixCombination(combination, "exclude")
