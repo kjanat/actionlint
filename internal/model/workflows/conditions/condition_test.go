@@ -78,8 +78,11 @@ func TestInvocationCondition(t *testing.T) {
 		{`fromJSON('{"bad"') || true`, false, false},
 		{`success() && false`, false, true},
 		{"0xffffffff == -1", true, true},
+		// https://github.com/kjanat/actionlint-rs/actions/runs/50149528826
 		{"NaN", false, true},
+		// https://github.com/kjanat/actionlint-rs/actions/runs/50149528650
 		{"NaN == NaN", false, true},
+		// https://github.com/kjanat/actionlint-rs/actions/runs/50149529884
 		{"NaN != NaN", true, true},
 	} {
 		t.Run(tc.condition, func(t *testing.T) {

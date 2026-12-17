@@ -394,3 +394,17 @@ func TestMatrixKeyThatRepeatsAnInsertedKeyIsADuplicateInBothOrders(t *testing.T)
 		})
 	}
 }
+
+// https://github.com/kjanat/actionlint-rs/actions/runs/50149528590
+func TestNaNJobTimeoutLoadsWithoutFindings(t *testing.T) {
+	t.Parallel()
+	requireWorkflowFindings(t, `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ NaN }}
+    steps:
+      - run: echo
+`)
+}
