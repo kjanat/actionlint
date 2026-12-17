@@ -6,7 +6,7 @@
     "test": "node test.mjs"
   },
   "overrides": {
-    "minimatch": "11.0.13",
+    "minimatch": "11.0.15",
     "tar": "8.1.9"
   },
   "devDependencies": {
