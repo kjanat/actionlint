@@ -381,7 +381,7 @@ func TestLocalActionBeforeCheckoutIsReportedOnlyForAnEmptyWorkspaceOfAGitHubHost
 		{"after a step with if false", gitHubHostedJobWithSteps("      - uses: ./local\n        if: false\n      - uses: ./local\n"), define.RuleInputs{}, []string{"8:15 error missing-local-action/local-action-before-checkout", "6:15" + withoutAKnownCheckout}},
 		{"after a run step", gitHubHostedJobWithSteps("      - run: make\n      - uses: ./local\n"), define.RuleInputs{}, []string{"7:15" + withoutAKnownCheckout}},
 		{"job container", "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    container: node:24\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"7:15" + withoutAKnownCheckout}},
-		{"reusable workflow", "on: workflow_call\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
+		{"reusable workflow", "on: workflow_call\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"6:15 error missing-local-action/local-action-before-checkout"}},
 		{"self-hosted runner", selfHostedJobWithSteps("      - uses: ./local\n"), define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
 		{"runner from an expression", "on: push\njobs:\n  test:\n    runs-on: ${{ matrix.runner }}\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
 		{"path in this repository", gitHubHostedJobWithSteps("      - uses: $/local\n"), define.RuleInputs{}, nil},
@@ -400,7 +400,7 @@ func TestLocalActionBeforeCheckoutIsReportedOnlyForAnEmptyWorkspaceOfAGitHubHost
 	}
 }
 
-func TestWorkspacePathInAWorkflowCalledByOtherWorkflowsIsInformation(t *testing.T) {
+func TestLocalActionBeforeCheckoutInAWorkflowCalledByOtherWorkflowsIsAnError(t *testing.T) {
 	t.Parallel()
 	rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, `on:
   push:
@@ -411,7 +411,7 @@ jobs:
     steps:
       - uses: ./local
 `,
-		"8:15: info: "+workspacePathWithoutAKnownCheckoutMessage,
+		"8:15: error: "+localActionBeforeCheckoutMessage,
 	)
 }
 

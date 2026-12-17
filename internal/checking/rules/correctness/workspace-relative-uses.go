@@ -155,7 +155,7 @@ func LocalActionsBeforeCheckout(job workflows.BoundJob, githubHosted bool, local
 }
 
 func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources, visit func(step workflows.BoundStep, uses *definition.String, target pathInThisRepository, nothingCheckedOut, checkedOutByAnEarlierStep bool)) {
-	nothingCheckedOut := githubHosted && !calledByOtherWorkflows(job.Workflow()) && job.Container == nil && job.Services == nil && !skippedByTheJobCondition(job)
+	nothingCheckedOut := githubHosted && job.Container == nil && job.Services == nil && !skippedByTheJobCondition(job)
 	var earlier earlierSteps
 	report := func(step workflows.BoundStep, nothingCheckedOut bool) {
 		if uses, path, readsWorkspace := workspaceRelativeUses(step, localActionSources); readsWorkspace {
@@ -195,13 +195,6 @@ func usesBeforeAnyCheckout(job workflows.BoundJob, githubHosted bool, localActio
 		}
 	})
 	return beforeAnyCheckout
-}
-
-func calledByOtherWorkflows(workflow workflows.BoundWorkflow) bool {
-	return slices.ContainsFunc(workflow.On, func(event definition.Event) bool {
-		_, isWorkflowCall := event.(*definition.WorkflowCallEvent)
-		return isWorkflowCall
-	})
 }
 
 func leavesWorkspaceAsItWas(step workflows.BoundStep) bool {
