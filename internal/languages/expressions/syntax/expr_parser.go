@@ -145,6 +145,17 @@ func (p *Parser) parseNestedExpr() parsedExprNode {
 
 func (p *Parser) parseInt() parsedExprNode {
 	t := p.peek()
+	if digits, hex := strings.CutPrefix(t.Value, "0x"); hex {
+		// The runner reads a hex literal as a signed 32-bit integer and rejects one that does not fit.
+		// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L208-L220
+		bits, err := strconv.ParseUint(digits, 16, 32)
+		if err != nil {
+			p.errorf("parsing invalid integer literal %q: %s", t.Value, err)
+			return nil
+		}
+		p.next()
+		return p.node(&IntNode{First: *t, Value: int(int32(uint32(bits)))}, t)
+	}
 	i, err := strconv.ParseInt(t.Value, 0, 32)
 	if errors.Is(err, strconv.ErrRange) {
 		// GitHub reads every number as a double, so an integer above the 32-bit range keeps its value.

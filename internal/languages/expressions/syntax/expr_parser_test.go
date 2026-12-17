@@ -47,11 +47,6 @@ func TestParseExpressionSyntaxOK(t *testing.T) {
 			expected: &FloatNode{Value: 99999999999999999999},
 		},
 		{
-			what:     "hex integer literal above the 32-bit range",
-			input:    "0xFFFFFFFFF",
-			expected: &FloatNode{Value: 0xFFFFFFFFF},
-		},
-		{
 			what:     "negative integer literal",
 			input:    "-10",
 			expected: &IntNode{Value: -10},
@@ -1013,5 +1008,40 @@ func TestParseExpressionRejectsAFloatLiteralAboveTheDoubleRange(t *testing.T) {
 	_, err := NewParser().ParseExpression(NewLexer("1e999 }}"))
 	if err == nil || !strings.Contains(err.Message, `parsing invalid float literal "1e999"`) {
 		t.Fatalf("error: %v", err)
+	}
+}
+
+// The runner reads a hex literal as a signed 32-bit integer and rejects one that does not fit.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L208-L220
+func TestHexLiteralIsASigned32BitInteger(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		input string
+		value int
+		valid bool
+	}{
+		{"0x7fffffff", 0x7fffffff, true},
+		{"0x80000000", -0x80000000, true},
+		{"0xffffffff", -1, true},
+		{"0x100000000", 0, false},
+		{"0xFFFFFFFFF", 0, false},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			t.Parallel()
+			node, err := NewParser().ParseExpression(NewLexer(tc.input + "}}"))
+			if !tc.valid {
+				if err == nil {
+					t.Fatalf("parsed %#v, want a parse error", node)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			integer, ok := node.(*IntNode)
+			if !ok || integer.Value != tc.value {
+				t.Fatalf("parsed %#v, want the integer %d", node, tc.value)
+			}
+		})
 	}
 }

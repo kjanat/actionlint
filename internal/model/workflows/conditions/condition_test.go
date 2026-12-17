@@ -77,6 +77,7 @@ func TestInvocationCondition(t *testing.T) {
 		{`false && fromJSON('{"bad"')`, false, true},
 		{`fromJSON('{"bad"') || true`, false, false},
 		{`success() && false`, false, true},
+		{"0xffffffff == -1", true, true},
 	} {
 		t.Run(tc.condition, func(t *testing.T) {
 			t.Parallel()
