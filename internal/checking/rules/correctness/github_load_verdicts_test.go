@@ -303,6 +303,8 @@ func TestWaitAndCancelReferenceCodes(t *testing.T) {
 		{"wait for a reserved ID", earlier + "      - wait: __checkout\n", "reference-to-reserved-step-id", severity.Error},
 		{"cancel of its own step", earlier + "      - id: stop\n        cancel: STOP\n", "step-references-itself", severity.Error},
 		{"wait for a background step", earlier + "      - wait: checkout\n", "", ""},
+		{"wait for a child of a parallel group", earlier + "      - parallel:\n          - id: inner\n            run: sleep 10\n          - run: echo\n      - wait: inner\n", "reference-to-step-not-in-background", severity.Warning},
+		{"cancel of a child of a parallel group", earlier + "      - parallel:\n          - id: inner\n            run: sleep 10\n          - run: echo\n      - cancel: inner\n", "reference-to-step-not-in-background", severity.Warning},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

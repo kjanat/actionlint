@@ -64,8 +64,11 @@ func (rule *parallelCheck) checkStep(n workflows.BoundStep) {
 
 	// A child of a parallel group cannot become a separately addressable background step. Its
 	// "background" key is invalid and the group itself implicitly waits for all children.
-	if !insideParallel && n.ID != nil && !n.ID.ContainsExpression() {
-		rule.earlier = append(rule.earlier, earlierStep{id: n.ID.Text(), background: isBackgroundStep(n)})
+	// GitHub loads a wait or cancel for a child of a parallel group. The group already waited for
+	// the child, so the wait returns at once (runs 49962079822 and 49962079790 of
+	// kjanat/actionlint-rs).
+	if n.ID != nil && !n.ID.ContainsExpression() {
+		rule.earlier = append(rule.earlier, earlierStep{id: n.ID.Text(), background: !insideParallel && isBackgroundStep(n)})
 	}
 }
 
