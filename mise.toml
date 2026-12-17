@@ -201,6 +201,7 @@ run     = "bash plugins/examples/{{ vars.fixture }}/build.sh \"{{ config_root }}
 exe = "{% if os() == 'windows' %}.exe{% endif %}"
 
 [monorepo]
+lockfile     = false
 config_roots = [
   ".github/actions/*",
   ".github/ci",
