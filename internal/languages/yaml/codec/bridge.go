@@ -30,7 +30,7 @@ func fromParser(root *upstream.Node, seen map[*upstream.Node]*Node) (*Node, erro
 		if err != nil {
 			return nil, err
 		}
-		r := &Node{Kind: kind, Style: style, Tag: n.Tag, Value: n.Value, Anchor: n.Anchor, HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment, Line: n.Line, Column: n.Column}
+		r := &Node{Kind: kind, Style: style, Tag: coreSchemaTagOfParsedScalar(style, n.Tag, n.Value), Value: n.Value, Anchor: n.Anchor, HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment, Line: n.Line, Column: n.Column}
 		seen[n] = r
 		r.Alias, err = convert(n.Alias)
 		if err != nil {
@@ -75,7 +75,7 @@ func toParser(root *Node) (parserGraph, error) {
 		if err != nil {
 			return nil, err
 		}
-		r := &upstream.Node{Kind: kind, Style: style, Tag: n.Tag, Value: n.Value, Anchor: n.Anchor, HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment, Line: n.Line, Column: n.Column}
+		r := &upstream.Node{Kind: kind, Style: style, Tag: parserTagOfScalar(n.Style, n.Tag, n.Value), Value: n.Value, Anchor: n.Anchor, HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment, Line: n.Line, Column: n.Column}
 		seen[n] = r
 		graph.originals[r] = n
 		r.Alias, err = convert(n.Alias)

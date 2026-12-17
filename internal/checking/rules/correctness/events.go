@@ -1,6 +1,7 @@
 package correctness
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -188,7 +189,7 @@ func (rule *eventsCheck) checkWorkflowCallEvent(event *definition.WorkflowCallEv
 		if !i.Default.ContainsExpression() {
 			switch i.Type {
 			case definition.WorkflowCallEventInputTypeNumber:
-				if _, err := strconv.ParseFloat(i.Default.Text(), 64); err != nil {
+				if _, err := strconv.ParseFloat(i.Default.Text(), 64); err != nil && !errors.Is(err, strconv.ErrRange) {
 					rule.Errorf(
 						sourcetext.NilUnlessPresent(i.Default.Position()),
 						"input of workflow_call event %q is typed as number but its default value %q cannot be parsed as a float number: %s",
@@ -258,7 +259,7 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 			if i.Default != nil {
 				switch i.Type {
 				case definition.WorkflowDispatchEventInputTypeNumber:
-					if _, err := strconv.ParseFloat(i.Default.Text(), 64); err != nil {
+					if _, err := strconv.ParseFloat(i.Default.Text(), 64); err != nil && !errors.Is(err, strconv.ErrRange) {
 						rule.Errorf(
 							sourcetext.NilUnlessPresent(i.Default.Position()),
 							"type of %q input is \"number\" but its default value %q cannot be parsed as a float number: %s",

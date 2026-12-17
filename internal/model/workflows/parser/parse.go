@@ -398,12 +398,7 @@ func (p *Parser) parseFloat(n *codec.Node) *definition.Float {
 		return nil
 	}
 
-	// GitHub reads a plain number beyond the float range as an infinity.
-	// https://github.com/kjanat/actionlint-rs/actions/runs/50149772855
-	// https://github.com/kjanat/actionlint-rs/actions/runs/50149770702
-	// https://github.com/kjanat/actionlint-rs/actions/runs/50149770805
-	outOfRangeNumber := n.Tag == definition.YamlTagStr && n.Style == 0 && codec.IsCoreSchemaDecimal(n.Value)
-	if n.Tag == definition.YamlTagStr && !outOfRangeNumber {
+	if n.Tag == definition.YamlTagStr {
 		e := p.parseExpression(n, "float number literal")
 		if e == nil {
 			return nil
