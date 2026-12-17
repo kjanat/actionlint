@@ -2,11 +2,15 @@ package correctness_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/rulefixture"
+	"actionlint.kjanat.dev/v2/internal/model/severity"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
 )
 
 func TestChoiceInputWithEmptyOptionsIsAWarningAtTheInputKey(t *testing.T) {
@@ -281,6 +285,45 @@ jobs:
       - wait: CHECKOUT
       - wait: checkout
 `,
-		`9:15: error: "CHECKOUT" is not the ID of a preceding background step. "wait" and "cancel" steps can only refer to an earlier step that has "background: true"`,
+		`9:15: warning: wait refers to "CHECKOUT", and the runner compares step IDs with their case, so it finds no background step to wait`,
 	)
+}
+
+func TestWaitAndCancelReferenceCodes(t *testing.T) {
+	t.Parallel()
+	const earlier = "      - id: checkout\n        run: sleep 5\n        background: true\n      - id: regular\n        run: echo\n"
+	for _, tc := range []struct {
+		name, steps, wantCode string
+		wantSeverity          severity.Severity
+	}{
+		{"wait in another case", earlier + "      - wait: CHECKOUT\n", "reference-to-step-not-in-background", severity.Warning},
+		{"cancel in another case", earlier + "      - cancel: CHECKOUT\n", "reference-to-step-not-in-background", severity.Warning},
+		{"wait for a step in sequence", earlier + "      - wait: regular\n", "reference-to-step-not-in-background", severity.Warning},
+		{"wait for no step", earlier + "      - wait: missing\n", "reference-to-unknown-step", severity.Error},
+		{"wait for a reserved ID", earlier + "      - wait: __checkout\n", "reference-to-reserved-step-id", severity.Error},
+		{"cancel of its own step", earlier + "      - id: stop\n        cancel: STOP\n", "step-references-itself", severity.Error},
+		{"wait for a background step", earlier + "      - wait: checkout\n", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + tc.steps
+			workflow, _ := parser.ParseWorkflow([]byte(source))
+			if workflow == nil {
+				t.Fatal("workflow did not parse")
+			}
+			var got []string
+			for _, job := range workflows.Bind("test", source, workflow, false, "").Workflow().Jobs() {
+				for _, finding := range correctness.ParallelSteps(job) {
+					got = append(got, string(finding.Severity)+" "+finding.Code)
+				}
+			}
+			var want []string
+			if tc.wantCode != "" {
+				want = []string{string(tc.wantSeverity) + " " + tc.wantCode}
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("findings %q, want %q", got, want)
+			}
+		})
+	}
 }
