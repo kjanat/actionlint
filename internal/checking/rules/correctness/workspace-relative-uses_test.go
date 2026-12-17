@@ -576,7 +576,8 @@ func TestUnwaitedBackgroundCheckoutBeforeTheLastOneLeavesThePathUndetermined(t *
 		want        []string
 	}{
 		{"without a wait", backgroundCheckoutOfAnotherRepository + "      - uses: actions/checkout@v6\n      - uses: ./local\n", []string{"11:15 info /workspace-path-without-a-known-checkout"}},
-		{"with a wait before the step", backgroundCheckoutOfAnotherRepository + "      - uses: actions/checkout@v6\n      - wait: other\n      - uses: ./local\n", nil},
+		{"with a wait after the last checkout", backgroundCheckoutOfAnotherRepository + "      - uses: actions/checkout@v6\n      - wait: other\n      - uses: ./local\n", []string{"12:15 info /workspace-path-without-a-known-checkout"}},
+		{"with a wait before the last checkout", backgroundCheckoutOfAnotherRepository + "      - wait: other\n      - uses: actions/checkout@v6\n      - uses: ./local\n", nil},
 		{"into another directory", "      - id: other\n        uses: actions/checkout@v6\n        with: {repository: acme/other, path: tools}\n        background: true\n      - uses: actions/checkout@v6\n      - uses: ./local\n", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
