@@ -156,10 +156,20 @@ func (p *Parser) parseInt() parsedExprNode {
 		p.next()
 		return p.node(&IntNode{First: *t, Value: int(int32(uint32(bits)))}, t)
 	}
-	i, err := strconv.ParseInt(t.Value, 0, 32)
+	if digits, octal := strings.CutPrefix(t.Value, "0o"); octal {
+		// The runner reads a 0o literal with Convert.ToInt32(digits, 8), which wraps at 32 bits.
+		bits, err := strconv.ParseUint(digits, 8, 32)
+		if err != nil {
+			p.errorf("parsing invalid integer literal %q: %s", t.Value, err)
+			return nil
+		}
+		p.next()
+		return p.node(&IntNode{First: *t, Value: int(int32(uint32(bits)))}, t)
+	}
+	i, err := strconv.ParseInt(t.Value, 10, 32)
 	if errors.Is(err, strconv.ErrRange) {
 		// GitHub reads every number as a double, so an integer above the 32-bit range keeps its value.
-		if wide, wideErr := strconv.ParseInt(t.Value, 0, 64); wideErr == nil {
+		if wide, wideErr := strconv.ParseInt(t.Value, 10, 64); wideErr == nil {
 			p.next()
 			return p.node(&FloatNode{First: *t, Value: float64(wide)}, t)
 		}

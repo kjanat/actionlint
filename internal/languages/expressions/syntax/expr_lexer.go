@@ -128,10 +128,11 @@ const (
 )
 
 type Lexer struct {
-	src    string
-	scan   scanner.Scanner
-	lexErr *SyntaxError
-	start  scanner.Position
+	src      string
+	scan     scanner.Scanner
+	lexErr   *SyntaxError
+	start    scanner.Position
+	previous TokenKind
 }
 
 func NewLexer(src string) *Lexer {
@@ -181,6 +182,7 @@ func (lex *Lexer) unclosed(msg string) *Token {
 }
 
 func (lex *Lexer) token(kind TokenKind) *Token {
+	lex.previous = kind
 	p := lex.scan.Pos()
 	s := lex.start
 	t := &Token{
@@ -254,48 +256,50 @@ func (lex *Lexer) lexIdent() *Token {
 	}
 }
 
+// lexNum follows the runner's ExpressionUtility.ParseNumber. A decimal number may have a sign, a
+// leading zero, no integer part or no fraction part. A 0x or 0o integer has no sign.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L193-L257
 func (lex *Lexer) lexNum() *Token {
-	// GitHub Actions accepts 0x hex literals although its documentation allows JSON number formats only.
+	r := lex.scan.Peek() // r is a digit, '-', '+' or '.'
 
-	r := lex.scan.Peek() // r is a digit or '-'
-
-	if r == '-' {
+	signed := r == '-' || r == '+'
+	if signed {
 		r = lex.eat()
 	}
 
+	digits := 0
 	if r == '0' {
 		r = lex.eat()
-		if r == 'x' {
+		digits++
+		if r == 'x' || r == 'o' {
+			if signed {
+				return lex.unexpected(r, "hex or octal integer after a sign", expectedDigitChars)
+			}
 			lex.scan.Next()
+			if r == 'o' {
+				return lex.lexOctalInt()
+			}
 			return lex.lexHexInt()
 		}
-	} else {
-		if !isNum(r) {
-			return lex.unexpected(r, "integer part of number", expectedDigitChars)
-		}
-		for {
-			r = lex.eat()
-			if !isNum(r) {
-				break
-			}
-		}
+	} else if !isNum(r) && r != '.' {
+		return lex.unexpected(r, "integer part of number", expectedDigitChars)
+	}
+	for isNum(r) {
+		r = lex.eat()
+		digits++
 	}
 
 	k := TokenKindInt
 
 	if r == '.' {
 		r = lex.eat() // eat '.'
-		if !isNum(r) {
+		for isNum(r) {
+			r = lex.eat()
+			digits++
+		}
+		if digits == 0 {
 			return lex.unexpected(r, "fraction part of float number", expectedDigitChars)
 		}
-
-		for {
-			r = lex.eat()
-			if !isNum(r) {
-				break
-			}
-		}
-
 		k = TokenKindFloat
 	}
 
@@ -329,19 +333,12 @@ func (lex *Lexer) lexNum() *Token {
 func (lex *Lexer) lexHexInt() *Token {
 	r := lex.scan.Peek()
 
-	if r == '0' {
+	if !isHexNum(r) {
+		e := expectedDigitChars + ", 'a'..'f', 'A'..'F'"
+		return lex.unexpected(r, "hex integer", e)
+	}
+	for isHexNum(r) {
 		r = lex.eat()
-	} else {
-		if !isHexNum(r) {
-			e := expectedDigitChars + ", 'a'..'f', 'A'..'F'"
-			return lex.unexpected(r, "hex integer", e)
-		}
-		for {
-			r = lex.eat()
-			if !isHexNum(r) {
-				break
-			}
-		}
 	}
 
 	// GitHub Actions rejects hex exponents such as 0x1f2p-a8.
@@ -349,6 +346,24 @@ func (lex *Lexer) lexHexInt() *Token {
 	if isAlnum(r) {
 		s := lex.src[lex.start.Offset:lex.scan.Pos().Offset]
 		return lex.unexpected(r, "character following hex integer "+s, expectedPunctChars)
+	}
+
+	return lex.token(TokenKindInt)
+}
+
+func (lex *Lexer) lexOctalInt() *Token {
+	r := lex.scan.Peek()
+
+	if r < '0' || r > '7' {
+		return lex.unexpected(r, "octal integer", "'0'..'7'")
+	}
+	for r >= '0' && r <= '7' {
+		r = lex.eat()
+	}
+
+	if isAlnum(r) {
+		s := lex.src[lex.start.Offset:lex.scan.Pos().Offset]
+		return lex.unexpected(r, "character following octal integer "+s, expectedPunctChars)
 	}
 
 	return lex.token(TokenKindInt)
@@ -444,7 +459,7 @@ func (lex *Lexer) Next() *Token {
 		return lex.lexIdent()
 	}
 
-	if isNum(r) || r == '-' {
+	if isNum(r) || r == '-' || (r == '+' || r == '.' && lex.dotStartsANumber()) && lex.digitOrDotFollows() {
 		return lex.lexNum()
 	}
 
@@ -482,6 +497,25 @@ func (lex *Lexer) Next() *Token {
 	default:
 		return lex.unexpected(r, "expression", expectedAllChars)
 	}
+}
+
+// The runner reads a '.' as the start of a number at the start of an expression and after ',',
+// '(', '[' or an operator, and as a dereference after any other token.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Tokens/LexicalAnalyzer.cs#L86-L103
+func (lex *Lexer) dotStartsANumber() bool {
+	switch lex.previous {
+	case TokenKindUnknown, TokenKindComma, TokenKindLeftParen, TokenKindLeftBracket, TokenKindNot,
+		TokenKindLess, TokenKindLessEq, TokenKindGreater, TokenKindGreaterEq, TokenKindEq, TokenKindNotEq,
+		TokenKindAnd, TokenKindOr:
+		return true
+	default:
+		return false
+	}
+}
+
+func (lex *Lexer) digitOrDotFollows() bool {
+	next := lex.scan.Pos().Offset + 1
+	return next < len(lex.src) && (isNum(rune(lex.src[next])) || lex.src[next] == '.')
 }
 
 func (lex *Lexer) Offset() int {

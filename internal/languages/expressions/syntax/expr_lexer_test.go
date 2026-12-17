@@ -120,9 +120,54 @@ func TestLexOneToken(t *testing.T) {
 			kind:  TokenKindInt,
 		},
 		{
-			what:  "negative hex int",
-			input: "-0x1e",
+			what:  "hex int with leading zeros",
+			input: "0x0ff",
 			kind:  TokenKindInt,
+		},
+		{
+			what:  "octal int",
+			input: "0o17",
+			kind:  TokenKindInt,
+		},
+		{
+			what:  "decimal int with a leading zero",
+			input: "0123",
+			kind:  TokenKindInt,
+		},
+		{
+			what:  "negative decimal int with a leading zero",
+			input: "-0123",
+			kind:  TokenKindInt,
+		},
+		{
+			what:  "dot operator",
+			input: ".",
+			kind:  TokenKindDot,
+		},
+		{
+			what:  "int with a plus sign",
+			input: "+1",
+			kind:  TokenKindInt,
+		},
+		{
+			what:  "float without an integer part",
+			input: ".5",
+			kind:  TokenKindFloat,
+		},
+		{
+			what:  "negative float without an integer part",
+			input: "-.5",
+			kind:  TokenKindFloat,
+		},
+		{
+			what:  "float without a fraction part",
+			input: "1.",
+			kind:  TokenKindFloat,
+		},
+		{
+			what:  "float without a fraction part before an exponent",
+			input: "0.e1",
+			kind:  TokenKindFloat,
 		},
 		{
 			what:  "hex zero",
@@ -253,11 +298,6 @@ func TestLexOneToken(t *testing.T) {
 			what:  "right bracket",
 			input: "]",
 			kind:  TokenKindRightBracket,
-		},
-		{
-			what:  "dot operator",
-			input: ".",
-			kind:  TokenKindDot,
 		},
 		{
 			what:  "not operator",
@@ -692,12 +732,6 @@ func TestLexExprError(t *testing.T) {
 			col:   1,
 		},
 		{
-			what:  "invalid char in fraction part of float",
-			input: "1.e1",
-			want:  "unexpected character 'e' while lexing fraction part of float number",
-			col:   1,
-		},
-		{
 			what:  "invalid char in exponent part of float",
 			input: "1.0e_",
 			want:  "unexpected character '_' while lexing exponent part of float number",
@@ -764,12 +798,6 @@ func TestLexExprError(t *testing.T) {
 			col:   1,
 		},
 		{
-			what:  "unexpected EOF while lexing fraction of float",
-			input: "0.",
-			want:  "unexpected EOF while lexing fraction part of float number",
-			col:   1,
-		},
-		{
 			what:  "unexpected EOF while lexing exponent of float",
 			input: "0.1e",
 			want:  "unexpected EOF while lexing exponent part of float number",
@@ -812,33 +840,27 @@ func TestLexExprError(t *testing.T) {
 			col:   1,
 		},
 		{
-			what:  "integer starts with zero",
-			input: "0123",
-			want:  "unexpected character '1' while lexing character following number 0",
+			what:  "negative hex integer",
+			input: "-0xaf",
+			want:  "unexpected character 'x' while lexing hex or octal integer after a sign",
 			col:   1,
 		},
 		{
-			what:  "hex integer starts with zero",
-			input: "0x0123",
-			want:  "unexpected character '1' while lexing character following hex integer 0x0",
+			what:  "negative octal integer",
+			input: "-0o17",
+			want:  "unexpected character 'o' while lexing hex or octal integer after a sign",
 			col:   1,
 		},
 		{
-			what:  "hex integer starts with zero and followed by e",
-			input: "0x0e1",
-			want:  "unexpected character 'e' while lexing character following hex integer 0x0",
+			what:  "octal integer with a digit above 7",
+			input: "0o18",
+			want:  "unexpected character '8' while lexing character following octal integer 0o1",
 			col:   1,
 		},
 		{
-			what:  "integer part lacks in float number",
-			input: "-.0",
-			want:  "got unexpected character '.'",
-			col:   1,
-		},
-		{
-			what:  "fraction part lacks in float number",
-			input: "0.e1",
-			want:  "got unexpected character 'e' while lexing fraction part",
+			what:  "octal integer without digits",
+			input: "0o",
+			want:  "unexpected EOF while lexing octal integer",
 			col:   1,
 		},
 		{

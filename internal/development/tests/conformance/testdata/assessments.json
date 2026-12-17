@@ -75,6 +75,7 @@
       "languageservices/expressions/testdata/format.json/format/16": "bd574d3fe4e58c57a02d8428f5c81959de94bf23280c29d804fd1c4a561b31c7",
       "languageservices/expressions/testdata/format.json/format/17": "73a06d2445b9e02d27d2445fa373214ac5f7b4b628226b504b791997eca14285",
       "languageservices/expressions/testdata/format.json/format/18": "7ff3371e6cca6c916cbca700c832dad03b78615a4dfe7d4100451080737408b3",
+      "languageservices/expressions/testdata/number.json/number/10": "954a03324028ee1cffc8418db1835416b22f80ab92ab34f39a44fc6e59417053",
       "languageservices/expressions/testdata/number.json/number/11": "398b83afbe4ade503c31d7e723e026b463923066c23346fc6e3cdfc66ddf4b01",
       "languageservices/expressions/testdata/number.json/number/8": "05da57f4d11611031604e0392bc68dc3145d6256d09f9e1d8adc7439959e8bd6",
       "languageservices/expressions/testdata/number.json/number/9": "f4d4c8ac0383ee6f9b3320751c2eb5548cbd3148ec2472d7b88ee3b2b9880d31",
@@ -170,6 +171,7 @@
           "fixture:languageservices/expressions/testdata/format.json/format/16",
           "fixture:languageservices/expressions/testdata/format.json/format/17",
           "fixture:languageservices/expressions/testdata/format.json/format/18",
+          "fixture:languageservices/expressions/testdata/number.json/number/10",
           "fixture:languageservices/expressions/testdata/number.json/number/11",
           "fixture:languageservices/expressions/testdata/number.json/number/8",
           "fixture:languageservices/expressions/testdata/number.json/number/9",
@@ -234,71 +236,6 @@
           "fixture:languageservices/expressions/testdata/op_not.json/not/10",
           "fixture:languageservices/expressions/testdata/op_not.json/not/11",
           "fixture:languageservices/expressions/testdata/op_not.json/not/9",
-          "docs/expression-results/2026-09-14.md"
-        ]
-      }
-    ]
-  },
-  {
-    "cases": {
-      "languageservices/expressions/testdata/number.json/number/33": "d2b5c81ed3922836718cb45bff81e9598ece872cd18a5ff0cb688205e60e893a"
-    },
-    "findings": [
-      {
-        "category": "unassessed",
-        "scope": "fixture",
-        "rationale": "Runtime attribution pending: actionlint accepts negative hexadecimal -0xFF while the reference parser rejects it. This recorded parser disagreement alone does not establish the GitHub service contract.",
-        "evidence": [
-          "fixture:languageservices/expressions/testdata/number.json/number/33"
-        ]
-      }
-    ]
-  },
-  {
-    "cases": {
-      "languageservices/expressions/testdata/coerce_string.json/number/1": "ac21c559936559803a591daf9b1fdd39ced7d1e95a5a49e10479e3a3e23a456a",
-      "languageservices/expressions/testdata/coerce_string.json/number/13": "cfb019bb89858d305961aa0f2d776a45d4e5aaa06f7cc2b45632407f564d6a09",
-      "languageservices/expressions/testdata/coerce_string.json/number/20": "55cecc6288b0847bcf6e97ccce6663dc4ba445d654bdcf5bdb5df057b4e06950",
-      "languageservices/expressions/testdata/coerce_string.json/number/5": "7ed0795a57f659ce0d2fd0e6d086a9407e2dde02836c57e90344e2a27d1d3469",
-      "languageservices/expressions/testdata/number.json/number/1": "9d151024a6ca826f0417d35457c33c0ba28c5faa683d033a6d259134c073f41e",
-      "languageservices/expressions/testdata/number.json/number/10": "954a03324028ee1cffc8418db1835416b22f80ab92ab34f39a44fc6e59417053",
-      "languageservices/expressions/testdata/number.json/number/17": "3a97272c8bfc46a4296d50a048541d448b08cb6bde215723b2031a676b6e82cc",
-      "languageservices/expressions/testdata/number.json/number/21": "ddbeef24544a903dde663ceeb26c7c811869cff2c0c18319cc94b464f3dbb263",
-      "languageservices/expressions/testdata/number.json/number/22": "4fbe7be15168ef4ed65d6fe28336bd95af35052636abd7e0b3b7021ce7110da8",
-      "languageservices/expressions/testdata/number.json/number/23": "c25cd3c98d7a0894fc8e91e7b06d02eeaceff2be58b87f5b58782d2782403ef2",
-      "languageservices/expressions/testdata/number.json/number/24": "95c763f83692eb17658870aef16f604a3a9fabae891412be5b2954d181998040",
-      "languageservices/expressions/testdata/number.json/number/5": "8ef6a37b8d46e5f718ee5c24e0e1f937157fb79a6f2479720cf7d18b9782ddf0",
-      "languageservices/expressions/testdata/number.json/number/6": "5266734b23d26e21f52edb5927f9933dbf5986c6dec99f77d2780f598d3d6706",
-      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/1": "91925b7a9f2687af3ba99dfc4b1e6229a1343f3a94b6b5e1b7b62b7683252e9c",
-      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/2": "0f44c28b07279afdc2b8ef16513b56de1a65b963a5efa664d71b87cd2c1654ce",
-      "languageservices/expressions/testdata/op_idx.json/object-index-coercion/3": "6494f7e8393a71d35391074a97174f2099034f8c522353125a63dd8616f2e095",
-      "languageservices/expressions/testdata/op_not.json/not/3": "d699f17d07508b66091245d7199a58e0122aadfc6e5d9c77c0ca1b8d85667620",
-      "languageservices/expressions/testdata/op_not.json/not/7": "af783367d9f1587aaffde6ef0be5d66b82f9349a7096e585457a48fd1a3771e6"
-    },
-    "findings": [
-      {
-        "category": "actionlint-gap",
-        "scope": "fixture",
-        "rationale": "Expression numeric syntax gap: leading-dot decimals, unary plus, octal prefixes, and some hexadecimal spellings differ from the upstream lexer. The checked-in service and runner probes cover leading-dot decimals, unary plus, and lowercase octal prefixes; the remaining leading-zero hex forms are accepted by the pinned expression corpus.",
-        "evidence": [
-          "fixture:languageservices/expressions/testdata/coerce_string.json/number/1",
-          "fixture:languageservices/expressions/testdata/coerce_string.json/number/13",
-          "fixture:languageservices/expressions/testdata/coerce_string.json/number/20",
-          "fixture:languageservices/expressions/testdata/coerce_string.json/number/5",
-          "fixture:languageservices/expressions/testdata/number.json/number/1",
-          "fixture:languageservices/expressions/testdata/number.json/number/10",
-          "fixture:languageservices/expressions/testdata/number.json/number/17",
-          "fixture:languageservices/expressions/testdata/number.json/number/21",
-          "fixture:languageservices/expressions/testdata/number.json/number/22",
-          "fixture:languageservices/expressions/testdata/number.json/number/23",
-          "fixture:languageservices/expressions/testdata/number.json/number/24",
-          "fixture:languageservices/expressions/testdata/number.json/number/5",
-          "fixture:languageservices/expressions/testdata/number.json/number/6",
-          "fixture:languageservices/expressions/testdata/op_idx.json/object-index-coercion/1",
-          "fixture:languageservices/expressions/testdata/op_idx.json/object-index-coercion/2",
-          "fixture:languageservices/expressions/testdata/op_idx.json/object-index-coercion/3",
-          "fixture:languageservices/expressions/testdata/op_not.json/not/3",
-          "fixture:languageservices/expressions/testdata/op_not.json/not/7",
           "docs/expression-results/2026-09-14.md"
         ]
       }
