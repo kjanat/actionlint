@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configsource"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/document"
+	"actionlint.kjanat.dev/v2/internal/input/discovery"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp"
 	"actionlint.kjanat.dev/v2/internal/model/bundledproviders"
 	"actionlint.kjanat.dev/v2/internal/model/pluginreference"
@@ -232,6 +233,15 @@ func selectFields(source map[string]any, keys ...string) map[string]any {
 
 func physicalPluginManifestPath(absolute string) (string, error) {
 	base := filepath.Dir(absolute)
+	// Resolve checkout aliases, but keep links below the checkout visible to
+	// source validation and resolve relative extends from the logical directory.
+	start := base
+	if filepath.Base(start) == ".github" {
+		start = filepath.Dir(start)
+	}
+	if root := discovery.RepositoryRoot(start); root != "" {
+		base = root
+	}
 	for {
 		_, err := os.Lstat(base)
 		if err == nil {
@@ -292,12 +302,15 @@ func ReadSource(ctx context.Context, path string, connections acquisitionhttp.Co
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > MaxFileBytes {
-		return nil, errors.New("plugin config must be a regular file of at most 4 MiB")
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("configuration must be a regular file")
+	}
+	if info.Size() > MaxFileBytes {
+		return nil, errors.New("configuration file exceeds 4 MiB")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
 	if len(data) > MaxFileBytes {
-		return nil, errors.New("plugin config exceeds 4 MiB")
+		return nil, errors.New("configuration file exceeds 4 MiB")
 	}
 	if err != nil {
 		return nil, err
@@ -418,6 +431,18 @@ func (m *File) Save(ctx context.Context, refs []pluginreference.Reference) (err 
 }
 
 func (m *File) MergedDocument() *document.Node { return m.merged }
+
+// ValidateLocalSources checks the selected file and all local bases, including cached ones.
+func (m *File) ValidateLocalSources(check func(string) error) error {
+	for path := range m.snapshots {
+		if !configsource.IsRemoteAddress(path) {
+			if err := check(path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 func (m *File) SourceContents() map[string][]byte {
 	sources := make(map[string][]byte, len(m.snapshots))

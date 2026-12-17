@@ -156,3 +156,36 @@ func TestConfigDiscoveryUnknownKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigDiscoveryLinkedGitHubDirectory(t *testing.T) {
+	repo := commandTestRepo(t)
+	writeRepositoryConfig(t, repo, "extends: [../base.yaml]\n")
+	if err := os.WriteFile(filepath.Join(repo, "base.yaml"), []byte("lint: {rules: {correctness: {expression-reference: off}}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(repo, ".github")
+	shared := filepath.Join(t.TempDir(), "shared")
+	if err := os.Rename(dir, shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, dir); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Chdir(repo)
+	got := testRunCommand("", "check", "--no-tools")
+	if got.Status != 0 {
+		t.Fatalf("status=%d stdout=%s stderr=%s", got.Status, got.Stdout, got.Stderr)
+	}
+}
+
+func TestConfigDiscoveryDirectoryAtCandidateName(t *testing.T) {
+	repo := commandTestRepo(t)
+	if err := os.Mkdir(filepath.Join(repo, ".github", "actionlint.yaml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	got := testRunCommand("", "check", "--no-tools")
+	if got.Status != 3 || !strings.Contains(got.Stderr, "actionlint.yaml") || !strings.Contains(got.Stderr, "regular file") || strings.Contains(got.Stderr, "plugin config") {
+		t.Fatalf("status=%d stderr=%s", got.Status, got.Stderr)
+	}
+}

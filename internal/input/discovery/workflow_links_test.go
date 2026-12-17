@@ -49,3 +49,32 @@ func TestWorkflowDiscoverySkipsIgnoredFileLinks(t *testing.T) {
 		t.Fatalf("ignored dangling file link affected discovery: %v, %v", paths, err)
 	}
 }
+
+func TestRepositoryLinkedGitHubWorkflows(t *testing.T) {
+	root, shared := t.TempDir(), t.TempDir()
+	gitFixture(t, root)
+	writeFixture(t, shared, "workflows/ci.yml", "on: push\n")
+	writeFixture(t, shared, "actions/example/action.yml", "name: example\n")
+	if err := os.Symlink(shared, filepath.Join(root, ".github")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	reader := files.New(t.Context(), nil, nil)
+	want := []string{filepath.Join(root, ".github", "workflows", "ci.yml")}
+	paths, err := Documents(t.Context(), root, reader, Discovery{})
+	if err != nil || !slices.Equal(paths, want) {
+		t.Fatalf("repository: %v, %v; want %v", paths, err, want)
+	}
+	writeFixture(t, root, ".gitignore", ".github\n")
+	paths, err = Documents(t.Context(), root, reader, Discovery{})
+	if err != nil || len(paths) != 0 {
+		t.Fatalf("ignored link: %v, %v", paths, err)
+	}
+	paths, err = Documents(t.Context(), root, reader, Discovery{NoIgnore: true})
+	if err != nil || !slices.Equal(paths, want) {
+		t.Fatalf("no ignore: %v, %v; want %v", paths, err, want)
+	}
+	gitFixture(t, shared)
+	if _, err := Documents(t.Context(), root, reader, Discovery{NoIgnore: true}); err == nil {
+		t.Fatal("followed .github into another checkout")
+	}
+}

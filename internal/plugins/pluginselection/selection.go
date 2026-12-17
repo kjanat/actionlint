@@ -12,7 +12,6 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
-	"actionlint.kjanat.dev/v2/internal/input/configuration/configsource"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/document"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/plugins"
 
@@ -270,18 +269,8 @@ func (s PluginSelection) prepareProject(project *installation.Project) (*configu
 		}
 	}
 	if len(project.Manifest.References) != 0 && !project.DefaultPlugins {
-		if project.RequestedPath != "" && !configsource.IsRemoteAddress(project.RequestedPath) {
-			if err := plugins.ValidateLocalPath(project.RequestedPath); err != nil {
-				return nil, err
-			}
-		}
-		for path := range project.Manifest.SourceContents() {
-			if configsource.IsRemoteAddress(path) {
-				continue
-			}
-			if err := plugins.ValidateLocalPath(path); err != nil {
-				return resolved.Config, err
-			}
+		if err := project.Manifest.ValidateLocalSources(plugins.ValidateLocalPath); err != nil {
+			return resolved.Config, err
 		}
 	}
 	return resolved.Config, nil

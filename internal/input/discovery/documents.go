@@ -96,7 +96,8 @@ func insideGitWorkTree(ctx context.Context, path string, reader *files.Reader, q
 	return true, nil
 }
 
-// Documents skips Git metadata and directory symlinks.
+// Documents skips Git metadata and directory symlinks. A repository scan
+// also checks the workflows directory under a linked .github at its root.
 func Documents(ctx context.Context, root string, reader *files.Reader, options Discovery) ([]string, error) {
 	physical, err := reader.Filesystem().EvalSymlinks(root)
 	if err != nil {
@@ -178,6 +179,14 @@ func Documents(ctx context.Context, root string, reader *files.Reader, options D
 			}
 			return nil
 		}
+		if !options.Repositories && relative == ".github" && entry.Type()&os.ModeSymlink != 0 {
+			if current.filter != nil && current.filter.ignored[key] {
+				return nil
+			}
+			linked, err := linkedWorkflows(ctx, root, physical, reader, options)
+			paths = append(paths, linked...)
+			return err
+		}
 		if entry.Name() == ".gitignore" && current.filter != nil {
 			logical.Record(path)
 		}
@@ -211,4 +220,32 @@ func Documents(ctx context.Context, root string, reader *files.Reader, options D
 func within(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+// Git lists the .github link itself, never the workflows below it. Walk only
+// the real workflows directory and keep the checkout spelling for diagnostics.
+func linkedWorkflows(ctx context.Context, root, physical string, reader *files.Reader, options Discovery) ([]string, error) {
+	filesystem := reader.Filesystem()
+	if repositoryRoot(physical, filesystem) != physical {
+		return nil, nil
+	}
+	workflows := filepath.Join(root, ".github", "workflows")
+	info, err := filesystem.Lstat(workflows)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, nil
+	}
+	target, err := filesystem.EvalSymlinks(workflows)
+	if err != nil {
+		return nil, err
+	}
+	if other := repositoryRoot(target, filesystem); other != "" && other != physical {
+		return nil, fmt.Errorf("workflow directory symlink refused: %s points into another repository", workflows)
+	}
+	return Documents(ctx, workflows, reader, options)
 }

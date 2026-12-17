@@ -112,3 +112,37 @@ func TestPluginSelectionOverlaysDetermineLinkedActivation(t *testing.T) {
 		})
 	}
 }
+
+func TestPluginSelectionCheckoutAlias(t *testing.T) {
+	t.Parallel()
+	root := repositoryfixture.Directory(t)
+	dir := filepath.Join(root, ".github")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	source := "https://example.com/plugin.wasm#sha256=" + strings.Repeat("ab", 32)
+	fixturefiles.WriteText(t, filepath.Join(dir, "actionlint.yaml"), "plugins: ['"+source+"']\n")
+	s := PluginSelection{ConfigFile: filepath.Join(alias, ".github", "actionlint.yaml")}
+	input := checkrequest.Request{Kind: checkrequest.Repository}
+	selected, err := s.Select(t.Context(), root, input)
+	if err != nil || len(selected.Paths) != 1 || selected.Paths[0] != source {
+		t.Fatalf("checkout alias: %+v, %v", selected, err)
+	}
+	if err := os.Rename(dir, filepath.Join(root, "shared")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("shared", dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"", s.ConfigFile} {
+		s.ConfigFile = path
+		selected, err := s.Select(t.Context(), root, input)
+		if err == nil || !strings.Contains(err.Error(), "symlink refused") || len(selected.Configurations) != 1 {
+			t.Fatalf("linked .github with config %q: %+v, %v", path, selected, err)
+		}
+	}
+}
