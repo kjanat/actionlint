@@ -537,6 +537,8 @@ func TestWorkspacePathThatASelfRepositoryReferenceCannotSpellOffersNoSelfReposit
 	}
 }
 
+// The runner joins the action path to github.workspace before looking for the manifest.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Runner.Worker/ActionManager.cs#L695-L729
 func TestWorkspacePathAfterACheckoutIntoADirectory(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -544,6 +546,10 @@ func TestWorkspacePathAfterACheckoutIntoADirectory(t *testing.T) {
 		reported             bool
 	}{
 		{"checkout of this repository", "      - uses: actions/checkout@v6\n        with: {path: src}\n", "./src/local", false},
+		{"path with a dot component", "      - uses: actions/checkout@v6\n        with: {path: src}\n", "././src/local", false},
+		{"path with repeated separators", "      - uses: actions/checkout@v6\n        with: {path: src/local}\n", "./src//local/action", false},
+		{"path with a parent component outside the checkout", "      - uses: actions/checkout@v6\n        with: {path: src}\n", "./src/../local", true},
+		{"path that leaves the workspace", "      - uses: actions/checkout@v6\n", "./src/../../local", true},
 		{"checkout into a nested directory", "      - uses: actions/checkout@v6\n        with: {path: build/src}\n", "./build/src/local", false},
 		{"later checkout into another directory", "      - uses: actions/checkout@v6\n        with: {path: first}\n      - uses: actions/checkout@v6\n        with: {path: src}\n", "./src/local", false},
 		{"path outside the checkout directory", "      - uses: actions/checkout@v6\n        with: {path: src}\n", "./other/local", true},
@@ -571,6 +577,7 @@ func TestWorkspacePathAfterACheckoutIntoADirectory(t *testing.T) {
 func TestUnwaitedBackgroundCheckoutBeforeTheLastOneLeavesThePathUndetermined(t *testing.T) {
 	t.Parallel()
 	const backgroundCheckoutOfAnotherRepository = "      - id: other\n        uses: actions/checkout@v6\n        with: {repository: acme/other}\n        background: true\n"
+	const backgroundCheckoutIntoTools = "      - id: other\n        uses: actions/checkout@v6\n        with: {repository: acme/other, path: tools}\n        background: true\n"
 	for _, tc := range []struct {
 		name, steps string
 		want        []string
@@ -578,7 +585,9 @@ func TestUnwaitedBackgroundCheckoutBeforeTheLastOneLeavesThePathUndetermined(t *
 		{"without a wait", backgroundCheckoutOfAnotherRepository + "      - uses: actions/checkout@v6\n      - uses: ./local\n", []string{"11:15 info /workspace-path-without-a-known-checkout"}},
 		{"with a wait after the last checkout", backgroundCheckoutOfAnotherRepository + "      - uses: actions/checkout@v6\n      - wait: other\n      - uses: ./local\n", []string{"12:15 info /workspace-path-without-a-known-checkout"}},
 		{"with a wait before the last checkout", backgroundCheckoutOfAnotherRepository + "      - wait: other\n      - uses: actions/checkout@v6\n      - uses: ./local\n", nil},
-		{"into another directory", "      - id: other\n        uses: actions/checkout@v6\n        with: {repository: acme/other, path: tools}\n        background: true\n      - uses: actions/checkout@v6\n      - uses: ./local\n", nil},
+		{"into another directory", backgroundCheckoutIntoTools + "      - uses: actions/checkout@v6\n      - uses: ./local\n", nil},
+		{"into the directory of a path with a dot component", backgroundCheckoutIntoTools + "      - uses: actions/checkout@v6\n      - uses: ././tools/local\n", []string{"11:15 info /workspace-path-without-a-known-checkout"}},
+		{"outside a path with a parent component", backgroundCheckoutIntoTools + "      - uses: actions/checkout@v6\n      - uses: ./tools/../local\n", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
