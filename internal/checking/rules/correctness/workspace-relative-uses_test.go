@@ -248,10 +248,6 @@ func TestWorkspacePathAfterBackgroundCheckoutCountsOnlyAfterAWaitForIt(t *testin
 		{"with a wait for the checkout among others", "      - id: server\n        run: ./serve\n        background: true\n      - wait: [server, checkout]\n", true},
 		{"with a wait for another step", "      - id: server\n        run: ./serve\n        background: true\n      - wait: server\n", false},
 		{"with a wait for an expression", "      - wait: ${{ matrix.waited }}\n", false},
-		{"with a wait for the checkout under if false", "      - wait: checkout\n        if: false\n", false},
-		{"with a wait for the checkout under a runtime condition", "      - wait: checkout\n        if: github.event_name == 'push'\n", false},
-		{"with wait-all under if false", "      - wait-all:\n        if: false\n", false},
-		{"with a wait for the checkout under if true", "      - wait: checkout\n        if: true\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -270,6 +270,27 @@ jobs:
 	)
 }
 
+// GitHub rejected each file with "Unexpected value 'if'" (runs 49972622037, 49972620468 and
+// 49972623494 of kjanat/actionlint-rs).
+func TestIfOnAWaitOrCancelStepIsOnlyAnUnknownKey(t *testing.T) {
+	t.Parallel()
+	for _, step := range []string{"wait: server", "wait-all:", "cancel: server"} {
+		t.Run(step, func(t *testing.T) {
+			t.Parallel()
+			source := "on: push\njobs:\n  probe:\n    runs-on: ubuntu-slim\n    steps:\n      - id: server\n        run: sleep 5\n        background: true\n      - " + step + "\n        if: false\n"
+			_, errs := parser.ParseWorkflow([]byte(source))
+			var codes []string
+			for _, err := range errs {
+				codes = append(codes, fmt.Sprintf("%d:%d %s", err.Position.Line, err.Position.Column, err.Code))
+			}
+			if want := []string{"10:9 unknown-key"}; !slices.Equal(codes, want) {
+				t.Fatalf("syntax errors: got %q, want %q", codes, want)
+			}
+			rulefixture.Require(t, correctness.IfCondRule, source)
+		})
+	}
+}
+
 // A wait for CHECKOUT finished at once and did not wait for the step with id: checkout. The wait
 // with the same case waited (runs 49961001182 and 49961001161 of kjanat/actionlint-rs).
 func TestWaitNamesABackgroundStepWithTheCaseOfItsID(t *testing.T) {

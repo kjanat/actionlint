@@ -1818,8 +1818,10 @@ func (p *Parser) ParseStep(n *codec.Node) *definition.Step {
 		ret.Exec = p.parseStepExecRun(entries)
 	case isWait:
 		ret.Exec = p.parseStepExecWait(entries)
+		ret.If, ret.Env, ret.TimeoutMinutes, ret.Background = nil, nil, nil, nil
 	case isCancel:
 		ret.Exec = p.parseStepExecCancel(entries)
+		ret.If, ret.Env, ret.TimeoutMinutes, ret.Background = nil, nil, nil, nil
 	case isParallel:
 		ret.Exec = p.parseStepExecParallel(entries)
 	default:

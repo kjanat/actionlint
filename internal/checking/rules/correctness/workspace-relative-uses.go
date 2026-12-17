@@ -273,7 +273,7 @@ func repositoryPathAfter(workspacePath string, earlier []workflows.BoundStep) pa
 func waitedFor(backgroundStep workflows.BoundStep, laterSteps []workflows.BoundStep) bool {
 	return slices.ContainsFunc(laterSteps, func(later workflows.BoundStep) bool {
 		wait, isWait := later.Wait()
-		if enabled, known := conditions.Condition(later.Condition()); !isWait || !known || !enabled {
+		if !isWait {
 			return false
 		}
 		if wait.All {
