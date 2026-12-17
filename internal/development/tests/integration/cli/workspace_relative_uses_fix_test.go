@@ -70,7 +70,11 @@ func manifestsWithSyntaxFindings(t *testing.T, dir, workflow string) []string {
 		if diagnostic.Kind != "syntax-check" {
 			continue
 		}
-		relative, err := filepath.Rel(dir, diagnostic.Filepath)
+		absolute, err := filepath.Abs(diagnostic.Filepath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		relative, err := filepath.Rel(dir, absolute)
 		if err != nil {
 			t.Fatal(err)
 		}
