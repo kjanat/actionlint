@@ -479,6 +479,8 @@ jobs:
 
 // GitHub skipped the steps of the first two cases quietly or ran them, and failed the step of the
 // third case on fromJSON (runs 49976527338, 49976527299 and 49976527321 of kjanat/actionlint-rs).
+// It ran the steps with an unchosen case() branch and failed the step whose case() predicate calls
+// fromJSON (runs 49977279261, 49977279374 and 49977280446).
 func TestInvalidJSONIsReportedUnlessGitHubNeverEvaluatesTheOperand(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -490,6 +492,9 @@ func TestInvalidJSONIsReportedUnlessGitHubNeverEvaluatesTheOperand(t *testing.T)
 		{"fromJSON('bad') && false", []string{`.github/workflows/ci.yml expression-call/invalid-json at "- if: ${{ fromJSON('bad') && false }}"`}},
 		{"github.ref == 'refs/heads/main' || fromJSON('bad')", []string{`.github/workflows/ci.yml expression-call/invalid-json at "- if: ${{ github.ref == 'refs/heads/main' || fromJSON('bad') }}"`}},
 		{"github.ref == 'refs/heads/main' && fromJSON('bad')", []string{`.github/workflows/ci.yml expression-call/invalid-json at "- if: ${{ github.ref == 'refs/heads/main' && fromJSON('bad') }}"`}},
+		{"case(true, 'a', fromJSON('bad')) == 'a'", []string{}},
+		{"case(false, fromJSON('bad'), 'b') == 'b'", []string{}},
+		{"case(fromJSON('bad'), 'a', 'b') == 'a'", []string{`.github/workflows/ci.yml expression-call/invalid-json at "- if: ${{ case(fromJSON('bad'), 'a', 'b') == 'a' }}"`}},
 	} {
 		t.Run(tc.condition, func(t *testing.T) {
 			t.Parallel()
