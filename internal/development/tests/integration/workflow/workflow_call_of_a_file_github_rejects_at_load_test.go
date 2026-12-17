@@ -309,3 +309,26 @@ permissions: {}
 		t.Fatalf("findings differ\n got: %q\nwant: %q", got, want)
 	}
 }
+
+func TestCallThroughAWrapperOfARemoteFileOutsideTheWorkflowsDirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	fixturefiles.Write(t, root, ".github/workflows/called.yml", `on: workflow_call
+jobs:
+  wrapper:
+    uses: owner/repo/workflows/build.yml@v1
+permissions: {}
+`)
+	result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, []workspace.InputFile{{Path: "caller.yml", Content: []byte(callerOfVersionOutput), Project: workspace.Identity(root)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(result.Diagnostics))
+	for _, diagnostic := range result.Diagnostics {
+		got = append(got, formatDiagnostic(diagnostic.Diagnostic))
+	}
+	want := []string{`caller.yml:4:11: reusable workflow "./.github/workflows/called.yml" leads to a call of "owner/repo/workflows/build.yml@v1", a file outside ".github/workflows", and GitHub rejects the workflow that calls it [workflow-call]`}
+	if !slices.Equal(got, want) {
+		t.Fatalf("findings differ\n got: %q\nwant: %q", got, want)
+	}
+}

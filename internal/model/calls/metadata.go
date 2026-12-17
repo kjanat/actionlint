@@ -92,7 +92,25 @@ func MetadataFromWorkflowCallEvent(event *definition.WorkflowCallEvent, workflow
 		}
 	}
 	metadata.JobPermissions, metadata.JobCacheAccess = JobPermissionsAndCacheAccess(workflow)
+	metadata.WorkflowCallOfJob = workflowCallOfJob(workflow)
 	return metadata
+}
+
+func workflowCallOfJob(workflow *definition.Workflow) map[string]string {
+	if workflow == nil {
+		return nil
+	}
+	var callOfJob map[string]string
+	for _, job := range workflow.Jobs {
+		if job.ID == nil || job.WorkflowCall == nil || job.WorkflowCall.Uses == nil || job.WorkflowCall.Uses.ContainsExpression() {
+			continue
+		}
+		if callOfJob == nil {
+			callOfJob = map[string]string{}
+		}
+		callOfJob[job.ID.Value] = job.WorkflowCall.Uses.Value
+	}
+	return callOfJob
 }
 
 type Metadata struct {
@@ -102,6 +120,8 @@ type Metadata struct {
 	// JobPermissions has no entry for a job that declares and inherits no permissions or requires nothing.
 	JobPermissions map[string]PermissionScopeLevels
 	JobCacheAccess map[string]CacheAccess
+	// WorkflowCallOfJob holds the uses value of each job that calls a workflow, local or remote.
+	WorkflowCallOfJob map[string]string
 }
 
 // CacheModeDeclaration at its zero value inherits the calling workflow's access limit.

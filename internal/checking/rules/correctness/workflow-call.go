@@ -161,9 +161,12 @@ func (rule *workflowCallCheck) defectBehind(called string, metadata *calls.Metad
 	visited := map[string]bool{}
 	var search func(*calls.Metadata, bool) (defectBehindACall, bool)
 	search = func(current *calls.Metadata, remote bool) (defectBehindACall, bool) {
-		for _, id := range slices.Sorted(maps.Keys(current.JobCacheAccess)) {
-			next := current.JobCacheAccess[id].Uses
-			if next == "" || visited[next] {
+		for _, id := range slices.Sorted(maps.Keys(current.WorkflowCallOfJob)) {
+			next := current.WorkflowCallOfJob[id]
+			if visited[next] || !isWorkflowFileReference(next) {
+				continue
+			}
+			if _, hosted := callreferences.ParseRepositoryURL(next); hosted {
 				continue
 			}
 			_, local := callreferences.LocalWorkflow(next)
@@ -173,8 +176,11 @@ func (rule *workflowCallCheck) defectBehind(called string, metadata *calls.Metad
 				continue
 			}
 			visited[next] = true
-			if local && !callreferences.WorkflowFileInWorkflowsDirectory(next) {
+			if !callreferences.WorkflowFileInWorkflowsDirectory(next) {
 				return defectBehindACall{uses: next, outsideTheWorkflowsDirectory: true}, true
+			}
+			if !local {
+				continue
 			}
 			nested, err := rule.cache.LookupForCall(next)
 			if rejection, rejected := rule.cache.RejectionAtLoad(next); rejected {
