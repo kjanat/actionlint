@@ -244,6 +244,7 @@ func TestWorkspacePathAfterBackgroundCheckoutCountsOnlyAfterAWaitForIt(t *testin
 		{"without a wait", "", false},
 		{"with wait-all", "      - wait-all:\n", true},
 		{"with a wait for the checkout", "      - wait: checkout\n", true},
+		{"with a wait for the checkout in other letter case", "      - wait: CHECKOUT\n", true},
 		{"with a wait for the checkout among others", "      - id: server\n        run: ./serve\n        background: true\n      - wait: [server, checkout]\n", true},
 		{"with a wait for another step", "      - id: server\n        run: ./serve\n        background: true\n      - wait: server\n", false},
 		{"with a wait for an expression", "      - wait: ${{ matrix.waited }}\n", false},
@@ -334,6 +335,9 @@ func TestLocalActionBeforeCheckoutIsReportedOnlyForAnEmptyWorkspaceOfAGitHubHost
 	}{
 		{"first step", gitHubHostedJobWithSteps("      - uses: ./local\n"), define.RuleInputs{}, []string{"6:15 error missing-local-action/local-action-before-checkout"}},
 		{"after a checkout", gitHubHostedJobWithSteps("      - uses: actions/checkout@v6\n      - uses: ./local\n"), define.RuleInputs{}, nil},
+		{"job with if false", "on: push\njobs:\n  test:\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"7:15" + withoutAKnownCheckout}},
+		{"job with if false in an expression", "on: push\njobs:\n  test:\n    if: ${{ false }}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"7:15" + withoutAKnownCheckout}},
+		{"job with if true", "on: push\njobs:\n  test:\n    if: true\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n", define.RuleInputs{}, []string{"7:15 error missing-local-action/local-action-before-checkout"}},
 		{"step with if false", gitHubHostedJobWithSteps("      - uses: ./local\n        if: false\n"), define.RuleInputs{}, []string{"6:15" + withoutAKnownCheckout}},
 		{"after a step with if false", gitHubHostedJobWithSteps("      - uses: ./local\n        if: false\n      - uses: ./local\n"), define.RuleInputs{}, []string{"8:15 error missing-local-action/local-action-before-checkout", "6:15" + withoutAKnownCheckout}},
 		{"after a run step", gitHubHostedJobWithSteps("      - run: make\n      - uses: ./local\n"), define.RuleInputs{}, []string{"7:15" + withoutAKnownCheckout}},

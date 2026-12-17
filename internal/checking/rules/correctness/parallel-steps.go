@@ -59,7 +59,7 @@ func (rule *parallelCheck) checkStep(n workflows.BoundStep) {
 	// A child of a parallel group cannot become a separately addressable background step. Its
 	// "background" key is invalid and the group itself implicitly waits for all children.
 	if !insideParallel && n.ID != nil && !n.ID.ContainsExpression() && isBackgroundStep(n) {
-		rule.background[strings.ToLower(n.ID.Text())] = struct{}{}
+		rule.background[stepIDKey(n.ID.Text())] = struct{}{}
 	}
 }
 
@@ -89,13 +89,18 @@ func (rule *parallelCheck) checkRef(ref *definition.String) {
 		// cannot be resolved statically.
 		return
 	}
-	if _, ok := rule.background[strings.ToLower(ref.Value)]; !ok {
+	if _, ok := rule.background[stepIDKey(ref.Value)]; !ok {
 		rule.Errorf(
 			ref.Pos,
 			"%q is not the ID of a preceding background step. \"wait\" and \"cancel\" steps can only refer to an earlier step that has \"background: true\"",
 			ref.Value,
 		)
 	}
+}
+
+// GitHub compares step IDs without case.
+func stepIDKey(id string) string {
+	return strings.ToLower(id)
 }
 
 func isBackgroundStep(s workflows.BoundStep) bool {

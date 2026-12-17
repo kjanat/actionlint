@@ -152,7 +152,7 @@ func LocalActionsBeforeCheckout(job workflows.BoundJob, githubHosted bool, local
 }
 
 func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, localActionSources configuration.LocalActionSources, visit func(step workflows.BoundStep, uses *definition.String, path string, nothingCheckedOut, checkedOutByAnEarlierStep bool)) {
-	nothingCheckedOut := githubHosted && !calledByOtherWorkflows(job.Workflow()) && job.Container == nil && job.Services == nil
+	nothingCheckedOut := githubHosted && !calledByOtherWorkflows(job.Workflow()) && job.Container == nil && job.Services == nil && !skippedByTheJobCondition(job)
 	var earlier []workflows.BoundStep
 	report := func(step workflows.BoundStep, nothingCheckedOut bool) {
 		if uses, path, readsWorkspace := workspaceRelativeUses(step, localActionSources); readsWorkspace {
@@ -208,6 +208,11 @@ func leavesWorkspaceAsItWas(step workflows.BoundStep) bool {
 	return step.Exec != nil && skippedByItsCondition(step)
 }
 
+func skippedByTheJobCondition(job workflows.BoundJob) bool {
+	enabled, known := conditions.JobCondition(workflows.Condition(job.If), len(job.Needs) != 0)
+	return known && !enabled
+}
+
 func skippedByItsCondition(step workflows.BoundStep) bool {
 	enabled, known := conditions.Condition(step.Condition())
 	return known && !enabled
@@ -242,7 +247,7 @@ func waitedFor(backgroundStep workflows.BoundStep, laterSteps []workflows.BoundS
 			return false
 		}
 		return slices.ContainsFunc(wait.Names, func(waited *definition.String) bool {
-			return waited != nil && waited.Value == backgroundStep.ID.Value
+			return waited != nil && stepIDKey(waited.Value) == stepIDKey(backgroundStep.ID.Value)
 		})
 	})
 }
