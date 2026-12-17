@@ -11,14 +11,14 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 )
 
-func TestMetadataFirstVisibleInvocation(t *testing.T) {
+func TestMetadataFindingStaysWhileAnyCallingJobKeepsIt(t *testing.T) {
 	t.Parallel()
 	for _, metadata := range []struct {
-		name, source string
-		foreign      bool
+		name, source, rule string
+		line               int
 	}{
-		{"caller", "name: inner\nruns: {using: node24, main: index.js}\n", false},
-		{"metadata", "name: inner\ndescription: test\ninputs:\n  token:\n    description: token\n    default: ${{ secrets.TOKEN }}\nruns: {using: node24, main: index.js}\n", true},
+		{"declaration", "name: inner\nruns: {using: node24}\n", "syntax-check", 2},
+		{"expression", "name: inner\ndescription: test\ninputs:\n  token:\n    description: token\n    default: ${{ secrets.TOKEN }}\nruns: {using: node24, main: index.js}\n", "context-availability", 6},
 	} {
 		t.Run(metadata.name, func(t *testing.T) {
 			t.Parallel()
@@ -27,24 +27,21 @@ func TestMetadataFirstVisibleInvocation(t *testing.T) {
 			fixturefiles.Write(t, root, "inner/index.js", "")
 			for _, tc := range []struct {
 				name, ignores string
-				first         int
+				want          int
 			}{
-				{"none", "[]", 0},
-				{"unmatched job", "[{rule: $RULE, job: missing}]", 0},
-				{"unmatched file", "[{rule: $RULE, file: missing.yml}]", 0},
+				{"none", "[]", 1},
+				{"unmatched job", "[{rule: $RULE, job: missing}]", 1},
+				{"unmatched file", "[{rule: $RULE, file: missing.yml}]", 1},
 				{"metadata file", "[{rule: $RULE, file: inner/action.yml}]", 0},
-				{"other rule", "[{rule: shellcheck, job: a}]", 0},
+				{"other rule", "[{rule: shellcheck, job: a}]", 1},
 				{"first", "[{rule: $RULE, job: c}]", 1},
-				{"second", "[{rule: $RULE, job: b}]", 0},
-				{"first two", "[{rule: $RULE, job: c}, {rule: $RULE, job: b}]", 2},
-				{"all", "[{rule: $RULE, job: a}, {rule: $RULE, job: b}, {rule: $RULE, job: c}]", -1},
+				{"second", "[{rule: $RULE, job: b}]", 1},
+				{"first two", "[{rule: $RULE, job: c}, {rule: $RULE, job: b}]", 1},
+				{"all", "[{rule: $RULE, job: a}, {rule: $RULE, job: b}, {rule: $RULE, job: c}]", 0},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
-					if tc.name == "metadata file" && metadata.foreign {
-						tc.first = -1
-					}
-					config, err := checking.ConfigurationRules().ParseConfig([]byte("tools: {shellcheck: false, ruff: false}\nignores: " + strings.ReplaceAll(tc.ignores, "$RULE", map[bool]string{false: "syntax-check", true: "context-availability"}[metadata.foreign])))
+					config, err := checking.ConfigurationRules().ParseConfig([]byte("tools: {shellcheck: false, ruff: false}\nignores: " + strings.ReplaceAll(tc.ignores, "$RULE", metadata.rule)))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -53,30 +50,22 @@ func TestMetadataFirstVisibleInvocation(t *testing.T) {
 					for _, job := range []string{"c", "b", "a"} {
 						source.WriteString("  ")
 						source.WriteString(job)
-						source.WriteString(":\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n")
+						source.WriteString(":\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\n")
 					}
 					source.WriteString("permissions: {}\n")
 					result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, []workspace.InputFile{{Path: filepath.Join(root, ".github/workflows/ci.yml"), Content: []byte(source.String()), Config: config, Project: workspace.Identity(root)}})
 					if err != nil {
 						t.Fatal(err)
 					}
-					want := 1
-					if tc.first < 0 {
-						want = 0
-					}
-					if len(result.Diagnostics) != want {
+					if len(result.Diagnostics) != tc.want {
 						t.Fatalf("findings: %+v", result.Diagnostics)
 					}
-					if want == 0 {
+					if tc.want == 0 {
 						return
 					}
 					d := result.Diagnostics[0]
-					if metadata.foreign {
-						if d.Path != filepath.Join("inner", "action.yml") {
-							t.Fatalf("lost metadata path: %+v", d)
-						}
-					} else if d.Start.Line != 6+tc.first*4 {
-						t.Fatalf("wrong first visible caller: %+v", d)
+					if d.Rule != metadata.rule || d.Path != filepath.Join("inner", "action.yml") || d.Start.Line != metadata.line {
+						t.Fatalf("lost metadata position: %+v", d)
 					}
 				})
 			}

@@ -36,7 +36,7 @@ func TestCompositeScriptKeywordPositions(t *testing.T) {
 					script := fmt.Sprintf(tc.script, "${{ "+tc.expression+" }}")
 					body := "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: " + shell + "\n      env: {WORD: fi}\n      run: |\n        " + strings.ReplaceAll(script, "\n", "\n        ") + "\n"
 					fixturefiles.Write(t, root, "inner/action.yml", body)
-					result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+					result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 					if standalone {
 						cfg, err := checking.ConfigurationRules().ParseConfig([]byte(config))
 						if err != nil {

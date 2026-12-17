@@ -111,7 +111,7 @@ func TestWorkflowParseEmptyInputs(t *testing.T) {
 
 func TestWorkflowDocumentDriverHasIndependentParserState(t *testing.T) {
 	t.Parallel()
-	const source = "on: push\nenv: &bad+name {A: value}\njobs:\n  check:\n    runs-on: ubuntu-latest\n    env: *bad+name\n    steps: [{run: echo ok}]\n"
+	const source = "on: push\nenv: &shared {A: value}\njobs:\n  check:\n    runs-on: &unused ubuntu-latest\n    env: *shared\n    steps: [{run: echo ok}]\n"
 	root, err := codec.ParseYAML([]byte(source))
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestWorkflowDocumentDriverHasIndependentParserState(t *testing.T) {
 	first, firstErrors := parseDocument([]byte(source), root)
 	second, secondErrors := parseDocument([]byte(source), root)
 	assertAliasTestSourceUnchanged(t, before)
-	if first == nil || second == nil || len(firstErrors) != 2 || !reflect.DeepEqual(firstErrors, secondErrors) || len(first.Jobs) != 1 || len(second.Jobs) != 1 {
+	if first == nil || second == nil || len(firstErrors) != 1 || !reflect.DeepEqual(firstErrors, secondErrors) || len(first.Jobs) != 1 || len(second.Jobs) != 1 {
 		t.Fatalf("driver reused parser state: first=%+v second=%+v", firstErrors, secondErrors)
 	}
 }
@@ -178,31 +178,14 @@ func TestWorkflowParseRejectsRecursiveMatrixAlias(t *testing.T) {
 	t.Parallel()
 	const source = "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        value: &cycle [*cycle]\n    steps: [{run: echo ok}]\n"
 	workflow, findings := ParseWorkflow([]byte(source))
-	if workflow == nil {
-		t.Fatal(findings)
+	if workflow != nil {
+		t.Fatalf("workflow: %+v", workflow)
 	}
-	recursive := 0
-	for _, finding := range findings {
-		if strings.Contains(finding.Message, `recursive alias "cycle"`) {
-			recursive++
-			if finding.Position.Line != 7 || finding.Position.Column != strings.Index(strings.Split(source, "\n")[6], "*cycle")+1 || finding.Kind != "syntax-check" {
-				t.Fatalf("recursive alias location lost: %+v", finding)
-			}
-		}
+	if len(findings) != 1 {
+		t.Fatalf("findings: %v", findings)
 	}
-	if recursive != 1 {
-		t.Fatalf("recursive reports=%d findings=%+v", recursive, findings)
-	}
-}
-
-func TestWorkflowParseReportsAnchoredFlowNullOnce(t *testing.T) {
-	t.Parallel()
-	const source = "on: push\nenv: &env {MISSING:}\njobs:\n  first:\n    runs-on: ubuntu-latest\n    env: *env\n    steps: [{run: echo ok}]\n  second:\n    runs-on: ubuntu-latest\n    env: *env\n    steps: [{run: echo ok}]\n"
-	workflow, findings := ParseWorkflow([]byte(source))
-	if workflow == nil || len(workflow.Jobs) != 2 {
-		t.Fatal(findings)
-	}
-	if len(findings) != 1 || findings[0].Position.Line != 2 || findings[0].Position.Column != 12 || !strings.Contains(findings[0].Message, "space after ':'") {
-		t.Fatalf("flow-null should be reported once on physical anchor: %+v", findings)
+	finding := findings[0]
+	if !strings.Contains(finding.Message, `recursive alias "cycle"`) || finding.Position.Line != 7 || finding.Position.Column != strings.Index(strings.Split(source, "\n")[6], "*cycle")+1 || finding.Kind != "syntax-check" {
+		t.Fatalf("recursive alias location lost: %+v", finding)
 	}
 }

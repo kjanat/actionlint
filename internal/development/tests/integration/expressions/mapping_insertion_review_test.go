@@ -68,7 +68,7 @@ func TestDockerExpressionInsertedReservedInputs(t *testing.T) {
 					with = "{'${{ insert }}': " + with + "}"
 				}
 				source := strings.Replace(insertionSectionWorkflow("with", with), "example/action@v1", "docker://alpine:3", 1)
-				errs := lintCredentialsExpressionTest(t, source)
+				errs := diagnosticsBesideRejectedLiteralInsertions(t, source, "with", lintCredentialsExpressionTest(t, source))
 				if tc.want != "" {
 					if len(errs) != 1 || !strings.Contains(errs[0].Message, tc.want) {
 						t.Fatalf("want %q, got %v", tc.want, errs)
@@ -109,9 +109,10 @@ func TestConstantInsertedKeyCollisions(t *testing.T) {
 		} {
 			t.Run(section+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
-				_, errs := parser.ParseWorkflow([]byte(insertionSectionWorkflow(section, fmt.Sprintf(tc.mapping, value, value))))
+				source := insertionSectionWorkflow(section, fmt.Sprintf(tc.mapping, value, value))
+				_, errs := parser.ParseWorkflow([]byte(source))
 				duplicates := 0
-				for _, err := range errs {
+				for _, err := range syntaxErrorsBesideRejectedLiteralInsertions(t, source, section, errs) {
 					if strings.Contains(err.Message, "is duplicated") {
 						duplicates++
 					} else {
@@ -142,7 +143,7 @@ func TestDockerConstantInputKeys(t *testing.T) {
 					mapping = "{'${{ insert }}': " + mapping + "}"
 				}
 				source := strings.Replace(insertionSectionWorkflow("with", mapping), "example/action@v1", "docker://alpine:3", 1)
-				errs := lintCredentialsExpressionTest(t, source)
+				errs := diagnosticsBesideRejectedLiteralInsertions(t, source, "with", lintCredentialsExpressionTest(t, source))
 				if tc.want != "" {
 					if len(errs) != 1 || !strings.Contains(errs[0].Message, tc.want) {
 						t.Fatalf("want %q, got %v", tc.want, errs)
@@ -178,7 +179,7 @@ func TestActionInputResolutionAcrossConsumers(t *testing.T) {
 				}
 				source := strings.Replace(insertionSectionWorkflow("with", mapping), "example/action@v1", "actions/github-script@v8", 1)
 				source = strings.Replace(source, "on: push", "on: issues", 1)
-				errs := lintCredentialsExpressionTest(t, source)
+				errs := diagnosticsBesideRejectedLiteralInsertions(t, source, "with", lintCredentialsExpressionTest(t, source))
 				if len(errs) != 1 || !strings.Contains(errs[0].Message, "potentially untrusted") {
 					t.Fatalf("script injection check missing: %v", errs)
 				}
@@ -287,7 +288,7 @@ func TestUnknownScriptInputNames(t *testing.T) {
 					}
 					source := strings.Replace(insertionSectionWorkflow("with", mapping), "example/action@v1", action, 1)
 					source = strings.Replace(source, "on: push", "on: {issues: {}, workflow_dispatch: {inputs: {input-name: {type: string}}}}", 1)
-					errs := lintCredentialsExpressionTest(t, source)
+					errs := diagnosticsBesideRejectedLiteralInsertions(t, source, "with", lintCredentialsExpressionTest(t, source))
 					if action == "actions/github-script@v8" && key != "${{ 'github-token' }}" {
 						if len(errs) != 1 || !strings.Contains(errs[0].Message, "potentially untrusted") {
 							t.Fatalf("unknown script name bypassed injection check: %v", errs)
@@ -306,7 +307,7 @@ func TestMatrixSourceKeyExpressions(t *testing.T) {
 	for _, tc := range []struct{ key, want, rule string }{
 		{"${{ missing }}", `undefined variable "missing"`, "expression-reference"},
 		{"${{ env.NAME }}", `context "env" is not allowed`, "context-availability"},
-		{"${{ 1 + }}", "unexpected character", "expression-syntax"},
+		{"${{ 1 + }}", "unexpected number", "expression-syntax"},
 		{"${{ 'axis' }}", "", ""},
 		{"${{ vars.AXIS }}", "", ""},
 	} {
@@ -350,7 +351,9 @@ func TestResolvedEmptyMappingKeys(t *testing.T) {
 					for range depth {
 						mapping = "{'${{ insert }}': " + mapping + "}"
 					}
-					_, errs := parser.ParseWorkflow([]byte(insertionSectionWorkflow(section, mapping)))
+					source := insertionSectionWorkflow(section, mapping)
+					_, errs := parser.ParseWorkflow([]byte(source))
+					errs = syntaxErrorsBesideRejectedLiteralInsertions(t, source, section, errs)
 					if key == "${{ vars.KEY }}" || key == "${{ 'valid' }}" {
 						if len(errs) != 0 {
 							t.Fatal(errs)

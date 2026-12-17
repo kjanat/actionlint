@@ -2,4 +2,4 @@ on: push
 
 jobs:
   caller:
-    uses: ./.github/reusable/broken.yaml
+    uses: ./.github/workflows/broken.yaml

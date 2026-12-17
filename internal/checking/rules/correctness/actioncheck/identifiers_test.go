@@ -55,12 +55,12 @@ runs: {using: composite, steps: []}
 		}
 		for i, w := range expected {
 			f := findings[i]
-			line, column := w.line, w.column
+			path := ""
 			if !call.standalone {
-				line, column = caller.Line, caller.Column
+				path = "action.yml"
 			}
-			if f.Rule != "id" || f.Code != w.code || f.Severity != severity.Warning || f.Start.Line != line || f.Start.Column != column || f.Message != w.message {
-				t.Fatalf("%s: want %+v at %d:%d, got %+v", call.name, w, line, column, f)
+			if f.Rule != "id" || f.Code != w.code || f.Severity != severity.Warning || f.Path != path || f.Start.Line != w.line || f.Start.Column != w.column || f.Message != w.message {
+				t.Fatalf("%s: want %+v in %q, got %+v", call.name, w, path, f)
 			}
 		}
 	}

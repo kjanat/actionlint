@@ -93,14 +93,28 @@ func (sema *Checker) evaluationError(err *Error) {
 		return
 	}
 	sema.evaluationInvalid = true
+	sema.errs = append(sema.errs, err)
 	if !sema.conditionalEvaluation {
 		sema.validationFailed = true
-		sema.errs = append(sema.errs, err)
 	}
 }
 
 func (sema *Checker) errorf(kind findingKind, e syntax.Node, format string, args ...any) {
 	sema.validationError(errorfAtExpr(kind, e, format, args...))
+}
+
+// dereferenceErrorf reports at the property or the index of a dereference, the part to change.
+func (sema *Checker) dereferenceErrorf(kind findingKind, e syntax.Node, format string, args ...any) {
+	switch n := e.(type) {
+	case *syntax.ObjectDerefNode:
+		if n.PropertyToken.Value != "" {
+			sema.validationError(errorAtToken(kind, n.PropertyToken, fmt.Sprintf(format, args...)))
+			return
+		}
+	case *syntax.IndexAccessNode:
+		e = n.Index
+	}
+	sema.errorf(kind, e, format, args...)
 }
 
 func errorfAtCallee(kind findingKind, n *syntax.FuncCallNode, format string, args ...any) *Error {
@@ -149,12 +163,15 @@ func (sema *Checker) checkAvailableContext(n *syntax.VariableNode) {
 	default:
 		notes = "available contexts are " + messages.Quotes(sema.availableContexts)
 	}
-	sema.errorf(unavailableContext,
+	unavailable := errorfAtExpr(unavailableContext,
 		n,
 		"context %q is not allowed here. %s. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details",
 		n.Name,
 		notes,
 	)
+	// GitHub reports a context in a value that takes none at the start of that value.
+	unavailable.AtValueStart = len(sema.availableContexts) == 0
+	sema.validationError(unavailable)
 }
 
 func (sema *Checker) checkVariable(n *syntax.VariableNode) exprtypes.Type {
@@ -171,7 +188,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 		return exprtypes.AnyType()
 	case exprtypes.KindObject:
 		object, _ := ty.Object()
-		if t, ok := object.Property(n.Property); ok {
+		if t, ok := propertyWithoutCase(object, n.Property); ok {
 			return t
 		}
 		if mapped, ok := object.Mapped(); ok {
@@ -188,8 +205,8 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 		if receiver, ok := n.Receiver.(*syntax.VariableNode); ok {
 			switch receiver.Name {
 			case "github", "job", "runner", "strategy":
-				if suggestion := sema.contextPropertySuggestion(n.Property); suggestion != "" {
-					sema.errorf(unknownProperty, n, "property %q is not defined in this context; did you mean %q?", n.PropertyName(), suggestion)
+				if suggestion := sema.contextPropertySuggestion(n.Property); suggestion != "" && !sema.readsAnUnavailableContext(receiver) {
+					sema.dereferenceErrorf(unknownProperty, n, "property %q is not defined in this context; did you mean %q?", n.PropertyName(), suggestion)
 					return exprtypes.AnyType()
 				}
 			}
@@ -199,7 +216,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 	case exprtypes.KindArray:
 		array, _ := ty.Array()
 		if !array.Deref() {
-			sema.errorf(operandType, n, "receiver of object dereference %q must be type of object but got %q", n.Property, ty.String())
+			sema.dereferenceErrorf(operandType, n, "receiver of object dereference %q must be type of object but got %q", n.Property, ty.String())
 			return exprtypes.AnyType()
 		}
 		elem := array.Elem()
@@ -208,7 +225,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 		}
 		et, ok := elem.Object()
 		if !ok {
-			sema.errorf(operandType,
+			sema.dereferenceErrorf(operandType,
 				n,
 				"property filtered by %q at object filtering must be type of object but got %q",
 				n.Property,
@@ -217,7 +234,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 			return exprtypes.AnyType()
 		}
 		mappedElem := exprtypes.AnyType()
-		if t, ok := et.Property(n.Property); ok {
+		if t, ok := propertyWithoutCase(et, n.Property); ok {
 			mappedElem = t
 		} else if mapped, ok := et.Mapped(); ok {
 			mappedElem = mapped
@@ -227,7 +244,7 @@ func (sema *Checker) checkObjectDeref(n *syntax.ObjectDerefNode) exprtypes.Type 
 		return exprtypes.NewFilteredArrayType(mappedElem).Type()
 	case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
 	}
-	sema.errorf(operandType, n, "receiver of object dereference %q must be type of object but got %q", n.Property, ty.String())
+	sema.dereferenceErrorf(operandType, n, "receiver of object dereference %q must be type of object but got %q", n.Property, ty.String())
 	return exprtypes.AnyType()
 }
 
@@ -260,7 +277,7 @@ func ContextPropertySuggestion(name string, contexts []string, variables map[str
 func (sema *Checker) checkConfigVariables(n syntax.Node, prop string) {
 	// https://docs.github.com/en/actions/learn-github-actions/variables#naming-conventions-for-configuration-variables
 	if strings.HasPrefix(prop, "github_") {
-		sema.errorf(invalidVariableName,
+		sema.dereferenceErrorf(invalidVariableName,
 			n,
 			"configuration variable name %q must not start with the GITHUB_ prefix (case insensitive). note: see the convention at https://docs.github.com/en/actions/learn-github-actions/variables#naming-conventions-for-configuration-variables",
 			prop,
@@ -271,7 +288,7 @@ func (sema *Checker) checkConfigVariables(n syntax.Node, prop string) {
 		if '0' <= r && r <= '9' || 'a' <= r && r <= 'z' || r == '_' {
 			continue
 		}
-		sema.errorf(invalidVariableName,
+		sema.dereferenceErrorf(invalidVariableName,
 			n,
 			"configuration variable name %q can only contain alphabets, decimal numbers, and '_'. note: see the convention at https://docs.github.com/en/actions/learn-github-actions/variables#naming-conventions-for-configuration-variables",
 			prop,
@@ -283,7 +300,7 @@ func (sema *Checker) checkConfigVariables(n syntax.Node, prop string) {
 		return
 	}
 	if len(sema.configVars) == 0 {
-		sema.errorf(unknownConfigVariable,
+		sema.dereferenceErrorf(unknownConfigVariable,
 			n,
 			"no configuration variable is allowed since the variables list is empty in actionlint.yaml. you may forget adding the variable %q to the list",
 			prop,
@@ -297,7 +314,7 @@ func (sema *Checker) checkConfigVariables(n syntax.Node, prop string) {
 		}
 	}
 
-	sema.errorf(unknownConfigVariable,
+	sema.dereferenceErrorf(unknownConfigVariable,
 		n,
 		"undefined configuration variable %q. defined configuration variables in actionlint.yaml are %s",
 		prop,
@@ -310,7 +327,7 @@ func (sema *Checker) checkConfigSecrets(n syntax.Node, prop string) {
 		return
 	}
 	if len(sema.configSecrets) == 0 {
-		sema.errorf(unknownSecret,
+		sema.dereferenceErrorf(unknownSecret,
 			n,
 			"no secret is allowed since the secrets list is empty in actionlint.yaml. you may forget adding the secret %q to the list",
 			prop,
@@ -322,12 +339,26 @@ func (sema *Checker) checkConfigSecrets(n syntax.Node, prop string) {
 	}) {
 		return
 	}
-	sema.errorf(unknownSecret,
+	sema.dereferenceErrorf(unknownSecret,
 		n,
 		"undefined secret %q. defined secrets in actionlint.yaml are %s",
 		prop,
 		messages.SortedQuotes(sema.configSecrets),
 	)
+}
+
+// propertyWithoutCase finds a property whose key differs from the lower-case key only in case.
+// A fromJSON literal keeps the case of its keys, and the runner matches a key without case.
+func propertyWithoutCase(object exprtypes.ObjectType, key string) (exprtypes.Type, bool) {
+	if property, ok := object.Property(key); ok {
+		return property, true
+	}
+	for name, property := range object.Properties() {
+		if strings.EqualFold(name, key) {
+			return property, true
+		}
+	}
+	return exprtypes.Type{}, false
 }
 
 func (sema *Checker) checkArrayDeref(n *syntax.ArrayDerefNode) exprtypes.Type {
@@ -341,33 +372,25 @@ func (sema *Checker) checkArrayDeref(n *syntax.ArrayDerefNode) exprtypes.Type {
 	case exprtypes.KindObject:
 		object, _ := ty.Object()
 
-		if mapped, ok := object.Mapped(); ok {
-			switch mapped.Kind() {
-			case exprtypes.KindAny, exprtypes.KindObject:
-				return exprtypes.NewFilteredArrayType(mapped).Type()
-			case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString, exprtypes.KindArray:
+		// The runner adds every value of the object to the filtered array, whatever its type (Index.cs).
+		var element *exprtypes.Type
+		merge := func(value exprtypes.Type) {
+			if element == nil {
+				element = &value
+				return
 			}
-			sema.errorf(operandType, n, "elements of object at receiver of object filtering `.*` must be type of object but got %q. the type of receiver was %q", mapped.String(), ty.String())
-			return exprtypes.AnyType()
+			element = new(element.Merge(value))
 		}
-
-		// Payload object filters select scalar members as well as object members.
-		if path := strings.ToLower(syntax.DisplayReference(n.Receiver)); path == "github.event" || strings.HasPrefix(path, "github.event.") || strings.HasPrefix(path, "github.event[") {
+		for _, property := range object.Properties() {
+			merge(property)
+		}
+		if mapped, ok := object.Mapped(); ok {
+			merge(mapped)
+		}
+		if element == nil {
 			return exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type()
 		}
-		found := false
-		for _, t := range object.Properties() {
-			if t.Kind() == exprtypes.KindObject {
-				found = true
-				break
-			}
-		}
-		if !found {
-			sema.errorf(operandType, n, "object type %q cannot be filtered by object filtering `.*` since it has no object element", ty.String())
-			return exprtypes.AnyType()
-		}
-
-		return exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type()
+		return exprtypes.NewFilteredArrayType(*element).Type()
 	case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
 	}
 	sema.errorf(operandType, n, "receiver of object filtering `.*` must be type of array or object but got %q", ty.String())
@@ -375,55 +398,92 @@ func (sema *Checker) checkArrayDeref(n *syntax.ArrayDerefNode) exprtypes.Type {
 }
 
 func (sema *Checker) checkIndexAccess(n *syntax.IndexAccessNode) exprtypes.Type {
-	idx := sema.check(n.Index)
-
 	ty := sema.check(n.Operand)
+	switch ty.Kind() {
+	case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
+		// The runner returns null for a receiver that is no array or object and evaluates no index
+		// (Index.cs).
+		sema.checkExpressionBranch(n.Index, functions.DemandSkipped)
+		return exprtypes.NullType()
+	case exprtypes.KindAny, exprtypes.KindArray, exprtypes.KindObject:
+	}
+	idx := sema.check(n.Index)
+	// The runner turns a primitive index into a number for an array and into a string for an object
+	// (Index.cs). An index that fits no element or key gives null, and so does an array or object index.
+	if k := idx.Kind(); k == exprtypes.KindArray || k == exprtypes.KindObject {
+		switch ty.Kind() {
+		case exprtypes.KindArray:
+			if array, _ := ty.Array(); array.Deref() {
+				return exprtypes.NewFilteredArrayType(array.Elem()).Type()
+			}
+			return exprtypes.NullType()
+		case exprtypes.KindObject:
+			return exprtypes.NullType()
+		case exprtypes.KindAny, exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
+		}
+	}
 	switch ty.Kind() {
 	case exprtypes.KindAny:
 		return exprtypes.AnyType()
 	case exprtypes.KindArray:
 		array, _ := ty.Array()
-		if k := idx.Kind(); k == exprtypes.KindAny || k == exprtypes.KindNumber {
-			return array.Elem()
+		if array.Deref() {
+			return sema.checkIndexOfFilteredElements(n, array.Elem())
 		}
-		sema.errorf(operandType, n.Index, "index access of array must be type of number but got %q", idx.String())
-		return exprtypes.AnyType()
+		return array.Elem()
 	case exprtypes.KindObject:
 		object, _ := ty.Object()
-		switch idx.Kind() {
-		case exprtypes.KindAny:
-			return exprtypes.AnyType()
-		case exprtypes.KindString:
-			if lit, ok := n.Index.(*syntax.StringNode); ok {
-				if prop, ok := object.Property(strings.ToLower(lit.Value)); ok {
-					return prop
-				}
-				if mapped, ok := object.Mapped(); ok {
-					if v, ok := n.Operand.(*syntax.VariableNode); ok {
-						prop := strings.ToLower(lit.Value)
-						switch v.Name {
-						case "vars":
-							sema.checkConfigVariables(n, prop)
-						case "secrets":
-							sema.checkConfigSecrets(n, prop)
-						}
-					}
-					return mapped
-				}
-				sema.missingProperty(n, n.Operand, lit.Value, object)
+		if lit, ok := n.Index.(*syntax.StringNode); ok {
+			if prop, ok := propertyWithoutCase(object, strings.ToLower(lit.Value)); ok {
+				return prop
 			}
 			if mapped, ok := object.Mapped(); ok {
+				if v, ok := n.Operand.(*syntax.VariableNode); ok {
+					prop := strings.ToLower(lit.Value)
+					switch v.Name {
+					case "vars":
+						sema.checkConfigVariables(n, prop)
+					case "secrets":
+						sema.checkConfigSecrets(n, prop)
+					}
+				}
 				return mapped
 			}
+			sema.missingProperty(n, n.Operand, lit.Value, object)
 			return exprtypes.AnyType()
-		case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindObject, exprtypes.KindArray:
 		}
-		sema.errorf(operandType, n.Index, "property access of object must be type of string but got %q", idx.String())
+		if mapped, ok := object.Mapped(); ok {
+			return mapped
+		}
 		return exprtypes.AnyType()
 	case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
 	}
-	sema.errorf(operandType, n, "index access operand must be type of object or array but got %q", ty.String())
-	return exprtypes.AnyType()
+	return exprtypes.NullType()
+}
+
+// checkIndexOfFilteredElements types an index on a filtered array. The runner applies the index to
+// each element and collects the results in a filtered array (Index.cs).
+func (sema *Checker) checkIndexOfFilteredElements(n *syntax.IndexAccessNode, element exprtypes.Type) exprtypes.Type {
+	if array, ok := element.Array(); ok {
+		return exprtypes.NewFilteredArrayType(array.Elem()).Type()
+	}
+	object, ok := element.Object()
+	if !ok {
+		return exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type()
+	}
+	selected := exprtypes.AnyType()
+	if lit, ok := n.Index.(*syntax.StringNode); ok {
+		if property, ok := propertyWithoutCase(object, strings.ToLower(lit.Value)); ok {
+			selected = property
+		} else if mapped, ok := object.Mapped(); ok {
+			selected = mapped
+		} else {
+			sema.missingProperty(n, n.Operand, lit.Value, object)
+		}
+	} else if mapped, ok := object.Mapped(); ok {
+		selected = mapped
+	}
+	return exprtypes.NewFilteredArrayType(selected).Type()
 }
 
 type signatureMatch struct {

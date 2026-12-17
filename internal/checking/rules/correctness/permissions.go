@@ -33,6 +33,9 @@ func checkPermissionMapping(p *definition.Permissions) []reporting.StepFinding {
 		return nil
 	}
 	input := permissionDeclaration{}
+	if p.All != nil && p.All.Value == "" {
+		return nil
+	}
 	if p.All != nil {
 		input.All = &permissionValue{Text: p.All.Value, Start: sourcetext.ZeroIfNil(p.All.Pos)}
 	}

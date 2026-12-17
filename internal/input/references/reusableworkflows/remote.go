@@ -78,9 +78,13 @@ func (f RemoteFile) Reason() availability.Reason { return f.missing.Reason() }
 
 // Remote lookups never start a network request.
 type Remote struct {
-	provider Provider
-	store    *remotecontent.Store[string, reusableWorkflowMetadataResult, parsedWorkflow]
+	provider  Provider
+	store     *remotecontent.Store[string, reusableWorkflowMetadataResult, parsedWorkflow]
+	loadCheck LoadCheck
 }
+
+// SetLoadCheck must be called before the first lookup.
+func (r *Remote) SetLoadCheck(check LoadCheck) { r.loadCheck = check }
 
 type parsedWorkflow struct {
 	metadata *calls.Metadata
@@ -153,6 +157,11 @@ func (r *Remote) fetch(ctx context.Context, spec string) (reusableWorkflowMetada
 		return reusableWorkflowMetadataResult{}, err
 	}
 	result := parsed.resultFor(spec)
+	if result.metadata != nil {
+		if result.rejection, err = rejectionAtLoad(r.loadCheck, []byte(file.content)); err != nil {
+			return reusableWorkflowMetadataResult{}, err
+		}
+	}
 	result.revision = file.revision
 	if result.revision.ObservedAt == "" {
 		result.revision.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)

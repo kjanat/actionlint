@@ -15,6 +15,7 @@ const (
 	YamlAliasDiagnosticUnusedAnchor
 	yamlAliasDiagnosticInvalidName
 	yamlAliasDiagnosticUndeclared
+	YamlAliasDiagnosticRedefinedAnchor
 )
 
 func requireYAMLAliasNode(node *codec.Node) {
@@ -58,27 +59,12 @@ func projectYAMLAliases(root *codec.Node, uses []yamlAliasUse) (*codec.Node, map
 	return projected, aliases
 }
 
-// AdmitYAMLAliases applies the codec's resource limit to dialect-approved uses.
+// AdmitYAMLAliases applies GitHub's limit on YAML events to a document.
 func AdmitYAMLAliases(root *codec.Node) error {
-	uses := inspectYAMLAliases(root, func(*codec.Node, YamlAliasDiagnostic, string) {})
-	return admitYAMLAliasUses(root, uses)
-}
-
-func admitYAMLAliasUses(root *codec.Node, uses []yamlAliasUse) error {
-	if !codec.RequiresAdmission(len(uses)) {
-		return nil
+	if alias := aliasPastTheYAMLEventLimit(root); alias != nil {
+		return yamlEventLimitError(alias)
 	}
-	return codec.Admit(root, acceptedYAMLAliasUses(uses))
-}
-
-func acceptedYAMLAliasUses(uses []yamlAliasUse) func(*codec.Node, int) bool {
-	accepted := make(map[yamlAliasUse]bool, len(uses))
-	for _, use := range uses {
-		accepted[use] = true
-	}
-	return func(parent *codec.Node, index int) bool {
-		return accepted[yamlAliasUse{parent, index}]
-	}
+	return nil
 }
 
 // ValidateYAMLAliases requires a complete, non-nil, structurally valid source
@@ -99,6 +85,7 @@ func inspectYAMLAliases(root *codec.Node, report func(n *codec.Node, d YamlAlias
 	}
 
 	anchors := map[*codec.Node]*usage{}
+	names := map[string]*codec.Node{}
 	visited := map[*codec.Node]bool{}
 	var declarations []*codec.Node
 	var uses []yamlAliasUse
@@ -114,6 +101,10 @@ func inspectYAMLAliases(root *codec.Node, report func(n *codec.Node, d YamlAlias
 			if strings.ContainsRune(n.Anchor, '+') {
 				report(n, yamlAliasDiagnosticInvalidName, fmt.Sprintf("anchor name %q contains '+' which is not allowed by GitHub Actions", n.Anchor))
 			}
+			if earlier, redefined := names[n.Anchor]; redefined {
+				report(n, YamlAliasDiagnosticRedefinedAnchor, fmt.Sprintf("anchor %q is defined again, and a later alias refers to this definition. it was defined at line:%d, column:%d", n.Anchor, earlier.Line, earlier.Column))
+			}
+			names[n.Anchor] = n
 			u = &usage{}
 			declarations = append(declarations, n)
 			anchors[n] = u

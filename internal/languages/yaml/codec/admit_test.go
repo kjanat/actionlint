@@ -2,7 +2,6 @@ package codec
 
 import (
 	"errors"
-	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -112,30 +111,6 @@ func TestAdmissionFailuresAlwaysCarryRejectionType(t *testing.T) {
 		if _, ok := errors.AsType[*AdmissionError](failure); !ok {
 			t.Fatalf("failed admission lacked rejection type: %v", failure)
 		}
-	}
-}
-
-func TestRequiresAdmissionAgreesWithAliasLimit(t *testing.T) {
-	t.Parallel()
-	root, err := ParseYAML([]byte("value: text\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, _, err := Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer session.Close()
-	if RequiresAdmission(0) || !RequiresAdmission(1) {
-		t.Fatal("admission shortcut does not distinguish accepted crossings")
-	}
-	for constructions := 1; constructions <= math.MaxInt/2; constructions *= 2 {
-		if err := session.limits.CheckAlias(0, constructions); err != nil {
-			t.Fatal("alias-free shortcut no longer matches the resource policy", err)
-		}
-	}
-	if err := session.limits.CheckAlias(0, math.MaxInt); err != nil {
-		t.Fatal(err)
 	}
 }
 

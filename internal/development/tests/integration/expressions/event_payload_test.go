@@ -17,7 +17,8 @@ func TestWorkflowEventPayloadChecks(t *testing.T) {
 		{"both events", "[push, pull_request]", "github.event.pull_request.title", ""},
 		{"unknown inherited event", "workflow_call", "github.event.future.nested", ""},
 		{"dynamic payload", "repository_dispatch", "github.event.client_payload.matrix", ""},
-		{"object argument uses runner conversion", "pull_request", "contains(github.event.pull_request, 'x')", ""},
+		{"object where contains reads text", "pull_request", "contains(github.event.pull_request, 'x')", `1st argument of contains() is an object`},
+		{"array as the first argument of contains", "pull_request", "contains(github.event.pull_request.labels.*.name, 'x')", ""},
 		{"typed number", "pull_request", "github.event.pull_request.number", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

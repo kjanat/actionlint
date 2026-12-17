@@ -56,8 +56,8 @@ func TestCompositeExpressionsUseDeclaredActionInputs(t *testing.T) {
 		name, inputs string
 		want         []string
 	}{
-		{"declared", "inputs:\n  Known: {description: d}\n", []string{"14:19 expression-reference/unknown-property", "6:38 expression-reference/unknown-property"}},
-		{"absent", "", []string{"12:19 expression-reference/unknown-property", "13:20 expression-reference/unknown-property", "4:38 expression-reference/unknown-property", "5:39 expression-reference/unknown-property"}},
+		{"declared", "inputs:\n  Known: {description: d}\n", []string{"14:26 expression-reference/unknown-property", "6:45 expression-reference/unknown-property"}},
+		{"absent", "", []string{"12:26 expression-reference/unknown-property", "13:27 expression-reference/unknown-property", "4:45 expression-reference/unknown-property", "5:46 expression-reference/unknown-property"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

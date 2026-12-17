@@ -1,7 +1,9 @@
 package syntax
 
 import (
+	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -23,8 +25,18 @@ func NewParser() *Parser {
 
 func (p *Parser) error(msg string) {
 	if p.err == nil {
-		p.err = issueAtToken(*p.cur, msg)
+		token := p.tokenThatGitHubNamesForAnErrorAt(p.cur)
+		p.err = issueAtToken(*token, locatedWithinExpression(msg, p.lexer.src, token.Offset))
 	}
+}
+
+// GitHub names the last token before the end for an expression that ends too early:
+// "Unexpected end of expression: '=='. Located at position 3 within expression: 1 ==".
+func (p *Parser) tokenThatGitHubNamesForAnErrorAt(token *Token) *Token {
+	if token.Kind == TokenKindEnd && p.last != nil {
+		return p.last
+	}
+	return token
 }
 
 func (p *Parser) errorf(format string, args ...any) {
@@ -108,6 +120,12 @@ func (p *Parser) parseIdent() parsedExprNode {
 		return p.node(&BoolNode{First: *ident, Value: true}, ident)
 	case "false":
 		return p.node(&BoolNode{First: *ident, Value: false}, ident)
+	case "NaN":
+		// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Tokens/LexicalAnalyzer.cs#L176-L180
+		return p.node(&FloatNode{First: *ident, Value: math.NaN()}, ident)
+	case "Infinity":
+		// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Tokens/LexicalAnalyzer.cs#L181-L185
+		return p.node(&FloatNode{First: *ident, Value: math.Inf(1)}, ident)
 	default:
 		// Variable name access is case insensitive. github.event and GITHUB.event are the same.
 		return p.node(&VariableNode{First: *ident, Name: strings.ToLower(ident.Value)}, ident)
@@ -132,9 +150,53 @@ func (p *Parser) parseNestedExpr() parsedExprNode {
 	return p.node(nested, start)
 }
 
+func wrappedToSigned32Bits(bits uint64) (int, bool) {
+	if bits <= math.MaxInt32 {
+		return int(bits), true
+	}
+	if below := math.MaxUint32 - bits; bits <= math.MaxUint32 && below <= math.MaxInt32 {
+		return -int(below) - 1, true
+	}
+	return 0, false
+}
+
 func (p *Parser) parseInt() parsedExprNode {
 	t := p.peek()
-	i, err := strconv.ParseInt(t.Value, 0, 32)
+	if digits, hex := strings.CutPrefix(t.Value, "0x"); hex {
+		// The runner reads a hex literal as a signed 32-bit integer and rejects one that does not fit.
+		// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L208-L220
+		bits, err := strconv.ParseUint(digits, 16, 32)
+		value, fits := wrappedToSigned32Bits(bits)
+		if err != nil || !fits {
+			p.errorf("parsing invalid integer literal %q: %v", t.Value, err)
+			return nil
+		}
+		p.next()
+		return p.node(&IntNode{First: *t, Value: value}, t)
+	}
+	if digits, octal := strings.CutPrefix(t.Value, "0o"); octal {
+		// The runner reads a 0o literal with Convert.ToInt32(digits, 8), which wraps at 32 bits.
+		bits, err := strconv.ParseUint(digits, 8, 32)
+		value, fits := wrappedToSigned32Bits(bits)
+		if err != nil || !fits {
+			p.errorf("parsing invalid integer literal %q: %v", t.Value, err)
+			return nil
+		}
+		p.next()
+		return p.node(&IntNode{First: *t, Value: value}, t)
+	}
+	i, err := strconv.ParseInt(t.Value, 10, 32)
+	if errors.Is(err, strconv.ErrRange) {
+		// GitHub reads every number as a double, so an integer above the 32-bit range keeps its value.
+		if wide, wideErr := strconv.ParseInt(t.Value, 10, 64); wideErr == nil {
+			p.next()
+			return p.node(&FloatNode{First: *t, Value: float64(wide)}, t)
+		}
+		if f, floatErr := strconv.ParseFloat(t.Value, 64); floatErr == nil {
+			p.next()
+			return p.node(&FloatNode{First: *t, Value: f}, t)
+		}
+	}
 	if err != nil {
 		p.errorf("parsing invalid integer literal %q: %s", t.Value, err)
 		return nil
@@ -335,6 +397,7 @@ func (p *Parser) Err() *SyntaxError {
 
 func (p *Parser) ParseExpression(l *Lexer) (Node, *SyntaxError) {
 	p.err = nil
+	p.last = nil
 	p.lexer = l
 	p.cur = l.Next()
 

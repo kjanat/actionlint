@@ -9,7 +9,6 @@ test.yaml:28:7: unexpected key "groups" for "runs-on" section. did you mean "gro
 test.yaml:34:13: string should not be empty [syntax-check]
 test.yaml:40:14: string should not be empty [syntax-check]
 test.yaml:46:14: expected scalar node for string value but found sequence node with "!!seq" tag [syntax-check]
-test.yaml:52:15: "labels" section should not be empty [syntax-check]
 /test\.yaml:58:15: label "" is unknown\. available labels are .+\. if it is a custom label for a self-hosted or larger runner, add it to repository\.runners in the actionlint configuration \[runner-label\]/
 test.yaml:58:15: string should not be empty [syntax-check]
 /test\.yaml:64:21: label "" is unknown\. available labels are .+\. if it is a custom label for a self-hosted or larger runner, add it to repository\.runners in the actionlint configuration \[runner-label\]/

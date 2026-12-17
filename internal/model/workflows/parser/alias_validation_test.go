@@ -238,7 +238,7 @@ func TestSharedAliasDiagnosticsAndProjectionFollowParentSlots(t *testing.T) {
 	}
 }
 
-func TestWorkflowParserRecordsUndeclaredAliasDiagnostic(t *testing.T) {
+func TestWorkflowParserStopsAtAnAliasBeforeItsAnchorInTheGraph(t *testing.T) {
 	t.Parallel()
 	const source = "anchor: &a value\nalias: *a\n"
 	root, err := codec.ParseYAML([]byte(source))
@@ -249,21 +249,12 @@ func TestWorkflowParserRecordsUndeclaredAliasDiagnostic(t *testing.T) {
 	alias, anchor := mapping.Content[3], mapping.Content[1]
 	mapping.Content = []*codec.Node{mapping.Content[2], alias, mapping.Content[0], anchor}
 	before := snapshotAliasTestGraph(root)
-	_, diagnostics := parseDocument([]byte(source), root)
-	if len(diagnostics) < 2 {
-		t.Fatalf("missing alias diagnostics: %+v", diagnostics)
+	workflow, diagnostics := parseDocument([]byte(source), root)
+	if workflow != nil || len(diagnostics) != 1 {
+		t.Fatalf("want the alias diagnostic alone and no workflow: workflow=%+v diagnostics=%+v", workflow, diagnostics)
 	}
-	for i, want := range []struct {
-		node    *codec.Node
-		message string
-	}{
-		{alias, `alias "a" refers to an anchor not yet declared`},
-		{anchor, `anchor "a" is defined but not used`},
-	} {
-		got := diagnostics[i]
-		if got.Message != want.message || got.Position.Line != want.node.Line || got.Position.Column != want.node.Column || got.Kind != "syntax-check" {
-			t.Errorf("alias diagnostic %d=%+v want %q at %d:%d", i, got, want.message, want.node.Line, want.node.Column)
-		}
+	if got := diagnostics[0]; got.Message != `alias "a" refers to an anchor not yet declared` || got.Position.Line != alias.Line || got.Position.Column != alias.Column || got.Kind != "syntax-check" {
+		t.Errorf("alias diagnostic=%+v want it at %d:%d", got, alias.Line, alias.Column)
 	}
 	assertAliasTestSourceUnchanged(t, before)
 

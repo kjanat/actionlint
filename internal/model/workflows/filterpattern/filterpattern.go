@@ -41,10 +41,8 @@ func ParseFilterPattern(text string, kind FilterPatternKind) (*MatchableFilterPa
 	parsed := parser.parse()
 	switch kind {
 	case GitReferenceNameFilterPattern:
-		parser.reportSingleCharacterClasses(parsed)
 		parser.reportGitReferenceNameProblems(parsed)
 	case RepositoryFilePathFilterPattern:
-		parser.reportSingleCharacterClasses(parsed)
 		parser.reportRepositoryFilePathProblems(parsed)
 	case WorkflowNameFilterPattern:
 	}
@@ -88,9 +86,8 @@ type literalCharacter struct {
 }
 
 type characterClass struct {
-	negated                      bool
-	members                      []characterRange
-	singleCharacterClosingColumn int
+	negated bool
+	members []characterRange
 }
 
 type characterRange struct{ first, last rune }
@@ -236,12 +233,8 @@ func (parser *filterPatternParser) parse() parsedFilterPattern {
 			pattern.elements = append(pattern.elements, filterPatternElement{atom: parser.parseWildcard(), column: column})
 		case '[':
 			pattern.elements = append(pattern.elements, filterPatternElement{atom: parser.parseCharacterClass(), column: column})
-		case '\r', '\n':
-			if following, ok := parser.peek(); character == '\r' && ok && following == '\n' {
-				character, _ = parser.next()
-			}
-			parser.reportUnexpectedAt(column, 0, character, "", "newline cannot be contained")
 		default:
+			// GitHub loads a line break in a path pattern and in a tag pattern.
 			pattern.elements = append(pattern.elements, filterPatternElement{atom: literalCharacter{character, false}, column: column})
 		}
 	}
@@ -311,9 +304,6 @@ func (parser *filterPatternParser) parseCharacterClass() characterClass {
 		}
 		_, firstColumn := parser.next()
 		if first == ']' {
-			if !class.negated && len(class.members) == 1 && class.members[0].first == class.members[0].last {
-				class.singleCharacterClosingColumn = firstColumn
-			}
 			return class
 		}
 		if dash, ok := parser.peek(); !ok || dash != '-' {

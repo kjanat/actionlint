@@ -23,13 +23,14 @@ runs:
 	if err := os.Symlink(filepath.Join(root, "inner"), filepath.Join(root, "alias")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	fixturefiles.Write(t, root, ".github/actionlint.yaml", `overrides:
+	fixturefiles.Write(t, root, ".github/actionlint.yaml", `lint: {rules: {disable: [workspace-relative-uses]}}
+overrides:
   - includes: ['inner/**']
     lint: {rules: {correctness: {inline-suppression: warn}}}
   - includes: ['alias/**']
     lint: {rules: {correctness: {inline-suppression: info}}}
 `)
-	result := testutil.Composite(t, root, "- uses: ./inner\n- uses: ./alias", checking.Options{})
+	result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner\n- uses: ./alias", checking.Options{})
 	counts := map[string]int{}
 	for _, diagnostic := range result.Diagnostics {
 		if diagnostic.Rule != "inline-suppression" {

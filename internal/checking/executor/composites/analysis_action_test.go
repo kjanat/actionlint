@@ -124,7 +124,7 @@ func TestStandaloneCompositionSkipsRejectedRunDeclarations(t *testing.T) {
 		value string
 		line  int
 	}{
-		{"*runs", 9}, {"[echo, bad]", 8}, {"{command: bad}", 8}, {"!unsupported bad", 9},
+		{"*runs", 9}, {"[echo, bad]", 9}, {"{command: bad}", 9}, {"!unsupported bad", 9},
 	} {
 		t.Run(invalid.value, func(t *testing.T) {
 			t.Parallel()

@@ -112,3 +112,28 @@ jobs:
 		t.Fatalf("constant object unresolved: %#v", s)
 	}
 }
+
+func TestRejectionWithoutPositionSitsAtTheRunsOnValue(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, selection string }{
+		{"label", "unknown-label"},
+		{"label sequence", "[self-hosted, unknown-label]"},
+		{"group mapping", "{group: unknown-group}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := runnerWorkflow(t, tc.selection)
+			record, err := joinAnswers(fixture.Views["test"], []runnerapi.Answer{{
+				Resolution:    runnerapi.NoMatch{Rejections: []runnerapi.Rejection{{Reason: "no runner"}}},
+				DatasetStatus: runnerapi.DatasetStatus{Complete: true, Freshness: runnerapi.Fresh},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			line, column := 4, len("    runs-on: ")+1
+			if len(record.rejections) != 1 || record.rejections[0].Position.Line != line || record.rejections[0].Position.Column != column {
+				t.Fatalf("rejections = %+v, want one at %d:%d", record.rejections, line, column)
+			}
+		})
+	}
+}

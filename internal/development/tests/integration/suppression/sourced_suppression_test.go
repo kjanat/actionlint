@@ -70,7 +70,7 @@ runs:
   using: composite
   steps:
     `+strings.ReplaceAll(steps, "\n", "\n    ")+"\n")
-						steps = "- uses: ./local"
+						steps = "- uses: actions/checkout@v6\n- uses: ./local"
 					}
 					result := testutil.Composite(t, root, steps, checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
 					manifest := map[string]sourcetext.Position{}
@@ -129,7 +129,7 @@ func TestSourcedShellcheckOriginIsolation(t *testing.T) {
 			t.Run(fmt.Sprintf("composite=%t/both=%t", composite, both), func(t *testing.T) {
 				t.Parallel()
 				root, _ := testutil.ExecutableFixture(t, "shellcheck")
-				fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: true}\n")
+				fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: true}\nlint: {rules: {disable: [workspace-relative-uses]}}\n")
 				fixturefiles.Write(t, root, "scripts/check.sh", "echo $VALUE\n")
 				step := `- shell: bash
   working-directory: .
@@ -152,7 +152,7 @@ runs:
   steps:
     - uses: ./local
 `)
-					steps = "- uses: ./outer"
+					steps = "- uses: actions/checkout@v6\n- uses: ./outer"
 				}
 				result := testutil.Composite(t, root, steps, checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
 				want := 1
@@ -209,7 +209,7 @@ func TestSourcedShellcheckMetadataScope(t *testing.T) {
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			config := `tools: {shellcheck: true}
 policy: {disallow-suppressions: true}
-lint: {rules: {policy: {require-job-timeout: {level: on, options: {min-minutes: 5}}}}}
+lint: {rules: {disable: [workspace-relative-uses], policy: {require-job-timeout: {level: on, options: {min-minutes: 5}}}}}
 overrides:
   - includes: ['local/**']
     lint: {rules: {policy: {require-job-timeout: {level: on, options: {max-minutes: 3}}, disallow-suppressions: off}}}
@@ -235,7 +235,7 @@ runs:
 			if err := os.Symlink(filepath.Join(root, "local"), filepath.Join(root, "alias")); err != nil {
 				t.Skipf("symlinks unavailable: %v", err)
 			}
-			result := testutil.Composite(t, root, "- uses: ./local\n- uses: ./alias", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./local\n- uses: ./alias", checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
 			var sourced, policy int
 			for _, diagnostic := range result.Diagnostics {
 				switch diagnostic.Rule {
@@ -292,7 +292,7 @@ runs:
   steps:
     - shell: bash
       run: . ./`+name+"\n")
-						steps = "- uses: ./local"
+						steps = "- uses: actions/checkout@v6\n- uses: ./local"
 					}
 					result := testutil.Composite(t, root, steps, checking.Options{Tools: registry.Registrations(registry.ToolSelections{"shellcheck": {Command: command, Process: &hostprocess.CommandOptions{Arguments: []string{"--check-sourced"}}}})})
 					if len(result.Diagnostics) != 1 {

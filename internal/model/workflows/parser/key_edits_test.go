@@ -28,10 +28,13 @@ func TestKeyEditsAvoidCollisions(t *testing.T) {
 
 func TestMisspelledStepKindKeyHint(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ keys, hint string }{
-		{"rnu: pwd", `unexpected key "rnu" for "step" section. did you mean "run"?`},
-		{"rnu: pwd, usse: actions/checkout@v6", ""},
-		{"script: pwd", ""},
+	for _, tc := range []struct {
+		keys, hint string
+		unhinted   int
+	}{
+		{"rnu: pwd", `unexpected key "rnu" for "step" section. did you mean "run"?`, 0},
+		{"rnu: pwd, usse: actions/checkout@v6", "", 2},
+		{"script: pwd", "", 1},
 	} {
 		_, errs := ParseWorkflow([]byte("on: push\njobs:\n  demo:\n    runs-on: ubuntu-latest\n    steps:\n      - {" + tc.keys + "}\n"))
 		var hints []*SyntaxError
@@ -41,8 +44,13 @@ func TestMisspelledStepKindKeyHint(t *testing.T) {
 			}
 		}
 		if tc.hint == "" {
-			if len(hints) != 0 {
-				t.Fatalf("%s: unexpected hints %+v", tc.keys, hints)
+			if len(hints) != tc.unhinted {
+				t.Fatalf("%s: unknown keys %+v", tc.keys, hints)
+			}
+			for _, unknown := range hints {
+				if unknown.Replacement != nil || strings.Contains(unknown.Message, "did you mean") {
+					t.Fatalf("%s: unexpected hint %+v", tc.keys, unknown)
+				}
 			}
 			continue
 		}

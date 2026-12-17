@@ -151,7 +151,7 @@ func TestInvalidReferencesNeverReachProvider(t *testing.T) {
 func TestInvalidMetadataPreservesDiagnosticCodes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ source, code string }{
-		{"name: [", "metadata-parse"},
+		{"name: [", "yaml"},
 		{strings.Replace(source, "name: test", "name: &name test", 1), "yaml-anchor"},
 	} {
 		service := remote.New(provider(func(_ context.Context, reference actions.Reference) (actions.Manifest, error) {

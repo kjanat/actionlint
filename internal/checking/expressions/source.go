@@ -13,9 +13,10 @@ import (
 )
 
 func (rule *Visitor) scopeExpressionSource(value string, pos *sourcetext.Position) func() {
-	previous, offset := rule.expressionSource, rule.expressionOffset
+	previous, offset, valueStart := rule.expressionSource, rule.expressionOffset, rule.expressionValue
 	rule.expressionSource, rule.expressionOffset = nil, 0
 	if pos != nil {
+		rule.expressionValue = *pos
 		var source *definition.ScriptSource
 		if rule.workflow.Present() {
 			source = rule.workflow.ExpressionSources[*pos]
@@ -27,7 +28,9 @@ func (rule *Visitor) scopeExpressionSource(value string, pos *sourcetext.Positio
 			rule.expressionSource = source
 		}
 	}
-	return func() { rule.expressionSource, rule.expressionOffset = previous, offset }
+	return func() {
+		rule.expressionSource, rule.expressionOffset, rule.expressionValue = previous, offset, valueStart
+	}
 }
 
 func (rule *Visitor) expressionPosition(offset int, end bool) *sourcetext.Position {

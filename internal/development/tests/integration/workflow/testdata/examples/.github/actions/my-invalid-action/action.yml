@@ -2,7 +2,6 @@
 
 name: 'My action'
 author: '...'
-# ERROR: 'description' section is required
 
 branding:
   # ERROR: Invalid icon name
@@ -11,10 +10,10 @@ branding:
   color: gray-white
 
 runs:
-  # ERROR: Node.js runtime version is too old
+  # ERROR: 'node14' is an unknown runtime, and this is the one finding about 'runs'
   using: 'node14'
-  # ERROR: The source file being run by this action does not exist
+  # Unchecked after an unknown 'using' value: the source file is missing
   main: 'this-file-does-not-exist.js'
-  # ERROR: 'env' configuration is only allowed for Docker actions
+  # Unchecked after an unknown 'using' value: 'env' belongs to a Docker action
   env:
     SOME_VAR: SOME_VALUE

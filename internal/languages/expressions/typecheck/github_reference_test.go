@@ -245,7 +245,7 @@ func TestGitHubReferenceObjectFilters(t *testing.T) {
 		elem  exprtypes.Type
 	}{
 		{`fromJSON('[{"name":"apple","quantity":1},{"name":"orange","quantity":2},{"name":"pear","quantity":1}]').*.name`, exprtypes.StringType()},
-		{`fromJSON('{"scallions":{"ediblePortions":["roots","stalks"]},"beets":{"ediblePortions":["roots","stems","leaves"]},"artichokes":{"ediblePortions":["hearts","stems","leaves"]}}').*.ediblePortions`, exprtypes.AnyType()},
+		{`fromJSON('{"scallions":{"ediblePortions":["roots","stalks"]},"beets":{"ediblePortions":["roots","stems","leaves"]},"artichokes":{"ediblePortions":["hearts","stems","leaves"]}}').*.ediblePortions`, exprtypes.NewArrayType(exprtypes.StringType()).Type()},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
 			t.Parallel()

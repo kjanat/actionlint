@@ -1,6 +1,7 @@
 package expressions
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -36,6 +37,8 @@ func (rule *Visitor) checkExprsIn(s string, pos *sourcetext.Position, quoted, ch
 	if quoted {
 		origin.Column++
 	}
+	text := s
+	call := formatCall{}
 	offset := 0
 	ts := []typedExpr{}
 	valid := true
@@ -44,6 +47,7 @@ func (rule *Visitor) checkExprsIn(s string, pos *sourcetext.Position, quoted, ch
 		if idx == -1 {
 			break
 		}
+		call.addText(text[offset : offset+idx])
 
 		start := idx + 3
 		s = s[start:]
@@ -73,10 +77,20 @@ func (rule *Visitor) checkExprsIn(s string, pos *sourcetext.Position, quoted, ch
 		if mapped := rule.expressionPosition(offset-3, false); mapped != nil {
 			position = *mapped
 		}
+		inner := strings.TrimSuffix(s[:offsetAfter], "}}")
+		call.addExpression(inner)
+		if length := runnerExpressionLength(inner); length > maximumExpressionLength {
+			rule.lengthFinding(position, expressionTooLongMessage(length))
+			call.firstTooLong = call.firstTooLong || len(ts) == 0
+		}
 		ts = append(ts, typedExpr{ty: ty, semantics: result, pos: position, refinement: refinement})
 
 		s = s[offsetAfter:]
 		offset += offsetAfter
+	}
+	call.addText(s)
+	if length := call.length(); call.joinsTextAndExpressions() && !call.firstTooLong && length > maximumExpressionLength {
+		rule.lengthFinding(*pos, fmt.Sprintf("GitHub turns this text into a format() expression of %d characters, and it rejects an expression longer than %d characters when it loads the workflow", length, maximumExpressionLength))
 	}
 
 	return ts, valid
@@ -87,6 +101,7 @@ func (rule *Visitor) syntaxError(issue *syntax.SyntaxError, base sourcetext.Posi
 		Message: issue.Message, Offset: issue.Offset, EndOffset: issue.EndOffset,
 		Position: issue.Position,
 		Rule:     "expression-syntax", Code: "invalid-syntax",
+		AtValueStart: issue.Unclosed,
 	}, base)
 }
 
@@ -103,7 +118,9 @@ func (rule *Visitor) exprFinding(err *typecheck.Error, base sourcetext.Position,
 		kind = "expression"
 	}
 	r := report{rule: kind, code: err.Code, severity: level, message: err.Message, start: documentPosition(base, err.Position)}
-	if mapped := rule.expressionPosition(rule.expressionOffset+err.Offset, false); mapped != nil {
+	if err.AtValueStart {
+		r.start = rule.expressionValue
+	} else if mapped := rule.expressionPosition(rule.expressionOffset+err.Offset, false); mapped != nil {
 		r.start = *mapped
 		if end := rule.expressionPosition(rule.expressionOffset+err.EndOffset, true); end != nil {
 			r.end, r.hasEnd = *end, true
@@ -176,7 +193,10 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	evaluation := evaluate.EvaluateSubexpressions(expr)
 	result := c.CheckResult(evaluation)
 	ty, errs := result.Type, result.Findings
-	errs = append(errs, correctness.UnusedFormatArguments(expr, result.Calls)...)
+	// GitHub evaluates format() with an argument that no placeholder uses and ignores the argument.
+	for _, finding := range typecheck.UnusedFormatArguments(expr, result.Calls) {
+		rule.exprFinding(finding, base, severity.Warning)
+	}
 	if rule.options.SuspiciousCoercion {
 		errs = append(errs, suspicious.SuspiciousCoercion(expr, result.Types, result.Calls)...)
 	}
@@ -204,8 +224,9 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 		}
 	}
 	if checkUntrusted {
-		errs = append(errs, security.ScriptInjection(expr, result.Findings)...)
+		errs = append(errs, security.ScriptInjection(expr, result.Findings, result.Types)...)
 	}
+	errs = append(errs, correctness.ObjectArgumentsReadAsText(expr, result.Calls)...)
 	for _, finding := range correctness.PermissiveJSONCalls(expr) {
 		rule.exprFinding(finding, base, severity.Info)
 	}
@@ -213,7 +234,8 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	// Serialized scalars still require a data-argument position. A closed
 	// string such as toJSON(null) must not bypass that check in eval or sh -c.
 	closedArgumentList := checkUntrusted && canCheckInterpolation && !correctness.IsScalarInterpolation(expr, result.Types) && rule.scriptWordLists[rule.expressionOffset-3] && rule.safeScriptArgumentList(expr)
-	if checkUntrusted && canCheckInterpolation && !closedArgumentList && !rule.allowedScriptInterpolationExpression(expr) {
+	constantInsideDoubleQuotes := rule.scriptDoubleQuotedData[rule.expressionOffset-3] && correctness.ConstantOfPlainScriptText(expr)
+	if checkUntrusted && canCheckInterpolation && !closedArgumentList && !constantInsideDoubleQuotes && !rule.allowedScriptInterpolationExpression(expr) {
 		scalarArgument := rule.scriptScalarArgs[rule.expressionOffset-3]
 		position := rule.scriptInsertion
 		if scalarArgument {
@@ -249,8 +271,8 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	if workflowKey == "" && result.Valid {
 		if _, literal := expr.(*syntax.StringNode); !literal {
 			position := &base
-			if mapped := rule.expressionPosition(rule.expressionOffset, false); mapped != nil {
-				position = mapped
+			if rule.expressionValue.Line > 0 {
+				position = &rule.expressionValue
 			}
 			rule.Error(position, "expressions are not allowed in this static workflow field")
 			result.Valid = false

@@ -15,12 +15,10 @@ import (
 // and may run without any preceding or following callback. Findings may leave
 // Rule empty; the adapter attaches the rule's name.
 type Checks struct {
-	// WorkflowStepsOnly restricts Step and ActionInvocation callbacks to workflow steps.
-	WorkflowStepsOnly bool
-	Workflow          func(workflows.BoundWorkflow) []reporting.StepFinding
-	Job               func(workflows.BoundJob) []reporting.StepFinding
-	ActionInvocation  func(workflowvisit.ActionInvocation) []reporting.StepFinding
-	Step              func(workflows.BoundStep) []reporting.StepFinding
+	Workflow         func(workflows.BoundWorkflow) []reporting.StepFinding
+	Job              func(workflows.BoundJob) []reporting.StepFinding
+	ActionInvocation func(workflowvisit.ActionInvocation) []reporting.StepFinding
+	Step             func(workflows.BoundStep) []reporting.StepFinding
 }
 
 type checksVisitor struct {
@@ -83,9 +81,8 @@ func NewChecksVisitor(rules configuration.RuleSet, name string, checks Checks) w
 		panic("unregistered rule: " + name)
 	}
 	adapter := &checksVisitor{Base: workflowvisit.NewBase(metadata.Name, metadata.Description), name: metadata.Name, rules: rules, checks: checks}
-	visitsCompositeSteps := metadata.SupportsActions && !checks.WorkflowStepsOnly
-	if visitsCompositeSteps || checks.ActionInvocation != nil {
-		return &invocationChecksVisitor{checksVisitor: adapter, visitsCompositeSteps: visitsCompositeSteps}
+	if metadata.SupportsActions || checks.ActionInvocation != nil {
+		return &invocationChecksVisitor{checksVisitor: adapter, visitsCompositeSteps: metadata.SupportsActions}
 	}
 	return adapter
 }

@@ -18,12 +18,12 @@ func TestWorkflowMetadataIsPreparedBeforeRuleConstruction(t *testing.T) {
 	constructed := false
 	_, err := runTestAnalysis(t.Context(), analysisRequest{
 		WorkingDir: root,
-		Sources:    []workspace.InputFile{{Path: "caller.yml", Project: workspace.Identity(root), Content: []byte("on: push\npermissions: {}\njobs: {call: {uses: ./outer.yml}}\n")}},
+		Sources:    []workspace.InputFile{{Path: "caller.yml", Project: workspace.Identity(root), Content: []byte("on: push\npermissions: {}\njobs: {call: {uses: ./.github/workflows/outer.yml}}\n")}},
 		ReadFile: func(path string) ([]byte, error) {
 			switch filepath.Base(path) {
 			case "outer.yml":
 				reads["outer"]++
-				return []byte("on: workflow_call\njobs: {nested: {uses: ./inner.yml}}\n"), nil
+				return []byte("on: workflow_call\njobs: {nested: {uses: ./.github/workflows/inner.yml}}\n"), nil
 			case "inner.yml":
 				reads["inner"]++
 				return []byte("on: workflow_call\njobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo ok}]}}\n"), nil
@@ -55,7 +55,7 @@ func TestWorkflowPreparationObservesRequestCancellation(t *testing.T) {
 	constructed := false
 	_, err := runTestAnalysis(ctx, analysisRequest{
 		WorkingDir: root,
-		Sources:    []workspace.InputFile{{Path: "caller.yml", Project: workspace.Identity(root), Content: []byte("on: push\njobs: {call: {uses: ./callee.yml}}\n")}},
+		Sources:    []workspace.InputFile{{Path: "caller.yml", Project: workspace.Identity(root), Content: []byte("on: push\njobs: {call: {uses: ./.github/workflows/callee.yml}}\n")}},
 		ReadFile: func(path string) ([]byte, error) {
 			if filepath.Base(path) == "callee.yml" {
 				cancel()
@@ -81,7 +81,7 @@ func TestWorkflowPreparationReportsInvalidDependencies(t *testing.T) {
 			root := t.TempDir()
 			result, err := runTestAnalysis(t.Context(), analysisRequest{
 				WorkingDir: root,
-				Sources:    []workspace.InputFile{{Path: "caller.yml", Project: workspace.Identity(root), Content: []byte("on: push\njobs: {call: {uses: ./callee.yml}}\n")}},
+				Sources:    []workspace.InputFile{{Path: "caller.yml", Project: workspace.Identity(root), Content: []byte("on: push\njobs: {call: {uses: ./.github/workflows/callee.yml}}\n")}},
 				ReadFile: func(path string) ([]byte, error) {
 					if filepath.Base(path) == "callee.yml" {
 						if missing {
@@ -115,7 +115,7 @@ func TestWorkflowPreparationPreservesOperationalFailures(t *testing.T) {
 			constructed := false
 			result, err := runTestAnalysis(t.Context(), analysisRequest{
 				WorkingDir: root,
-				Sources:    []workspace.InputFile{{Path: "caller.yml", Project: workspace.Identity(root), Content: []byte("on: push\njobs: {call: {uses: ./callee.yml}}\n")}},
+				Sources:    []workspace.InputFile{{Path: "caller.yml", Project: workspace.Identity(root), Content: []byte("on: push\njobs: {call: {uses: ./.github/workflows/callee.yml}}\n")}},
 				ReadFile: func(path string) ([]byte, error) {
 					if filepath.Base(path) == "callee.yml" {
 						return nil, &os.PathError{Op: "read", Path: path, Err: cause}

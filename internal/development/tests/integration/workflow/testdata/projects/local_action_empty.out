@@ -1,0 +1,1 @@
+workflows/test.yaml:7:15: "./action" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]

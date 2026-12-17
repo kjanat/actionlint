@@ -434,7 +434,7 @@ func TestExprSemanticsCheckOK(t *testing.T) {
 		{
 			what:     "index access to dereferenced array",
 			input:    "test().foo.*.bar[0]",
-			expected: exprtypes.StringType(),
+			expected: exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type(),
 			funcs: map[string][]*functions.FuncSignature{
 				"test": {
 					{
@@ -471,7 +471,53 @@ func TestExprSemanticsCheckOK(t *testing.T) {
 		{
 			what:     "index access to dereferenced array with any type fallback",
 			input:    "github.event.labels.*.name[0]",
-			expected: exprtypes.AnyType(),
+			expected: exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type(),
+		},
+		{
+			what:     "JSON object key in another case",
+			input:    "fromJSON('{\"Mixed\":{\"innerKey\":1}}').mixed.INNERKEY",
+			expected: exprtypes.NumberType(),
+		},
+		{
+			what:     "object filter over string values",
+			input:    "env.*",
+			expected: exprtypes.NewFilteredArrayType(exprtypes.StringType()).Type(),
+		},
+		{
+			what:     "object filter over values of several types",
+			input:    "job.*",
+			expected: exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type(),
+		},
+		{
+			what:     "string index of an array",
+			input:    "test()['hi']",
+			expected: exprtypes.StringType(),
+			funcs: map[string][]*functions.FuncSignature{
+				"test": {
+					{
+						Name: "test",
+						Ret:  exprtypes.NewArrayType(exprtypes.StringType()).Type(),
+					},
+				},
+			},
+		},
+		{
+			what:     "string index of a filtered array",
+			input:    "test().*['hi']",
+			expected: exprtypes.NewFilteredArrayType(exprtypes.AnyType()).Type(),
+			funcs: map[string][]*functions.FuncSignature{
+				"test": {
+					{
+						Name: "test",
+						Ret:  exprtypes.NewArrayType(exprtypes.StringType()).Type(),
+					},
+				},
+			},
+		},
+		{
+			what:     "number index of an object",
+			input:    "env[0]",
+			expected: exprtypes.StringType(),
 		},
 		{
 			what:     "! operator",
@@ -1282,71 +1328,6 @@ func TestExprSemanticsCheckError(t *testing.T) {
 			input: "true.*",
 			expected: []string{
 				"receiver of object filtering `.*` must be type of array or object but got \"bool\"",
-			},
-		},
-		{
-			what:  "receiver of object filter is not an object which has object element",
-			input: "env.*",
-			expected: []string{
-				"elements of object at receiver of object filtering `.*` must be type of object but got \"string\". the type of receiver was \"{string => string}\"",
-			},
-		},
-		{
-			what:  "receiver of object filter is an object which has no object element",
-			input: "runner.*",
-			expected: []string{
-				"cannot be filtered by object filtering `.*` since it has no object element",
-			},
-		},
-		{
-			what:  "index access to invalid value (number)",
-			input: "true[0]",
-			expected: []string{
-				"index access operand must be type of object or array but got \"bool\"",
-			},
-		},
-		{
-			what:  "index access to invalid value (string)",
-			input: "true['hello']",
-			expected: []string{
-				"index access operand must be type of object or array but got \"bool\"",
-			},
-		},
-		{
-			what:  "index access to array with not a number",
-			input: "test()['hi']",
-			expected: []string{
-				"index access of array must be type of number but got \"string\"",
-			},
-			funcs: map[string][]*functions.FuncSignature{
-				"test": {
-					{
-						Name: "test",
-						Ret:  exprtypes.NewArrayType(exprtypes.StringType()).Type(),
-					},
-				},
-			},
-		},
-		{
-			what:  "index access to array dereference with not a number",
-			input: "test().*['hi']",
-			expected: []string{
-				"index access of array must be type of number but got \"string\"",
-			},
-			funcs: map[string][]*functions.FuncSignature{
-				"test": {
-					{
-						Name: "test",
-						Ret:  exprtypes.NewArrayType(exprtypes.StringType()).Type(),
-					},
-				},
-			},
-		},
-		{
-			what:  "index access to object with not a string",
-			input: "env[0]",
-			expected: []string{
-				"property access of object must be type of string but got \"number\"",
 			},
 		},
 		{

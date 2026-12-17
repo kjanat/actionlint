@@ -34,16 +34,15 @@ func ShellNameChecks(knownRunners *runners.Knowledge, registries ...*commands.Re
 		return knownRunners.Job(job).Platform
 	}
 	return define.Checks{
-		WorkflowStepsOnly: true,
 		Workflow: func(workflow workflows.BoundWorkflow) []reporting.StepFinding {
-			return reporting.FromDiagnostics(checkShell(execution.DefaultShell(workflows.DefaultsRun(workflow.Defaults)), runners.Any, registries...))
+			return reporting.FromDiagnostics(checkShell(execution.DefaultShell(workflows.DefaultsRun(workflow.Defaults)), declaredDefaultShell(workflow.Defaults), runners.Any, registries...))
 		},
 		Job: func(job workflows.BoundJob) []reporting.StepFinding {
-			return reporting.FromDiagnostics(checkShell(execution.DefaultShell(workflows.DefaultsRun(job.Defaults)), platform(job), registries...))
+			return reporting.FromDiagnostics(checkShell(execution.DefaultShell(workflows.DefaultsRun(job.Defaults)), declaredDefaultShell(job.Defaults), platform(job), registries...))
 		},
 		Step: func(step workflows.BoundStep) []reporting.StepFinding {
 			if run, present := step.Run(); present {
-				findings := reporting.FromDiagnostics(checkShell(workflows.Scalar(run.Shell), platform(step.Job()), registries...))
+				findings := reporting.FromDiagnostics(checkShell(workflows.Scalar(run.Shell), run.Shell, platform(step.Job()), registries...))
 				for i := range findings {
 					findings[i].Step = step
 				}

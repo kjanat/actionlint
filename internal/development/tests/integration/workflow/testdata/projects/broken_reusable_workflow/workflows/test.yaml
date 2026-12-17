@@ -2,15 +2,15 @@ on: push
 
 jobs:
   caller1:
-    uses: ./reusable/broken.yaml
+    uses: ./.github/workflows/broken.yaml
   caller2:
-    uses: ./reusable/no_hook.yaml
+    uses: ./.github/workflows/no_hook.yaml
   caller3:
-    uses: ./reusable/no_on.yaml
+    uses: ./.github/workflows/no_on.yaml
   caller4:
-    uses: ./reusable/broken_input.yaml
+    uses: ./.github/workflows/broken_input.yaml
     with:
       empty_input:
   caller5:
-    uses: ./reusable/broken_secrets.yaml
+    uses: ./.github/workflows/broken_secrets.yaml
 permissions: {}

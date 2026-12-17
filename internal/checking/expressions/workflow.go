@@ -1,6 +1,9 @@
 package expressions
 
 import (
+	"fmt"
+
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprtypes"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/outputs"
 
@@ -17,11 +20,6 @@ func (rule *Visitor) VisitWorkflowPre(n workflows.BoundWorkflow) error {
 	rule.eventTy = new(events.Type(n))
 	rule.checkString(n.Name, "")
 	rule.checkString(n.Description, "")
-	triggerCount := 0
-	for range n.On {
-		triggerCount++
-	}
-	hasNonWorkflowCallTrigger := triggerCount > 1
 	for _, event := range n.On {
 		if e, ok := event.(*definition.WebhookEvent); ok {
 			rule.checkStrings(e.Types, "")
@@ -74,15 +72,15 @@ func (rule *Visitor) VisitWorkflowPre(n workflows.BoundWorkflow) error {
 				case definition.WorkflowCallEventInputTypeBoolean:
 					ty = exprtypes.BoolType()
 					if len(expressions) == 1 && input.Default.IsExpressionAssigned() {
-						if k := expressions[0].ty.Kind(); k != exprtypes.KindBool && k != exprtypes.KindAny {
-							rule.Errorf(scalarPosition(input.Default), "type of input %q must be bool but found type %s", input.Name.Text(), expressions[0].ty.String())
+						if expressions[0].ty.Kind() == exprtypes.KindString {
+							rule.inputDefaultResultType(scalarPosition(input.Default), fmt.Sprintf("type of input %q must be bool but found type %s", input.Name.Text(), expressions[0].ty.String()))
 						}
 					}
 				case definition.WorkflowCallEventInputTypeNumber:
 					ty = exprtypes.NumberType()
 					if len(expressions) == 1 && input.Default.IsExpressionAssigned() {
-						if k := expressions[0].ty.Kind(); k != exprtypes.KindNumber && k != exprtypes.KindAny {
-							rule.Errorf(scalarPosition(input.Default), "type of input %q must be number but found type %s", input.Name.Text(), expressions[0].ty.String())
+						if expressions[0].ty.Kind() == exprtypes.KindString {
+							rule.inputDefaultResultType(scalarPosition(input.Default), fmt.Sprintf("type of input %q must be number but found type %s", input.Name.Text(), expressions[0].ty.String()))
 						}
 					}
 				case definition.WorkflowCallEventInputTypeInvalid:
@@ -100,9 +98,8 @@ func (rule *Visitor) VisitWorkflowPre(n workflows.BoundWorkflow) error {
 					}
 					secrets.SetProperty(name, exprtypes.StringType())
 				}
-				if hasNonWorkflowCallTrigger {
-					secrets.SetMapped(exprtypes.StringType())
-				}
+				// A called workflow reads a secret that workflow_call leaves undeclared as an empty string.
+				secrets.SetMapped(exprtypes.StringType())
 				rule.secretsTy = new(secrets.Build())
 			}
 			for _, secret := range e.Secrets {
@@ -148,6 +145,9 @@ func (rule *Visitor) VisitJobPre(n workflows.BoundJob) error {
 	strategy := n.Strategy
 	if strategy != nil {
 		resolution := rule.matrixResolution(strategy)
+		for _, inserted := range strategy.InsertedExpressions {
+			rule.checkWorkflowExpression(inserted, "strategy", "jobs.<job_id>.strategy", schema.Strategy)
+		}
 		if strategy.Expression != nil {
 			rule.checkWorkflowExpression(strategy.Expression, "strategy", "jobs.<job_id>.strategy", schema.Strategy)
 			rule.matrixTy = new(resolution.ContextType(nil))
@@ -261,7 +261,6 @@ func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 	rule.checkEnv(n.Env, "jobs.<job_id>.steps.env")
 	rule.stepLocalEnv = fieldCandidates
 	rule.checkBool(n.ContinueOnError, "jobs.<job_id>.steps.continue-on-error")
-	rule.checkBool(n.Background, "jobs.<job_id>.steps.continue-on-error")
 	rule.checkFloat(n.TimeoutMinutes, "jobs.<job_id>.steps.timeout-minutes")
 	if n.ID != nil {
 		steps := *rule.stepsTy
@@ -274,4 +273,11 @@ func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 		rule.stepsTy = new(steps.WithProperty(n.ID.Text(), step.Type()))
 	}
 	return nil
+}
+
+// inputDefaultResultType reports an input default whose expression yields a string for a boolean or
+// number input. GitHub fails the run that calls the workflow at startup (probes
+// 2026-12-08-input-default-order and 2026-12-08-workflow-call-quoted-default of actionlint-rs).
+func (rule *Visitor) inputDefaultResultType(position *sourcetext.Position, message string) {
+	rule.errs = append(rule.errs, report{rule: "expression", code: "input-default-result-type", message: message, start: *position})
 }

@@ -1,6 +1,7 @@
 package checking_test
 
 import (
+	"path/filepath"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
@@ -25,8 +26,8 @@ func TestMetadataCacheWithReusableIgnores(t *testing.T) {
 			t.Parallel()
 			root, _ := executableFixture(t)
 			writeFixture(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\nignores: "+tc.ignores+"\n")
-			writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ok\n")
-			source := "on: push\njobs:\n  first:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n  second:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\npermissions: {}\n"
+			writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n")
+			source := "on: push\njobs:\n  first:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\n  second:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\npermissions: {}\n"
 			path := writeFixture(t, root, ".github/workflows/ci.yml", source)
 			session := checking.Options{WorkingDir: root}
 			var err error
@@ -42,9 +43,8 @@ func TestMetadataCacheWithReusableIgnores(t *testing.T) {
 				if d.Rule != "syntax-check" {
 					t.Fatalf("unexpected diagnostic: %+v", d)
 				}
-				wantLine := map[string]int{"action-first-job": 10, "action-second-job": 6}[tc.name]
-				if wantLine != 0 && d.Start.Line != wantLine {
-					t.Fatalf("expected finding at invocation line %d, got %+v", wantLine, d)
+				if filepath.ToSlash(d.Path) != "inner/action.yml" || d.Start.Line != 3 || d.Start.Column != 3 {
+					t.Fatalf("expected finding at the runs mapping of inner/action.yml, got %+v", d)
 				}
 			}
 		})

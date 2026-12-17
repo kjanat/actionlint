@@ -38,12 +38,13 @@ func TestReusableWorkflowDuplicateRootCacheModeMetadataOrder(t *testing.T) {
 		t.Run(fmt.Sprintf("%s/%s/%s/leaf=%s", tc.key, tc.first, tc.second, tc.leaf), func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
+			workflows := createWorkflowsDirectory(t, root)
 			project := workspace.Identity(root)
 			caller := []byte(`on: push
 cache-mode: read
 jobs:
   call:
-    uses: $/callee.yaml
+    uses: $/.github/workflows/callee.yaml
 permissions: {}
 `)
 			callee := fmt.Appendf(nil, `on: workflow_call
@@ -51,7 +52,7 @@ permissions: {}
 cache-mode: %s
 jobs:
   nested:
-    uses: $/leaf.yaml
+    uses: $/.github/workflows/leaf.yaml
 permissions: {}
 `, tc.key, tc.first, tc.second)
 			leaf := fmt.Appendf(nil, `on: workflow_call
@@ -63,7 +64,7 @@ jobs:
 permissions: {}
 `, tc.leaf)
 			for name, source := range map[string][]byte{"caller.yaml": caller, "callee.yaml": callee, "leaf.yaml": leaf} {
-				if err := os.WriteFile(filepath.Join(root, name), source, 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(workflows, name), source, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -82,9 +83,9 @@ permissions: {}
 			for _, fromAST := range []bool{false, true} {
 				cache := newCapturedWorkflowCache(t, project.RootDir(), root, nil)
 				if fromAST {
-					seedCapturedWorkflow(t, cache, "callee.yaml", callee)
+					seedCapturedWorkflow(t, cache, filepath.Join(workflowsDirectory, "callee.yaml"), callee)
 				}
-				metadata, err := cache.LoadWorkflowMetadata(t.Context(), "./callee.yaml")
+				metadata, err := cache.LoadWorkflowMetadata(t.Context(), "./.github/workflows/callee.yaml")
 				if err != nil {
 					t.Fatalf("AST=%v: duplicate root declaration prevented metadata extraction: %v", fromAST, err)
 				}
@@ -95,7 +96,7 @@ permissions: {}
 				}
 				previousMetadata = metadata
 				for pass := range 2 {
-					errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: "caller.yaml", Content: caller, Project: project, Config: project.Config()}, nil, nil, cache)
+					errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, "caller.yaml"), Content: caller, Project: project, Config: project.Config()}, nil, nil, cache)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -117,7 +118,7 @@ permissions: {}
 					}
 					previousDiagnostics = errs
 				}
-				errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: "callee.yaml", Content: callee, Project: project, Config: project.Config()}, nil, nil, cache)
+				errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, "callee.yaml"), Content: callee, Project: project, Config: project.Config()}, nil, nil, cache)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -162,12 +163,13 @@ func TestReusableWorkflowInvalidRootKeyMetadataOrder(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%s/%s/leaf=%s", entry.key, tc.invalid, tc.valid, tc.leaf), func(t *testing.T) {
 				t.Parallel()
 				root := t.TempDir()
+				workflows := createWorkflowsDirectory(t, root)
 				project := workspace.Identity(root)
 				caller := []byte(`on: push
 cache-mode: read
 jobs:
   call:
-    uses: $/callee.yaml
+    uses: $/.github/workflows/callee.yaml
 permissions: {}
 `)
 				callee := fmt.Appendf(nil, `on: workflow_call
@@ -175,7 +177,7 @@ permissions: {}
 cache-mode: %s
 jobs:
   nested:
-    uses: $/leaf.yaml
+    uses: $/.github/workflows/leaf.yaml
 permissions: {}
 `, entry.key, tc.invalid, tc.valid)
 				leaf := fmt.Appendf(nil, `on: workflow_call
@@ -187,7 +189,7 @@ jobs:
 permissions: {}
 `, tc.leaf)
 				for name, source := range map[string][]byte{"caller.yaml": caller, "callee.yaml": callee, "leaf.yaml": leaf} {
-					if err := os.WriteFile(filepath.Join(root, name), source, 0o600); err != nil {
+					if err := os.WriteFile(filepath.Join(workflows, name), source, 0o600); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -206,10 +208,10 @@ permissions: {}
 				for _, fromAST := range []bool{false, true} {
 					cache := newCapturedWorkflowCache(t, project.RootDir(), root, nil)
 					if fromAST {
-						seedCapturedWorkflow(t, cache, "callee.yaml", callee)
+						seedCapturedWorkflow(t, cache, filepath.Join(workflowsDirectory, "callee.yaml"), callee)
 					}
 					for pass := range 2 {
-						errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: "caller.yaml", Content: caller, Project: project, Config: project.Config()}, nil, nil, cache)
+						errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, "caller.yaml"), Content: caller, Project: project, Config: project.Config()}, nil, nil, cache)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -231,7 +233,7 @@ permissions: {}
 						}
 						previousDiagnostics = errs
 					}
-					metadata, err := cache.LoadWorkflowMetadata(t.Context(), "./callee.yaml")
+					metadata, err := cache.LoadWorkflowMetadata(t.Context(), "./.github/workflows/callee.yaml")
 					if err != nil || metadata == nil {
 						t.Fatalf("AST=%v: invalid root key prevented metadata extraction: %v", fromAST, err)
 					}
@@ -241,7 +243,7 @@ permissions: {}
 						}
 					}
 					previousMetadata = metadata
-					errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: "callee.yaml", Content: callee, Project: project, Config: project.Config()}, nil, nil, cache)
+					errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, "callee.yaml"), Content: callee, Project: project, Config: project.Config()}, nil, nil, cache)
 					if err != nil {
 						t.Fatal(err)
 					}

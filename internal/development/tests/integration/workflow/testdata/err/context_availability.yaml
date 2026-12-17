@@ -176,7 +176,7 @@ jobs:
           # OK
           message: '${{ job.container.id }} is running on ${{ runner.os }}'
   caller:
-    uses: owner/repo/workflow.yml@main
+    uses: owner/repo/.github/workflows/workflow.yml@main
     # jobs.<job_id>.with.<input_id>
     with:
       # ERROR

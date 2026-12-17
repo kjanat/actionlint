@@ -22,6 +22,15 @@ Say what replaces the input, or remove deprecationMessage.
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.action-input-deprecation`
 
+## action-lifecycle-condition
+
+The runner reads runs.pre-if and runs.post-if of every JavaScript and Docker action, and evaluates each only when the action has the script it guards: runs.pre and runs.post in a JavaScript action, runs.pre-entrypoint and runs.post-entrypoint in a Docker action. A condition without its script loads and has no effect.
+
+Add the pre or post script, or remove the condition.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.action-lifecycle-condition`
+
 ## action-metadata-read
 
 Report action metadata that could not be read.
@@ -314,7 +323,7 @@ jobs:
 
 ## empty-triggers
 
-Report workflows with an empty on section. No event starts them.
+Report workflows with an empty on section. GitHub rejects them.
 
 Add trigger events, or delete the workflow.
 
@@ -600,9 +609,9 @@ Use owner/repo[/path]@ref, ./path, $/path, or a valid docker:// reference.
 
 ## invalid-dockerfile
 
-Validate the filename of a Docker action's local image definition.
+Validate that a Docker action's image is a Dockerfile or a docker:// image.
 
-Point runs.image at a file named Dockerfile or use a supported registry image.
+Point runs.image at a Dockerfile or write a registry image as docker://<image>.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.invalid-dockerfile`
@@ -642,9 +651,9 @@ jobs:
 
 ## job-needs
 
-Report undefined job dependencies and dependency cycles.
+Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs.
 
-Reference an existing job ID and remove dependency cycles.
+Reference an existing job ID, remove dependency cycles, and keep one job without needs.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.job-needs`
@@ -766,7 +775,7 @@ jobs:
 
 ## misspelled-action-metadata-key
 
-The runner accepts extra keys at the top level of action metadata and in each input declaration, and GitHub ignores them. The rule reports an extra key when it is one edit away from a documented key that the same mapping lacks, for example outputz in metadata without outputs. Extra keys that match no absent documented key pass.
+The runner accepts extra keys at the top level of action metadata and in each input declaration, and GitHub ignores them. The rule reports an extra key when it is one edit away from a documented key that the same mapping lacks, for example outputz in metadata without outputs. The syntax-check rule reports every other extra key as a warning.
 
 Rename the key to the suggested documented key. To keep an extension key, rename it or suppress the finding.
 
@@ -1350,3 +1359,34 @@ Use the name of an existing workflow, or a pattern that matches one. Filenames d
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.workflow-run-names`
+
+## workspace-relative-uses
+
+A step with uses: ./path runs the action from the runner workspace. In a composite action, the workspace holds what the calling job checked out. In a workflow, the workspace holds this repository only after a step checked it out there. A step with uses: $/path runs the action from the repository that declares the step, at the same revision.
+
+Write $/path to run the action from the repository that declares the step. To run the action from the workspace of a workflow job, check out this repository with actions/checkout in an earlier step.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.correctness.workspace-relative-uses`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make generate
+      - uses: ./.github/actions/setup
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make generate
+      - uses: $/.github/actions/setup
+```

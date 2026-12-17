@@ -1,0 +1,5 @@
+/action/action\.yaml:7:15: GitHub reads "yes" as a string at "inputs\.input1\.required" in action metadata, and a boolean is expected\. write true or false \[syntax-check\]/
+/action/action\.yaml:9:15: GitHub reads "on" as a string at "inputs\.input2\.required" in action metadata, and a boolean is expected\. write true or false \[syntax-check\]/
+/action/action\.yaml:11:15: GitHub reads "no" as a string at "inputs\.input3\.required" in action metadata, and a boolean is expected\. write true or false \[syntax-check\]/
+/action/action\.yaml:13:15: GitHub reads "off" as a string at "inputs\.input4\.required" in action metadata, and a boolean is expected\. write true or false \[syntax-check\]/
+workflows/test.yaml:7:15: "./action" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]

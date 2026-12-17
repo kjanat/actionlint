@@ -26,6 +26,8 @@ type Combination struct {
 	values     map[string]value.Value
 	keyOrigins map[string]value.Origin
 	origin     value.Origin
+	// The parser reports a literal entry without keys.
+	literal bool
 }
 
 func (c Combination) Get(name string) (value.Value, bool) {
@@ -99,10 +101,6 @@ type Reach struct {
 //sumtype:decl
 type ExclusionProblem interface{ exclusionProblem() }
 
-type ExclusionWithoutAxes struct{ Origin value.Origin }
-
-func (ExclusionWithoutAxes) exclusionProblem() {}
-
 type EmptyExclusion struct{ Origin value.Origin }
 
 func (EmptyExclusion) exclusionProblem() {}
@@ -125,7 +123,6 @@ type Resolution struct {
 	hasInclude   bool
 	hasExclude   bool
 	unknownKeys  bool
-	origin       value.Origin
 }
 
 func (r Resolution) State() value.State { return r.state }
@@ -144,15 +141,11 @@ func (r Resolution) ExclusionProblems() iter.Seq[ExclusionProblem] {
 			return
 		}
 		for _, filter := range r.exclude {
-			if len(filter.values) == 0 && !yield(EmptyExclusion{Origin: filter.origin}) {
+			if len(filter.values) == 0 && !filter.literal && !yield(EmptyExclusion{Origin: filter.origin}) {
 				return
 			}
 		}
 		if r.unknownKeys || r.state == value.Dynamic {
-			return
-		}
-		if len(r.axes) == 0 {
-			yield(ExclusionWithoutAxes{Origin: r.origin})
 			return
 		}
 		for _, filter := range r.exclude {
@@ -200,7 +193,7 @@ func Resolve(strategy *definition.Strategy) Resolution {
 		semantic := expression(strategy.Expression)
 		matrix, ok := semantic.Prop("matrix")
 		if !semantic.Known() || !ok || matrix.State() == value.Dynamic || matrix.State() == value.Invalid {
-			return Resolution{state: semantic.State(), filterKnown: false, origin: semantic.Origin()}
+			return Resolution{state: semantic.State(), filterKnown: false}
 		}
 		return resolveSemanticMatrix(matrix)
 	}
@@ -214,7 +207,7 @@ func resolveDeclaration(matrix *definition.Matrix) Resolution {
 	if matrix.Expression != nil {
 		return resolveSemanticMatrix(expression(matrix.Expression))
 	}
-	r := Resolution{state: value.Literal, filterKnown: true, includeKnown: true, excludeKnown: true, origin: origin(matrix.Pos, false)}
+	r := Resolution{state: value.Literal, filterKnown: true, includeKnown: true, excludeKnown: true}
 	for _, name := range slices.Sorted(maps.Keys(matrix.Rows)) {
 		row := matrix.Rows[name]
 		key := value.YAMLScalar(name, definition.YamlTagStr, value.Origin{})
@@ -312,7 +305,7 @@ func resolveDeclaration(matrix *definition.Matrix) Resolution {
 }
 
 func resolveSemanticMatrix(matrix value.Value) Resolution {
-	r := Resolution{state: matrix.State(), filterKnown: matrix.Known(), includeKnown: matrix.Known(), excludeKnown: matrix.Known(), origin: matrix.Origin()}
+	r := Resolution{state: matrix.State(), filterKnown: matrix.Known(), includeKnown: matrix.Known(), excludeKnown: matrix.Known()}
 	if !matrix.Known() {
 		r.unknownKeys = true
 		return r
@@ -771,7 +764,7 @@ func declarationCombinations(filters *definition.MatrixCombinations, complete bo
 			combinations = append(combinations, inserted...)
 			continue
 		}
-		combination := Combination{values: map[string]value.Value{}, keyOrigins: map[string]value.Origin{}}
+		combination := Combination{values: map[string]value.Value{}, keyOrigins: map[string]value.Origin{}, literal: true}
 		if filters.Name != nil {
 			combination.origin = origin(filters.Name.Pos, false)
 		}

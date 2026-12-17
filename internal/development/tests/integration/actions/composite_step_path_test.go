@@ -14,7 +14,7 @@ func TestCompositeDiagnosticStepPaths(t *testing.T) {
 	t.Parallel()
 	root, _ := testutil.ExecutableFixture(t, "shellcheck")
 	fixturefiles.Write(t, root, "local/action.yml", "name: local\ndescription: test\nruns:\n  using: composite\n  steps:\n    - run: echo first\n    - run: echo second\n")
-	result := testutil.Composite(t, root, "- uses: ./local", checking.Options{})
+	result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./local", checking.Options{})
 	if len(result.Diagnostics) != 2 {
 		t.Fatalf("expected two missing-shell findings: %+v", result.Diagnostics)
 	}

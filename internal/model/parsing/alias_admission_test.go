@@ -24,12 +24,12 @@ func TestActionAdmissionRejectsUnvisitedExpansionBeforeRecovery(t *testing.T) {
 				source.WriteString("inputs: invalid\n")
 			}
 			source.WriteString("runs:\n  using: composite\n  steps:\n    - run: echo recovered\n      shell: bash\n      a0: &a0 [value]\n")
-			for level := 1; level <= 8; level++ {
+			for level := 1; level <= 9; level++ {
 				fmt.Fprintf(&source, "      a%d: &a%d [*a%d, *a%d, *a%d]\n", level, level, level-1, level-1, level-1)
 			}
 			content := []byte(source.String())
 			metadata, err := actionmeta.ParseActionMetadata("action.yml", content)
-			if _, ok := errors.AsType[*codec.AdmissionError](err); !ok || !strings.Contains(err.Error(), "excessive aliasing") {
+			if _, ok := errors.AsType[*codec.AdmissionError](err); !ok || !strings.Contains(err.Error(), "more than 50000 YAML events") {
 				t.Fatalf("unvisited expansion bypassed action admission: %v", err)
 			}
 			if metadata.Name != "recovered" || metadata.Runs.Using != "composite" || len(metadata.Runs.Steps) != 1 {
@@ -63,7 +63,7 @@ func TestActionAdmissionRejectsUnvisitedExpansionBeforeRecovery(t *testing.T) {
 			}
 			var budget, schema bool
 			for _, finding := range document.SyntaxErrors {
-				budget = budget || strings.Contains(finding.Message, "excessive aliasing")
+				budget = budget || strings.Contains(finding.Message, "more than 50000 YAML events")
 				schema = schema || strings.Contains(finding.Message, "inputs must be mapping")
 			}
 			if !budget || brokenSchema && !schema {
@@ -106,7 +106,7 @@ func TestActionAdmissionRejectsParallelExpansion(t *testing.T) {
 	t.Parallel()
 	var source strings.Builder
 	source.WriteString("name: parallel\nruns:\n  using: composite\n  steps:\n    - a0: &a0 [{run: echo ok, shell: bash}]\n")
-	for level := 1; level <= 8; level++ {
+	for level := 1; level <= 9; level++ {
 		fmt.Fprintf(&source, "      a%d: &a%d [{parallel: *a%d}, {parallel: *a%d}, {parallel: *a%d}]\n", level, level, level-1, level-1, level-1)
 	}
 	source.WriteString("      parallel: *a8\n")
@@ -221,7 +221,7 @@ func TestFatalDecodePrecedesAnIndependentAdmissionFailure(t *testing.T) {
 	t.Parallel()
 	var source strings.Builder
 	source.WriteString("name: rejected\nruns: &runs\n  using: composite\n  env: *runs\n  steps:\n    - run: echo ok\n      shell: bash\n      a0: &a0 [value]\n")
-	for level := 1; level <= 8; level++ {
+	for level := 1; level <= 9; level++ {
 		fmt.Fprintf(&source, "      a%d: &a%d [*a%d, *a%d, *a%d]\n", level, level, level-1, level-1, level-1)
 	}
 	document := Action("action.yml", []byte(source.String()))

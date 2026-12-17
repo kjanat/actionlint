@@ -14,13 +14,11 @@ import (
 func TestSemanticDiagnosticSpans(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ expression, message, want string }{
-		{`fromJSON('{"a":1}')['b']`, `property "b"`, `fromJSON('{"a":1}')['b']`},
-		{`steps.foo.outputs['bar']`, `property "foo"`, `steps.foo`},
+		{`fromJSON('{"a":1}')['b']`, `property "b"`, `'b'`},
+		{`steps.foo.outputs['bar']`, `property "foo"`, `foo`},
 		{`startWith('a', 'b').x`, `undefined function`, `startWith`},
 		{`contains('a')[0]`, `number of arguments`, `contains`},
-		{`env[fromJSON('true')]`, `property access of object`, `fromJSON('true')`},
-		{`(fromJSON('{"a":1}'))['b']`, `property "b"`, `(fromJSON('{"a":1}'))['b']`},
-		{`env[(true)]`, `property access of object`, `(true)`},
+		{`(fromJSON('{"a":1}'))['b']`, `property "b"`, `'b'`},
 	} {
 		t.Run(tc.expression, func(t *testing.T) {
 			t.Parallel()
@@ -28,7 +26,9 @@ func TestSemanticDiagnosticSpans(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, findings := NewChecker(contexts.DefaultExpressionScope(), nil).Check(evaluate.EvaluateSubexpressions(node))
+			checker := NewChecker(contexts.DefaultExpressionScope(), nil)
+			checker.SetContextAvailability([]string{"env", "github", "steps"})
+			_, findings := checker.Check(evaluate.EvaluateSubexpressions(node))
 			for _, finding := range findings {
 				if !strings.Contains(finding.Message, tc.message) {
 					continue
@@ -85,7 +85,10 @@ func TestExpressionSyntaxErrorSpans(t *testing.T) {
 	for _, tc := range []struct{ source, want string }{
 		{`foo + bar}}`, `+`},
 		{`foo § bar}}`, `§`},
-		{`foo.}}`, `}}`},
+		{`foo.}}`, `.`},
+		{`github.sha == }}`, `==`},
+		{`toJson(hashFiles('a') }}`, `)`},
+		{` }}`, `}}`},
 		{`contains('a', )}}`, `)`},
 		{`'unclosed`, ``},
 	} {
@@ -107,7 +110,7 @@ func TestExpressionSyntaxErrorSpans(t *testing.T) {
 
 func TestBareConditionSyntheticDelimiterSpans(t *testing.T) {
 	t.Parallel()
-	for _, source := range []string{"github.actor &&", "github.actor &&\n", "'unclosed", "'unclosed\n", "contains('é"} {
+	for _, source := range []string{"'unclosed", "'unclosed\n", "contains('é"} {
 		t.Run(source, func(t *testing.T) {
 			t.Parallel()
 			_, err, _ := syntax.ParseConditionExpression(source)
@@ -116,6 +119,72 @@ func TestBareConditionSyntheticDelimiterSpans(t *testing.T) {
 			}
 			if err.Offset != len(source) || err.EndOffset != len(source) {
 				t.Fatalf("EOF span %d:%d, want %d:%d", err.Offset, err.EndOffset, len(source), len(source))
+			}
+		})
+	}
+}
+
+func TestBareConditionSyntaxErrorIsReportedAtTheTokenThatGitHubNames(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, wantText, wantMessage string }{
+		{"github.actor &&", "&&", "located at position 14 within the expression"},
+		{"github.actor &&\n", "&&", "located at position 14 within the expression"},
+		{" github.ref == ", "==", "located at position 12 within the expression"},
+		{"github.sha }} x", "}}", "unexpected trailing text in condition. located at position 12 within the expression"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			t.Parallel()
+			_, err, _ := syntax.ParseConditionExpression(tc.source)
+			if err == nil {
+				t.Fatal("expected syntax error")
+			}
+			if got := tc.source[err.Offset:err.EndOffset]; got != tc.wantText {
+				t.Fatalf("range %q, want %q (%s)", got, tc.wantText, err.Message)
+			}
+			if !strings.HasSuffix(err.Message, tc.wantMessage) {
+				t.Fatalf("message %q, want suffix %q", err.Message, tc.wantMessage)
+			}
+		})
+	}
+}
+
+func TestSyntaxErrorPositionCountsUTF16CodeUnits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, wantMessage string }{
+		{"'a' = 1", "located at position 5 within the expression"},
+		{"'é' = 1", "located at position 5 within the expression"},
+		{"'😀' = 1", "located at position 6 within the expression"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			t.Parallel()
+			_, err, _ := syntax.ParseConditionExpression(tc.source)
+			if err == nil {
+				t.Fatal("expected syntax error")
+			}
+			if got := tc.source[err.Offset:]; !strings.HasPrefix(got, "=") {
+				t.Fatalf("byte offset %d points at %q, want the equals sign", err.Offset, got)
+			}
+			if !strings.HasSuffix(err.Message, tc.wantMessage) {
+				t.Fatalf("message %q, want suffix %q", err.Message, tc.wantMessage)
+			}
+		})
+	}
+}
+
+func TestPropertyOfAnUnavailableContextIsLeftUnchecked(t *testing.T) {
+	t.Parallel()
+	for _, expression := range []string{`runner.unknown`, `runner['unknown']`, `runner.github_sha`, `steps.missing.outputs.value`, `steps.*.missing`} {
+		t.Run(expression, func(t *testing.T) {
+			t.Parallel()
+			node, err := syntax.NewParser().ParseExpression(syntax.NewLexer(expression + "}}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			checker := NewChecker(contexts.DefaultExpressionScope(), nil)
+			checker.SetContextAvailability([]string{"github"})
+			_, findings := checker.Check(evaluate.EvaluateSubexpressions(node))
+			if len(findings) != 1 || findings[0].Code != unavailableContext.code {
+				t.Fatalf("want the context finding only: %v", findings)
 			}
 		})
 	}

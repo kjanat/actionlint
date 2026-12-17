@@ -1,6 +1,7 @@
 package correctness_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -16,9 +17,14 @@ import (
 
 func trailingZeroFloatFindings(t *testing.T, content string) []reporting.StepFinding {
 	t.Helper()
+	return trailingZeroFloatFindingsBesideSyntaxFindings(t, content, "[]")
+}
+
+func trailingZeroFloatFindingsBesideSyntaxFindings(t *testing.T, content, syntaxFindings string) []reporting.StepFinding {
+	t.Helper()
 	ast, errs := parser.ParseWorkflow([]byte(content))
-	if len(errs) != 0 {
-		t.Fatalf("%s: %v", content, errs)
+	if got := fmt.Sprint(errs); got != syntaxFindings {
+		t.Fatalf("%s: syntax findings %s, want %s", content, got, syntaxFindings)
 	}
 	check := correctness.NumericValuesRule.Checks(define.RuleInputs{})
 	workflow := workflows.Bind("test", content, ast, false, "").Workflow()
@@ -52,7 +58,12 @@ type expectedFloat struct {
 
 func checkTrailingZeroFloats(t *testing.T, content string, want []expectedFloat, quoted ...string) {
 	t.Helper()
-	findings := trailingZeroFloatFindings(t, content)
+	checkTrailingZeroFloatsBesideSyntaxFindings(t, content, "[]", want, quoted...)
+}
+
+func checkTrailingZeroFloatsBesideSyntaxFindings(t *testing.T, content, syntaxFindings string, want []expectedFloat, quoted ...string) {
+	t.Helper()
+	findings := trailingZeroFloatFindingsBesideSyntaxFindings(t, content, syntaxFindings)
 	if len(findings) != len(want) {
 		t.Fatalf("findings: %+v", findings)
 	}
@@ -87,7 +98,7 @@ func checkTrailingZeroFloats(t *testing.T, content string, want []expectedFloat,
 			t.Fatalf("missing %s in fixed source:\n%s", text, fixed)
 		}
 	}
-	if again := trailingZeroFloatFindings(t, fixed); len(again) != 0 {
+	if again := trailingZeroFloatFindingsBesideSyntaxFindings(t, fixed, syntaxFindings); len(again) != 0 {
 		t.Fatalf("fix leaves findings: %+v\n%s", again, fixed)
 	}
 }
@@ -153,7 +164,9 @@ jobs:
             ${{ insert }}:
               cache-version: 1.20
 `
-	checkTrailingZeroFloats(t, content, []expectedFloat{{9, 29, "3.10"}, {11, 30, "1.20"}}, `python-version: "3.10"`, `cache-version: "1.20"`)
+	checkTrailingZeroFloatsBesideSyntaxFindings(t, content,
+		`[9:13: "${{ insert }}" in "with" section takes an expression, and GitHub rejects a mapping here [syntax-check] 11:15: "${{ insert }}" in "with" section takes an expression, and GitHub rejects a mapping here [syntax-check]]`,
+		[]expectedFloat{{9, 29, "3.10"}, {11, 30, "1.20"}}, `python-version: "3.10"`, `cache-version: "1.20"`)
 }
 
 func TestTrailingZeroFloatThroughAnchor(t *testing.T) {
@@ -203,7 +216,8 @@ jobs:
         env:
           STEP: 6.60
 `
-	checkTrailingZeroFloats(t, content,
+	checkTrailingZeroFloatsBesideSyntaxFindings(t, content,
+		`[12:9: "${{ insert }}" in "env" section takes an expression, and GitHub rejects a mapping here [syntax-check]]`,
 		[]expectedFloat{{3, 13, "1.10"}, {8, 12, "2.20"}, {12, 19, "2.40"}, {16, 20, "4.40"}, {21, 20, "5.50"}, {25, 17, "6.60"}},
 		`  WORKFLOW: "1.10"`, `      JOB: "2.20"`, `        INSERTED: "2.40"`, `        CONTAINER: "4.40"`, `          SERVICE: "5.50"`, `          STEP: "6.60"`)
 }

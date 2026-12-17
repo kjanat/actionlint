@@ -115,3 +115,25 @@ func SplitRef(spec string) (name, ref string) {
 	name, ref, _ = strings.Cut(spec, "@")
 	return name, ref
 }
+
+// WorkflowFileInWorkflowsDirectory reports whether a reusable workflow reference names a file that
+// lies directly in .github/workflows of its repository.
+func WorkflowFileInWorkflowsDirectory(u string) bool {
+	file, _, _ := strings.Cut(u, "@")
+	switch FormOf(u) {
+	case FormWorkspace:
+		file = file[len(workspacePrefix):]
+	case FormSelfRepository:
+		file = strings.TrimLeft(file[len(selfRepositoryPrefix):], "/")
+	case FormRepository:
+		parts := strings.SplitN(file, "/", 3)
+		if len(parts) < 3 {
+			return false
+		}
+		file = parts[2]
+	case FormContainer, FormBuiltin:
+		return false
+	}
+	name, inDirectory := strings.CutPrefix(file, ".github/workflows/")
+	return inDirectory && name != "" && !strings.Contains(name, "/")
+}

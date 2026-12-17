@@ -1,7 +1,7 @@
 on: push
 jobs:
   foo:
-    needs: [bar, BAR]
+    needs: [bar]
     runs-on: ubuntu-latest
     steps:
       - run: echo 'hi'

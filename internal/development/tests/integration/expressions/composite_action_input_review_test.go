@@ -38,10 +38,10 @@ func TestCompositeActionInputScriptSinks(t *testing.T) {
 				fixturefiles.Write(t, root, "inner/action.yml", body)
 				call := "./inner"
 				if nested {
-					fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: test\nruns:\n  using: composite\n  steps:\n    - uses: ./inner\n      with:\n        token: ${{ inputs.token }}\ninputs:\n  token:\n    description: test\n")
+					fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: test\nruns:\n  using: composite\n  steps:\n    - uses: $/inner\n      with:\n        token: ${{ inputs.token }}\ninputs:\n  token:\n    description: test\n")
 					call = "./outer"
 				}
-				result := testutil.Composite(t, root, "- uses: "+call+"\n  with:\n    token: ${{ secrets.TOKEN }}", checking.Options{})
+				result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: "+call+"\n  with:\n    token: ${{ secrets.TOKEN }}", checking.Options{})
 				counts := map[string]int{}
 				for _, finding := range result.Diagnostics {
 					counts[finding.Rule]++
@@ -79,7 +79,7 @@ func TestCompositeActionInputScriptSourceLocations(t *testing.T) {
 				fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 				body := "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - uses: actions/github-script@v8\n      with:\n        script: " + tc.scalar + "\n"
 				fixturefiles.Write(t, root, "inner/action.yml", strings.ReplaceAll(body, "\n", ending))
-				result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+				result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 				if len(result.Diagnostics) != 1 {
 					t.Fatalf("one located script finding expected: %+v", result.Diagnostics)
 				}
@@ -105,7 +105,7 @@ func TestMalformedCompositeInputMappingReportedOnce(t *testing.T) {
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 			body := "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - uses: example/action@v1\n      with: " + tc.mapping + "\n"
 			fixturefiles.Write(t, root, "inner/action.yml", body)
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if len(result.Diagnostics) != 1 || result.Diagnostics[0].Rule != "syntax-check" {
 				t.Fatalf("metadata must exclusively own malformed composite input mappings: %+v", result.Diagnostics)
 			}

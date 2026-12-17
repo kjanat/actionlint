@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,17 +80,17 @@ runs:
 	if err := os.Mkdir(filepath.Join(root, "incomplete"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "incomplete", "action.yml"), []byte("name: incomplete\nruns: {using: composite, steps: [{run: echo ok, shell: bash}]}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "incomplete", "action.yml"), []byte("name: incomplete\nruns: {using: composite}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ name, uses, extra, want string }{
-		{"missing action metadata", "./missing-action", "", "has no action.yml, action.yaml"},
-		{"malformed metadata", "./malformed", "", "could not parse action metadata"},
-		{"incomplete metadata", "./incomplete", "", "description is required"},
-		{"required input", "./action", "", "missing input"},
-		{"provided input", "./action", "\n        with: {token: value}", ""},
-		{"invalid spec", "not-an-action", "", "invalid"},
-		{"known outputs", "actions/checkout@v6", "\n      - run: echo ${{ steps.action.outputs.missing }}", `property "missing"`},
+	for _, tc := range []struct{ name, uses, extra, want, manifest string }{
+		{"missing action metadata", "./missing-action", "", "", ""},
+		{"malformed metadata", "./malformed", "", "could not parse action metadata", "malformed/action.yml"},
+		{"incomplete metadata", "./incomplete", "", `"steps" is required`, "incomplete/action.yml"},
+		{"required input", "./action", "", "missing input", ""},
+		{"provided input", "./action", "\n        with: {token: value}", "", ""},
+		{"invalid spec", "not-an-action", "", "invalid", ""},
+		{"known outputs", "actions/checkout@v6", "\n      - run: echo ${{ steps.action.outputs.missing }}", `property "missing"`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -110,11 +111,43 @@ jobs:
 				if err != nil {
 					t.Fatal(err)
 				}
+				if strings.HasPrefix(tc.uses, "./") {
+					beforeCheckout := slices.IndexFunc(diagnostics, func(diagnostic results.Diagnostic) bool {
+						return diagnostic.Code == "local-action-before-checkout"
+					})
+					if beforeCheckout < 0 {
+						t.Fatalf("wanted a local-action-before-checkout finding, got %v", diagnostics)
+					}
+					finding := diagnostics[beforeCheckout]
+					if finding.Rule != "missing-local-action" || finding.Path != "workflow.yml" || finding.Start != (sourcetext.Position{Line: 7, Column: 15}) ||
+						finding.Message != `"`+tc.uses+`" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there` {
+						t.Fatalf("unexpected local-action-before-checkout finding: %+v", finding)
+					}
+					diagnostics = slices.Delete(diagnostics, beforeCheckout, beforeCheckout+1)
+				}
 				if tc.want == "" && len(diagnostics) != 0 || tc.want != "" && (len(diagnostics) != 1 || !strings.Contains(diagnostics[0].Message, tc.want)) {
 					t.Fatalf("wanted %q, got %v", tc.want, diagnostics)
 				}
 				for _, diagnostic := range diagnostics {
-					line := strings.Split(source, "\n")[diagnostic.Start.Line-1]
+					path, text := "workflow.yml", source
+					if tc.manifest != "" {
+						content, err := os.ReadFile(filepath.Join(root, tc.manifest))
+						if err != nil {
+							t.Fatal(err)
+						}
+						path, text = tc.manifest, string(content)
+					}
+					if filepath.ToSlash(diagnostic.Path) != path {
+						t.Fatalf("want finding in %s: %+v", path, diagnostic)
+					}
+					lines := strings.Split(text, "\n")
+					if diagnostic.Start.Line == len(lines)+1 {
+						if diagnostic.Snippet != "" || diagnostic.Start.Column != 1 || diagnostic.End.Line != diagnostic.Start.Line || diagnostic.End.Column != 2 {
+							t.Fatalf("invalid source range after the last line: %+v", diagnostic)
+						}
+						continue
+					}
+					line := lines[diagnostic.Start.Line-1]
 					if diagnostic.Snippet != line || diagnostic.End.Line != diagnostic.Start.Line || diagnostic.End.Column <= diagnostic.Start.Column || diagnostic.End.Column > len([]rune(line))+1 {
 						t.Fatalf("invalid source range: %+v", diagnostic)
 					}

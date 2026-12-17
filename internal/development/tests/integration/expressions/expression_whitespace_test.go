@@ -55,12 +55,13 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - uses: ` + tc.value + "\n" + "\npermissions: {}\n")
 			workflow, syntaxErrors := parser.ParseWorkflow(source)
 			if len(syntaxErrors) != 0 {
 				t.Fatal(syntaxErrors)
 			}
-			uses := workflow.Jobs["check"].Steps[0].Exec.(*definition.ExecAction).Uses
+			uses := workflow.Jobs["check"].Steps[1].Exec.(*definition.ExecAction).Uses
 			if uses.Value != tc.parsed {
 				t.Fatalf("decoded uses changed: got %q, want %q", uses.Value, tc.parsed)
 			}

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -662,6 +663,33 @@ func TestRejectedRemoteManifestWithholdsInputContract(t *testing.T) {
 			}
 			if !schemaProblem {
 				t.Fatalf("missing anchor diagnostic: %+v", result.Diagnostics)
+			}
+		})
+	}
+}
+
+// The runner loads the manifest of a remote action at job setup, before the condition of the step
+// that uses it.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Runner.Worker/ActionManager.cs#L272-L280
+func TestManifestLoadFindingOfARemoteActionIgnoresTheConditionOfItsStep(t *testing.T) {
+	t.Parallel()
+	for _, condition := range []string{"true", "false"} {
+		t.Run(condition, func(t *testing.T) {
+			t.Parallel()
+			provider, _ := remoteCompositeProvider(t, map[string]string{
+				"example/outer":  "name: outer\ndescription: outer\nruns: {using: composite, steps: [{uses: example/broken@v1}]}\n",
+				"example/broken": "name: &label broken\ndescription: broken\nruns: {using: node24, main: index.js}\n",
+			})
+			root := t.TempDir()
+			workflow := "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - if: " + condition + "\n        uses: example/outer@v1\n"
+			result, err := Analyze(t.Context(), Options{WorkingDir: root, RemoteActions: provider}, []workspace.InputFile{{Path: "ci.yml", Project: workspace.Identity(root), Content: []byte(workflow)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(result.Diagnostics, func(diagnostic results.PublishedDiagnostic) bool {
+				return diagnostic.Rule == "syntax-check" && strings.Contains(diagnostic.Message, "anchor")
+			}) {
+				t.Fatalf("missing the anchor finding of the remote manifest: %+v", result.Diagnostics)
 			}
 		})
 	}

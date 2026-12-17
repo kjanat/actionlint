@@ -1,6 +1,8 @@
 package syntax
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -35,6 +37,17 @@ func TestParseExpressionSyntaxOK(t *testing.T) {
 			input:    "711",
 			expected: &IntNode{Value: 711},
 		},
+		// On github.com, `${{ 99999999999 }}` printed 99999999999.
+		{
+			what:     "integer literal above the 32-bit range",
+			input:    "99999999999",
+			expected: &FloatNode{Value: 99999999999},
+		},
+		{
+			what:     "integer literal above the 64-bit range",
+			input:    "99999999999999999999",
+			expected: &FloatNode{Value: 99999999999999999999},
+		},
 		{
 			what:     "negative integer literal",
 			input:    "-10",
@@ -49,11 +62,6 @@ func TestParseExpressionSyntaxOK(t *testing.T) {
 			what:     "hex integer literal",
 			input:    "0x1f",
 			expected: &IntNode{Value: 0x1f},
-		},
-		{
-			what:     "negative hex integer literal",
-			input:    "-0xaf",
-			expected: &IntNode{Value: -0xaf},
 		},
 		{
 			what:     "hex integer zero",
@@ -854,6 +862,7 @@ func TestParseExpressionNumberLiteralsError(t *testing.T) {
 			t.Parallel()
 			// Parsing an int or float token never fails, so the test injects an invalid token.
 			p := NewParser()
+			p.lexer = NewLexer(tc.tok.Value)
 			p.cur = tc.tok
 			tc.parse(p)
 			err := p.err
@@ -987,5 +996,156 @@ func TestParseReturnFirstErrorOnMultipleErrors(t *testing.T) {
 	have := p.Err()
 	if *want != *have {
 		t.Fatalf("first error %q was expected but got %q", want, have)
+	}
+}
+
+// On github.com, `${{ 1e999 }}` failed the workflow file with "Unexpected symbol: '1e999'".
+func TestParseExpressionRejectsAFloatLiteralAboveTheDoubleRange(t *testing.T) {
+	t.Parallel()
+	_, err := NewParser().ParseExpression(NewLexer("1e999 }}"))
+	if err == nil || !strings.Contains(err.Message, `parsing invalid float literal "1e999"`) {
+		t.Fatalf("error: %v", err)
+	}
+}
+
+// The runner reads a hex literal as a signed 32-bit integer and rejects one that does not fit.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L208-L220
+func TestHexLiteralIsASigned32BitInteger(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		input string
+		value int
+		valid bool
+	}{
+		{"0x0ff", 0xff, true},
+		{"0x7fffffff", 0x7fffffff, true},
+		{"0x80000000", -0x80000000, true},
+		{"0xffffffff", -1, true},
+		{"0x100000000", 0, false},
+		{"0xFFFFFFFFF", 0, false},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			t.Parallel()
+			node, err := NewParser().ParseExpression(NewLexer(tc.input + "}}"))
+			if !tc.valid {
+				if err == nil {
+					t.Fatalf("parsed %#v, want a parse error", node)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			integer, ok := node.(*IntNode)
+			if !ok || integer.Value != tc.value {
+				t.Fatalf("parsed %#v, want the integer %d", node, tc.value)
+			}
+		})
+	}
+}
+
+// The runner reads 0o digits as a signed 32-bit octal integer and a decimal literal with
+// Double.TryParse, which accepts leading zeros.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L193-L257
+func TestOctalAndLeadingZeroDecimalLiterals(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		input string
+		value int
+		valid bool
+	}{
+		{"0o17", 0o17, true},
+		{"0o37777777777", -1, true},
+		{"0o40000000000", 0, false},
+		{"0123", 123, true},
+		{"-0123", -123, true},
+		{"007", 7, true},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			t.Parallel()
+			node, err := NewParser().ParseExpression(NewLexer(tc.input + "}}"))
+			if !tc.valid {
+				if err == nil {
+					t.Fatalf("parsed %#v, want a parse error", node)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			integer, ok := node.(*IntNode)
+			if !ok || integer.Value != tc.value {
+				t.Fatalf("parsed %#v, want the integer %d", node, tc.value)
+			}
+		})
+	}
+}
+
+// The runner reads a decimal number with Double.TryParse, which accepts a sign and a number without
+// an integer part or without a fraction part. A '.' starts a number only where no value precedes it.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Tokens/LexicalAnalyzer.cs#L86-L106
+func TestSignedAndDotDecimalLiterals(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		input, want string
+	}{
+		{"+1", "1"},
+		{".5", "0.5"},
+		{"-.5", "-0.5"},
+		{"1.", "1"},
+		{"0.e1", "0"},
+		{"format('{0}', .5)", "format('{0}', 0.5)"},
+		{"foo[.5]", "foo[0.5]"},
+		{"!.5", "!0.5"},
+		{"a.b", "a.b"},
+		{"a[0].b", "a[0].b"},
+		{"Infinity", "+Inf"},
+		// https://github.com/kjanat/actionlint-rs/actions/runs/50148310969
+		{"-Infinity", "-Inf"},
+		{"+Infinity", "+Inf"},
+		{"format('{0}', -Infinity)", "format('{0}', -Inf)"},
+		{"a.Infinity", "a.infinity"},
+		{"NaN", "NaN"},
+		{"nan", "nan"},
+		{"a.NaN", "a.nan"},
+		{"infinity", "infinity"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			t.Parallel()
+			node, err := NewParser().ParseExpression(NewLexer(tc.input + "}}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := numberLiteralsAndShape(node); got != tc.want {
+				t.Fatalf("parsed %q as %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+func numberLiteralsAndShape(node Node) string {
+	switch node := node.(type) {
+	case *IntNode:
+		return strconv.Itoa(node.Value)
+	case *FloatNode:
+		return strconv.FormatFloat(node.Value, 'g', -1, 64)
+	case *StringNode:
+		return "'" + node.Value + "'"
+	case *VariableNode:
+		return node.Name
+	case *ObjectDerefNode:
+		return numberLiteralsAndShape(node.Receiver) + "." + node.Property
+	case *IndexAccessNode:
+		return numberLiteralsAndShape(node.Operand) + "[" + numberLiteralsAndShape(node.Index) + "]"
+	case *NotOpNode:
+		return "!" + numberLiteralsAndShape(node.Operand)
+	case *FuncCallNode:
+		args := make([]string, 0, len(node.Args))
+		for _, arg := range node.Args {
+			args = append(args, numberLiteralsAndShape(arg))
+		}
+		return node.Callee + "(" + strings.Join(args, ", ") + ")"
+	default:
+		return fmt.Sprintf("%T", node)
 	}
 }

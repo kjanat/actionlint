@@ -196,8 +196,8 @@ func TestProjectsFindProjectFromPath(t *testing.T) {
 			path: filepath.Join(d, ".github", "workflows", "test.yaml"),
 		},
 		{
-			what: "outside workflows directory",
-			path: filepath.Join(d, ".github", "reusable", "broken.yaml"),
+			what: "file in .github outside the workflows directory",
+			path: filepath.Join(d, ".github", "ISSUE_TEMPLATE.md"),
 		},
 		{
 			what: "directory outside .github",

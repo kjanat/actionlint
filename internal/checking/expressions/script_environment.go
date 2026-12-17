@@ -49,7 +49,7 @@ func scriptEvaluatesArguments(command string, arguments []*syntax.Word) bool {
 func (rule *Visitor) addScriptEnvironmentFix(report *report) {
 	first := rule.expressionOffset - 3
 	replacement, ok := rule.scriptEnvironment[first]
-	if !ok || !replacement.environment.Available(rule.compositeScript) {
+	if !ok || !replacement.environment.Available(rule.compositeScript) || rule.expressionSource == nil || rule.expressionSource.RepeatedByAnotherKey {
 		return
 	}
 	start, end := rule.expressionPosition(first, false), rule.expressionPosition(replacement.end, true)

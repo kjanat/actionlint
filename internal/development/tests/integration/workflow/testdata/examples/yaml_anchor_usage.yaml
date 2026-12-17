@@ -16,8 +16,4 @@ jobs:
       - run: ./upload.sh
         # ERROR: Unused anchor 'credentials'
         env: &credentials
-      - &recursive
-        run: ./some_script.sh
-        # ERROR: Recursively referencing the anchor
-        env: *recursive
 permissions: {}

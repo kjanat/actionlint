@@ -22,7 +22,7 @@ func aliasAdmissionWorkflow(depth int) []byte {
 
 func TestWorkflowAdmissionRejectsAmplificationBeforeASTConstruction(t *testing.T) {
 	t.Parallel()
-	for _, depth := range []int{8, 12, 24} {
+	for _, depth := range []int{9, 12, 24} {
 		t.Run(strconv.Itoa(depth), func(t *testing.T) {
 			t.Parallel()
 			source := aliasAdmissionWorkflow(depth)
@@ -36,7 +36,7 @@ func TestWorkflowAdmissionRejectsAmplificationBeforeASTConstruction(t *testing.T
 				t.Fatalf("amplified AST recovered or physical findings lost: workflow=%v findings=%v", workflow, findings)
 			}
 			failure := findings[1]
-			if failure.Message != "could not parse as YAML: document contains excessive aliasing" || failure.Kind != "syntax-check" {
+			if failure.Message != "could not parse as YAML: the document expands to more than 50000 YAML events here, and GitHub rejects the file" || failure.Kind != "syntax-check" {
 				t.Fatal(failure)
 			}
 			physical := false
@@ -55,24 +55,15 @@ func TestWorkflowAdmissionRejectsAmplificationBeforeASTConstruction(t *testing.T
 	}
 }
 
-func TestWorkflowAdmissionPreservesRecursiveDiagnostics(t *testing.T) {
+func TestWorkflowReadingStopsAtARecursiveAliasBeforeTheYAMLEventLimit(t *testing.T) {
 	t.Parallel()
-	source := append([]byte("env: {cycle: &cycle [*cycle]}\n"), aliasAdmissionWorkflow(8)...)
+	source := append([]byte("env: {cycle: &cycle [*cycle]}\n"), aliasAdmissionWorkflow(9)...)
 	workflow, findings := ParseWorkflow(source)
 	if workflow != nil {
 		t.Fatal("over-budget document supplied semantic input")
 	}
-	var recursive, budget int
-	for _, finding := range findings {
-		if strings.Contains(finding.Message, "recursive alias") {
-			recursive++
-		}
-		if strings.Contains(finding.Message, "excessive aliasing") {
-			budget++
-		}
-	}
-	if recursive != 1 || budget != 1 {
-		t.Fatalf("recovery diagnostic or admission error lost: %v", findings)
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, `recursive alias "cycle"`) || findings[0].Position.Line != 1 || findings[0].Position.Column != 22 {
+		t.Fatalf("want the recursive alias alone, got %v", findings)
 	}
 }
 
@@ -111,7 +102,7 @@ func TestWorkflowAdmissionCoversSkippedValuesAndParallelSteps(t *testing.T) {
 			}
 			source.WriteString("jobs:\n  build:\n    runs-on: ubuntu-latest\n    steps: *a8\n")
 			workflow, findings := ParseWorkflow([]byte(source.String()))
-			if workflow != nil || len(findings) == 0 || !strings.Contains(findings[len(findings)-1].Message, "excessive aliasing") {
+			if workflow != nil || len(findings) == 0 || !strings.Contains(findings[len(findings)-1].Message, "more than 50000 YAML events") {
 				t.Fatalf("non-matrix expansion bypassed admission: workflow=%v findings=%v", workflow, findings)
 			}
 		})
@@ -131,23 +122,26 @@ func TestWorkflowAdmissionAllowsNonAmplifyingReuse(t *testing.T) {
 	}
 }
 
-func TestWorkflowAdmissionSkipsRecursiveSlotsInsideAcceptedAnchors(t *testing.T) {
+func TestWorkflowReadingStopsAtARecursiveAliasBeforeALaterAliasToTheSameAnchor(t *testing.T) {
 	t.Parallel()
 	const source = "on: push\nenv:\n  base: &base {self: *base}\n  copy: *base\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps: [{run: echo ok}]\n"
 	workflow, findings := ParseWorkflow([]byte(source))
-	if workflow == nil {
-		t.Fatal("recursive recovery became an admission failure", findings)
+	if workflow != nil {
+		t.Fatalf("workflow: %+v", workflow)
 	}
-	var recursive int
-	for _, finding := range findings {
-		if strings.Contains(finding.Message, "recursive alias") {
-			recursive++
-		}
-		if strings.Contains(finding.Message, "contains itself") || strings.Contains(finding.Message, "excessive aliasing") {
-			t.Fatal("rejected recursive slot was followed", finding)
-		}
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, `recursive alias "base"`) || findings[0].Position.Line != 3 || findings[0].Position.Column != 22 {
+		t.Fatalf("want the recursive alias alone, got %v", findings)
 	}
-	if recursive != 1 {
-		t.Fatalf("recursive use changed diagnostics: %v", findings)
+}
+
+func TestWorkflowReadingStopsAtARecursiveAliasAfterARedefinedAnchor(t *testing.T) {
+	t.Parallel()
+	const source = "on: push\nenv:\n  first: &name one\n  second: &name two\n  cycle: &cycle [*cycle]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps: [{run: echo ok}]\n"
+	workflow, findings := ParseWorkflow([]byte(source))
+	if workflow != nil {
+		t.Fatalf("workflow: %+v", workflow)
+	}
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, `recursive alias "cycle"`) || findings[0].Position.Line != 5 || findings[0].Position.Column != 18 {
+		t.Fatalf("want the recursive alias alone, got %v", findings)
 	}
 }

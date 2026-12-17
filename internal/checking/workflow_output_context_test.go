@@ -78,14 +78,14 @@ jobs:
 				t.Fatalf("expected the unknown output finding: %+v", result.Diagnostics)
 			}
 			finding := result.Diagnostics[0]
-			const access = "jobs.call.outputs.missing"
-			before, _, found := strings.Cut(caller, access)
+			const access = "missing"
+			before, _, found := strings.Cut(caller, "jobs.call.outputs."+access)
 			if !found {
 				t.Fatal("caller fixture does not contain the expected output access")
 			}
-			line, column := strings.Count(before, "\n")+1, len(before)-strings.LastIndex(before, "\n")
+			line, column := strings.Count(before, "\n")+1, len(before)-strings.LastIndex(before, "\n")+len("jobs.call.outputs.")
 			if finding.Rule != "expression-reference" || finding.Code != "unknown-property" || finding.Start.Line != line || finding.Start.Column != column || finding.End.Line != line || finding.End.Column != column+len(access) || finding.Reference == nil || finding.Reference.Revision == "" || finding.Path != path {
-				t.Fatalf("output finding lost its rule or captured member-access range: %+v reference=%+v", finding, finding.Reference)
+				t.Fatalf("output finding lost its rule or captured output name range: %+v reference=%+v", finding, finding.Reference)
 			}
 		})
 	}

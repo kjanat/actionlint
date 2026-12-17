@@ -63,7 +63,7 @@ func TestCheckDefaultRegistryThroughProxy(t *testing.T) {
 			}
 			for name, body := range map[string]string{
 				".github/actionlint.yaml":     config,
-				".github/workflows/check.yml": "on: push\npermissions: {}\njobs: {check: {runs-on: ubuntu-latest, steps: [{uses: ./local}]}}\n",
+				".github/workflows/check.yml": "on: push\npermissions: {}\njobs: {check: {runs-on: ubuntu-latest, steps: [{uses: $/local}]}}\n",
 				"local/action.yml":            "name: Local\ndescription: Local action\nruns: {using: docker, image: 'docker://alpine:3.22'}\n",
 			} {
 				if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {

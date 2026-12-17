@@ -12,6 +12,7 @@ var (
 	missingCall           = findingKind{"expression-call", "missing-call"}
 	argumentCount         = findingKind{"expression-call", "argument-count"}
 	formatPlaceholder     = findingKind{"expression-call", "format-placeholder"}
+	unusedFormatArgument  = findingKind{"expression-call", "unused-format-argument"}
 	invalidJSON           = findingKind{"expression-call", "invalid-json"}
 	jsonCollision         = findingKind{"expression-call", "json-member-collision"}
 	argumentType          = findingKind{"expression-type", "argument-type"}

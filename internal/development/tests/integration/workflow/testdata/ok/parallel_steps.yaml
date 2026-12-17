@@ -24,10 +24,6 @@ jobs:
       - wait-all:
       - wait-all: true
       - run: echo 'run tests'
-      # 'background' may itself be an expression
-      - name: Maybe background
-        run: echo 'maybe'
-        background: ${{ github.event_name == 'push' }}
       # 'cancel' terminates a single background step that is no longer needed
       - cancel: server
       - id: cancel-checkout

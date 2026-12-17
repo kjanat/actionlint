@@ -13,6 +13,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/input/references/reusableworkflows"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/evaluate"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
@@ -54,18 +56,45 @@ func NumericValues(job workflows.BoundJob) []reporting.StepFinding {
 		return nil
 	}
 	value := job.Strategy.MaxParallel
-	if value == nil || value.Expression != nil {
+	if value == nil {
 		return nil
 	}
-	pos := value.Pos
-	var out []reporting.StepFinding
-	if from := value.TruncatedFrom; from != "" {
-		out = append(out, reporting.Warning("numeric-values", "truncated", pos, "\"max-parallel\" value %s is truncated to %d", from, value.Value))
+	pos, whole, truncatedFrom := value.Pos, value.Value, value.TruncatedFrom
+	if value.Expression != nil {
+		number, known := constantNumber(value.Expression.Value)
+		if !known {
+			return nil
+		}
+		// GitHub casts the result of a max-parallel expression to a 32-bit integer and uses the
+		// matrix size when the result is below one (WorkflowTemplateConverter.cs).
+		pos, whole, truncatedFrom = value.Expression.Pos, int(math.Trunc(number)), ""
+		if math.Trunc(number) != number {
+			truncatedFrom = strconv.FormatFloat(number, 'f', -1, 64)
+		}
 	}
-	if value.Value <= 0 {
-		out = append(out, reporting.Warning("numeric-values", "non-positive", pos, "\"max-parallel\" must be greater than zero but is %d", value.Value))
+	var out []reporting.StepFinding
+	if truncatedFrom != "" {
+		out = append(out, reporting.Warning("numeric-values", "truncated", pos, "\"max-parallel\" value %s is truncated to %d", truncatedFrom, whole))
+	}
+	if whole <= 0 {
+		out = append(out, reporting.Warning("numeric-values", "non-positive", pos, "\"max-parallel\" must be greater than zero but is %d", whole))
 	}
 	return out
+}
+
+func constantNumber(field string) (float64, bool) {
+	text, wrapped := strings.CutPrefix(strings.TrimSpace(field), "${{")
+	if !wrapped {
+		return 0, false
+	}
+	lexer := syntax.NewLexer(text)
+	expression, err := syntax.NewParser().ParseExpression(lexer)
+	if err != nil || lexer.Offset() != len(text) {
+		return 0, false
+	}
+	value, known := evaluate.ConditionConstantValue(expression)
+	number, isNumber := value.(float64)
+	return number, known && isNumber && !math.IsNaN(number) && !math.IsInf(number, 0)
 }
 
 var decimalWithTrailingZero = regexp.MustCompile(`^[-+]?[0-9]*\.[0-9]*0$`)

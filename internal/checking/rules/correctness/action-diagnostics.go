@@ -100,12 +100,12 @@ var ActionInputDeprecationRule = &define.Rule{
 
 var InvalidDockerfileRule = &define.Rule{
 	Name:            "invalid-dockerfile",
-	Description:     "Validate the filename of a Docker action's local image definition",
+	Description:     "Validate that a Docker action's image is a Dockerfile or a docker:// image",
 	Category:        "correctness",
 	Subcategory:     "actions",
 	Recommended:     true,
 	SupportsActions: true,
-	Help:            "Point runs.image at a file named Dockerfile or use a supported registry image.",
+	Help:            "Point runs.image at a Dockerfile or write a registry image as docker://<image>.",
 	DeclaredBy:      "action metadata traversal",
 }
 

@@ -27,7 +27,7 @@ func TestMetadataFoldedConditionDiagnostics(t *testing.T) {
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 			fixturefiles.Write(t, root, "inner/action.yml", "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ok\n      if: "+tc.condition+"\n")
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if len(result.Diagnostics) != tc.want {
 				t.Fatalf("want %d diagnostics, got %+v", tc.want, result.Diagnostics)
 			}
@@ -43,9 +43,9 @@ func TestMetadataExpressionDiagnosticPositions(t *testing.T) {
 		{"unknown-function", composite + "run: echo ${{ nonexistentFunction() }}\n", "nonexistentFunction", "unknown function"},
 		{"arity", composite + "run: echo ${{ contains('a') }}\n", "contains", "invalid number"},
 		{"special-function", composite + "run: echo ${{ always() }}\n", "always", "not available"},
-		{"json-collision", composite + "run: |\n        echo ${{ fromJSON('{\"a\":1,\"A\":2}') }}\n", "fromJSON", "collide"},
+		{"json-collision", composite + "run: |\n        echo ${{ fromJSON('{\"a\":1,\"A\":2}') }}\n", "'{\"a\":1,\"A\":2}'", "collide"},
 		{"syntax", composite + "run: echo ${{ github.ref + 'main' }}\n", "+", "invalid expression"},
-		{"syntax-delimiter", composite + "run: echo ${{ github.ref. }}\n", "}}", "invalid expression"},
+		{"syntax-last-token-before-the-end", composite + "run: echo ${{ github.ref == }}\n", "==", "invalid expression"},
 		{"later-syntax", composite + "run: echo ${{ github.ref }} ${{ github.ref + 'main' }}\n", "+", "invalid expression"},
 		{"syntax-eof", composite + "run: echo ${{ github.ref", "github.ref", "invalid expression"},
 		{"syntax-eof-unclosed-string", composite + "run: echo ${{ 'abc }}", "'abc", "invalid expression"},
@@ -56,6 +56,7 @@ func TestMetadataExpressionDiagnosticPositions(t *testing.T) {
 		{"syntax-eof-literal-no-newline", composite + "run: |\n        echo ${{ github.ref", "github.ref", "invalid expression"},
 		{"syntax-eof-folded-no-newline", composite + "run: >\n        echo ${{ github.ref", "github.ref", "invalid expression"},
 		{"bare-syntax", composite + "run: echo ok\n      if: github.ref + 'main'\n", "+", "invalid expression"},
+		{"bare-condition-that-ends-too-early", composite + "run: echo ok\n      if: github.ref == \n", "==", "invalid expression"},
 		{"later-context", composite + "run: echo ${{ github.ref }} ${{ forbidden_context.value }}\n", "forbidden_context", "not available"},
 		{"input-default", "inputs:\n  test:\n    description: test\n    default: prefix ${{ forbidden_context.value }}\n" + composite + "run: echo ok\n", "forbidden_context", "not available"},
 		{"schema-value", "outputs:\n  test:\n    description: test\n    value: prefix ${{ forbidden_context.value }}\n" + composite + "run: echo ok\n", "forbidden_context", "not available"},
@@ -67,7 +68,7 @@ func TestMetadataExpressionDiagnosticPositions(t *testing.T) {
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 			metadata := "name: inner\ndescription: test\n" + tc.body
 			fixturefiles.Write(t, root, "inner/action.yml", metadata)
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			var matched []results.Diagnostic
 			for _, d := range result.Diagnostics {
 				if strings.Contains(d.Message, tc.message) {
@@ -96,8 +97,8 @@ func TestMetadataExpressionDiagnosticPositions(t *testing.T) {
 			if matched[0].Start != want {
 				t.Fatalf("want %+v got %+v: %s", want, matched[0].Start, matched[0].Message)
 			}
-			if tc.name == "syntax-delimiter" && matched[0].End != (sourcetext.Position{Line: want.Line, Column: want.Column + 2}) {
-				t.Fatalf("closing delimiter must retain its two-character range: %+v", matched[0])
+			if tc.name == "syntax-last-token-before-the-end" && matched[0].End != (sourcetext.Position{Line: want.Line, Column: want.Column + 2}) {
+				t.Fatalf("the last token must retain its two-character range: %+v", matched[0])
 			}
 			if strings.HasPrefix(tc.name, "syntax-eof") && matched[0].End != want {
 				t.Fatalf("EOF must have a zero-width range at %+v, got %+v", want, matched[0])

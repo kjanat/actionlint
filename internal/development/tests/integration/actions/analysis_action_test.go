@@ -52,21 +52,23 @@ func TestStandaloneActionMetadata(t *testing.T) {
 		line                  int
 	}{
 		{"clean", testutil.CompositeAction, "", 0},
-		{"name", strings.Replace(testutil.CompositeAction, "name: example", "name: ''", 1), "name is required", 1},
-		{"description", strings.Replace(testutil.CompositeAction, "description: example", "description: ''", 1), "description is required", 2},
-		{"literal key", strings.Replace(testutil.CompositeAction, "description: example", "${{ 'description' }}: ''", 1), "description is required", 2},
-		{"missing description", strings.Replace(testutil.CompositeAction, "description: example\n", "", 1), "description is required", 1},
+		{"empty name", strings.Replace(testutil.CompositeAction, "name: example", "name: ''", 1), "", 0},
+		{"empty description", strings.Replace(testutil.CompositeAction, "description: example", "description: ''", 1), "", 0},
+		{"empty description under a literal key", strings.Replace(testutil.CompositeAction, "description: example", "${{ 'description' }}: ''", 1), "", 0},
+		{"without name", strings.Replace(testutil.CompositeAction, "name: example\n", "", 1), "", 0},
+		{"without description", strings.Replace(testutil.CompositeAction, "description: example\n", "", 1), "", 0},
 		{"icon", testutil.CompositeAction + "branding:\n  icon: nonsense\n", "incorrect icon", 9},
 		{"color", testutil.CompositeAction + "branding:\n  color: nonsense\n", "incorrect color", 9},
 		{"using", strings.Replace(testutil.CompositeAction, "composite", "nonsense", 1), "invalid runner", 4},
 		{"missing using", "name: x\ndescription: x\nruns: {}\n", "runs.using", 3},
 		{"main", "name: x\ndescription: x\nruns:\n  using: node24\n  main: missing.js\n", "does not exist", 5},
-		{"missing main", "name: x\ndescription: x\nruns:\n  using: node24\n", "is required", 3},
+		{"missing main", "name: x\ndescription: x\nruns:\n  using: node24\n", "is required", 4},
 		{"invalid field", "name: x\ndescription: x\nruns:\n  using: composite\n  steps: []\n  main: invalid.js\n", "not allowed", 6},
-		{"pre", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  pre-if: success()\n", "pre\" is required", 6},
-		{"post", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  post-if: success()\n", "post\" is required", 6},
+		{"pre-if without pre", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  pre-if: success()\n", `"runs" has no "pre"`, 6},
+		{"post-if without post", "name: x\ndescription: x\nruns:\n  using: node24\n  main: main.js\n  post-if: success()\n", `"runs" has no "post"`, 6},
 		{"input", testutil.CompositeAction + "inputs:\n  old:\n    deprecationMessage: ''\n", "deprecationMessage", 10},
 		{"expression", strings.Replace(testutil.CompositeAction, "echo ok", "echo ${{ secrets.TOKEN }}", 1), "secrets", 6},
+		{"constant step condition", "name: x\ndescription: x\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n      if: fromJSON('[1]') == 'one'\n", "is always falsy", 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -161,11 +163,11 @@ func TestStandaloneActionExecutableBitRequiresCaller(t *testing.T) {
 func TestStandaloneActionNestedAndReferenced(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	outer := strings.Replace(testutil.CompositeAction, "    - run: echo ok\n      shell: bash", "    - uses: ./inner", 1)
+	outer := strings.Replace(testutil.CompositeAction, "    - run: echo ok\n      shell: bash", "    - uses: $/inner", 1)
 	inner := strings.Replace(testutil.CompositeAction, "echo ok", "echo '::set-output name=x::1'", 1)
 	fixturefiles.Write(t, root, "outer/action.yml", outer)
 	fixturefiles.Write(t, root, "inner/action.yml", inner)
-	workflow := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./outer\npermissions: {}\n"
+	workflow := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./outer\npermissions: {}\n"
 	result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: root}, []workspace.InputFile{
 		{Path: "outer/action.yml", Content: []byte(outer), Project: workspace.Identity(root)},
 		{Path: "ci.yml", Content: []byte(workflow), Project: workspace.Identity(root)},
@@ -254,7 +256,7 @@ func TestMixedActionShellcheckLevels(t *testing.T) {
 			}
 			project := workspace.Identity(root)
 			manifest := strings.Replace(testutil.CompositeAction, "echo ok", "echo $UNQUOTED", 1)
-			workflow := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\npermissions: {}\n"
+			workflow := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\npermissions: {}\n"
 			result, err := checking.Analyze(t.Context(), checking.Options{
 				WorkingDir: root,
 

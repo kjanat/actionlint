@@ -17,6 +17,15 @@ import (
 
 type ReusableWorkflowMetadataLookup interface {
 	LookupForCall(string) (*calls.Metadata, error)
+	// SourceForCall returns the workflow file a local call names.
+	SourceForCall(string) (calls.WorkflowSource, bool)
+}
+
+// CallOperationFinding points at the cache step of the called workflow when Callee is set,
+// and at the call otherwise.
+type CallOperationFinding struct {
+	results.Diagnostic
+	Callee *calls.WorkflowSource
 }
 
 type cacheModeVisit struct {
@@ -26,15 +35,11 @@ type cacheModeVisit struct {
 
 type operationCheck struct {
 	cache    ReusableWorkflowMetadataLookup
-	findings []results.Diagnostic
+	findings []CallOperationFinding
 }
 
-func (r *operationCheck) Errorf(pos sourcetext.Position, format string, args ...any) {
-	r.findings = append(r.findings, report(pos, "cache-operation", format, args...))
-}
-
-// CheckCallOperations results belong to the call site; policy evaluation is never cached with metadata.
-func CheckCallOperations(call *definition.WorkflowCall, granted *definition.CacheMode, lookup ReusableWorkflowMetadataLookup) []results.Diagnostic {
+// CheckCallOperations evaluates the policy for each call; policy evaluation is never cached with metadata.
+func CheckCallOperations(call *definition.WorkflowCall, granted *definition.CacheMode, lookup ReusableWorkflowMetadataLookup) []CallOperationFinding {
 	if call == nil || call.Uses == nil || lookup == nil {
 		return nil
 	}
@@ -75,10 +80,16 @@ func (r *operationCheck) checkCallOperations(pos sourcetext.Position, sourceSpec
 			continue
 		}
 		if !declared.Present() && known {
-			for _, name := range job.Operations {
-				if operation := disabledCacheOperation(name, have); operation != "" {
-					r.Errorf(pos, "%q in job %q of %q cannot %s with caller-imposed cache-mode %q. GitHub skips the operation; select an action and mode that match the intended cache access, or document a reviewed exception at this call", name, id, sourceSpec, operation, granted.Kind().String())
+			for _, step := range job.Operations {
+				operation := disabledCacheOperation(step.Action, have)
+				if operation == "" {
+					continue
 				}
+				finding := CallOperationFinding{Diagnostic: report(pos, "cache-operation", "%q in job %q of %q cannot %s with caller-imposed cache-mode %q. GitHub skips the operation; select an action and mode that match the intended cache access, or document a reviewed exception at the call", step.Action, id, sourceSpec, operation, granted.Kind().String())}
+				if callee, found := r.cache.SourceForCall(sourceSpec); found && step.Uses.Line != 0 {
+					finding.Path, finding.Start, finding.Callee = callee.Path, step.Uses, &callee
+				}
+				r.findings = append(r.findings, finding)
 			}
 		}
 		if job.Uses != "" && !declared.Present() {

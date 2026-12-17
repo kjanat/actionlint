@@ -67,7 +67,35 @@ func CoreSchemaNumber(s string) (float64, bool) {
 		return float64(n), err == nil
 	}
 	n, err := strconv.ParseFloat(s, 64)
-	return n, err == nil
+	return n, err == nil || errors.Is(err, strconv.ErrRange)
+}
+
+// The runner reads a plain scalar of the core schema number pattern as a number of any size, and
+// go-yaml types one beyond the float range as a string.
+// https://github.com/actions/runner/blob/258d6c857db3519913f7deb6004b60172f8043ae/src/Sdk/WorkflowParser/Conversion/YamlObjectReader.cs#L555-L655
+func beyondTheFloatRange(style Style, value string) bool {
+	if style != 0 || !reCoreSchemaFloat.MatchString(value) {
+		return false
+	}
+	_, err := strconv.ParseFloat(value, 64)
+	return errors.Is(err, strconv.ErrRange)
+}
+
+func coreSchemaTagOfParsedScalar(style Style, tag, value string) string {
+	if tag != "!!str" || !beyondTheFloatRange(style, value) {
+		return tag
+	}
+	if reCoreSchemaInt.MatchString(value) {
+		return "!!int"
+	}
+	return "!!float"
+}
+
+func parserTagOfScalar(style Style, tag, value string) string {
+	if (tag == "!!int" || tag == "!!float") && beyondTheFloatRange(style, value) {
+		return "!!str"
+	}
+	return tag
 }
 
 // CoreSchemaRadixInt converts a 0x hexadecimal or 0o octal core integer the

@@ -32,8 +32,7 @@ jobs:
           "${{ 'constant' }}": constant input
           "${{ inputs.runtime_key }}": dynamic input
           "${{ fromJSON('[]') }}": invalid input
-          "${{ insert }}":
-            inserted: inserted input
+          "${{ insert }}": ${{ fromJSON('{"inserted":"inserted input"}') }}
 `
 	workflow, errors := parser.ParseWorkflow([]byte(source))
 	if len(errors) != 0 {
@@ -80,7 +79,7 @@ jobs:
 	assertEntry(withScope, "${{ 'constant' }}", "constant", mappings.KnownKey, false)
 	assertEntry(withScope, "${{ inputs.runtime_key }}", "", mappings.UnknownKey, false)
 	assertEntry(withScope, "${{ fromJSON('[]') }}", "", mappings.InvalidKey, false)
-	assertEntry(withScope, "inserted", "inserted", mappings.KnownKey, false)
+	assertEntry(withScope, "inserted", "inserted", mappings.KnownKey, true)
 	matrix := assertEntry(`jobs["build"].strategy.matrix`, "${{ inputs.runtime_axis }}", "", mappings.UnknownKey, false)
 	if matrix.Origin.Span.Start.Column != sourceColumn(source, `"${{ inputs.runtime_axis }}"`) {
 		t.Fatalf("matrix key start = %d; want source key column %d", matrix.Origin.Span.Start.Column, sourceColumn(source, `"${{ inputs.runtime_axis }}"`))

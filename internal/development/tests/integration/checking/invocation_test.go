@@ -60,7 +60,7 @@ func TestPublicCompositeInvocationFacts(t *testing.T) {
 	for path, content := range map[string]string{
 		".git/HEAD":                        "ref: refs/heads/main\n",
 		".github/actions/greet/action.yml": "name: greet\ndescription: greet\nruns:\n  using: composite\n  steps:\n    - run: echo hello\n      shell: bash\n",
-		".github/workflows/ci.yml":         "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/greet\n      - run: echo hi\npermissions: {}\n",
+		".github/workflows/ci.yml":         "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./.github/actions/greet\n      - run: echo hi\npermissions: {}\n",
 	} {
 		full := filepath.Join(root, filepath.FromSlash(path))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -99,7 +99,7 @@ func TestPublicCompositeInvocationFacts(t *testing.T) {
 	}
 	call, found := input.CallGraph.Call(invoked.Occurrence.Owner)
 	facts, _ := call.Facts()
-	if !found || facts.Uses != "./.github/actions/greet" || call.Parent() != input.CallGraph.RootID() || facts.Step.Line != 6 || call.Depth() != 1 {
+	if !found || facts.Uses != "./.github/actions/greet" || call.Parent() != input.CallGraph.RootID() || facts.Step.Line != 7 || call.Depth() != 1 {
 		t.Fatalf("invocation=%+v", call)
 	}
 	if invoked.Reference.Node == "" || invoked.Reference.Document == input.Reference.Document || call.Site().Document != input.Reference.Document || call.Site().Node == "" || invoked.Reference.Address != "runs.steps[0]" {

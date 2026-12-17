@@ -32,6 +32,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - id: container
         uses: ./action
         with:
@@ -48,7 +49,7 @@ permissions: {}
 				t.Fatalf("error=%v diagnostics=%+v", err, result.Diagnostics)
 			}
 			diagnostic := result.Diagnostics[0]
-			if diagnostic.Rule != "unknown-input" || diagnostic.Start.Line != 11 || !strings.Contains(diagnostic.Message, `input "undocumented"`) {
+			if diagnostic.Rule != "unknown-input" || diagnostic.Start.Line != 12 || !strings.Contains(diagnostic.Message, `input "undocumented"`) {
 				t.Fatalf("unexpected diagnostic: %+v", diagnostic)
 			}
 			found := false

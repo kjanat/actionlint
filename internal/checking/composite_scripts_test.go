@@ -32,6 +32,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - uses: ./local
 permissions: {}
 `
@@ -79,12 +80,12 @@ func TestCompositeShellcheckConfigValidation(t *testing.T) {
 		name, actionSteps, workflowSteps string
 		missingRC, wantError             bool
 	}{
-		{"python", "- shell: python\n  run: print('hello')", "- uses: ./local", false, false},
-		{"python missing rc", "- shell: python\n  run: print('hello')", "- uses: ./local", true, true},
-		{"powershell", "- shell: pwsh\n  run: Write-Output hello", "- uses: ./local", false, false},
-		{"powershell missing rc", "- shell: pwsh\n  run: Write-Output hello", "- uses: ./local", true, true},
-		{"uses only", "- uses: actions/checkout@v6", "- uses: ./local", false, false},
-		{"uses only missing rc", "- uses: actions/checkout@v6", "- uses: ./local", true, true},
+		{"python", "- shell: python\n  run: print('hello')", "- uses: actions/checkout@v6\n- uses: ./local", false, false},
+		{"python missing rc", "- shell: python\n  run: print('hello')", "- uses: actions/checkout@v6\n- uses: ./local", true, true},
+		{"powershell", "- shell: pwsh\n  run: Write-Output hello", "- uses: actions/checkout@v6\n- uses: ./local", false, false},
+		{"powershell missing rc", "- shell: pwsh\n  run: Write-Output hello", "- uses: actions/checkout@v6\n- uses: ./local", true, true},
+		{"uses only", "- uses: actions/checkout@v6", "- uses: actions/checkout@v6\n- uses: ./local", false, false},
+		{"uses only missing rc", "- uses: actions/checkout@v6", "- uses: actions/checkout@v6\n- uses: ./local", true, true},
 		{"no composite", "- uses: actions/checkout@v6", "- uses: actions/checkout@v6", false, true},
 		{"workflow python", "- uses: actions/checkout@v6", `- uses: ./local
 - shell: python

@@ -2,7 +2,7 @@ on: push
 jobs:
   # steps is only for normal job, uses is only for call job
   call1:
-    uses: org/repo/workflow.yml@v1
+    uses: org/repo/.github/workflows/workflow.yml@v1
     steps:
       - run: echo
   # with requires uses
@@ -34,4 +34,13 @@ jobs:
   # missing ref
   call8:
     uses: "foo/bar/workflow.yml"
+  # local file outside .github/workflows
+  call9:
+    uses: ./foo/bar/workflow.yml
+  # local file in a subdirectory of .github/workflows
+  call10:
+    uses: $/.github/workflows/foo/workflow.yml
+  # remote file outside .github/workflows
+  call11:
+    uses: org/repo/workflow.yml@v1
 permissions: {}

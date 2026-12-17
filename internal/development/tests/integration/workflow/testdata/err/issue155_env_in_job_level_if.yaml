@@ -15,9 +15,9 @@ jobs:
     steps:
       - run: echo 'hello'
   test3:
-    uses: org/repo/workflow.yml@v1
+    uses: org/repo/.github/workflows/workflow.yml@v1
     if: ${{ env.FOO == 'aaa' }}
   test4:
-    uses: org/repo/workflow.yml@v1
+    uses: org/repo/.github/workflows/workflow.yml@v1
     if: env.FOO == 'aaa'
 permissions: {}

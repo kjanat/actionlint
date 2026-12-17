@@ -42,7 +42,8 @@ func retain(files []evaluatedBatch, authority map[*finding.Finding]obligation) (
 		project, rule string
 		finding       finding.MetadataKey
 	}
-	declarations := make(map[declarationLocation]bool)
+	declarationRanks := make(map[declarationLocation]int)
+	callerRanks := make(map[declarationLocation]int)
 	parseDeclarations := make(map[sourcetext.Revision]bool)
 	for _, file := range files {
 		project := file.Project
@@ -50,9 +51,18 @@ func retain(files []evaluatedBatch, authority map[*finding.Finding]obligation) (
 			if file.Action && file.Source.Valid() && finding.Rule == "syntax-check" {
 				parseDeclarations[file.Source] = true
 			}
-			if identity := finding.MetadataIdentity; identity != nil && identity.Declaration {
-				declarations[declarationLocation{project, finding.Rule, identity.Key}] = true
+			identity := finding.MetadataIdentity
+			if identity == nil {
+				continue
 			}
+			ranks := callerRanks
+			if identity.Declaration {
+				ranks = declarationRanks
+			} else if _, required := authority[finding]; required {
+				continue
+			}
+			location := declarationLocation{project, finding.Rule, identity.Key}
+			ranks[location] = max(ranks[location], finding.Severity.Effective().Rank())
 		}
 	}
 	copies := sourceCopies{}
@@ -121,7 +131,14 @@ func retain(files []evaluatedBatch, authority map[*finding.Finding]obligation) (
 			isMetadata := finding.MetadataIdentity != nil
 			if identity := finding.MetadataIdentity; isMetadata {
 				metadataKey = metadataLocation{project, finding.Rule, finding.Severity, identity.Key}
-				if _, required := authority[finding]; !required && !identity.Declaration && declarations[declarationLocation{project, finding.Rule, identity.Key}] {
+				location := declarationLocation{project, finding.Rule, identity.Key}
+				rank := finding.Severity.Effective().Rank()
+				if declarationRank, declared := declarationRanks[location]; declared && !identity.Declaration && rank <= declarationRank {
+					if _, required := authority[finding]; !required {
+						continue
+					}
+				}
+				if _, required := authority[finding]; !required && identity.Declaration && callerRanks[location] > rank {
 					continue
 				}
 				duplicate := slices.IndexFunc(seenMetadata[metadataKey], func(index int) bool {

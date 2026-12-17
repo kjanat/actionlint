@@ -178,7 +178,7 @@ func TestAnalysisActionOutlineValidationDiagnostics(t *testing.T) {
 		name, manifest string
 		messages       []string
 	}{
-		{"missing identity", "runs: {using: composite, steps: []}", []string{"name is required", "description is required"}},
+		{"without name and description", "runs: {using: composite, steps: []}", nil},
 		{"conflicting runtime", `name: Test
 description: Test
 runs: {using: node24, main: main.mjs, image: docker://alpine:3}`, []string{`"image" is not allowed in "runs" section`}},
@@ -215,6 +215,9 @@ permissions: {}
 			action, ok := analysis.Documents[1].(outline.Action)
 			if !ok || action.ParseStatus != "complete" {
 				t.Fatalf("analysis validation changed decoding status: %+v", analysis.Documents[1])
+			}
+			if len(tc.messages) == 0 && len(analysis.Diagnostics) != 0 {
+				t.Fatalf("clean manifest has validation diagnostics: %+v", analysis.Diagnostics)
 			}
 			for _, message := range tc.messages {
 				found := false

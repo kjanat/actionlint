@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
@@ -58,7 +59,7 @@ func findingError(finding *parser.SyntaxError) error {
 func checkMetadataAliases(doc *codec.Node) error {
 	var aliasErr error
 	parser.ValidateYAMLAliases(doc, func(n *codec.Node, kind parser.YamlAliasDiagnostic, message string) {
-		if kind != parser.YamlAliasDiagnosticUnusedAnchor && aliasErr == nil {
+		if kind != parser.YamlAliasDiagnosticUnusedAnchor && kind != parser.YamlAliasDiagnosticRedefinedAnchor && aliasErr == nil {
 			aliasErr = fmt.Errorf("line:%d, column:%d: %s", n.Line, n.Column, message)
 		}
 	})
@@ -91,7 +92,25 @@ func MetadataFromWorkflowCallEvent(event *definition.WorkflowCallEvent, workflow
 		}
 	}
 	metadata.JobPermissions, metadata.JobCacheAccess = JobPermissionsAndCacheAccess(workflow)
+	metadata.WorkflowCallOfJob = workflowCallOfJob(workflow)
 	return metadata
+}
+
+func workflowCallOfJob(workflow *definition.Workflow) map[string]string {
+	if workflow == nil {
+		return nil
+	}
+	var callOfJob map[string]string
+	for _, job := range workflow.Jobs {
+		if job.ID == nil || job.WorkflowCall == nil || job.WorkflowCall.Uses == nil || job.WorkflowCall.Uses.ContainsExpression() {
+			continue
+		}
+		if callOfJob == nil {
+			callOfJob = map[string]string{}
+		}
+		callOfJob[job.ID.Value] = job.WorkflowCall.Uses.Value
+	}
+	return callOfJob
 }
 
 type Metadata struct {
@@ -101,6 +120,8 @@ type Metadata struct {
 	// JobPermissions has no entry for a job that declares and inherits no permissions or requires nothing.
 	JobPermissions map[string]PermissionScopeLevels
 	JobCacheAccess map[string]CacheAccess
+	// WorkflowCallOfJob holds the uses value of each job that calls a workflow, local or remote.
+	WorkflowCallOfJob map[string]string
 }
 
 // CacheModeDeclaration at its zero value inherits the calling workflow's access limit.
@@ -128,7 +149,20 @@ type CacheAccess struct {
 	Mode       CacheModeDeclaration
 	Uses       string
 	SourceUses string
-	Operations []string
+	Operations []CacheOperation
+}
+
+// WorkflowSource is the file a local reusable workflow was read from.
+type WorkflowSource struct {
+	Path     string
+	Content  []byte
+	Revision sourcetext.Revision
+}
+
+type CacheOperation struct {
+	Action string
+	// Uses is the position of the step's uses value in the workflow file that declares the job.
+	Uses sourcetext.Position
 }
 
 func jobCacheAccess(mode *definition.CacheMode, uses string, steps []*definition.Step) (CacheAccess, bool) {
@@ -137,11 +171,11 @@ func jobCacheAccess(mode *definition.CacheMode, uses string, steps []*definition
 		local = ""
 		uses = ""
 	}
-	var operations []string
+	var operations []CacheOperation
 	for step := range definition.AllSteps(steps) {
 		if exec, ok := step.Exec.(*definition.ExecAction); ok && exec.Uses != nil {
 			if name := callreferences.CacheAction(exec.Uses.Value); name != "" {
-				operations = append(operations, name)
+				operations = append(operations, CacheOperation{Action: name, Uses: sourcetext.ZeroIfNil(exec.Uses.Pos)})
 			}
 		}
 	}

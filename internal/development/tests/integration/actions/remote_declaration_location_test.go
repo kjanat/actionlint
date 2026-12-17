@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
@@ -48,19 +49,19 @@ func TestRemoteActionDeclarationFindingsNameTheRemoteDocument(t *testing.T) {
 	source := fmt.Sprintf("on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: example/declarations@%s\n", sha)
 	findings := testutil.WorkflowDiagnosticsWithOptions(t, source, "tools: {shellcheck: false, ruff: false}", checking.Options{RemoteActions: pinnedMetadataFixture{manifest}})
 	document := "https://github.com/example/declarations/blob/" + sha + "/action.yml"
-	want := map[string]int{
-		"action-branding/invalid-branding-icon": 4,
-		"id/invalid-input-id":                   6,
-		"syntax-check/missing-field":            9,
+	want := map[string]sourcetext.Position{
+		"action-branding/invalid-branding-icon": {Line: 4, Column: 9},
+		"id/invalid-input-id":                   {Line: 6, Column: 3},
+		"syntax-check/missing-field":            {Line: 9, Column: 3},
 	}
 	for _, finding := range findings {
 		selector := finding.Rule + "/" + finding.Code
-		line, declared := want[selector]
+		position, declared := want[selector]
 		if !declared {
 			continue
 		}
-		if finding.Path != document || finding.Start.Line != line || finding.Start.Column != 3 {
-			t.Errorf("%s at %s:%d:%d, want %s:%d:3", selector, finding.Path, finding.Start.Line, finding.Start.Column, document, line)
+		if finding.Path != document || finding.Start.Line != position.Line || finding.Start.Column != position.Column {
+			t.Errorf("%s at %s:%d:%d, want %s:%d:%d", selector, finding.Path, finding.Start.Line, finding.Start.Column, document, position.Line, position.Column)
 		}
 		delete(want, selector)
 	}

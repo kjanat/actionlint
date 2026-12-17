@@ -46,7 +46,7 @@ runs:
 		{"workflow only, action directives", suppressed, "", false, ""},
 		{"workflow and action, action directives", suppressed, "", true, ""},
 		{"workflow only, call site directive", unsuppressed, " # ignore[action-branding, id, syntax-check]", false, ""},
-		{"workflow only, no directives", unsuppressed, "", false, filepath.Join(".github", "workflows", "ci.yml")},
+		{"workflow only, no directives", unsuppressed, "", false, filepath.Join("inner", "action.yml")},
 		{"workflow and action, no directives", unsuppressed, "", true, filepath.Join("inner", "action.yml")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,7 +54,7 @@ runs:
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 			action := fixturefiles.Write(t, root, "inner/action.yml", fmt.Sprintf(metadata, tc.directives...))
-			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner"+tc.callSiteDirective+"\n")
+			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner"+tc.callSiteDirective+"\n")
 			paths := []string{workflow}
 			if tc.includeMetadata {
 				paths = append(paths, action)
@@ -97,17 +97,17 @@ func TestNestedLocalActionCallSiteSuppressionCoversInnerDeclarationFinding(t *te
 		name, config, outerDirective string
 		want                         []string
 	}{
-		{"no suppression", "", "", []string{filepath.Join("outer", "action.yml") + ":6 syntax-check/missing-field"}},
+		{"no suppression", "", "", []string{filepath.Join("inner", "action.yml") + ":3 syntax-check/missing-field"}},
 		{"inline suppression at outer call site", "", " # ignore[syntax-check]", nil},
 		{"configured ignore of outer action", "ignores: [{rule: syntax-check, file: outer/action.yml}]\n", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
-			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n"+tc.config)
-			fixturefiles.Write(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n")
+			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\nlint: {rules: {disable: [workspace-relative-uses]}}\n"+tc.config)
+			fixturefiles.Write(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n")
 			fixturefiles.Write(t, root, "outer/action.yml", "name: outer\ndescription: test\nruns:\n  using: composite\n  steps:\n    - uses: ./inner"+tc.outerDirective+"\n")
-			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./outer\n")
+			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./outer\n")
 			result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root}, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{workflow}})
 			if err != nil {
 				t.Fatal(err)
@@ -139,7 +139,7 @@ runs:
 	root, _ := testutil.ExecutableFixture(t, "shellcheck")
 	fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\noverrides: [{includes: ['inner/**'], lint: {rules: {disable: [id]}}}]\n")
 	action := fixturefiles.Write(t, root, "inner/action.yml", metadata)
-	workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n")
+	workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\n")
 	result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root}, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{workflow, action}})
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ runs:
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\npolicy: {disallow-suppressions: {report: "+tc.report+"}}\n")
 			fixturefiles.Write(t, root, "inner/action.yml", fmt.Sprintf(metadata, tc.selector))
-			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./inner\n")
+			workflow := fixturefiles.Write(t, root, ".github/workflows/ci.yml", "on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./inner\n")
 			result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root}, checkrequest.Request{Kind: checkrequest.Files, Paths: []string{workflow}})
 			if err != nil {
 				t.Fatal(err)

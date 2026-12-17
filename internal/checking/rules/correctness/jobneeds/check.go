@@ -22,27 +22,27 @@ type JobDependencies struct {
 }
 type node struct {
 	id    string
-	needs []string
+	needs []Name
 	start sourcetext.Position
 }
 
-// Check walks sorted IDs for deterministic cycle selection.
+// Check walks sorted IDs for deterministic cycle selection. It takes the jobs in source order.
 func Check(jobs []JobDependencies) []results.Diagnostic {
 	var findings []results.Diagnostic
 	report := func(pos sourcetext.Position, message string) {
 		findings = append(findings, results.Diagnostic{Start: pos, Message: message})
 	}
+	if len(jobs) != 0 && !slices.ContainsFunc(jobs, func(job JobDependencies) bool { return len(job.Needs) == 0 }) {
+		// GitHub rejects a workflow whose jobs all have "needs" at the first job key.
+		findings = append(findings, results.Diagnostic{Start: jobs[0].ID.Start, Code: "no-job-without-needs", Message: "every job has \"needs\", so no job can start and GitHub rejects the workflow. give at least one job no \"needs\""})
+	}
 	nodes := map[string]node{}
 	for _, job := range jobs {
-		var needs []string
+		var needs []Name
 		for _, dep := range job.Needs {
 			id := strings.ToLower(dep.Value)
-			if slices.Contains(needs, id) {
-				report(dep.Start, fmt.Sprintf("job ID %q duplicates in \"needs\" section. note that job ID is case insensitive", dep.Value))
-				continue
-			}
-			if id != "" {
-				needs = append(needs, id)
+			if id != "" && !slices.ContainsFunc(needs, func(need Name) bool { return need.Value == id }) {
+				needs = append(needs, Name{Value: id, Start: dep.Start})
 			}
 		}
 		id := strings.ToLower(job.ID.Value)
@@ -58,8 +58,8 @@ func Check(jobs []JobDependencies) []results.Diagnostic {
 	valid := true
 	for _, id := range keys {
 		for _, dep := range nodes[id].needs {
-			if _, exists := nodes[dep]; !exists {
-				report(nodes[id].start, fmt.Sprintf("job %q needs job %q which does not exist in this workflow", id, dep))
+			if _, exists := nodes[dep.Value]; !exists {
+				report(dep.Start, fmt.Sprintf("job %q needs job %q which does not exist in this workflow", id, dep.Value))
 				valid = false
 			}
 		}
@@ -74,11 +74,11 @@ func Check(jobs []JobDependencies) []results.Diagnostic {
 		state[id] = 1
 		stack = append(stack, id)
 		for _, dep := range nodes[id].needs {
-			if state[dep] == 1 {
-				cycle = slices.Clone(stack[slices.Index(stack, dep):])
+			if state[dep.Value] == 1 {
+				cycle = slices.Clone(stack[slices.Index(stack, dep.Value):])
 				return true
 			}
-			if state[dep] == 0 && visit(dep) {
+			if state[dep.Value] == 0 && visit(dep.Value) {
 				return true
 			}
 		}
@@ -105,7 +105,14 @@ func Check(jobs []JobDependencies) []results.Diagnostic {
 		for i, id := range ordered {
 			quoted[i] = strconv.Quote(id)
 		}
-		report(nodes[ordered[0]].start, "cyclic dependencies in \"needs\" job configurations are detected. detected cycle is "+strings.Join(quoted, " -> "))
+		message := "cyclic dependencies in \"needs\" job configurations are detected. detected cycle is " + strings.Join(quoted, " -> ")
+		for i, id := range ordered[:len(ordered)-1] {
+			for _, dep := range nodes[id].needs {
+				if dep.Value == ordered[i+1] {
+					report(dep.Start, message)
+				}
+			}
+		}
 	}
 	return findings
 }

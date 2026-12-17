@@ -1,6 +1,7 @@
 package actionmeta
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -51,10 +52,9 @@ func TestValidationAdvisesMisspelledLooseKeys(t *testing.T) {
 			}
 			var got []advice
 			for _, problem := range validation.Advisories {
-				if problem.Code != CodeMisspelledActionMetadataKey {
-					t.Fatalf("advisory code = %q", problem.Code)
+				if problem.Code == CodeMisspelledActionMetadataKey {
+					got = append(got, advice{problem.Message, problem.Replacement})
 				}
-				got = append(got, advice{problem.Message, problem.Replacement})
 			}
 			if !slices.EqualFunc(got, tc.want, func(a, b advice) bool {
 				return a.message == b.message && (a.edit == nil) == (b.edit == nil) && (a.edit == nil || *a.edit == *b.edit)
@@ -76,5 +76,87 @@ func TestEvaluatedKeysHaveNoEditablePosition(t *testing.T) {
 	}
 	if got := editableKeyPosition(key, false); got != (sourcetext.Position{Line: 3, Column: 5}) {
 		t.Fatalf("source key position = %+v", got)
+	}
+}
+
+func TestValidationAdvisesExtraKeysOfTheRootAnInputAndBranding(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source string
+		want         []string
+	}{
+		{"extra keys", "name: Probe\ndescription: Audit\nx-owner: team\ninputs:\n  probe:\n    description: test\n    type: string\nbranding:\n  icon: activity\n  shape: round\nruns: {using: composite, steps: []}\n", []string{
+			`3:1: extra-key: GitHub ignores key "x-owner" in action metadata`,
+			`7:5: extra-key: GitHub ignores key "type" at "inputs.probe" in action metadata`,
+			`10:3: extra-key: GitHub ignores key "shape" at "branding" in action metadata`,
+		}},
+		{"documented keys in another case", "Name: Probe\nAuthor: me\nDescription: Audit\ninputs:\n  probe:\n    Required: true\n    DeprecationMessage: old\nBranding:\n  Icon: activity\n  COLOR: blue\nruns: {using: composite, steps: []}\n", nil},
+		{"misspelled key keeps its own advisory", "name: Probe\ndescription: Audit\noutputz: {}\nruns: {using: composite, steps: []}\n", []string{
+			`3:1: misspelled-action-metadata-key: GitHub ignores key "outputz" in action metadata. did you mean "outputs"?`,
+		}},
+		{"branding without a value", "name: Probe\ndescription: Audit\nbranding:\nruns: {using: composite, steps: []}\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			meta, err := ParseActionMetadata("action.yml", []byte(tc.source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			validation := Validate(meta)
+			if len(validation.Problems) != 0 {
+				t.Fatalf("extra keys produced schema problems: %+v", validation.Problems)
+			}
+			var got []string
+			for _, advisory := range validation.Advisories {
+				got = append(got, fmt.Sprintf("%d:%d: %s: %s", advisory.Start.Line, advisory.Start.Column, advisory.Code, advisory.Message))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("advisories differ\n got: %q\nwant: %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidationAdvisesAValueThatIsNoBooleanAtRequiredAndReadsTheInputAsOptional(t *testing.T) {
+	t.Parallel()
+	const atRequired = ` at "inputs.probe.required" in action metadata`
+	for _, tc := range []struct {
+		name, required string
+		wantRequired   bool
+		want           []string
+	}{
+		{"yes", "yes", false, []string{`4:15: non-boolean-required: GitHub reads "yes" as a string` + atRequired + `, and a boolean is expected. write true or false`}},
+		{"off", "off", false, []string{`4:15: non-boolean-required: GitHub reads "off" as a string` + atRequired + `, and a boolean is expected. write true or false`}},
+		{"quoted true", `"true"`, false, []string{`4:15: non-boolean-required: GitHub reads "true" as a string` + atRequired + `, and a boolean is expected. write true or false`}},
+		{"number", "1", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is a number, and a boolean is expected. write true or false`}},
+		{"mapping", "{a: b}", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is a mapping, and a boolean is expected. write true or false`}},
+		{"sequence", "[a]", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is a sequence, and a boolean is expected. write true or false`}},
+		{"true", "true", true, nil},
+		{"FALSE", "FALSE", false, nil},
+		{"no value", "", false, []string{`4:14: non-boolean-required: the value` + atRequired + ` is null, and a boolean is expected. write true or false`}},
+		{"tilde", "~", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is null, and a boolean is expected. write true or false`}},
+		{"null", "null", false, []string{`4:15: non-boolean-required: the value` + atRequired + ` is null, and a boolean is expected. write true or false`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			meta, err := ParseActionMetadata("action.yml", []byte("name: Probe\ninputs:\n  probe:\n    required: "+tc.required+"\nruns: {using: composite, steps: []}\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if input, declared := meta.Inputs["probe"]; !declared || input.Required != tc.wantRequired {
+				t.Fatalf("input: %+v, declared %t, want required %t", input, declared, tc.wantRequired)
+			}
+			validation := Validate(meta)
+			if len(validation.Problems) != 0 {
+				t.Fatalf("required value produced schema problems: %+v", validation.Problems)
+			}
+			var got []string
+			for _, advisory := range validation.Advisories {
+				got = append(got, fmt.Sprintf("%d:%d: %s: %s", advisory.Start.Line, advisory.Start.Column, advisory.Code, advisory.Message))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("advisories differ\n got: %q\nwant: %q", got, tc.want)
+			}
+		})
 	}
 }

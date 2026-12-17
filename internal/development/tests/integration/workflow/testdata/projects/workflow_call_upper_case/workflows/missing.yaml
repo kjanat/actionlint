@@ -2,7 +2,7 @@ on: push
 
 jobs:
   upper:
-    uses: ./reusable/upper.yaml
+    uses: ./.github/workflows/upper.yaml
     with:
       my_input_1: hello
     secrets:

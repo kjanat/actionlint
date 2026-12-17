@@ -163,9 +163,6 @@ func TestFilterPatternSyntaxProblems(t *testing.T) {
 		{"+ following +", "w++.txt", []string{"the preceding character must not be special character"}},
 
 		{"+ following **", "**+", []string{"the preceding character must not be special character"}},
-		{"newline in pattern", "foo\nbar", []string{"newline cannot be contained"}},
-		{`newline with \r in pattern`, "foo\rbar", []string{`'\r'`}},
-		{`newline with \r\n in pattern`, "foo\r\nbar", []string{`'\n'`}},
 		{"empty match", "[]", []string{"character match must not be empty"}},
 		{"empty negated match", "[^]", []string{"character match must not be empty"}},
 		{"missing ] with empty match", "[", []string{"missing ]"}},
@@ -183,13 +180,12 @@ func TestFilterPatternSyntaxProblems(t *testing.T) {
 		{"backslash inside match", `[a\]]`, []string{`unexpected character '\\'`}},
 		{
 			"multiple errors",
-			"+?[][a-]*+\n[b",
+			"+?[][a-]*+[b",
 			[]string{
 				"the preceding character must not be special character",
 				"character match must not be empty",
 				"end of range is missing",
 				"the preceding character must not be special character",
-				"newline cannot be contained",
 				"missing ]",
 			},
 		},
@@ -201,14 +197,32 @@ func TestFilterPatternSyntaxProblems(t *testing.T) {
 	}
 }
 
-func TestFilterPatternSingleCharacterClass(t *testing.T) {
+// On github.com, a push with `tags: ['v[1]']` ran.
+func TestFilterPatternAcceptsASingleCharacterClass(t *testing.T) {
 	t.Parallel()
 	for label, kind := range allFilterPatternKinds {
-		var expected []string
-		if kind != WorkflowNameFilterPattern {
-			expected = []string{"character match with single character is useless"}
-		}
-		expectProblems(t, label, "[x]", problemsOf("[x]", kind), expected)
+		expectProblems(t, label, "[x]", problemsOf("[x]", kind), nil)
+	}
+}
+
+// On github.com, a push with a line break in a `paths` entry ran.
+func TestFilterPatternLineBreaks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		what     string
+		input    string
+		kind     FilterPatternKind
+		expected []string
+	}{
+		{"newline in ref pattern", "foo\nbar", GitReferenceNameFilterPattern, nil},
+		{`\r in ref pattern`, "foo\rbar", GitReferenceNameFilterPattern, nil},
+		{`\r\n in ref pattern`, "foo\r\nbar", GitReferenceNameFilterPattern, nil},
+		{"newline in workflow name pattern", "foo\nbar", WorkflowNameFilterPattern, nil},
+		{"newline in path pattern", "foo\nbar", RepositoryFilePathFilterPattern, nil},
+		{"trailing newline in path pattern", "foo.txt\n", RepositoryFilePathFilterPattern, nil},
+		{`\r\n in path pattern`, "foo\r\nbar", RepositoryFilePathFilterPattern, nil},
+	} {
+		expectProblems(t, tc.what, tc.input, problemsOf(tc.input, tc.kind), tc.expected)
 	}
 }
 
@@ -268,17 +282,16 @@ func TestFilterPatternRepositoryFilePathProblems(t *testing.T) {
 	const leadingReason = "leading '/' is not allowed in glob path"
 	const trailingReason = "trailing '/' is not allowed in glob path"
 	const consecutiveReason = "consecutive '/' are not allowed in glob path"
-	const spaceReason = "leading and trailing spaces are not allowed in glob path"
 	for _, tc := range []struct {
 		what     string
 		input    string
 		expected []string
 	}{
-		{"leading spaces", "   foo.txt", []string{spaceReason}},
-		{"trailing spaces", "foo.txt ", []string{spaceReason}},
-		{"leading and trailing spaces", " foo.txt ", []string{spaceReason}},
-		{"space after negation", "! foo.txt", []string{spaceReason}},
-		{"trailing newline", "foo.txt\n", []string{"newline cannot be contained"}},
+		// On github.com, a push with `paths-ignore: [' docs/**']` ran, and so did one with a trailing space in a `paths` entry.
+		{"leading spaces", "   foo.txt", nil},
+		{"trailing spaces", "foo.txt ", nil},
+		{"leading and trailing spaces", " foo.txt ", nil},
+		{"space after negation", "! foo.txt", nil},
 		{"current directory .", ".", []string{dotReason}},
 		{"parent directory ..", "..", []string{dotReason}},
 		{"current directory . with !", "!.", []string{dotReason}},
@@ -321,7 +334,6 @@ func TestFilterPatternProblemColumn(t *testing.T) {
 		{"!++", GitReferenceNameFilterPattern, 3},
 		{"*?", GitReferenceNameFilterPattern, 2},
 		{"a++", GitReferenceNameFilterPattern, 3},
-		{"a\n", GitReferenceNameFilterPattern, 0},
 		{"[]", GitReferenceNameFilterPattern, 2},
 		{"[0", GitReferenceNameFilterPattern, 2},
 		{"[0-]", GitReferenceNameFilterPattern, 4},
@@ -345,7 +357,6 @@ func TestFilterPatternProblemColumn(t *testing.T) {
 		{"a//b", RepositoryFilePathFilterPattern, 3},
 		{"a/", RepositoryFilePathFilterPattern, 2},
 		{"+/a", RepositoryFilePathFilterPattern, 2},
-		{" a", RepositoryFilePathFilterPattern, 0},
 	} {
 		problems := problemsOf(tc.input, tc.kind)
 		if len(problems) != 1 {
@@ -366,7 +377,7 @@ func TestFilterPatternQuotesTheOffendingCharacter(t *testing.T) {
 	}{
 		{"!", "'!'"},
 		{`\d`, `'\'`},
-		{"\n", `'\n'`},
+		{"\v", `'\v'`},
 		{`\*`, `'*'`},
 		{`a\[b`, `'['`},
 		{"a\x7f", `'\x7f'`},

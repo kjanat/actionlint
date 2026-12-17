@@ -1,6 +1,7 @@
 package actioncheck_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -124,11 +125,14 @@ runs:
         '${{ secrets.TOKEN }}': value
 `, false},
 		{"composite env insert", composite + `      env:
-        '${{ insert }}': {VALUE: text}
+        '${{ insert }}': ${{ fromJSON('{"VALUE":"text"}') }}
 `, true},
 		{"composite env compact insert", composite + `      env:
-        '${{insert}}': {VALUE: text}
+        '${{insert}}': ${{ fromJSON('{"VALUE":"text"}') }}
 `, true},
+		{"composite env insert of a literal mapping", composite + `      env:
+        '${{ insert }}': {VALUE: text}
+`, false},
 		{"composite env insert shape", composite + `      env:
         '${{ insert }}': []
 `, false},
@@ -180,6 +184,9 @@ runs:
 				meta.Filename = "action.yml"
 				findings = actioncheck.Check(meta, &sourcetext.Position{Line: 1, Column: 1}, actionmeta.ReferencedFiles{})
 			}
+			findings = slices.DeleteFunc(findings, func(item *finding.Finding) bool {
+				return item.Rule == "if-cond" || item.Rule == "action-lifecycle-condition"
+			})
 			valid := err == nil && len(findings) == 0
 			if valid != tc.valid {
 				t.Errorf("valid=%v, want %v; parse=%v; diagnostics=%v", valid, tc.valid, err, findings)

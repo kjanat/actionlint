@@ -16,7 +16,7 @@ func TestCompositeExpressionsCheckStepIDs(t *testing.T) {
 			"outputs:\n  o: {description: d, value: '${{ steps.missing.outputs.x }}'}\nruns:\n  using: composite\n  steps:\n" +
 				"    - shell: bash\n      run: echo ok\n      env: {X: '${{ steps.later.outcome }}'}\n" +
 				"    - shell: bash\n      run: echo ok\n      id: later\n",
-			[]string{"10:21 expression-reference/unknown-property", "4:35 expression-reference/unknown-property"},
+			[]string{"10:27 expression-reference/unknown-property", "4:41 expression-reference/unknown-property"},
 		},
 		{
 			"earlier and any step in outputs",
@@ -32,7 +32,7 @@ func TestCompositeExpressionsCheckStepIDs(t *testing.T) {
 				"    - shell: bash\n      run: echo ok\n      env: {X: '${{ steps.noshell.outcome }}'}\n" +
 				"    - run: echo ok\n      id: noshell\n" +
 				"    - shell: bash\n      run: echo ok\n      env: {X: '${{ steps.noshell.outcome }}'}\n",
-			[]string{"10:21 expression-reference/unknown-property"},
+			[]string{"10:27 expression-reference/unknown-property"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

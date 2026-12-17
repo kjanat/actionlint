@@ -61,10 +61,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:3:3: missing-key: "runs-on" section is missing in job "test" [syntax-check]
+test.yaml:4:5: missing-key: "runs-on" section is missing in job "test" [syntax-check]
   |
-3 |   test:
-  |   ^~~~~
+4 |     strategy:
+  |     ^~~~~~~~~
 test.yaml:8:9: duplicate-key: key "VERSION_NAME" is duplicated in "matrix" section. previously defined at line:7,col:9. note that this key is case insensitive [syntax-check]
   |
 8 |         VERSION_NAME: [V1, V2]
@@ -217,22 +217,22 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:6:24: invalid-syntax: got unexpected character '"' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. do you mean string literals? only single quotes are available for string delimiter [expression-syntax]
+test.yaml:6:24: invalid-syntax: got unexpected character '"' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. do you mean string literals? only single quotes are available for string delimiter. located at position 1 within the expression [expression-syntax]
   |
 6 |       - run: echo '${{ "hello" }}'
   |                        ^
-test.yaml:7:26: invalid-syntax: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' ' [expression-syntax]
+test.yaml:7:26: invalid-syntax: got unexpected number "+", which the runner cannot read as a number. located at position 3 within the expression [expression-syntax]
   |
 7 |       - run: echo '${{ 1 + 1 }}'
   |                          ^
-test.yaml:8:65: invalid-syntax: unexpected end of input while parsing arguments of function call. expecting ",", ")" [expression-syntax]
+test.yaml:8:63: invalid-syntax: unexpected end of input while parsing arguments of function call. expecting ",", ")". located at position 40 within the expression [expression-syntax]
   |
 8 |       - run: echo "${{ toJson(hashFiles('**/lock', '**/cache/') }}"
-  |                                                                 ^~
-test.yaml:9:38: invalid-syntax: unexpected end of input while parsing object property dereference like 'a.b' or array element dereference like 'a.*'. expecting "IDENT", "*" [expression-syntax]
+  |                                                               ^
+test.yaml:9:36: invalid-syntax: unexpected end of input while parsing object property dereference like 'a.b' or array element dereference like 'a.*'. expecting "IDENT", "*". located at position 13 within the expression [expression-syntax]
   |
 9 |       - run: echo '${{ github.event. }}'
-  |                                      ^~
+  |                                    ^
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNp0zUGqgzAQxvG9p/gID+KzVXGbA3TRW2gYmrRpRpykG8ndS+za1Qz8f/BxNFizuObJi5gGSCSpXmDLUfra85Jjyn2YazuSJFrlp4C+SgOyjqH/9h3KUQisUIo+IxMumE6AqiDxXTi2bhZ384Gk1V03BrYvfUV97WwdjfofpaizkYdPLi8DfSim4RhbaXt7Ec9RDPbyHQA94UpL)
@@ -279,18 +279,18 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:7:28: operand-type: property access of object must be type of string but got "number" [expression-type]
+test.yaml:7:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
   |
 7 |       - run: echo '${{ env[0] }}'
-  |                            ^
-test.yaml:9:24: unknown-property: property "os" is not defined in job.container [expression-reference]
+  |                        ^~~~~~
+test.yaml:9:38: unknown-property: property "os" is not defined in job.container [expression-reference]
   |
 9 |       - run: echo '${{ job.container.os }}'
-  |                        ^~~~~~~~~~~~~~~~
-test.yaml:11:24: operand-type: receiver of object dereference "owner" must be type of object but got "string" [expression-type]
+  |                                      ^~
+test.yaml:11:42: operand-type: receiver of object dereference "owner" must be type of object but got "string" [expression-type]
    |
 11 |       - run: echo '${{ github.repository.owner }}'
-   |                        ^~~~~~~~~~~~~~~~~~~~~~~
+   |                                          ^~~~~
 test.yaml:13:20: object and array values should not be evaluated in template with ${{ }} but evaluating the value of type {string => string} [expression]
    |
 13 |       - run: echo '${{ env }}'
@@ -337,7 +337,7 @@ test.yaml:19:14: env must be object but found string [expression]
 
 [Playground](https://kjanat.github.io/actionlint/#eNqckLFqhTAUhnef4ie4pg8Q6KCD0CnFrVNRCRqpieSclBbx3S+5KiJudwrnI/+fL8c7hTnSkI2+JZUBbIjTCRCHhk3/v03A1HCwf8cEGPf7TRys608GSIhK6/eyqMWdfn58aXEp8O1oOr4WVForlEV9hyn/pCE6ksk9ttFxlD9N8t61zUxHoUw3FUw3eIi80tfXFfJl2f/1dtpgXV+Lb9tI8dmEyRJZ70hhWR8DADTaX1g=)
 
-Use `${{ insert }}` as a mapping key to merge a mapping or an object expression into `env:`:
+Use `${{ insert }}` as a mapping key to merge an object expression into `env:`:
 
 ```yaml
 on: push
@@ -352,7 +352,7 @@ jobs:
 permissions: {}
 ```
 
-`${{ insert }}` also works in action `with:` inputs and in `matrix:`:
+`${{ insert }}` also works in action `with:` inputs and in `matrix:`. GitHub rejects a mapping or a sequence under `${{ insert }}` in `env:` and `with:`, and accepts a mapping in `matrix:`:
 
 ```yaml
 on: push
@@ -402,10 +402,10 @@ test.yaml:6:24: unknown-variable: undefined variable "unknown_context". availabl
   |
 6 |       - run: echo '${{ unknown_context }}'
   |                        ^~~~~~~~~~~~~~~
-test.yaml:7:24: unknown-property: property "events" is not defined in github; did you mean "event"? [expression-reference]
+test.yaml:7:31: unknown-property: property "events" is not defined in github; did you mean "event"? [expression-reference]
   |
 7 |       - run: echo '${{ github.events }}'
-  |                        ^~~~~~~~~~~~~
+  |                               ^~~~~~
 test.yaml:8:24: unknown-function: undefined function "startWith"; did you mean "startsWith"? [expression-reference]
   |
 8 |       - run: echo "${{ startWith('hello, world', 'lo,') }}"
@@ -418,6 +418,10 @@ test.yaml:10:24: startsWith() tests whether the string literal "hello, world" st
    |
 10 |       - run: echo "${{ startsWith('hello, world', github.event) }}"
    |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+test.yaml:10:51: argument-type: 2nd argument of startsWith() is an object of type object, and the function gives false for an object. pass a string [expression-type]
+   |
+10 |       - run: echo "${{ startsWith('hello, world', github.event) }}"
+   |                                                   ^~~~~~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqckUFO6zAQhvc9xch6ktsnJwfIEVgAEgsWVRU5YYoNzjh4xhQpyt2RSwUtol10lcV83z8T/5EaWI+ZnQHPnJE3i5fYcbMAEGQpX4CUiatC5i6T5CrYMtuPWHDkLwqgKmQD2LsI+t80QaZXijtq+0iCHwLzrM+hz15c7mp8RxI+A6oCstgkj17cUjsMIRrYxRSetAEdotErmGd10eU/5Ossc3L1xYzyAtYTX3H0t3q8rN63VQfbYeD6f012QAMayVnqcUCSX6F+2/wkbVMcbh7ubpd6rUr5yoAacwhtwreMLGqjV6c/15YFq0MaHJd3n9lBTFB8OPh6MWIaPLOPxA1M8+cAkFHBYQ==)
@@ -449,18 +453,14 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:5:18: unknown-property: property "mac" is not defined in this object [expression-reference]
+test.yaml:5:80: unknown-property: property "mac" is not defined in this object [expression-reference]
   |
 5 |     runs-on: ${{ fromJSON('{"win":"windows-latest","linux":"ubuntul-latest"}')['mac'] }}
-  |                  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:8:24: format-placeholder: format string "{0}{1}" does not contain placeholder {2}. remove argument which is unused in the format string [expression-call]
+  |                                                                                ^~~~~
+test.yaml:8:47: unused-format-argument: format string "{0}{1}" does not contain placeholder {2}. remove argument which is unused in the format string [expression-call]
   |
 8 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"
-  |                        ^~~~~~
-test.yaml:8:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
-  |
-8 |       - run: echo "${{ format('{0}{1}', 1, 2, 3) }}"
-  |                        ^~~~~~~~~~~~~~~~~~~~~~~~~
+  |                                               ^
 test.yaml:10:24: format-placeholder: format string "{0}{1}{2}" contains placeholder {2} but only 2 arguments are given to format [expression-call]
    |
 10 |       - run: echo "${{ format('{0}{1}{2}', 1, 2) }}"
@@ -507,18 +507,18 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:9:24: unknown-property: property "get_value" is not defined in steps [expression-reference]
+test.yaml:9:30: unknown-property: property "get_value" is not defined in steps [expression-reference]
   |
 9 |       - run: echo '${{ steps.get_value.outputs.name }}'
-  |                        ^~~~~~~~~~~~~~~
+  |                              ^~~~~~~~~
 test.yaml:14:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 14 |       - run: echo '${{ steps.get_value.outputs.name }}'
    |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:21:24: unknown-property: property "get_value" is not defined in steps [expression-reference]
+test.yaml:21:30: unknown-property: property "get_value" is not defined in steps [expression-reference]
    |
 21 |       - run: echo '${{ steps.get_value.outputs.name }}'
-   |                        ^~~~~~~~~~~~~~~
+   |                              ^~~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqskDFLxEAQhfv7FY/l4KrkByx4hY1aaZHURy5OTCTZWTIzNiH/XXaNVgEFr5rifd88eBw8okl/eOer+AOgJJouMFuQIuV2taBWjE3KcsSm0VS+OKBj9nDHZYEoRSnfSC8fzWhUbmAZmomwri4LGfp2i9TjQW3POP3hxWnHcx3zXaYdzme448NT9VjfX57r6qWu3GYAw6vHz+Mb9u96LYd2NBk4bBZrT/Ov0/5znEjzNEhqFY9l/RwAbpWYcw==)
@@ -552,10 +552,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:8:23: unknown-property: property "cache" is not defined in steps [expression-reference]
+test.yaml:8:29: unknown-property: property "cache" is not defined in steps [expression-reference]
   |
 8 |       - run: echo ${{ steps.cache.outputs.cache-hit }}
-  |                       ^~~~~~~~~~~
+  |                             ^~~~~
 test.yaml:15:23: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 15 |       - run: echo ${{ steps.cache.outputs.cache-hit }}
@@ -612,14 +612,14 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:18:24: unknown-property: property "platform" is not defined in matrix [expression-reference]
+test.yaml:18:31: unknown-property: property "platform" is not defined in matrix [expression-reference]
    |
 18 |       - run: echo '${{ matrix.platform }}'
-   |                        ^~~~~~~~~~~~~~~
-test.yaml:19:24: unknown-property: property "dev" is not defined in matrix.package [expression-reference]
+   |                               ^~~~~~~~
+test.yaml:19:39: unknown-property: property "dev" is not defined in matrix.package [expression-reference]
    |
 19 |       - run: echo '${{ matrix.package.dev }}'
-   |                        ^~~~~~~~~~~~~~~~~~
+   |                                       ^~~
 test.yaml:22:25: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 22 |           echo 'os: ${{ matrix.os }}'
@@ -636,10 +636,10 @@ test.yaml:24:67: unknown-script-value: interpolated scalar is not proved to occu
    |
 24 |           echo 'package: ${{ matrix.package.name }} (optional=${{ matrix.package.optional }})'
    |                                                                   ^~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:31:24: unknown-property: property "os" is not defined in matrix [expression-reference]
+test.yaml:31:31: unknown-property: property "os" is not defined in matrix [expression-reference]
    |
 31 |       - run: echo '${{ matrix.os }}'
-   |                        ^~~~~~~~~
+   |                               ^~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqMUu1q4zAQ/J+nGMKBE4gNOWICgnuScD8UW07U2pLQSklLqncviq06Hy7tL7GrmdXsjLRiMJ6Osxe9JzYDnCAXT4Cc5U4c3vsK6Liz8i1VgCaGnd975Xze8shb4SxVrc801P+/sErXgmG33qywLse24dUrP4hxJpBD8U4wzBut5zd9QBsnteItg7NeTFH23H5HaXhLI0eqqvX147tXjevyboIyHcO2KIvNtW29ojx69udyGQwpNCGEwTFhKA3NI5hBVEeN7AZuWu4abTuEkP0E7e0panF6Rn/c6OyZMZBHXdkTKq6Jk7AkH/a4XkwxUkqYkBadRwhYJKv/TYDSHUJYTu6sTJckQRLIiEo2UtSjFtn0z1daOS4VLZJo062QbYsyW/YpxH/3l92HdfdJf5/UYKARtpMUtRHDJXwOAPu56uI=)
@@ -779,10 +779,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:15:24: unknown-property: property "prepare" is not defined in needs [expression-reference]
+test.yaml:15:30: unknown-property: property "prepare" is not defined in needs [expression-reference]
    |
 15 |       - run: echo '${{ needs.prepare.outputs.prepared }}'
-   |                        ^~~~~~~~~~~~~
+   |                              ^~~~~~~
 test.yaml:23:45: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 23 |       - run: echo 'build something with ${{ needs.install.outputs.installed }} and ${{ needs.prepare.outputs.prepared }}'
@@ -791,18 +791,18 @@ test.yaml:23:88: unknown-script-value: interpolated value may contain characters
    |
 23 |       - run: echo 'build something with ${{ needs.install.outputs.installed }} and ${{ needs.prepare.outputs.prepared }}'
    |                                                                                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:25:24: unknown-property: property "foo" is not defined in needs.install.outputs [expression-reference]
+test.yaml:25:46: unknown-property: property "foo" is not defined in needs.install.outputs [expression-reference]
    |
 25 |       - run: echo '${{ needs.install.outputs.foo }}'
-   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:27:24: unknown-property: property "some_job" is not defined in needs [expression-reference]
+   |                                              ^~~
+test.yaml:27:30: unknown-property: property "some_job" is not defined in needs [expression-reference]
    |
 27 |       - run: echo '${{ needs.some_job }}'
-   |                        ^~~~~~~~~~~~~~
-test.yaml:32:24: unknown-property: property "build" is not defined in needs [expression-reference]
+   |                              ^~~~~~~~
+test.yaml:32:30: unknown-property: property "build" is not defined in needs [expression-reference]
    |
 32 |       - run: echo '${{ needs.build.outputs.built }}'
-   |                        ^~~~~~~~~~~
+   |                              ^~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqkkdFq8zAMhe/zFIfyQ2/+5AH8KmOMZNEWl9Qylswugt992HUdtpVtrBeBKJLOd47CzsBHWboTT2I6wDrRcV3zK8BRfVS5FK1Hs8FhGIZD+Ryikz7LxCk6jf06KomWlij5ttznSQN6XhjHqgThM+li3euxA3wgPwa6ia69+8lZJT8f0V/G/m0bHNEsQyUP1dC1npFS3pyiXecLqcwbPNRw/6+mH28Fynt6d5pC36PgzeqC3Xt10ry3H4iUMLoZv475zYE+Q16Yf17Klp9OPNVJ1oWC+fsdduFykeYlV1oYnsLZilh2YrCl9wEAcCTxDw==)
@@ -975,10 +975,22 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:3:3: cyclic dependencies in "needs" job configurations are detected. detected cycle is "prepare" -> "build" -> "install" -> "prepare" [job-needs]
+test.yaml:3:3: no-job-without-needs: every job has "needs", so no job can start and GitHub rejects the workflow. give at least one job no "needs" [job-needs]
   |
 3 |   prepare:
   |   ^~~~~~~~
+test.yaml:4:13: cyclic dependencies in "needs" job configurations are detected. detected cycle is "prepare" -> "build" -> "install" -> "prepare" [job-needs]
+  |
+4 |     needs: [build]
+  |             ^~~~~~
+test.yaml:9:13: cyclic dependencies in "needs" job configurations are detected. detected cycle is "prepare" -> "build" -> "install" -> "prepare" [job-needs]
+  |
+9 |     needs: [prepare]
+  |             ^~~~~~~~
+test.yaml:14:13: cyclic dependencies in "needs" job configurations are detected. detected cycle is "prepare" -> "build" -> "install" -> "prepare" [job-needs]
+   |
+14 |     needs: [install]
+   |             ^~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqkjjGuAyEMRHtOMd1WewGu8vULyFpaImIQg6sod48gNFtvZ/l53rioRzWe7lkivQNqkxqajBFQkYMef9FSPv7nqplyHymLpt32HLqwT8Qulb8gsI9LD3mcBduSbg5Iyh5yvvoXv9GwtKNhPnv1L3rDP6Wbq9JeiUxF6fH+fAcAsEhh/A==)
@@ -989,7 +1001,7 @@ Example input:
 on: push
 jobs:
   foo:
-    needs: [bar, BAR]
+    needs: [bar]
     runs-on: ubuntu-latest
     steps:
       - run: echo 'hi'
@@ -1004,17 +1016,17 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:4:18: job ID "BAR" duplicates in "needs" section. note that job ID is case insensitive [job-needs]
+test.yaml:3:3: no-job-without-needs: every job has "needs", so no job can start and GitHub rejects the workflow. give at least one job no "needs" [job-needs]
   |
-4 |     needs: [bar, BAR]
-  |                  ^~~~
-test.yaml:8:3: job "bar" needs job "unknown" which does not exist in this workflow [job-needs]
-  |
-8 |   bar:
+3 |   foo:
   |   ^~~~
+test.yaml:9:13: job "bar" needs job "unknown" which does not exist in this workflow [job-needs]
+  |
+9 |     needs: [unknown]
+  |             ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqkjD0OQjEMg/eewttb6AWywRFYEUMLQS0/SdU0YkDcHfUxMTNZsv19KoTmVsJVs1EALqozAGE+G+GQU99gt90f17a7WJyQZ5fh8Z4G21gnG9zsywJxPgl8Koql1CUAOfVfs8tN9Cl/ihv3RzWrKkZ4vT8DADSAPpM=)
+[Playground](https://kjanat.github.io/actionlint/#eNqkjD0OQiEQhHtOMd2ruABXMRaga8CfXcKwsTDe3fCsrK0mmfnmM03ozhquVpgCcDFbAajImQmHksdxL4Yr4+K9uE6P9zyFc584pfN7A+IiE+RUDVttWwBKHr9S15vaU/8UdxmPRjZTJrzenwEAPOs9cg==)
 
 <a id="check-parallel-step-refs"></a>
 
@@ -1040,7 +1052,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:11:17: "serverr" is not the ID of a preceding background step. "wait" and "cancel" steps can only refer to an earlier step that has "background: true" [parallel-steps]
+test.yaml:11:17: reference-to-unknown-step: "serverr" is not the ID of a preceding background step. "wait" and "cancel" steps can only refer to an earlier step that has "background: true" [parallel-steps]
    |
 11 |       - cancel: serverr
    |                 ^~~~~~~
@@ -1226,22 +1238,22 @@ test.yaml:24:18: type of "age" input is "number" but its default value "teen" ca
    |
 24 |         default: teen
    |                  ^~~~
-test.yaml:31:24: unknown-property: property "massage" is not defined in inputs; did you mean "message"? [expression-reference]
+test.yaml:31:31: unknown-property: property "massage" is not defined in inputs; did you mean "message"? [expression-reference]
    |
 31 |       - run: echo "${{ inputs.massage }}"
-   |                        ^~~~~~~~~~~~~~
-test.yaml:32:28: operand-type: property access of object must be type of string but got "bool" [expression-type]
+   |                               ^~~~~~~
+test.yaml:32:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 32 |       - run: echo "${{ env[inputs.verbose] }}"
-   |                            ^~~~~~~~~~~~~~
-test.yaml:33:28: operand-type: property access of object must be type of string but got "number" [expression-type]
+   |                        ^~~~~~~~~~~~~~~~~~~
+test.yaml:33:24: unknown-script-value: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]
    |
 33 |       - run: echo "${{ env[inputs.age] }}"
-   |                            ^~~~~~~~~~
-test.yaml:35:24: unknown-property: property "massage" is not defined in github.event.inputs; did you mean "message"? [event-payload]
+   |                        ^~~~~~~~~~~~~~~
+test.yaml:35:44: unknown-property: property "massage" is not defined in github.event.inputs; did you mean "message"? [event-payload]
    |
 35 |       - run: echo "${{ github.event.inputs.massage }}"
-   |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+   |                                            ^~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNqMkcFugzAMhu88hVXtCg/AdefddpumKQEXMogdxQ5dhXj3CZqtmuiq3qzPnw1/zFQXACeOw3Hk00frJBht+hUCOApJ5VIDuPanAtBzwBoUvzSjwdGu3fTsGsyQjMe7AgAHdUxytQBKeDXe/AEvbriOtHg0adQannu2LmOPIqbbfU00OuoynDBalp1jmUc0tN9/RsnwxmZK3mLcDykiFcUn2y2TouhlMiaSkqmGZBNpKkez9raWKIbfFyhXswZseobD0zzng1TebAFhWQ7/mUjTW7Zz1PcHddPdVzunfbIVTkha3fihgNE7ke2SMC/fAwAu9qwi)
@@ -2123,7 +2135,7 @@ Example input:
 on: push
 jobs:
   job1:
-    uses: owner/repo/path/to/workflow.yml@v1
+    uses: owner/repo/.github/workflows/workflow.yml@v1
     runs-on: ubuntu-latest
   job2:
     # ERROR: Local file path with ref is not available
@@ -2161,7 +2173,7 @@ test.yaml:17:11: could not read reusable workflow file for "./.github/workflows/
    |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNqEzkFORCEMBuD9O0UvwCOjrlh5FZh0ho68ltAiGuPdDUM0rnQFi///+gsHqF3zdpOkYQO4STrNF6AragAZjM03rOJrtOxN/JD2ciky9vejPL+e7uHWWd3Eeups3ZVoqLa8h9/e7vcrWe7ph1F/pjt1ROLVeFyNQZbXD+AiEiDF9vc1ADWs+l1yMxkAz1kgYymy+Kf/BrGYwzdSI77OaVvFdpAqCWuAj8+vAQBshmLg)
+[Playground](https://kjanat.github.io/actionlint/#eNqEjkFOxDAMRfc9hS+QVgOssuIqzcjTuKR2FDsEhLg7SiMQC8Ss/Bd+739hD7lqnHYJ6ieAXcKlX4CqqB6kMZalYJZl3shiDUuT8nJL0vQnze9Hen69nFiprK5ra6hs1aXVUG2YH36b5z+EVzpVx0o8iMdBNLI4EsBNxENYy/9tAGqY9Rty/dMDXqNAxJRk6J/uDWIxh2+kRrz1aVPGcpAqCauHj8+vAQBAsmbv)
 
 ### Check types of `inputs.*` and `secrets.*` in reusable workflow
 
@@ -2197,18 +2209,14 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:20:23: unknown-property: property "uri" is not defined in inputs; did you mean "url"? [expression-reference]
+test.yaml:20:30: unknown-property: property "uri" is not defined in inputs; did you mean "url"? [expression-reference]
    |
 20 |         run: curl ${{ inputs.uri }} -d ${{ inputs.lucky_number }}
-   |                       ^~~~~~~~~~
+   |                              ^~~
 test.yaml:20:44: unknown-script-value: interpolated scalar is not proved to occupy a script data argument; pass it through an environment variable and read that variable as data instead [script-interpolation]
    |
 20 |         run: curl ${{ inputs.uri }} -d ${{ inputs.lucky_number }}
    |                                            ^~~~~~~~~~~~~~~~~~~
-test.yaml:23:22: unknown-property: property "credentials" is not defined in secrets; did you mean "credential"? [expression-reference]
-   |
-23 |           TOKEN: ${{ secrets.credentials }}
-   |                      ^~~~~~~~~~~~~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNp8ULtqxEAM7P0Vg0lrE8JV26dKSCCP+rDXStjcWmu0qxzG+N+DH7GPK64To3loFNhkwDnI6cuH89FW3k8A4LjTFJcZUPH/I9BQtOK65AIb5H1Qwefbc77tU9+RQUzi+HsFvdpTf2Rta5KbRjMRC/HacUFnMJIV2s+zQg1xctXtK3danmU/oZ71iWJaVKIci4mttXLS4uFQ3h+WuETdFlaAq5YM3okbNFWqtkhRNrAqHnfDsH6wVHEYRxTNJXj5D4zj5kD8uzcAPl6fHl/MLFwbl3uHOAk7ktbF6AJHg2H8GwAE1Yqg)
@@ -2239,10 +2247,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:7:20: unknown-property: property "imagetag" is not defined in jobs.gen-image-version.outputs; did you mean "image_tag"? [expression-reference]
+test.yaml:7:51: unknown-property: property "imagetag" is not defined in jobs.gen-image-version.outputs; did you mean "image_tag"? [expression-reference]
   |
 7 |         value: ${{ jobs.gen-image-version.outputs.imagetag }}
-  |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |                                                   ^~~~~~~~
 ```
 
 [Playground](https://kjanat.github.io/actionlint/#eNp0j8FuwyAQRO/+ipHVK/TOuf9hEWfr0hCw2CU5WP73aoONVFU9MnrMm83JDcAzl9tnzM9p9jFqAOQqaxVuDyDc/ULmQYVDTmcIXInnElbREONHnm9UGouDHTv78LGSw9u24Ttf2C6UzK9aezjtKxW/YN8HRdX3h24jSk1sVF4vNUk10Qux/HvBJH5xGHUDC606QjTr6mZto1/E+d2oysG+N3LqdZa/+onh6nA0DiuVe2Bdyg7b/jMA8gR0ew==)
@@ -2548,10 +2556,10 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:6:16: unavailable-context: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
+test.yaml:6:12: unavailable-context: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
   |
 6 |     shell: ${{ env.SHELL }}
-  |                ^~~
+  |            ^~~
 test.yaml:16:17: unavailable-context: context "runner" is not allowed here. available contexts are "github", "inputs", "needs", "vars". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
    |
 16 |           - ${{ runner.temp }}
@@ -2560,10 +2568,10 @@ test.yaml:24:16: unavailable-context: context "env" is not allowed here. availab
    |
 24 |       FOO: ${{ env.BAR }}
    |                ^~~
-test.yaml:30:20: unavailable-context: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
+test.yaml:30:16: unavailable-context: context "env" is not allowed here. no context is available here. see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
    |
 30 |         shell: ${{ env.SHELL}}
-   |                    ^~~
+   |                ^~~
 test.yaml:32:33: unavailable-function: calling function "success" is not allowed here. "success" is only available in "jobs.<job_id>.if", "jobs.<job_id>.steps.if", "jobs.<job_id>.snapshot.if". see https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability for more details [context-availability]
    |
 32 |         run: echo 'Success? ${{ success() }}'
@@ -2690,7 +2698,6 @@ Example action metadata:
 ```yaml
 name: "My action"
 author: "..."
-# ERROR: 'description' section is required
 
 branding:
   # ERROR: Invalid icon name
@@ -2726,30 +2733,26 @@ Output:
 <!-- Skip update output -->
 
 ```console
-.github/actions/my-invalid-action/action.yml:15:3: file "this-file-does-not-exist.js" does not exist in "/path/to/repo/.github/actions/my-invalid-action". it is specified at "main" key in "runs" section in "My action" action [missing-file]
+.github/actions/my-invalid-action/action.yml:6:9: invalid-branding-icon: incorrect icon name "dog" at branding.icon in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported icons: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingicon [action-branding]
+  |
+6 |   icon: dog
+  |         ^~~
+.github/actions/my-invalid-action/action.yml:8:10: invalid-branding-color: incorrect color "gray-white" at branding.color in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported colors: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingcolor [action-branding]
+  |
+8 |   color: gray-white
+  |          ^~~~~~~~~~
+.github/actions/my-invalid-action/action.yml:12:3: runtime-deprecated: runtime "node16" is deprecated; current GitHub Actions runners use "node24" instead. update runs.using in local action "My action" to a current runtime [action-runtime]
    |
-15 |   main: "this-file-does-not-exist.js"
+12 |   using: "node16"
+   |   ^~~~~~
+.github/actions/my-invalid-action/action.yml:14:3: file "this-file-does-not-exist.js" does not exist in "/path/to/repo/.github/actions/my-invalid-action". it is specified at "main" key in "runs" section in "My action" action [missing-file]
+   |
+14 |   main: "this-file-does-not-exist.js"
    |   ^~~~~
-test.yaml:7:15: unexpected-field: "env" is not allowed in "runs" section because "My action" is a JavaScript action. the action is defined at "/path/to/repo/.github/actions/my-invalid-action" [syntax-check]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:7:15: missing-field: description is required in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml" [syntax-check]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:7:15: invalid-branding-color: incorrect color "gray-white" at branding.color in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported colors: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingcolor [action-branding]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:7:15: invalid-branding-icon: incorrect icon name "dog" at branding.icon in metadata of "My action" action at "/path/to/repo/.github/actions/my-invalid-action/action.yml". see the official document to know the exhaustive list of supported icons: https://docs.github.com/en/actions/creating-actions/metadata-syntax-for-github-actions#brandingicon [action-branding]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-test.yaml:7:15: runtime-deprecated: runtime "node16" is deprecated; current GitHub Actions runners use "node24" instead. update runs.using in local action "My action" to a current runtime [action-runtime]
-  |
-7 |       - uses: ./.github/actions/my-invalid-action
-  |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.github/actions/my-invalid-action/action.yml:16:3: unexpected-field: "env" is not allowed in "runs" section because "My action" is a JavaScript action. the action is defined at "/path/to/repo/.github/actions/my-invalid-action" [syntax-check]
+   |
+16 |   env:
+   |   ^~~~
 ```
 
 An input default can read the `github`, `job`, `matrix`, `runner` and `strategy` contexts. actionlint reports any other context in an input default, and it reports an unknown property of these contexts.
@@ -2895,16 +2898,16 @@ jobs:
       - run: ./upload.sh
         # ERROR: Unused anchor 'credentials'
         env: &credentials
-      - &recursive
-        run: ./some_script.sh
-        # ERROR: Recursively referencing the anchor
-        env: *recursive
 permissions: {}
 ```
 
 Output:
 
 ```console
+test.yaml:18:14: alias: anchor "credentials" is defined again, and a later alias refers to this definition. it was defined at line:8, column:22 [syntax-check]
+   |
+18 |         env: &credentials
+   |              ^~~~~~~~~~~~
 test.yaml:18:14: alias: anchor "credentials" is defined but not used [syntax-check]
    |
 18 |         env: &credentials
@@ -2913,17 +2916,41 @@ test.yaml:18:14: expression-form: expecting a single ${{...}} expression or mapp
    |
 18 |         env: &credentials
    |              ^~~~~~~~~~~~
-test.yaml:22:14: type-mismatch: "env" section is alias node but mapping node is expected [syntax-check]
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNpsj8FqwzAQRO/+ijmUHgp27/s3irUkKvZKaKSkYPzvRbQWDs1JzOgNOxNNkCpvw/AVL5QBKMrSXoCa72FW/irArsG+DwGE1V1V/tzFtVz/m7N6tRLcQsH7SXUCqNRsblXB27aBOmctnJqLfT9xyZGPmP0zd7gHm6txbGvqpVqp46kQi6Y+YmykYPr08WFLdH7irR9Tuws+/tftoZpeRp4WJs1rIEM0Crb9ZwANl2rc)
+
+GitHub stops reading a workflow file at the first alias it rejects, and actionlint reports that alias alone.
+
+Example input:
+
+```yaml
+on: push
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - &recursive
+        run: ./some_script.sh
+        # ERROR: Recursively referencing the anchor
+        env: *recursive
+      - run: ./upload.sh
+        # GitHub stops reading at the alias above, before this anchor
+        env: &unread {}
+permissions: {}
+```
+
+Output:
+
+```console
+test.yaml:10:14: alias: recursive alias "recursive" is found. anchor was declared at line:7, column:9 [syntax-check]
    |
-22 |         env: *recursive
-   |              ^~~~~~~~~~
-test.yaml:22:14: alias: recursive alias "recursive" is found. anchor was declared at line:19, column:9 [syntax-check]
-   |
-22 |         env: *recursive
+10 |         env: *recursive
    |              ^~~~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpsj8FugzAQRO98xRwqDpWgd/9M5cAqcQVra8cmlRD/XqEGlyo5oRne8+5GdUiFt6b5ihe6BsjCvH8Bii1hEP4mQK9Bv48AhNlfxT3aye9e/TeYjKI5+IkO7SlVAigUUz+Lw9u6gjKYZPZ7i207ccmT92jjf+5oD9aKstuvKZeiuXSnhZgl1SO6nXToP8Z41yn6seetDhNdHN6f161SSS+V9pXSmgzFGBap8OMVxlk+OVhI+Xn6n5XE5kCGqHRYt58BAMm8f2c=)
+[Playground](https://kjanat.github.io/actionlint/#eNpkyzuqwzAQheFeqziViwvy7bWZ4MeAFWxJzNG4Md57kPMokmpg/vPlFFCMi3P3PDI4oApru4Baom8DGy1V8+vQ2pVYpfC5Ajw6lcmUcZfX68IB/T/zJjdOGkvtuXyqpD3g71v5t7Ky5mH+AZ0llWHGcboiukUy5sSA43wMAL/ROvw=)
 
 Example input:
 
