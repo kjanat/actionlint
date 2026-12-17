@@ -304,6 +304,8 @@ func TestWaitAndCancelReferenceCodes(t *testing.T) {
 		{"cancel of its own step", earlier + "      - id: stop\n        cancel: STOP\n", "step-references-itself", severity.Error},
 		{"wait for a background step", earlier + "      - wait: checkout\n", "", ""},
 		{"wait for a child of a parallel group", earlier + "      - parallel:\n          - id: inner\n            run: sleep 10\n          - run: echo\n      - wait: inner\n", "reference-to-step-not-in-background", severity.Warning},
+		{"cancel of a child of a parallel group in another case", earlier + "      - parallel:\n          - id: inner\n            run: sleep 10\n          - run: echo\n      - cancel: INNER\n", "reference-to-step-not-in-background", severity.Warning},
+		{"wait for a child of a parallel group with background", earlier + "      - parallel:\n          - id: inner\n            run: sleep 10\n            background: true\n          - run: echo\n      - wait: inner\n", "reference-to-step-not-in-background", severity.Warning},
 		{"cancel of a child of a parallel group", earlier + "      - parallel:\n          - id: inner\n            run: sleep 10\n          - run: echo\n      - cancel: inner\n", "reference-to-step-not-in-background", severity.Warning},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -316,7 +318,9 @@ func TestWaitAndCancelReferenceCodes(t *testing.T) {
 			var got []string
 			for _, job := range workflows.Bind("test", source, workflow, false, "").Workflow().Jobs() {
 				for _, finding := range correctness.ParallelSteps(job) {
-					got = append(got, string(finding.Severity)+" "+finding.Code)
+					if finding.Code != "" {
+						got = append(got, string(finding.Severity)+" "+finding.Code)
+					}
 				}
 			}
 			var want []string
