@@ -3,6 +3,7 @@ package syntax
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -143,6 +144,14 @@ func (p *Parser) parseNestedExpr() parsedExprNode {
 	return p.node(nested, start)
 }
 
+func wrappedToSigned32Bits(bits uint64) int {
+	value := int(bits)
+	if bits > math.MaxInt32 {
+		value -= 1 << 32
+	}
+	return value
+}
+
 func (p *Parser) parseInt() parsedExprNode {
 	t := p.peek()
 	if digits, hex := strings.CutPrefix(t.Value, "0x"); hex {
@@ -154,7 +163,7 @@ func (p *Parser) parseInt() parsedExprNode {
 			return nil
 		}
 		p.next()
-		return p.node(&IntNode{First: *t, Value: int(int32(uint32(bits)))}, t)
+		return p.node(&IntNode{First: *t, Value: wrappedToSigned32Bits(bits)}, t)
 	}
 	if digits, octal := strings.CutPrefix(t.Value, "0o"); octal {
 		// The runner reads a 0o literal with Convert.ToInt32(digits, 8), which wraps at 32 bits.
@@ -164,7 +173,7 @@ func (p *Parser) parseInt() parsedExprNode {
 			return nil
 		}
 		p.next()
-		return p.node(&IntNode{First: *t, Value: int(int32(uint32(bits)))}, t)
+		return p.node(&IntNode{First: *t, Value: wrappedToSigned32Bits(bits)}, t)
 	}
 	i, err := strconv.ParseInt(t.Value, 10, 32)
 	if errors.Is(err, strconv.ErrRange) {
