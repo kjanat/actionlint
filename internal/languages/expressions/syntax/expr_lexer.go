@@ -521,9 +521,10 @@ func (lex *Lexer) unreadableNumber() *Token {
 		lex.scan.Next()
 	}
 	token := lex.src[lex.start.Offset:lex.scan.Pos().Offset]
-	// The runner reads -Infinity and +Infinity as numbers.
-	// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L204-L253
-	if token == "-Infinity" || token == "+Infinity" {
+	// The runner reads a signed Infinity in any case as a number through .NET 8 Double.TryParse.
+	// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L204-L207
+	// https://github.com/dotnet/runtime/blob/v8.0.0/src/libraries/System.Private.CoreLib/src/System/Number.Parsing.cs#L1213-L1254
+	if (token[0] == '-' || token[0] == '+') && strings.EqualFold(token[1:], "Infinity") {
 		return lex.token(TokenKindFloat)
 	}
 	if lex.lexErr == nil {
