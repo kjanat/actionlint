@@ -2,7 +2,6 @@ package correctness
 
 import (
 	"iter"
-	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/define"
@@ -59,7 +58,7 @@ func (rule *parallelCheck) checkStep(n workflows.BoundStep) {
 	// A child of a parallel group cannot become a separately addressable background step. Its
 	// "background" key is invalid and the group itself implicitly waits for all children.
 	if !insideParallel && n.ID != nil && !n.ID.ContainsExpression() && isBackgroundStep(n) {
-		rule.background[stepIDKey(n.ID.Text())] = struct{}{}
+		rule.background[n.ID.Text()] = struct{}{}
 	}
 }
 
@@ -89,7 +88,7 @@ func (rule *parallelCheck) checkRef(ref *definition.String) {
 		// cannot be resolved statically.
 		return
 	}
-	if _, ok := rule.background[stepIDKey(ref.Value)]; !ok {
+	if _, ok := rule.background[ref.Value]; !ok {
 		rule.Errorf(
 			ref.Pos,
 			"%q is not the ID of a preceding background step. \"wait\" and \"cancel\" steps can only refer to an earlier step that has \"background: true\"",
@@ -98,9 +97,11 @@ func (rule *parallelCheck) checkRef(ref *definition.String) {
 	}
 }
 
-// GitHub compares step IDs without case.
-func stepIDKey(id string) string {
-	return strings.ToLower(id)
+// GitHub compares the name of a wait with a step ID as written: a wait for CHECKOUT finishes at
+// once and does not wait for the step with id: checkout (runs 49961001182 and 49961001161 of
+// kjanat/actionlint-rs).
+func sameWaitTarget(name, id string) bool {
+	return name == id
 }
 
 func isBackgroundStep(s workflows.BoundStep) bool {

@@ -265,3 +265,22 @@ jobs:
 		`6:15: error: "missing" is not the ID of a preceding background step. "wait" and "cancel" steps can only refer to an earlier step that has "background: true"`,
 	)
 }
+
+// A wait for CHECKOUT finished at once and did not wait for the step with id: checkout. The wait
+// with the same case waited (runs 49961001182 and 49961001161 of kjanat/actionlint-rs).
+func TestWaitNamesABackgroundStepWithTheCaseOfItsID(t *testing.T) {
+	t.Parallel()
+	rulefixture.Require(t, correctness.ParallelStepsRule, `on: push
+jobs:
+  probe:
+    runs-on: ubuntu-slim
+    steps:
+      - id: checkout
+        run: sleep 5
+        background: true
+      - wait: CHECKOUT
+      - wait: checkout
+`,
+		`9:15: error: "CHECKOUT" is not the ID of a preceding background step. "wait" and "cancel" steps can only refer to an earlier step that has "background: true"`,
+	)
+}

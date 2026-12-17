@@ -283,7 +283,7 @@ func waitedFor(backgroundStep workflows.BoundStep, laterSteps []workflows.BoundS
 			return false
 		}
 		return slices.ContainsFunc(wait.Names, func(waited *definition.String) bool {
-			return waited != nil && stepIDKey(waited.Value) == stepIDKey(backgroundStep.ID.Value)
+			return waited != nil && sameWaitTarget(waited.Value, backgroundStep.ID.Value)
 		})
 	})
 }

@@ -244,7 +244,7 @@ func TestWorkspacePathAfterBackgroundCheckoutCountsOnlyAfterAWaitForIt(t *testin
 		{"without a wait", "", false},
 		{"with wait-all", "      - wait-all:\n", true},
 		{"with a wait for the checkout", "      - wait: checkout\n", true},
-		{"with a wait for the checkout in other letter case", "      - wait: CHECKOUT\n", true},
+		{"with a wait for the checkout in other letter case", "      - wait: CHECKOUT\n", false},
 		{"with a wait for the checkout among others", "      - id: server\n        run: ./serve\n        background: true\n      - wait: [server, checkout]\n", true},
 		{"with a wait for another step", "      - id: server\n        run: ./serve\n        background: true\n      - wait: server\n", false},
 		{"with a wait for an expression", "      - wait: ${{ matrix.waited }}\n", false},
