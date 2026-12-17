@@ -26,7 +26,8 @@ func (p *Parser) IndexScalarSources(root *codec.Node) {
 		if n.Kind == codec.ScalarNode {
 			p.scalarContexts[*PosAt(n)] = context
 		}
-		if n.Kind == codec.MappingNode {
+		switch n.Kind {
+		case codec.MappingNode:
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				key, value := n.Content[i].Value, n.Content[i+1]
 				if value.Kind == codec.ScalarNode && value.Anchor != "" {
@@ -36,12 +37,13 @@ func (p *Parser) IndexScalarSources(root *codec.Node) {
 					aliasKeys[*PosAt(value.Alias)] = append(aliasKeys[*PosAt(value.Alias)], key)
 				}
 			}
-		} else if n.Kind == codec.SequenceNode {
+		case codec.SequenceNode:
 			for _, value := range n.Content {
 				if value.Kind == codec.AliasNode && value.Alias != nil && value.Alias.Kind == codec.ScalarNode {
 					aliasKeys[*PosAt(value.Alias)] = append(aliasKeys[*PosAt(value.Alias)], "")
 				}
 			}
+		case codec.DocumentNode, codec.ScalarNode, codec.AliasNode:
 		}
 		if n.Kind == codec.MappingNode || n.Kind == codec.SequenceNode {
 			context.Flow = context.Flow || n.Style&codec.FlowStyle != 0
