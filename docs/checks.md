@@ -1052,7 +1052,7 @@ permissions: {}
 Output:
 
 ```console
-test.yaml:11:17: "serverr" is not the ID of a preceding background step. "wait" and "cancel" steps can only refer to an earlier step that has "background: true" [parallel-steps]
+test.yaml:11:17: reference-to-unknown-step: "serverr" is not the ID of a preceding background step. "wait" and "cancel" steps can only refer to an earlier step that has "background: true" [parallel-steps]
    |
 11 |       - cancel: serverr
    |                 ^~~~~~~
