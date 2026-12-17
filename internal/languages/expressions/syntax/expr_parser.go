@@ -145,11 +145,11 @@ func (p *Parser) parseNestedExpr() parsedExprNode {
 }
 
 func wrappedToSigned32Bits(bits uint64) int {
-	value := int(bits)
-	if bits > math.MaxInt32 {
+	value := int64(bits)
+	if value > math.MaxInt32 {
 		value -= 1 << 32
 	}
-	return value
+	return int(value)
 }
 
 func (p *Parser) parseInt() parsedExprNode {
