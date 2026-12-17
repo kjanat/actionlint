@@ -781,11 +781,12 @@ type Matrix struct {
 }
 
 type Strategy struct {
-	Expression  *String
-	Matrix      *Matrix
-	FailFast    *Bool
-	MaxParallel *Int
-	Pos         *sourcetext.Position
+	Expression          *String
+	InsertedExpressions []*String
+	Matrix              *Matrix
+	FailFast            *Bool
+	MaxParallel         *Int
+	Pos                 *sourcetext.Position
 }
 
 type EnvVar struct {

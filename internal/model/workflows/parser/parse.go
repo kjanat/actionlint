@@ -1369,6 +1369,8 @@ func (p *Parser) parseStrategyEntries(ret *definition.Strategy, n *codec.Node) {
 		if syntax.IsMappingInsertion(e.key.Value) {
 			if e.val.Kind == codec.MappingNode {
 				p.parseStrategyEntries(ret, e.val)
+			} else if expression := p.mayParseExpression(e.val); expression != nil {
+				ret.InsertedExpressions = append(ret.InsertedExpressions, expression)
 			}
 			continue
 		}

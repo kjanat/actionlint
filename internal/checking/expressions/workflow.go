@@ -145,6 +145,9 @@ func (rule *Visitor) VisitJobPre(n workflows.BoundJob) error {
 	strategy := n.Strategy
 	if strategy != nil {
 		resolution := rule.matrixResolution(strategy)
+		for _, inserted := range strategy.InsertedExpressions {
+			rule.checkWorkflowExpression(inserted, "strategy", "jobs.<job_id>.strategy", schema.Strategy)
+		}
 		if strategy.Expression != nil {
 			rule.checkWorkflowExpression(strategy.Expression, "strategy", "jobs.<job_id>.strategy", schema.Strategy)
 			rule.matrixTy = new(resolution.ContextType(nil))
