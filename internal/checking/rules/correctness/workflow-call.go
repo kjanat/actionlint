@@ -169,19 +169,16 @@ func (rule *workflowCallCheck) defectBehind(called string, metadata *calls.Metad
 			if _, hosted := callreferences.ParseRepositoryURL(next); hosted {
 				continue
 			}
-			_, local := callreferences.LocalWorkflow(next)
-			// A local reference in a remote workflow names a file of that remote repository and
-			// revision. The local cache holds only files of the caller's repository, so skip it.
-			if remote && local {
-				continue
-			}
-			visited[next] = true
 			if !callreferences.WorkflowFileInWorkflowsDirectory(next) {
 				return defectBehindACall{uses: next, outsideTheWorkflowsDirectory: true}, true
 			}
-			if !local {
+			_, local := callreferences.LocalWorkflow(next)
+			// A local reference in a remote workflow names a file of that remote repository and
+			// revision. The local cache holds only files of the caller's repository, so skip it.
+			if !local || remote {
 				continue
 			}
+			visited[next] = true
 			nested, err := rule.cache.LookupForCall(next)
 			if rejection, rejected := rule.cache.RejectionAtLoad(next); rejected {
 				return defectBehindACall{uses: next, rejection: rejection}, true

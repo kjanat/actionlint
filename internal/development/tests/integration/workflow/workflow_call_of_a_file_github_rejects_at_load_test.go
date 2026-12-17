@@ -332,3 +332,33 @@ permissions: {}
 		t.Fatalf("findings differ\n got: %q\nwant: %q", got, want)
 	}
 }
+
+func TestRemoteCallOfAFileOutsideTheWorkflowsDirectoryOfItsRepository(t *testing.T) {
+	t.Parallel()
+	const spec = "example/workflows/.github/workflows/remote.yml@v1"
+	remote := remoteWorkflowFiles{spec: `on: workflow_call
+jobs:
+  nested:
+    uses: ./outside.yml
+permissions: {}
+`}
+	result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: t.TempDir(), RemoteWorkflows: remote}, []workspace.InputFile{{Path: "caller.yml", Content: []byte(`on: push
+jobs:
+  remote:
+    uses: example/workflows/.github/workflows/remote.yml@v1
+permissions: {}
+`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, diagnostic := range result.Diagnostics {
+		if finding := formatDiagnostic(diagnostic.Diagnostic); strings.Contains(finding, "[workflow-call]") {
+			got = append(got, finding)
+		}
+	}
+	want := []string{`caller.yml:4:11: reusable workflow "example/workflows/.github/workflows/remote.yml@v1" leads to a call of "./outside.yml", a file outside ".github/workflows", and GitHub rejects the workflow that calls it [workflow-call]`}
+	if !slices.Equal(got, want) {
+		t.Fatalf("findings differ\n got: %q\nwant: %q", got, want)
+	}
+}
