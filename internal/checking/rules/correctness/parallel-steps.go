@@ -11,7 +11,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/severity"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
-	"actionlint.kjanat.dev/v2/internal/results/finding"
 )
 
 var ParallelStepsRule = &define.Rule{
@@ -64,9 +63,8 @@ func (rule *parallelCheck) checkStep(n workflows.BoundStep) {
 
 	// A child of a parallel group cannot become a separately addressable background step. Its
 	// "background" key is invalid and the group itself implicitly waits for all children.
-	// GitHub loads a wait or cancel for a child of a parallel group. The group already waited for
-	// the child, so the wait returns at once (runs 49962079822 and 49962079790 of
-	// kjanat/actionlint-rs).
+	// GitHub loads a wait or cancel for a child of a parallel group, and the step returns at once
+	// after the group (runs 49962079822 and 49962079790 of kjanat/actionlint-rs).
 	if n.ID != nil && !n.ID.ContainsExpression() {
 		rule.earlier = append(rule.earlier, earlierStep{id: n.ID.Text(), background: !insideParallel && isBackgroundStep(n)})
 	}
@@ -135,8 +133,8 @@ func (rule *parallelCheck) checkRef(key string, ref *definition.String, step wor
 
 func (rule *parallelCheck) reportRef(ref *definition.String, code string, level severity.Severity, format string, args ...any) *reporting.StepFinding {
 	rule.Findings = append(rule.Findings, reporting.StepFinding{
-		Finding: finding.Finding{Code: code, Severity: level, Message: fmt.Sprintf(format, args...), Start: sourcetext.ZeroIfNil(ref.Pos)},
-		Step:    rule.Step,
+		Code: code, Severity: level, Message: fmt.Sprintf(format, args...), Start: sourcetext.ZeroIfNil(ref.Pos),
+		Step: rule.Step,
 	})
 	return &rule.Findings[len(rule.Findings)-1]
 }
