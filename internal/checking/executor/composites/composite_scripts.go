@@ -94,6 +94,11 @@ func (analysis *compositeAnalyzer) visitActionScripts(call workflows.BoundStep, 
 	if err != nil {
 		return false, err
 	}
+	callFrame.skippedByTheConditionOfTheJobOrACaller = analysis.skippedByTheConditionOfTheJobOrACaller || skippedByAConstantFalseCondition(call.If)
+	if meta != nil {
+		document := analysis.placesUnderConditionsOf(meta.Path())
+		document.callChainsReachingTheDocument = append(document.callChainsReachingTheDocument, callFrame.skippedByTheConditionOfTheJobOrACaller)
+	}
 	outcome, err = analysis.invocations.Resolve(callContext, outcome)
 	if err != nil {
 		return false, err
@@ -236,11 +241,13 @@ func (analysis *compositeAnalyzer) visitMetadataScripts(meta *actionmeta.Metadat
 	} else {
 		analysis.scriptScopes = append(analysis.scriptScopes, scope)
 	}
+	placesOfTheManifest := analysis.placesUnderConditionsOf(meta.Path())
 	for step := range body.Steps() {
 		if err := analysis.cancelled(); err != nil {
 			return false, err
 		}
 		declaration := step
+		placesOfTheManifest.recordStep(step, child.skippedByTheConditionOfTheJobOrACaller)
 		actions.ObserveExecution(declaration)
 		actions.ObserveCheckout(declaration)
 		if err := child.collectScript(step, nil, nil); err != nil {

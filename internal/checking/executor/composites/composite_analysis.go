@@ -67,6 +67,8 @@ type compositionSession struct {
 	invocations      *invocation.Builder
 	budget           invocation.Budget
 	interrupted      bool
+
+	placesUnderConditions placesUnderConditionsByDocument
 }
 
 type compositeAnalyzer struct {
@@ -86,6 +88,8 @@ type compositeAnalyzer struct {
 	jobID                             string
 	environmentLayers                 []scripts.EnvironmentLayer
 	operatingSystems                  []runnerapi.OS
+
+	skippedByTheConditionOfTheJobOrACaller bool
 }
 
 func (analysis *compositeAnalyzer) cancelled() error {
@@ -106,6 +110,7 @@ func (analysis *compositeAnalyzer) beginWorkflow(declaration workflows.BoundWork
 	analysis.workflowEnv = workflows.Environment(declaration.Env)
 	analysis.environmentLayers = []scripts.EnvironmentLayer{scripts.DeclaredEnvironment(scripts.EnvironmentWorkflow, analysis.workflowEnv)}
 	analysis.workflowShell = execution.DefaultShell(defaults)
+	analysis.placesUnderConditionsOf("").recordWorkflow(declaration)
 	return nil
 }
 
@@ -158,6 +163,7 @@ func (analysis *compositeAnalyzer) beginJob(declaration workflows.BoundJob) erro
 		analysis.jobID = id.Value
 	}
 	analysis.actions.BeginJob(analysis.workflowEnv, analysis.workflowShell, declaration)
+	analysis.skippedByTheConditionOfTheJobOrACaller = analysis.placesUnderConditionsOf("").recordJob(declaration)
 	return nil
 }
 
@@ -173,6 +179,7 @@ func (analysis *compositeAnalyzer) visitStep(step workflows.BoundStep) error {
 		return err
 	}
 	declaration := step
+	analysis.placesUnderConditionsOf("").recordStep(step, analysis.skippedByTheConditionOfTheJobOrACaller)
 	analysis.actions.ObserveExecution(declaration)
 	analysis.actions.ObserveCheckout(declaration)
 	if err := analysis.collectScript(step, analysis.jobScriptShell, analysis.workflowScriptShell); err != nil {

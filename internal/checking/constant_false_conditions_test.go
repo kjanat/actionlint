@@ -1,0 +1,431 @@
+package checking_test
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/tempdir"
+	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
+)
+
+const compositeActionWithAnUnknownShell = `name: composite
+description: test
+runs:
+  using: composite
+  steps:
+    - shell: dash
+      run: echo composite
+`
+
+const nodeActionWithAMissingMainFile = `name: node
+description: test
+runs:
+  using: node24
+  main: missing.js
+`
+
+func findingsOfRules(t *testing.T, files map[string]string, workflows []string, rules ...string) []string {
+	t.Helper()
+	root := tempdir.Physical(t)
+	writeGitRepository(t, root)
+	for name, content := range files {
+		writeFixture(t, root, name, content)
+	}
+	paths := make([]string, 0, len(workflows))
+	for _, name := range workflows {
+		paths = append(paths, filepath.Join(root, filepath.FromSlash(name)))
+	}
+	result, err := checking.Check(t.Context(), checking.Options{WorkingDir: root}, checkrequest.Request{Kind: checkrequest.Files, Paths: paths})
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings := []string{}
+	for _, diagnostic := range result.Diagnostics {
+		for _, rule := range rules {
+			if diagnostic.Rule != rule {
+				continue
+			}
+			lines := strings.Split(files[filepath.ToSlash(diagnostic.Path)], "\n")
+			findings = append(findings, fmt.Sprintf("%s %s/%s at %q", filepath.ToSlash(diagnostic.Path), diagnostic.Rule, diagnostic.Code, strings.TrimSpace(lines[diagnostic.Start.Line-1])))
+		}
+	}
+	return findings
+}
+
+func TestFindingWhereTheStepRunsIsDroppedUnderAConstantFalseStepOrJobCondition(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  skipped-job:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - shell: dash
+        run: echo skipped-job
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - if: ${{ false }}
+        shell: ksh
+        run: echo skipped-step
+      - shell: zsh
+        run: echo running
+`}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "shell-name")
+	expected := []string{`.github/workflows/ci.yml shell-name/ at "- shell: zsh"`}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+func TestFindingBeforeTheStepConditionIsDroppedOnlyUnderAConstantFalseJobCondition(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  skipped-job:
+    if: false
+    runs-on: ubuntu-latest
+    env:
+      JOB: ${{ fromJSON('{"job"') }}
+    steps:
+      - env:
+          STEP: ${{ fromJSON('{"skipped-job-step"') }}
+        uses: https://github.com/actions/checkout@v4
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - if: false
+        env:
+          STEP: ${{ fromJSON('{"skipped-step"') }}
+        uses: https://github.com/actions/checkout@v4
+`}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call", "vendor-lock-in")
+	expected := []string{
+		`.github/workflows/ci.yml expression-call/invalid-json at "STEP: ${{ fromJSON('{\"skipped-step\"') }}"`,
+		`.github/workflows/ci.yml vendor-lock-in/ at "uses: https://github.com/actions/checkout@v4"`,
+	}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+const workflowWithAnUnknownDefaultShell = `on: push
+permissions: {}
+defaults:
+  run:
+    shell: dash
+jobs:
+  skipped-job:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo skipped-job
+%s`
+
+func TestWorkflowDefaultsFindingStaysWhileAStepRunningJobRuns(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".github/workflows/ci.yml": fmt.Sprintf(workflowWithAnUnknownDefaultShell, `  running:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo running
+`)}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "shell-name")
+	expected := []string{`.github/workflows/ci.yml shell-name/ at "shell: dash"`}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+func TestWorkflowDefaultsFindingIsDroppedWhenEveryStepRunningJobIsSkipped(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".github/workflows/ci.yml": fmt.Sprintf(workflowWithAnUnknownDefaultShell, "")}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "shell-name")
+	if diff := cmp.Diff([]string{}, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+// GitHub fails the run at startup on a `with` value of the wrong type for a number input, also from
+// a job with `if: ${{ false }}`.
+func TestFindingsAtRunStartupStayInASkippedJob(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  skipped-call:
+    if: ${{ false }}
+    uses: ./.github/workflows/called.yml
+    with:
+      count: many
+  skipped-job:
+    if: false
+    runs-on: ${{ fromJSON('{"runner"') }}
+    steps:
+      - run: echo skipped-job
+`,
+		".github/workflows/called.yml": `on:
+  workflow_call:
+    inputs:
+      count:
+        type: number
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`,
+	}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression", "expression-call")
+	expected := []string{
+		`.github/workflows/ci.yml expression/ at "count: many"`,
+		`.github/workflows/ci.yml expression-call/invalid-json at "runs-on: ${{ fromJSON('{\"runner\"') }}"`,
+	}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+func TestActionManifestFindingIsDroppedWhenEveryCallIsSkipped(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"composite/action.yml": compositeActionWithAnUnknownShell,
+		"node/action.yml":      nodeActionWithAMissingMainFile,
+		".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  skipped-job:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./composite
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - if: false
+        uses: ./composite
+      - if: false
+        uses: ./node
+`,
+	}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "shell-name", "missing-file")
+	if diff := cmp.Diff([]string{}, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+func TestActionManifestFindingStaysWhenOneCallInTheSameWorkflowRuns(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"composite/action.yml": compositeActionWithAnUnknownShell,
+		"node/action.yml":      nodeActionWithAMissingMainFile,
+		".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  skipped-job:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./composite
+      - uses: ./node
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./composite
+      - uses: ./node
+`,
+	}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "shell-name", "missing-file")
+	expected := []string{
+		`composite/action.yml shell-name/ at "- shell: dash"`,
+		`node/action.yml missing-file/missing-file at "main: missing.js"`,
+	}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+func TestActionManifestFindingStaysWhenOneCallInAnotherWorkflowRuns(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"composite/action.yml": compositeActionWithAnUnknownShell,
+		"node/action.yml":      nodeActionWithAMissingMainFile,
+		".github/workflows/skipped.yml": `on: push
+permissions: {}
+jobs:
+  skipped-job:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./composite
+      - uses: ./node
+`,
+		".github/workflows/running.yml": `on: push
+permissions: {}
+jobs:
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./composite
+      - uses: ./node
+`,
+	}
+	actual := findingsOfRules(t, files, []string{".github/workflows/skipped.yml", ".github/workflows/running.yml"}, "shell-name", "missing-file")
+	expected := []string{
+		`composite/action.yml shell-name/ at "- shell: dash"`,
+		`node/action.yml missing-file/missing-file at "main: missing.js"`,
+	}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+const compositeActionWithASkippedStep = `name: composite
+description: test
+runs:
+  using: composite
+  steps:
+    - id: 1-invalid
+      if: false
+      shell: dash
+      run: echo skipped
+`
+
+const workflowCallingTheCompositeAction = `on: push
+permissions: {}
+jobs:
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./composite
+`
+
+func TestFindingWhereACompositeStepRunsIsDroppedUnderItsConstantFalseCondition(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"composite/action.yml":     compositeActionWithASkippedStep,
+		".github/workflows/ci.yml": workflowCallingTheCompositeAction,
+	}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "shell-name")
+	if diff := cmp.Diff([]string{}, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+func TestFindingAtActionManifestLoadIgnoresTheConditionOfItsCompositeStep(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"composite/action.yml":     compositeActionWithASkippedStep,
+		".github/workflows/ci.yml": workflowCallingTheCompositeAction,
+	}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "id")
+	expected := []string{`composite/action.yml id/invalid-step-id at "- id: 1-invalid"`}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+func TestDockerActionOnWindowsIsReportedOnlyWhereTheStepAndJobRun(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"docker/action.yml": `name: docker
+description: test
+runs:
+  using: docker
+  image: Dockerfile
+`,
+		"docker/Dockerfile": "FROM alpine:3\n",
+		".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  skipped-job:
+    if: false
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./docker
+  running:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - if: false
+        uses: ./docker
+      - uses: docker://alpine:3
+`,
+	}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "container-runner")
+	expected := []string{`.github/workflows/ci.yml container-runner/ at "- uses: docker://alpine:3"`}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+const workflowCallingTheManifestOnlyFromASkippedStep = `on: push
+permissions: {}
+jobs:
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - if: false
+        uses: ./composite
+`
+
+func TestActionManifestWarningWithoutAGitHubRejectionStaysWhenEveryCallIsSkipped(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"composite/action.yml": `name: composite
+description: test
+unknown: key
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo composite
+`,
+		".github/workflows/ci.yml": workflowCallingTheManifestOnlyFromASkippedStep,
+	}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "syntax-check")
+	expected := []string{`composite/action.yml syntax-check/extra-key at "unknown: key"`}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+func TestActionManifestFindingOutsideEveryStepIsDroppedWhenEveryCallIsSkipped(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"composite/action.yml": `name: composite
+description: test
+outputs:
+  value:
+    description: test
+    value: ${{ fromJSON('{"output"') }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo composite
+`,
+		".github/workflows/ci.yml": workflowCallingTheManifestOnlyFromASkippedStep,
+	}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call")
+	if diff := cmp.Diff([]string{}, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}

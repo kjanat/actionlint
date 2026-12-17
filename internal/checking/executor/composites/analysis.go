@@ -190,6 +190,7 @@ func analyze(options Options, visit func(*compositeAnalyzer) error) (result Comp
 		findings = append(findings, r.Errs()...)
 	}
 	findings = append(findings, c.metadataFindings...)
+	findings = c.placesUnderConditions.withoutFindingsOfSkippedPlaces(findings)
 	sources := options.Actions.Sources()
 	documents := map[string]SourceDocument{}
 	for path, document := range options.Actions.SourceDocuments() {
