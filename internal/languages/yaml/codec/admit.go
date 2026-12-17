@@ -20,8 +20,6 @@ func (err *AdmissionError) Unwrap() error {
 	return err.cause
 }
 
-func RequiresAdmission(acceptedAliases int) bool { return acceptedAliases != 0 }
-
 func NewAdmissionError(cause error) error {
 	if cause == nil {
 		return nil

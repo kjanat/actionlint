@@ -59,16 +59,8 @@ func projectYAMLAliases(root *codec.Node, uses []yamlAliasUse) (*codec.Node, map
 	return projected, aliases
 }
 
-// AdmitYAMLAliases applies GitHub's limit on YAML events to a document with aliases.
+// AdmitYAMLAliases applies GitHub's limit on YAML events to a document.
 func AdmitYAMLAliases(root *codec.Node) error {
-	uses := inspectYAMLAliases(root, func(*codec.Node, YamlAliasDiagnostic, string) {})
-	return admitYAMLAliasUses(root, uses)
-}
-
-func admitYAMLAliasUses(root *codec.Node, uses []yamlAliasUse) error {
-	if !codec.RequiresAdmission(len(uses)) {
-		return nil
-	}
 	if alias := aliasPastTheYAMLEventLimit(root); alias != nil {
 		return yamlEventLimitError(alias)
 	}

@@ -2233,7 +2233,7 @@ func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *
 	if readingStoppedAtAnAnchorOrAlias {
 		return nil, p
 	}
-	if err := admitYAMLAliasUses(root, uses); err != nil {
+	if err := AdmitYAMLAliases(root); err != nil {
 		p.errs = append(p.errs, HandleYAMLUnmarshalError(err)...)
 		return nil, p
 	}

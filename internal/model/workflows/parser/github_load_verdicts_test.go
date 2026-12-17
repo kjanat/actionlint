@@ -830,3 +830,21 @@ bogus: 1
 		t.Fatalf("verdicts differ\n got: %q\nwant: %q", got, want)
 	}
 }
+
+// The runner counts every YAML event toward the limit, with or without aliases.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/WorkflowParser/Conversion/YamlObjectReader.cs#L420-L425
+func TestPlainDocumentPastTheYAMLEventLimitIsReported(t *testing.T) {
+	t.Parallel()
+	var source strings.Builder
+	source.WriteString("on: push\npermissions: {}\nenv:\n")
+	for index := range 25100 {
+		fmt.Fprintf(&source, "  V%d: x\n", index)
+	}
+	source.WriteString("jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n")
+	_, findings := ParseWorkflow([]byte(source.String()))
+	if !slices.ContainsFunc(findings, func(finding *SyntaxError) bool {
+		return strings.Contains(finding.Message, "the document expands to more than 50000 YAML events here, and GitHub rejects the file")
+	}) {
+		t.Fatalf("findings %v report no YAML event limit", findings)
+	}
+}
