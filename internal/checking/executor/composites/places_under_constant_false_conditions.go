@@ -187,8 +187,7 @@ func (document *documentPlacesUnderConditions) recordJob(job workflows.BoundJob)
 		document.stepRunningJobsSkipped = append(document.stepRunningJobsSkipped, skipped)
 	}
 	setUp := placeUnderConditions{guards: guardedByTheJobCondition, skippedByTheConditionOfItsJobOrACaller: skipped}
-	// The runner evaluates the job if itself whatever its result. In fromJSON('bad') && false the
-	// left operand fails the job.
+	// The runner evaluates the job if itself whatever its result.
 	document.addString(job.If, placeUnderConditions{guards: readWhenGitHubLoadsTheFileOrStartsTheRun})
 	document.addString(job.Name, setUp)
 	document.addEnvironment(job.Env, setUp)

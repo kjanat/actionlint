@@ -73,6 +73,10 @@ func TestInvocationCondition(t *testing.T) {
 		{"success()", true, true},
 		{"success() || failure()", false, false},
 		{"success() && github.event_name == 'push'", false, false},
+		{`fromJSON('{"bad"') && false`, false, false},
+		{`false && fromJSON('{"bad"')`, false, true},
+		{`fromJSON('{"bad"') || true`, false, false},
+		{`success() && false`, false, true},
 	} {
 		t.Run(tc.condition, func(t *testing.T) {
 			t.Parallel()
@@ -102,6 +106,8 @@ func TestJobInvocationCondition(t *testing.T) {
 		{"case(true, false, true)", false, false, true},
 		{"case(true, false, true)", true, false, true},
 		{"case(false, false, true)", true, true, true},
+		{`fromJSON('{"bad"') && false`, false, false, false},
+		{`false && fromJSON('{"bad"')`, false, false, true},
 	} {
 		t.Run(tc.condition, func(t *testing.T) {
 			t.Parallel()
@@ -139,6 +145,8 @@ func TestConditionNeverRuns(t *testing.T) {
 		{"!0 && 'false'", false},
 		{"'' || null", true},
 		{"always()", false},
+		{`fromJSON('{"bad"') && success() && failure()`, false},
+		{`success() && failure() && fromJSON('{"bad"')`, true},
 	} {
 		t.Run(tc.expression, func(t *testing.T) {
 			t.Parallel()

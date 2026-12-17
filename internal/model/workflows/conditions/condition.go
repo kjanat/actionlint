@@ -155,16 +155,19 @@ func conditionContextTruth(expression syntax.Node, status string, cancelled bool
 	case *syntax.LogicalOpNode:
 		left := conditionContextTruth(node.Left, status, cancelled, variables)
 		right := conditionContextTruth(node.Right, status, cancelled, variables)
+		// GitHub evaluates the left operand first, and an error there fails the job or step
+		// whatever the right operand yields.
+		rightDecides := !mayFailWhenEvaluated(node.Left)
 		switch node.Kind {
 		case syntax.LogicalOpNodeKindAnd:
-			if left == conditionFalse || right == conditionFalse {
+			if left == conditionFalse || rightDecides && right == conditionFalse {
 				return conditionFalse
 			}
 			if left == conditionTrue && right == conditionTrue {
 				return conditionTrue
 			}
 		case syntax.LogicalOpNodeKindOr:
-			if left == conditionTrue || right == conditionTrue {
+			if left == conditionTrue || rightDecides && right == conditionTrue {
 				return conditionTrue
 			}
 			if left == conditionFalse && right == conditionFalse {
@@ -214,6 +217,24 @@ func conditionContextValue(expression syntax.Node, status string, cancelled bool
 		}
 	}
 	return nil, false
+}
+
+// mayFailWhenEvaluated reports an expression that calls a function other than a status function.
+// Such a call, such as fromJSON('bad'), can throw when GitHub evaluates it.
+func mayFailWhenEvaluated(expression syntax.Node) bool {
+	mayFail := false
+	syntax.Visit(expression, func(node, _ syntax.Node, entering bool) {
+		call, ok := node.(*syntax.FuncCallNode)
+		if !entering || !ok {
+			return
+		}
+		switch strings.ToLower(call.Callee) {
+		case "always", "success", "failure", "cancelled":
+		default:
+			mayFail = true
+		}
+	})
+	return mayFail
 }
 
 func knownConditionTruth(value bool) conditionTruth {

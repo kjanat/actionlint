@@ -454,12 +454,12 @@ jobs:
 	}
 }
 
-func TestFindingInTheJobConditionStaysWhenTheConditionIsFalse(t *testing.T) {
+func TestJobConditionWithAFailingOperandBeforeFalseKeepsTheFindingsOfTheJob(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{".github/workflows/ci.yml": `on: push
 permissions: {}
 jobs:
-  skipped-job:
+  failing-job:
     if: ${{ fromJSON('{"bad"') && false }}
     runs-on: ubuntu-latest
     env:
@@ -468,7 +468,10 @@ jobs:
       - run: echo
 `}
 	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call")
-	expected := []string{`.github/workflows/ci.yml expression-call/invalid-json at "if: ${{ fromJSON('{\"bad\"') && false }}"`}
+	expected := []string{
+		`.github/workflows/ci.yml expression-call/invalid-json at "if: ${{ fromJSON('{\"bad\"') && false }}"`,
+		`.github/workflows/ci.yml expression-call/invalid-json at "JOB: ${{ fromJSON('{\"job\"') }}"`,
+	}
 	if diff := cmp.Diff(expected, actual); diff != "" {
 		t.Errorf("findings (-expected +actual):\n%s", diff)
 	}
