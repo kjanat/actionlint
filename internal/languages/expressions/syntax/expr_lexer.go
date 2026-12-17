@@ -521,15 +521,19 @@ func (lex *Lexer) unreadableNumber() *Token {
 		lex.scan.Next()
 	}
 	token := lex.src[lex.start.Offset:lex.scan.Pos().Offset]
-	// The runner reads a signed Infinity in any case as a number through .NET 8 Double.TryParse.
-	// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L204-L207
-	// https://github.com/dotnet/runtime/blob/v8.0.0/src/libraries/System.Private.CoreLib/src/System/Number.Parsing.cs#L1213-L1254
-	if (token[0] == '-' || token[0] == '+') && strings.EqualFold(token[1:], "Infinity") {
+	// GitHub loads -Infinity and rejects -infinity.
+	// https://github.com/kjanat/actionlint-rs/actions/runs/50148310969
+	// https://github.com/kjanat/actionlint-rs/actions/runs/50148306002
+	if token == "-Infinity" || token == "+Infinity" {
 		return lex.token(TokenKindFloat)
 	}
 	if lex.lexErr == nil {
+		message := fmt.Sprintf("got unexpected number %q, which the runner cannot read as a number", token)
+		if (token[0] == '-' || token[0] == '+') && strings.EqualFold(token[1:], "Infinity") {
+			message = fmt.Sprintf("got unexpected number %q, which GitHub rejects. write %q", token, token[:1]+"Infinity")
+		}
 		lex.lexErr = &SyntaxError{
-			Message:   locatedWithinExpression(fmt.Sprintf("got unexpected number %q, which the runner cannot read as a number", token), lex.src, lex.start.Offset),
+			Message:   locatedWithinExpression(message, lex.src, lex.start.Offset),
 			Offset:    lex.start.Offset,
 			EndOffset: lex.scan.Pos().Offset,
 			Position:  sourcetext.Position{Line: lex.start.Line, Column: lex.start.Column},

@@ -715,6 +715,19 @@ func TestLexExprError(t *testing.T) {
 			col:   1,
 		},
 		{
+			// https://github.com/kjanat/actionlint-rs/actions/runs/50148306002
+			what:  "negative infinity in lower case",
+			input: "-infinity",
+			want:  `got unexpected number "-infinity", which GitHub rejects. write "-Infinity"`,
+			col:   1,
+		},
+		{
+			what:  "positive infinity in upper case",
+			input: "+INFINITY",
+			want:  `got unexpected number "+INFINITY", which GitHub rejects. write "+Infinity"`,
+			col:   1,
+		},
+		{
 			what:  "negative inf",
 			input: "-inf",
 			want:  `got unexpected number "-inf", which the runner cannot read as a number`,
