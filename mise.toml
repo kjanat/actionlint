@@ -21,8 +21,8 @@ go                        = "latest"                                            
 node                      = "26"
 shellcheck                = "0.12.0"
 rshellcheck               = "1.2.0"
-grype                     = "0.123.0"
-ruff                      = "0.17.7"
+grype                     = "0.124.0"
+ruff                      = "0.17.8"
 syft                      = "1.58.0"
 tinygo                    = "0.45.0"
 wasm-tools                = "1.264.0"
@@ -36,7 +36,7 @@ runner-guard              = "3.1.5"
 tombi                     = "1.12.0"
 markscribe                = "0.8.1"
 pandoc                    = {
-  version                               = "3.14",
+  version                               = "3.15",
   platforms.windows-arm64.asset_pattern = "pandoc-{{ version }}-windows-x86_64.zip",
 }
 kprint                    = { version = "0.64.1", depends = ["bun"] }
