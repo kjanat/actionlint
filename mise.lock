@@ -299,26 +299,8 @@ provenance = "github-attestations"
 
 [[tools.grype]]
 version = "0.123.0"
-backend = "aqua:anchore/grype"
+backend = "go:github.com/anchore/grype/cmd/grype"
 specifiers = ["0.123.0"]
-
-[tools.grype."platforms.linux-arm64"]
-provenance = "cosign"
-
-[tools.grype."platforms.linux-x64"]
-provenance = "cosign"
-
-[tools.grype."platforms.macos-arm64"]
-provenance = "cosign"
-
-[tools.grype."platforms.macos-x64"]
-provenance = "cosign"
-
-[tools.grype."platforms.windows-arm64"]
-provenance = "cosign"
-
-[tools.grype."platforms.windows-x64"]
-provenance = "cosign"
 
 [[tools.jq]]
 version = "1.8.2"
