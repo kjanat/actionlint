@@ -93,9 +93,9 @@ func (sema *Checker) evaluationError(err *Error) {
 		return
 	}
 	sema.evaluationInvalid = true
+	sema.errs = append(sema.errs, err)
 	if !sema.conditionalEvaluation {
 		sema.validationFailed = true
-		sema.errs = append(sema.errs, err)
 	}
 }
 

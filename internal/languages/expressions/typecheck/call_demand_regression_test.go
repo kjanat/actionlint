@@ -323,8 +323,8 @@ func TestNestedConditionalCallDemand(t *testing.T) {
 		t.Run(tc.input, func(t *testing.T) {
 			t.Parallel()
 			got := checkCallDemandResult(t, tc.input)
-			if !got.Valid || got.Evaluation.State != exprvalues.EvaluationUnknown || got.FailurePhase != FailureNone || len(got.Findings) != 0 {
-				t.Fatalf("nested conditional JSON failure became certain: %+v", got)
+			if !got.Valid || got.Evaluation.State != exprvalues.EvaluationUnknown || got.FailurePhase != FailureNone || len(got.Findings) != 1 {
+				t.Fatalf("nested conditional JSON failure became certain or went unreported: %+v", got)
 			}
 			checkCallArgumentDemands(t, got, tc.demands)
 			for _, left := range []bool{false, true} {
@@ -383,8 +383,8 @@ func TestCaseTypedPredicateFailures(t *testing.T) {
 		t.Parallel()
 		const input = "case(github.event.unknown, fromJSON('[]'), github.event_name, 'b', 'c')"
 		got := checkCallDemandResult(t, input)
-		if !got.Valid || got.Evaluation.State != exprvalues.EvaluationUnknown || got.FailurePhase != FailureNone || len(got.Findings) != 0 || got.Type.Kind() != exprtypes.KindArray {
-			t.Fatalf("conditional failure obscured the only reachable return: %+v", got)
+		if !got.Valid || got.Evaluation.State != exprvalues.EvaluationUnknown || got.FailurePhase != FailureNone || len(got.Findings) != 1 || got.Type.Kind() != exprtypes.KindArray {
+			t.Fatalf("conditional failure obscured the only reachable return or went unreported: %+v", got)
 		}
 		checkCallArgumentDemands(t, got, []functions.ArgumentDemand{functions.DemandRequired, functions.DemandConditional, functions.DemandConditional, functions.DemandSkipped, functions.DemandSkipped})
 		if len(got.Call.RefinedAlternatives) != 1 || got.Call.RefinedAlternatives[0].Kind() != exprtypes.KindArray {
@@ -433,6 +433,8 @@ func TestNestedFunctionProblemsFollowExecutionDemand(t *testing.T) {
 					wantState, wantPhase, wantFindings = exprvalues.EvaluationInvalid, FailureEvaluation, 1
 				case "false":
 					wantState, wantValue = exprvalues.EvaluationKnown, "fallback"
+				default:
+					wantFindings = 1
 				}
 				if got.Valid != (wantPhase == FailureNone) || got.FailurePhase != wantPhase || got.Evaluation.State != wantState || !cmp.Equal(got.Evaluation.Value, wantValue) || len(got.Findings) != wantFindings {
 					t.Fatalf("result=%+v, want phase=%v state=%v value=%v findings=%d", got, wantPhase, wantState, wantValue, wantFindings)
