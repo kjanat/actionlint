@@ -1331,20 +1331,6 @@ func TestExprSemanticsCheckError(t *testing.T) {
 			},
 		},
 		{
-			what:  "index access to invalid value (number)",
-			input: "true[0]",
-			expected: []string{
-				"index access operand must be type of object or array but got \"bool\"",
-			},
-		},
-		{
-			what:  "index access to invalid value (string)",
-			input: "true['hello']",
-			expected: []string{
-				"index access operand must be type of object or array but got \"bool\"",
-			},
-		},
-		{
 			what:  "strict prop check with string literal index access to object",
 			input: "github['fooooo']",
 			expected: []string{

@@ -566,3 +566,20 @@ func TestCollectionIndexGivesNull(t *testing.T) {
 		})
 	}
 }
+
+func TestIndexOfAScalarIsNullAndItsIndexIsNotEvaluated(t *testing.T) {
+	t.Parallel()
+	for _, input := range []string{
+		"fromJSON('false')[fromJSON('bad')]",
+		"fromJSON('1')[fromJSON('bad')]",
+		"fromJSON('null')[fromJSON('bad')]",
+	} {
+		t.Run(input, func(t *testing.T) {
+			t.Parallel()
+			got := checkCallDemandResult(t, input)
+			if !got.Valid || len(got.Findings) != 0 || got.Evaluation.State != exprvalues.EvaluationKnown || got.Evaluation.Value != nil {
+				t.Fatalf("result=%+v, want a valid null without findings", got)
+			}
+		})
+	}
+}

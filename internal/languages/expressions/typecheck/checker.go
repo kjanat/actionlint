@@ -398,9 +398,16 @@ func (sema *Checker) checkArrayDeref(n *syntax.ArrayDerefNode) exprtypes.Type {
 }
 
 func (sema *Checker) checkIndexAccess(n *syntax.IndexAccessNode) exprtypes.Type {
-	idx := sema.check(n.Index)
-
 	ty := sema.check(n.Operand)
+	switch ty.Kind() {
+	case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
+		// The runner returns null for a receiver that is no array or object and evaluates no index
+		// (Index.cs).
+		sema.checkExpressionBranch(n.Index, functions.DemandSkipped)
+		return exprtypes.NullType()
+	case exprtypes.KindAny, exprtypes.KindArray, exprtypes.KindObject:
+	}
+	idx := sema.check(n.Index)
 	// The runner turns a primitive index into a number for an array and into a string for an object
 	// (Index.cs). An index that fits no element or key gives null, and so does an array or object index.
 	if k := idx.Kind(); k == exprtypes.KindArray || k == exprtypes.KindObject {
@@ -451,8 +458,7 @@ func (sema *Checker) checkIndexAccess(n *syntax.IndexAccessNode) exprtypes.Type 
 		return exprtypes.AnyType()
 	case exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
 	}
-	sema.errorf(operandType, n, "index access operand must be type of object or array but got %q", ty.String())
-	return exprtypes.AnyType()
+	return exprtypes.NullType()
 }
 
 // checkIndexOfFilteredElements types an index on a filtered array. The runner applies the index to

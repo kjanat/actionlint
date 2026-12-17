@@ -88,6 +88,11 @@ func expressionResult(expr syntax.Node, variables, properties func(string) (any,
 		if receiver.State != exprvalues.EvaluationKnown {
 			return receiver
 		}
+		switch receiver.Value.(type) {
+		case []any, map[string]any:
+		default:
+			return knownResult(nil)
+		}
 		index := expressionResult(n.Index, variables, properties, constants)
 		if index.State != exprvalues.EvaluationKnown {
 			return index
@@ -142,15 +147,14 @@ func expressionResult(expr syntax.Node, variables, properties func(string) (any,
 	return unknownResult()
 }
 
-// The runner converts the index of an array to a number and floors it, and the index of an object
-// to a string. A collection index finds nothing.
+// The runner returns null for a receiver that is no array or object without evaluating the index.
+// It converts the index of an array to a number and floors it, and the index of an object to a
+// string. A collection index finds nothing.
 // https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L238-L267
 func indexResult(receiver, index any) exprvalues.EvaluationResult {
 	_, indexIsArray := index.([]any)
 	_, indexIsObject := index.(map[string]any)
 	switch receiver := receiver.(type) {
-	case nil:
-		return knownResult(nil)
 	case map[string]any:
 		if indexIsArray || indexIsObject {
 			return knownResult(nil)
