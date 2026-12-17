@@ -261,6 +261,32 @@ func TestWorkspacePathAfterBackgroundCheckoutCountsOnlyAfterAWaitForIt(t *testin
 	}
 }
 
+func TestLastCheckoutBeforeTheStepDecidesWhatTheWorkspaceHolds(t *testing.T) {
+	t.Parallel()
+	const thisRepository, otherRepository = "      - uses: actions/checkout@v6\n", "      - uses: actions/checkout@v6\n        with: {repository: acme/other}\n"
+	for _, tc := range []struct {
+		name, checkouts string
+		want            []string
+	}{
+		{"this repository after another one", otherRepository + thisRepository, nil},
+		{"another repository after this one", thisRepository + otherRepository, []string{"9:15 info /workspace-path-without-a-known-checkout"}},
+		{"another repository between two of this one", thisRepository + otherRepository + thisRepository, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			findings := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, selfHostedJobWithSteps(tc.checkouts+"      - uses: ./local\n"))
+			if got := positionsSeveritiesRulesAndCodes(findings); !slices.Equal(got, tc.want) {
+				t.Fatalf("findings: got %q, want %q", got, tc.want)
+			}
+			for _, finding := range findings {
+				if finding.Help != "check out this repository in an earlier step" || len(finding.Fixes) != 0 {
+					t.Fatalf("finding offers a fix after a checkout of another repository: %+v", finding.Finding)
+				}
+			}
+		})
+	}
+}
+
 func TestWorkspacePathAfterBackgroundCheckoutWithoutAnIDNeedsWaitAll(t *testing.T) {
 	t.Parallel()
 	rulefixture.Require(t, correctness.WorkspaceRelativeUsesRule, selfHostedJobWithSteps(`      - uses: actions/checkout@v6

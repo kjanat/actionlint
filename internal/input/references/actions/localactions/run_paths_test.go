@@ -165,3 +165,44 @@ func TestWindowsCheckoutPathMatchesCaseInsensitively(t *testing.T) {
 		t.Fatalf("case insensitive local action mapping=%q known=%v", local, ok)
 	}
 }
+
+func TestLastCheckoutBeforeTheStepDecidesWhatALocalActionReads(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, checkouts string
+		local           string
+		known           bool
+	}{
+		{"this repository after another one", "      - uses: actions/checkout@v6\n        with: {repository: acme/other}\n      - uses: actions/checkout@v6\n", "./local", true},
+		{"another repository after this one", "      - uses: actions/checkout@v6\n      - uses: actions/checkout@v6\n        with: {repository: acme/other}\n", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			content := []byte("on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + tc.checkouts + "      - uses: ./local\n")
+			parsed := parsing.Workflow(content)
+			if len(parsed.SyntaxErrors) != 0 {
+				t.Fatal(parsed.SyntaxErrors)
+			}
+			snapshot, err := newCapturedSnapshots(t, sourceFixtureBase(t)).Document("fixture.yml", content, parsed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			workflow, present := snapshot.WorkflowView()
+			if !present {
+				t.Fatal("workflow view unavailable")
+			}
+			job, present := workflow.Job("test")
+			if !present {
+				t.Fatal("job view unavailable")
+			}
+			resolver := NewResolver(newCapturedActionCache(t, t.TempDir(), nil), nil)
+			resolver.BeginJob(workflows.Environment(workflow.Env), workflows.DefaultsRun(workflow.Defaults), job)
+			steps := slices.Collect(job.Steps())
+			resolver.ObserveCheckout(steps[0])
+			resolver.ObserveCheckout(steps[1])
+			if local, known := resolver.localSpec("./local"); local != tc.local || known != tc.known {
+				t.Fatalf("local action = %q, %t; want %q, %t", local, known, tc.local, tc.known)
+			}
+		})
+	}
+}
