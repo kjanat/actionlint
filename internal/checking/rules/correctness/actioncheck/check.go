@@ -58,6 +58,14 @@ func (rule *validator) Error(pos *sourcetext.Position, code actionmeta.ProblemCo
 	rule.errs = append(rule.errs, item)
 }
 
+// GitHub evaluates format() with an argument that no placeholder uses and ignores the argument.
+func problemSeverity(code actionmeta.ProblemCode) severity.Severity {
+	if code == actionmeta.CodeUnusedFormatArgument {
+		return severity.Warning
+	}
+	return ""
+}
+
 func (rule *validator) Errorf(pos *sourcetext.Position, code actionmeta.ProblemCode, format string, args ...any) {
 	rule.Error(pos, code, fmt.Sprintf(format, args...))
 }
@@ -219,6 +227,7 @@ func (rule *validator) compositeStepErrorfAt(meta *actionmeta.Metadata, idx, lin
 	err := finding.At(&sourcetext.Position{Line: line, Column: col}, ruleName, fmt.Sprintf(`"runs.steps[%d]" in metadata of %q action %s`, idx, meta.Name, m))
 	err.Path = meta.Path()
 	err.Code = diagnosticCode
+	err.Severity = problemSeverity(code)
 	err.Source.Content = rule.content
 	err.EndAt(end)
 	err.IgnoreOrigin = stepIgnoreOrigin(meta, idx)
@@ -253,6 +262,7 @@ func (rule *validator) metadataErrorfAt(meta *actionmeta.Metadata, line, col int
 	err := finding.Errorf(&sourcetext.Position{Line: line, Column: col}, ruleName, format, args...)
 	err.Path = meta.Path()
 	err.Code = diagnosticCode
+	err.Severity = problemSeverity(code)
 	err.Source.Content = rule.content
 	err.EndAt(end)
 	err.IgnoreOrigin = &workflows.IgnoreOrigin{Metadata: true}
@@ -647,6 +657,7 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 			Rule: ruleName, Code: diagnosticCode, Path: problem.Path,
 			Message: problem.Message, Start: problem.Start, End: problem.End,
 		})
+		item.Severity = problemSeverity(problem.Code)
 		if replacement := problem.Replacement; replacement != nil {
 			kind := applicability.Safe
 			if problem.Code == actionmeta.CodeMisspelledActionMetadataKey {
@@ -747,7 +758,7 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 	switch code {
 	case actionmeta.CodeCoercion, actionmeta.CodeStringCondition, actionmeta.CodeJoinLiteral, actionmeta.CodeSwappedStartsWithEndsWithArguments, actionmeta.CodeCollectionComparison:
 		ruleName = string(code)
-	case actionmeta.CodeInvalidJSON, actionmeta.CodeFormatPlaceholder, actionmeta.CodeJSONMemberCollision, actionmeta.CodeExpressionCall:
+	case actionmeta.CodeInvalidJSON, actionmeta.CodeFormatPlaceholder, actionmeta.CodeUnusedFormatArgument, actionmeta.CodeJSONMemberCollision, actionmeta.CodeExpressionCall:
 		ruleName = "expression-call"
 	case actionmeta.CodeConstantCondition:
 		ruleName = "if-cond"

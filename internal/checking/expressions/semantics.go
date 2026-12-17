@@ -194,7 +194,7 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	result := c.CheckResult(evaluation)
 	ty, errs := result.Type, result.Findings
 	// GitHub evaluates format() with an argument that no placeholder uses and ignores the argument.
-	for _, finding := range correctness.UnusedFormatArguments(expr, result.Calls) {
+	for _, finding := range typecheck.UnusedFormatArguments(expr, result.Calls) {
 		rule.exprFinding(finding, base, severity.Warning)
 	}
 	if rule.options.SuspiciousCoercion {

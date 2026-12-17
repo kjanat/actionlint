@@ -1,4 +1,4 @@
-package correctness
+package typecheck
 
 import (
 	"fmt"
@@ -7,11 +7,10 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprvalues"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/functions"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
-	"actionlint.kjanat.dev/v2/internal/languages/expressions/typecheck"
 )
 
-func UnusedFormatArguments(root syntax.Node, calls typecheck.CheckedCalls) []*typecheck.Error {
-	var findings []*typecheck.Error
+func UnusedFormatArguments(root syntax.Node, calls CheckedCalls) []*Error {
+	var findings []*Error
 	syntax.Visit(root, func(node, _ syntax.Node, entering bool) {
 		call, ok := node.(*syntax.FuncCallNode)
 		if entering || !ok || !strings.EqualFold(call.Callee, "format") {
@@ -33,7 +32,7 @@ func UnusedFormatArguments(root syntax.Node, calls typecheck.CheckedCalls) []*ty
 				continue
 			}
 			unused := syntax.ExpressionSpan(call.Args[index+1])
-			findings = append(findings, &typecheck.Error{Rule: "expression-call", Code: "unused-format-argument", Message: fmt.Sprintf("format string %q does not contain placeholder {%d}. remove argument which is unused in the format string", format, index), Offset: unused.Start, EndOffset: unused.End, Position: unused.Position, Advisory: true})
+			findings = append(findings, &Error{Rule: unusedFormatArgument.rule, Code: unusedFormatArgument.code, Message: fmt.Sprintf("format string %q does not contain placeholder {%d}. remove argument which is unused in the format string", format, index), Offset: unused.Start, EndOffset: unused.End, Position: unused.Position, Advisory: true})
 		}
 	})
 	return findings

@@ -1,6 +1,7 @@
 package actioncheck
 
 import (
+	"slices"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/evaluate"
@@ -40,7 +41,7 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 		checker := actionExpressionChecker(field)
 		evaluation := evaluate.EvaluateSubexpressions(expression.Node)
 		result := checker.CheckResult(evaluation)
-		semantic := result.Findings
+		semantic := slices.Concat(result.Findings, typecheck.UnusedFormatArguments(expression.Node, result.Calls))
 		if advisories {
 			semantic = append(semantic, suspicious.SuspiciousCoercion(expression.Node, result.Types, result.Calls)...)
 			semantic = append(semantic, suspicious.JoinLiteral(expression.Node, result.Calls)...)
@@ -69,6 +70,8 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 					code = actionmeta.CodeInvalidJSON
 				case "format-placeholder":
 					code = actionmeta.CodeFormatPlaceholder
+				case "unused-format-argument":
+					code = actionmeta.CodeUnusedFormatArgument
 				}
 			case "expression-reference":
 				if finding.Code == "unknown-property" && field == inputDefaultField {

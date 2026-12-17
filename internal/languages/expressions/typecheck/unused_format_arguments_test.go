@@ -1,4 +1,4 @@
-package correctness
+package typecheck
 
 import (
 	"strings"
@@ -9,8 +9,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/contexts"
 
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
-
-	"actionlint.kjanat.dev/v2/internal/languages/expressions/typecheck"
 )
 
 func TestUnusedFormatArgumentsUseCheckedCall(t *testing.T) {
@@ -40,7 +38,7 @@ func TestUnusedFormatArgumentsUseCheckedCall(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			checker := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil)
+			checker := NewChecker(contexts.DefaultExpressionScope(), nil)
 			checker.SetAvailability(contexts.WorkflowExpressionScope("jobs.<job_id>.steps.if"))
 			result := checker.CheckResult(evaluate.EvaluateSubexpressions(node))
 			if result.Valid != (tc.failures == 0) || len(result.Findings) != tc.failures {
@@ -69,12 +67,12 @@ func TestUnusedFormatArgumentRangeExcludesResultAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checked := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil).CheckResult(evaluate.EvaluateSubexpressions(root))
+	checked := NewChecker(contexts.DefaultExpressionScope(), nil).CheckResult(evaluate.EvaluateSubexpressions(root))
 	findings := UnusedFormatArguments(root, checked.Calls)
 	if len(findings) != 1 || source[findings[0].Offset:findings[0].EndOffset] != "3" {
 		t.Fatalf("wrong argument range: %+v", findings)
 	}
-	if findings := UnusedFormatArguments(root, typecheck.CheckedCalls{}); len(findings) != 0 {
+	if findings := UnusedFormatArguments(root, CheckedCalls{}); len(findings) != 0 {
 		t.Fatalf("unchecked syntax acquired a finding: %+v", findings)
 	}
 }
@@ -87,7 +85,7 @@ func TestGroupedUnusedFormatArgumentRanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checked := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil).CheckResult(evaluate.EvaluateSubexpressions(root))
+		checked := NewChecker(contexts.DefaultExpressionScope(), nil).CheckResult(evaluate.EvaluateSubexpressions(root))
 		findings := UnusedFormatArguments(root, checked.Calls)
 		if len(findings) != 1 || source[findings[0].Offset:findings[0].EndOffset] != "2" {
 			t.Fatalf("%s: wrong range %+v", source, findings)
