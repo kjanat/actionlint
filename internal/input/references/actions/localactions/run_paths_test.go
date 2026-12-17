@@ -166,19 +166,21 @@ func TestWindowsCheckoutPathMatchesCaseInsensitively(t *testing.T) {
 	}
 }
 
-func TestLastCheckoutBeforeTheStepDecidesWhatALocalActionReads(t *testing.T) {
+func TestLastCheckoutIntoADirectoryHoldingThePathDecidesWhatALocalActionReads(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, checkouts string
-		local           string
+		spec, local     string
 		known           bool
 	}{
-		{"this repository after another one", "      - uses: actions/checkout@v6\n        with: {repository: acme/other}\n      - uses: actions/checkout@v6\n", "./local", true},
-		{"another repository after this one", "      - uses: actions/checkout@v6\n      - uses: actions/checkout@v6\n        with: {repository: acme/other}\n", "", false},
+		{"this repository after another one", "      - uses: actions/checkout@v6\n        with: {repository: acme/other}\n      - uses: actions/checkout@v6\n", "./local", "./local", true},
+		{"another repository after this one", "      - uses: actions/checkout@v6\n      - uses: actions/checkout@v6\n        with: {repository: acme/other}\n", "./local", "", false},
+		{"another repository in another directory after this one", "      - uses: actions/checkout@v6\n      - uses: actions/checkout@v6\n        with: {repository: acme/tools, path: vendor-tools}\n", "./local", "./local", true},
+		{"another repository in another directory after this one in src", "      - uses: actions/checkout@v6\n        with: {path: src}\n      - uses: actions/checkout@v6\n        with: {repository: acme/tools, path: vendor-tools}\n", "./src/local", "./local", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			content := []byte("on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + tc.checkouts + "      - uses: ./local\n")
+			content := []byte("on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n" + tc.checkouts + "      - uses: " + tc.spec + "\n")
 			parsed := parsing.Workflow(content)
 			if len(parsed.SyntaxErrors) != 0 {
 				t.Fatal(parsed.SyntaxErrors)
@@ -200,7 +202,7 @@ func TestLastCheckoutBeforeTheStepDecidesWhatALocalActionReads(t *testing.T) {
 			steps := slices.Collect(job.Steps())
 			resolver.ObserveCheckout(steps[0])
 			resolver.ObserveCheckout(steps[1])
-			if local, known := resolver.localSpec("./local"); local != tc.local || known != tc.known {
+			if local, known := resolver.localSpec(tc.spec); local != tc.local || known != tc.known {
 				t.Fatalf("local action = %q, %t; want %q, %t", local, known, tc.local, tc.known)
 			}
 		})

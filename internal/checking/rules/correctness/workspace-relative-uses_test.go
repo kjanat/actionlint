@@ -261,27 +261,40 @@ func TestWorkspacePathAfterBackgroundCheckoutCountsOnlyAfterAWaitForIt(t *testin
 	}
 }
 
-func TestLastCheckoutBeforeTheStepDecidesWhatTheWorkspaceHolds(t *testing.T) {
+func TestLastCheckoutIntoADirectoryHoldingThePathDecidesWhatTheWorkspaceHolds(t *testing.T) {
 	t.Parallel()
-	const thisRepository, otherRepository = "      - uses: actions/checkout@v6\n", "      - uses: actions/checkout@v6\n        with: {repository: acme/other}\n"
+	const (
+		thisRepository         = "      - uses: actions/checkout@v6\n"
+		thisRepositoryInSrc    = "      - uses: actions/checkout@v6\n        with: {path: src}\n"
+		otherRepository        = "      - uses: actions/checkout@v6\n        with: {repository: acme/other}\n"
+		otherRepositoryInSrc   = "      - uses: actions/checkout@v6\n        with: {repository: acme/other, path: src}\n"
+		otherRepositoryInTools = "      - uses: actions/checkout@v6\n        with: {repository: acme/tools, path: vendor-tools}\n"
+		checkOutFirst          = "check out this repository in an earlier step"
+	)
 	for _, tc := range []struct {
-		name, checkouts string
-		want            []string
+		name, checkouts, uses string
+		wantHelp              string
 	}{
-		{"this repository after another one", otherRepository + thisRepository, nil},
-		{"another repository after this one", thisRepository + otherRepository, []string{"9:15 info /workspace-path-without-a-known-checkout"}},
-		{"another repository between two of this one", thisRepository + otherRepository + thisRepository, nil},
+		{"this repository after another one", otherRepository + thisRepository, "./local", ""},
+		{"another repository after this one", thisRepository + otherRepository, "./local", checkOutFirst},
+		{"another repository between two of this one", thisRepository + otherRepository + thisRepository, "./local", ""},
+		{"another repository in another directory after this one", thisRepository + otherRepositoryInTools, "./local", ""},
+		{"another repository in the directory of the path after this one", thisRepository + otherRepositoryInSrc, "./src/local", checkOutFirst},
+		{"another repository in another directory after this one in src", thisRepositoryInSrc + otherRepositoryInTools, "./src/local", `write "$/local" to run the action from this repository at the revision of the run`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			findings := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, selfHostedJobWithSteps(tc.checkouts+"      - uses: ./local\n"))
-			if got := positionsSeveritiesRulesAndCodes(findings); !slices.Equal(got, tc.want) {
-				t.Fatalf("findings: got %q, want %q", got, tc.want)
-			}
+			source := selfHostedJobWithSteps(tc.checkouts + "      - uses: " + tc.uses + "\n")
+			findings := workspaceRelativeUsesFindingsInWorkflow(t, define.RuleInputs{}, source)
+			var got, want []string
 			for _, finding := range findings {
-				if finding.Help != "check out this repository in an earlier step" || len(finding.Fixes) != 0 {
-					t.Fatalf("finding offers a fix after a checkout of another repository: %+v", finding.Finding)
-				}
+				got = append(got, finding.Help)
+			}
+			if tc.wantHelp != "" {
+				want = []string{tc.wantHelp}
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("help of the findings: got %q, want %q", got, want)
 			}
 		})
 	}

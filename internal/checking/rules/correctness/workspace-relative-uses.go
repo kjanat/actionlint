@@ -159,7 +159,7 @@ func workspaceRelativeUsesOfJob(job workflows.BoundJob, githubHosted bool, local
 	var earlier []workflows.BoundStep
 	report := func(step workflows.BoundStep, nothingCheckedOut bool) {
 		if uses, path, readsWorkspace := workspaceRelativeUses(step, localActionSources); readsWorkspace {
-			visit(step, uses, repositoryPathAfter(path, earlier), nothingCheckedOut, anEarlierStepChecksOutThisRepository(earlier))
+			visit(step, uses, repositoryPathAfter(path, earlier), nothingCheckedOut, anEarlierStepChecksOutThisRepository(path, earlier))
 		}
 	}
 	for step := range job.Steps() {
@@ -221,8 +221,8 @@ func skippedByItsCondition(step workflows.BoundStep) bool {
 	return known && !enabled
 }
 
-func anEarlierStepChecksOutThisRepository(earlier []workflows.BoundStep) bool {
-	checkout := lastCheckoutBefore(earlier)
+func anEarlierStepChecksOutThisRepository(workspacePath string, earlier []workflows.BoundStep) bool {
+	checkout := lastCheckoutHolding(workspacePath, earlier)
 	return checkout.kind == checkoutOfThisRepository && checkout.directory == ""
 }
 
@@ -239,19 +239,25 @@ type checkoutBeforeStep struct {
 	directory string
 }
 
-func lastCheckoutBefore(earlier []workflows.BoundStep) checkoutBeforeStep {
+func lastCheckoutHolding(workspacePath string, earlier []workflows.BoundStep) checkoutBeforeStep {
+	nothingCheckedOut := checkoutBeforeStep{kind: noCheckoutStep}
 	for position, step := range slices.Backward(earlier) {
 		action, isAction := step.Action()
 		if !isAction || !isCheckoutAction(action) || skippedByItsCondition(step) {
 			continue
 		}
+		destination, known := checkoutDestination(action)
+		if known && !directoryHolds(destination, workspacePath) {
+			nothingCheckedOut.kind = undeterminedCheckout
+			continue
+		}
 		directory, thisRepository := checkoutDirectoryOfThisRepository(action)
-		if !thisRepository || !completesBeforeLaterSteps(step, earlier[position+1:]) {
+		if !known || !thisRepository || !completesBeforeLaterSteps(step, earlier[position+1:]) {
 			return checkoutBeforeStep{kind: undeterminedCheckout}
 		}
 		return checkoutBeforeStep{kind: checkoutOfThisRepository, directory: directory}
 	}
-	return checkoutBeforeStep{kind: noCheckoutStep}
+	return nothingCheckedOut
 }
 
 func completesBeforeLaterSteps(step workflows.BoundStep, laterSteps []workflows.BoundStep) bool {
@@ -274,7 +280,7 @@ func (p pathInThisRepository) selfRepositoryReference() (reference string, expre
 
 // The local action resolver strips the checkout directory the same way.
 func repositoryPathAfter(workspacePath string, earlier []workflows.BoundStep) pathInThisRepository {
-	checkout := lastCheckoutBefore(earlier)
+	checkout := lastCheckoutHolding(workspacePath, earlier)
 	if checkout.kind == undeterminedCheckout {
 		return pathInThisRepository{}
 	}
@@ -322,7 +328,11 @@ func checkoutDirectoryOfThisRepository(action *definition.ExecAction) (directory
 	if clean, known := checkoutInput(inputs, "clean"); !known || clean != "" && !strings.EqualFold(clean, "true") {
 		return "", false
 	}
-	directory, known := checkoutInput(inputs, "path")
+	return checkoutDestination(action)
+}
+
+func checkoutDestination(action *definition.ExecAction) (directory string, known bool) {
+	directory, known = checkoutInput(workflows.ResolvedInputs(action), "path")
 	if !known || strings.Contains(directory, `\`) || strings.HasPrefix(directory, "/") {
 		return "", false
 	}
@@ -334,6 +344,10 @@ func checkoutDirectoryOfThisRepository(action *definition.ExecAction) (directory
 		return "", false
 	}
 	return directory, true
+}
+
+func directoryHolds(directory, workspacePath string) bool {
+	return directory == "" || workspacePath == directory || strings.HasPrefix(workspacePath, directory+"/")
 }
 
 func selfRepositoryReference(path string) (reference string, expressible bool) {
