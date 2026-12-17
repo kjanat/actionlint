@@ -129,7 +129,7 @@ func (rule *validator) checkRunsFileExists(file, dir, prop, name string, fallbac
 	if meta := rule.metadata; meta != nil && meta.Root != nil {
 		position := actionMetadataValuePosition(meta, pos, "runs", prop)
 		rule.metadataErrorfAt(meta, position.Line, position.Column, nil, actionmeta.CodeMissingFile, "%s", message)
-		rule.attachMetadataDeclarationSuppressionOrigin(rule.errs[len(rule.errs)-1], "runs", prop)
+		rule.attachMetadataDeclarationSuppressionOrigin(rule.errs[len(rule.errs)-1])
 	} else {
 		rule.metadataValueErrorf(fallback, []string{"runs", prop}, actionmeta.CodeMissingFile, "%s", message)
 	}
@@ -506,7 +506,7 @@ func (rule *validator) checkLocalActionRuns(meta *actionmeta.Metadata, caller *s
 				item.Start = *actionMetadataValuePosition(called, pos, "runs", "using")
 				item.Path, item.Source.Content, item.IgnoreOrigin = called.Path(), rule.content, &workflows.IgnoreOrigin{Metadata: true}
 			}
-			rule.attachMetadataDeclarationSuppressionOrigin(item, "runs", "using")
+			rule.attachMetadataDeclarationSuppressionOrigin(item)
 		}
 
 		// Validate JavaScript fields even when the runtime declaration has a finding.
@@ -674,7 +674,7 @@ func (rule *validator) metadataDeclarationErrorf(fallback *sourcetext.Position, 
 		rule.Errorf(rule.metadataFieldPosition(fallback, fields...), code, format, args...)
 	}
 	item := rule.errs[len(rule.errs)-1]
-	rule.attachMetadataDeclarationSuppressionOrigin(item, fields...)
+	rule.attachMetadataDeclarationSuppressionOrigin(item)
 	return item
 }
 
@@ -693,18 +693,17 @@ func (rule *validator) metadataValueErrorf(fallback *sourcetext.Position, fields
 		rule.Errorf(actionMetadataValuePosition(rule.standalone, fallback, fields...), code, format, args...)
 	}
 	item := rule.errs[len(rule.errs)-1]
-	rule.attachMetadataDeclarationSuppressionOrigin(item, fields...)
+	rule.attachMetadataDeclarationSuppressionOrigin(item)
 	return item
 }
 
-func (rule *validator) attachMetadataDeclarationSuppressionOrigin(item *finding.Finding, fields ...string) {
+func (rule *validator) attachMetadataDeclarationSuppressionOrigin(item *finding.Finding) {
 	if rule.standalone != nil || rule.metadata == nil {
 		return
 	}
-	declaration := actionMetadataFieldPosition(rule.metadata, nil, fields...)
 	item.MetadataDeclarationSuppressionOrigin = &results.SuppressionOrigin{
 		Path:  rule.metadata.Path(),
-		Lines: sourcetext.LineRange{First: declaration.Line, Last: declaration.Line},
+		Lines: sourcetext.LineRange{First: item.Start.Line, Last: item.Start.Line},
 	}
 }
 

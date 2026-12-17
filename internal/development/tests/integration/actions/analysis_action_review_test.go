@@ -153,7 +153,7 @@ func TestSelectedActionDeclarationPreference(t *testing.T) {
 		for _, tc := range []struct {
 			name, manifest, config, rule, path, severity string
 		}{
-			{"severity", "name: inner\ndescription: inner\nruns: {using: node24}\n", "overrides: [{includes: [inner/action.yml], lint: {rules: {correctness: {syntax-check: warn}}}}]", "syntax-check", "inner/action.yml", "warning"},
+			{"stricter caller severity", "name: inner\ndescription: inner\nruns: {using: node24}\n", "overrides: [{includes: [inner/action.yml], lint: {rules: {correctness: {syntax-check: warn}}}}]", "syntax-check", "inner/action.yml", ""},
 			{"malformed", "name: [\n", "", "syntax-check", "inner/action.yml", ""},
 			{"malformed-declaration-disabled", "name: [\n", "overrides: [{includes: [inner/action.yml], lint: {rules: {correctness: {syntax-check: off}}}}]", "syntax-check", "inner/action.yml", ""},
 		} {
