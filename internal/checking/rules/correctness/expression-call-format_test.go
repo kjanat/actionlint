@@ -51,7 +51,7 @@ func TestUnusedFormatArgumentsUseCheckedCall(t *testing.T) {
 				t.Fatalf("findings=%v, want unused %v", findings, tc.unused)
 			}
 			for index, finding := range findings {
-				if finding.Rule != "expression-call" || finding.Code != "format-placeholder" || !finding.Advisory || !strings.Contains(finding.Message, "placeholder "+tc.unused[index]) {
+				if finding.Rule != "expression-call" || finding.Code != "unused-format-argument" || !finding.Advisory || !strings.Contains(finding.Message, "placeholder "+tc.unused[index]) {
 					t.Fatalf("wrong finding: %+v", finding)
 				}
 				if span := tc.source[finding.Offset:finding.EndOffset]; span != tc.arguments[index] {

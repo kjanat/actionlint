@@ -747,7 +747,7 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 	switch code {
 	case actionmeta.CodeCoercion, actionmeta.CodeStringCondition, actionmeta.CodeJoinLiteral, actionmeta.CodeSwappedStartsWithEndsWithArguments, actionmeta.CodeCollectionComparison:
 		ruleName = string(code)
-	case actionmeta.CodeInvalidJSON, actionmeta.CodeFormatPlaceholder, actionmeta.CodeJSONMemberCollision, actionmeta.CodeExpressionCall:
+	case actionmeta.CodeInvalidJSON, actionmeta.CodeFormatPlaceholder, actionmeta.CodeUnusedFormatArgument, actionmeta.CodeJSONMemberCollision, actionmeta.CodeExpressionCall:
 		ruleName = "expression-call"
 	case actionmeta.CodeConstantCondition:
 		ruleName = "if-cond"

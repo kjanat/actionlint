@@ -33,7 +33,7 @@ func UnusedFormatArguments(root syntax.Node, calls typecheck.CheckedCalls) []*ty
 				continue
 			}
 			unused := syntax.ExpressionSpan(call.Args[index+1])
-			findings = append(findings, &typecheck.Error{Rule: "expression-call", Code: "format-placeholder", Message: fmt.Sprintf("format string %q does not contain placeholder {%d}. remove argument which is unused in the format string", format, index), Offset: unused.Start, EndOffset: unused.End, Position: unused.Position, Advisory: true})
+			findings = append(findings, &typecheck.Error{Rule: "expression-call", Code: "unused-format-argument", Message: fmt.Sprintf("format string %q does not contain placeholder {%d}. remove argument which is unused in the format string", format, index), Offset: unused.Start, EndOffset: unused.End, Position: unused.Position, Advisory: true})
 		}
 	})
 	return findings
