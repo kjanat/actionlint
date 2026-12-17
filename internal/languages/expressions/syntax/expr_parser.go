@@ -120,6 +120,9 @@ func (p *Parser) parseIdent() parsedExprNode {
 		return p.node(&BoolNode{First: *ident, Value: true}, ident)
 	case "false":
 		return p.node(&BoolNode{First: *ident, Value: false}, ident)
+	case "NaN":
+		// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Tokens/LexicalAnalyzer.cs#L176-L180
+		return p.node(&FloatNode{First: *ident, Value: math.NaN()}, ident)
 	case "Infinity":
 		// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Tokens/LexicalAnalyzer.cs#L181-L185
 		return p.node(&FloatNode{First: *ident, Value: math.Inf(1)}, ident)

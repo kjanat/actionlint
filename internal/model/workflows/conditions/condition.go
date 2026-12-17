@@ -128,7 +128,7 @@ func conditionContextTruth(expression syntax.Node, status string, cancelled bool
 	case *syntax.IntNode:
 		return knownConditionTruth(node.Value != 0)
 	case *syntax.FloatNode:
-		return knownConditionTruth(node.Value != 0)
+		return knownConditionTruth(exprvalues.ExpressionTruthy(node.Value))
 	case *syntax.StringNode:
 		return knownConditionTruth(node.Value != "")
 	case *syntax.FuncCallNode:
@@ -272,7 +272,7 @@ func StepCondition(condition value.Value) (enabled, known bool) {
 	case bool:
 		return value, true
 	case float64:
-		return value != 0, true
+		return exprvalues.ExpressionTruthy(value), true
 	case string:
 		return value != "", true
 	default:
@@ -293,7 +293,7 @@ func SemanticTruth(semantic value.Value) (enabled, known bool) {
 		return result, true
 	case value.Number:
 		result, _ := semantic.Number()
-		return result != 0, true
+		return exprvalues.ExpressionTruthy(result), true
 	case value.String:
 		result, _ := semantic.Text()
 		return result != "", true

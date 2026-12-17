@@ -78,6 +78,9 @@ func TestInvocationCondition(t *testing.T) {
 		{`fromJSON('{"bad"') || true`, false, false},
 		{`success() && false`, false, true},
 		{"0xffffffff == -1", true, true},
+		{"NaN", false, true},
+		{"NaN == NaN", false, true},
+		{"NaN != NaN", true, true},
 	} {
 		t.Run(tc.condition, func(t *testing.T) {
 			t.Parallel()
@@ -145,6 +148,9 @@ func TestConditionNeverRuns(t *testing.T) {
 		{"fromJSON(inputs.enabled)", false},
 		{"!0 && 'false'", false},
 		{"'' || null", true},
+		{"NaN", true},
+		{"NaN || false", true},
+		{"Infinity", false},
 		{"always()", false},
 		{`fromJSON('{"bad"') && success() && failure()`, false},
 		{`success() && failure() && fromJSON('{"bad"')`, true},

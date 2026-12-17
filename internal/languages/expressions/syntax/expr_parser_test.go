@@ -1106,6 +1106,9 @@ func TestSignedAndDotDecimalLiterals(t *testing.T) {
 		{"a.Infinity", "a.infinity"},
 		{"-infinity", "-Inf"},
 		{"+INFINITY", "+Inf"},
+		{"NaN", "NaN"},
+		{"nan", "nan"},
+		{"a.NaN", "a.nan"},
 		{"infinity", "infinity"},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
