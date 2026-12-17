@@ -232,6 +232,25 @@ jobs:
 	}
 }
 
+// https://github.com/kjanat/actionlint-rs/actions/runs/50149772855
+// https://github.com/kjanat/actionlint-rs/actions/runs/50149770702
+// https://github.com/kjanat/actionlint-rs/actions/runs/50149770805
+func TestTimeoutMinutesAcceptsANumberBeyondTheFloatRange(t *testing.T) {
+	t.Parallel()
+	beyondTheFloatRange := strings.Repeat("9", 400)
+	for _, number := range []string{"+" + beyondTheFloatRange, "-" + beyondTheFloatRange, beyondTheFloatRange, beyondTheFloatRange + ".12"} {
+		requireWorkflowSyntaxFindings(t, `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: `+number+`
+    steps:
+      - run: echo
+        timeout-minutes: `+number+`
+`)
+	}
+}
+
 func TestMaxParallelRejectsInfinity(t *testing.T) {
 	t.Parallel()
 	requireWorkflowSyntaxFindings(t, `on: push

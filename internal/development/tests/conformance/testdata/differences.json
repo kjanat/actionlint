@@ -215,13 +215,6 @@
     "languageservices/workflow-parser/testdata/reader/on-workflow_dispatch-unknown-keys-ignored.yml": [
       "<stdin>:3:5: expected \"inputs\" key for \"workflow_dispatch\" section but got \"unknown-key\" [syntax-check]"
     ],
-    "languageservices/workflow-parser/testdata/reader/round-to-infinity.yml": [
-      "<stdin>:5:22: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]",
-      "<stdin>:10:22: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]",
-      "<stdin>:15:22: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]",
-      "<stdin>:33:26: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]",
-      "<stdin>:39:26: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]"
-    ],
     "languageservices/workflow-parser/testdata/reader/step-if.yml": [
       "<stdin>:12:13: constant expression \"123\" in condition is always truthy. remove the if: section [if-cond]",
       "<stdin>:14:13: constant expression \"0 || 1\" in condition is always truthy. remove the if: section [if-cond]",

@@ -366,21 +366,6 @@
   },
   {
     "cases": {
-      "languageservices/workflow-parser/testdata/reader/round-to-infinity.yml": "04e43690aa3da18e14ed0b38f524ad09903ef3139f0dd98bc20e2fa790c38f83"
-    },
-    "findings": [
-      {
-        "category": "unassessed",
-        "scope": "fixture",
-        "rationale": "Mixed numeric-field difference: the fixture combines numeric overflow and nonfinite timeout values. actionlint reads the NaN literal as the runner does, and this fixture does not establish that nonfinite timeouts are valid. It is also skipped by the TypeScript reference implementation; attribution of the whole fixture remains unassessed.",
-        "evidence": [
-          "fixture:languageservices/workflow-parser/testdata/reader/round-to-infinity.yml"
-        ]
-      }
-    ]
-  },
-  {
-    "cases": {
       "languageservices/workflow-parser/testdata/reader/job-concurrency.yml": "7e6ec99489ccb26b57e725e295268be0ef296f81df1582271e5746e8756badea"
     },
     "findings": [

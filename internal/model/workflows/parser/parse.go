@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"fmt"
 	"iter"
 	"maps"
@@ -397,7 +398,12 @@ func (p *Parser) parseFloat(n *codec.Node) *definition.Float {
 		return nil
 	}
 
-	if n.Tag == definition.YamlTagStr {
+	// GitHub reads a plain number beyond the float range as an infinity.
+	// https://github.com/kjanat/actionlint-rs/actions/runs/50149772855
+	// https://github.com/kjanat/actionlint-rs/actions/runs/50149770702
+	// https://github.com/kjanat/actionlint-rs/actions/runs/50149770805
+	outOfRangeNumber := n.Tag == definition.YamlTagStr && n.Style == 0 && codec.IsCoreSchemaDecimal(n.Value)
+	if n.Tag == definition.YamlTagStr && !outOfRangeNumber {
 		e := p.parseExpression(n, "float number literal")
 		if e == nil {
 			return nil
@@ -418,6 +424,9 @@ func (p *Parser) parseFloat(n *codec.Node) *definition.Float {
 		f = infinity
 	} else {
 		f, err = strconv.ParseFloat(n.Value, 64)
+		if errors.Is(err, strconv.ErrRange) {
+			err = nil
+		}
 	}
 	if err != nil {
 		p.errorf(n, CodeInvalidValue, "invalid float value: %q: %s", n.Value, err.Error())
