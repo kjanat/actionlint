@@ -2,6 +2,7 @@ package expressions
 
 import (
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -315,6 +316,19 @@ func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
 				c.Uses.Text(),
 				ty.String(),
 			)
+			continue
+		}
+
+		// https://github.com/kjanat/actionlint-rs/actions/runs/50150877100
+		if mi.Type == definition.WorkflowCallEventInputTypeNumber && len(ts) == 0 && !i.Value.Quoted && codec.IsCoreSchemaDecimal(i.Value.Value) {
+			if number, ok := codec.CoreSchemaNumber(i.Value.Value); ok && math.IsInf(number, 0) {
+				rule.Errorf(
+					scalarPosition(i.Value),
+					"input %q of reusable workflow %q gets a number beyond the float range, and the called job never runs a step",
+					mi.Name,
+					c.Uses.Text(),
+				)
+			}
 		}
 	}
 
