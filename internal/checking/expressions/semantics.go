@@ -224,7 +224,7 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 		}
 	}
 	if checkUntrusted {
-		errs = append(errs, security.ScriptInjection(expr, result.Findings)...)
+		errs = append(errs, security.ScriptInjection(expr, result.Findings, result.Types)...)
 	}
 	errs = append(errs, correctness.ObjectArgumentsReadAsText(expr, result.Calls)...)
 	for _, finding := range correctness.PermissiveJSONCalls(expr) {

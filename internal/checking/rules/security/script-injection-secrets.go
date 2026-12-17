@@ -12,14 +12,18 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprvalues"
 
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprtypes"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 )
 
 // Interpolation happens before shell parsing, so quotes in the script do not bound the value.
-func checkSecretInterpolations(expr syntax.Node, semanticErrors []*typecheck.Error) []*typecheck.Error {
+func checkSecretInterpolations(expr syntax.Node, semanticErrors []*typecheck.Error, types typecheck.InferredTypes) []*typecheck.Error {
 	var findings []*typecheck.Error
 	var visit func(syntax.Node)
 	visit = func(node syntax.Node) {
+		if ty, inferred := types.TypeOf(node); inferred && ty.Kind() == exprtypes.KindNull {
+			return
+		}
 		if secretValue(node) {
 			name := syntax.DisplayReference(node)
 			if name == "" {

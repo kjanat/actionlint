@@ -1,6 +1,7 @@
 package security
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,7 +60,7 @@ func TestSecretInterpolationValueFlow(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			findings := checkSecretInterpolations(node, nil)
+			findings := checkSecretInterpolations(node, nil, typecheck.InferredTypes{})
 			if len(findings) != tc.count {
 				t.Fatalf("got %v, want %d secret interpolations", findings, tc.count)
 			}
@@ -78,7 +79,7 @@ func TestSecretInterpolationPreservesName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	findings := checkSecretInterpolations(node, nil)
+	findings := checkSecretInterpolations(node, nil, typecheck.InferredTypes{})
 	if len(findings) != 1 || !strings.Contains(findings[0].Message, "secrets.MixedCaseToken") {
 		t.Fatalf("source spelling lost: %v", findings)
 	}
@@ -94,6 +95,7 @@ func TestSecretInterpolationWithIndependentSemanticError(t *testing.T) {
 		{"github.events || secrets.TOKEN", 1, 1},
 		{"format('{0}{1}', secrets.TOKEN, github.events)", 1, 1},
 		{"secrets[github.events]", 0, 1},
+		{"secrets[github]", 0, 0},
 		{"secrets.TOKEN.invalid", 0, 1},
 		{"github.token.invalid || secrets.TOKEN", 1, 1},
 		{"secrets.TOKEN != '' || github.events", 0, 1},
@@ -108,8 +110,8 @@ func TestSecretInterpolationWithIndependentSemanticError(t *testing.T) {
 			}
 			checker := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil)
 			checker.SetAvailability(contexts.WorkflowExpressionScope("jobs.<job_id>.steps.run"))
-			_, findings := checker.Check(evaluate.EvaluateSubexpressions(node))
-			findings = append(findings, checkSecretInterpolations(node, findings)...)
+			result := checker.CheckResult(evaluate.EvaluateSubexpressions(node))
+			findings := slices.Concat(result.Findings, checkSecretInterpolations(node, result.Findings, result.Types))
 			secrets, errors := 0, 0
 			for _, finding := range findings {
 				if finding.Code == "secret-interpolation" {
