@@ -453,3 +453,23 @@ jobs:
 		t.Errorf("findings (-expected +actual):\n%s", diff)
 	}
 }
+
+func TestFindingInTheJobConditionStaysWhenTheConditionIsFalse(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  skipped-job:
+    if: ${{ fromJSON('{"bad"') && false }}
+    runs-on: ubuntu-latest
+    env:
+      JOB: ${{ fromJSON('{"job"') }}
+    steps:
+      - run: echo
+`}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call")
+	expected := []string{`.github/workflows/ci.yml expression-call/invalid-json at "if: ${{ fromJSON('{\"bad\"') && false }}"`}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
