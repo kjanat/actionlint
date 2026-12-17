@@ -402,10 +402,18 @@ func (sema *Checker) checkIndexAccess(n *syntax.IndexAccessNode) exprtypes.Type 
 
 	ty := sema.check(n.Operand)
 	// The runner turns a primitive index into a number for an array and into a string for an object
-	// (Index.cs). An index that fits no element or key gives null.
+	// (Index.cs). An index that fits no element or key gives null, and so does an array or object index.
 	if k := idx.Kind(); k == exprtypes.KindArray || k == exprtypes.KindObject {
-		sema.errorf(operandType, n.Index, "index must be type of string, number, bool or null but got %q", idx.String())
-		return exprtypes.AnyType()
+		switch ty.Kind() {
+		case exprtypes.KindArray:
+			if array, _ := ty.Array(); array.Deref() {
+				return exprtypes.NewFilteredArrayType(array.Elem()).Type()
+			}
+			return exprtypes.NullType()
+		case exprtypes.KindObject:
+			return exprtypes.NullType()
+		case exprtypes.KindAny, exprtypes.KindNull, exprtypes.KindNumber, exprtypes.KindBool, exprtypes.KindString:
+		}
 	}
 	switch ty.Kind() {
 	case exprtypes.KindAny:

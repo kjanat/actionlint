@@ -1345,13 +1345,6 @@ func TestExprSemanticsCheckError(t *testing.T) {
 			},
 		},
 		{
-			what:  "index of a collection type",
-			input: "env[github]",
-			expected: []string{
-				"index must be type of string, number, bool or null but got",
-			},
-		},
-		{
 			what:  "strict prop check with string literal index access to object",
 			input: "github['fooooo']",
 			expected: []string{

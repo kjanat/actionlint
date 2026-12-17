@@ -547,3 +547,22 @@ func checkCallArgumentDemands(t *testing.T, got ExpressionCheckResult, want []fu
 		}
 	}
 }
+
+func TestCollectionIndexGivesNull(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		input string
+		kind  exprtypes.TypeKind
+	}{
+		{"fromJSON(github.event.inputs.document)[fromJSON('{}')]", exprtypes.KindAny},
+		{"github[github]", exprtypes.KindNull},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			t.Parallel()
+			got := checkCallDemandResult(t, tc.input)
+			if !got.Valid || len(got.Findings) != 0 || got.Type.Kind() != tc.kind {
+				t.Fatalf("result=%+v, want a valid expression of kind %v without findings", got, tc.kind)
+			}
+		})
+	}
+}
