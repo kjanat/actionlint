@@ -652,7 +652,9 @@ jobs:
 	}
 }
 
-func TestFindingInAFieldWithoutARecordedPlaceStays(t *testing.T) {
+// The runner evaluates the job container and the service containers only for a job that runs.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Runner.Worker/JobExtension.cs#L250-L273
+func TestContainerAndServiceFieldsTakeTheConditionOfTheJob(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{".github/workflows/ci.yml": `on: push
 permissions: {}
@@ -660,18 +662,22 @@ jobs:
   skipped:
     if: false
     runs-on: ubuntu-latest
+    container:
+      image: node:24
+      options: ${{ fromJSON('{"options"') }}
     services:
       database:
         image: postgres:18
         credentials:
           username: user
           password: ${{ fromJSON('{"password"') }}
+        env:
+          NAME: ${{ fromJSON('{"env"') }}
     steps:
       - run: echo
 `}
 	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call")
-	expected := []string{`.github/workflows/ci.yml expression-call/invalid-json at "password: ${{ fromJSON('{\"password\"') }}"`}
-	if diff := cmp.Diff(expected, actual); diff != "" {
+	if diff := cmp.Diff([]string{}, actual); diff != "" {
 		t.Errorf("findings (-expected +actual):\n%s", diff)
 	}
 }
@@ -702,5 +708,29 @@ jobs:
 				t.Errorf("findings (-expected +actual):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestWorkflowLevelFindingKeepsItsGuardOnlyInEnvAndDefaults(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".github/workflows/ci.yml": `on:
+  workflow_call:
+    outputs:
+      result:
+        value: ${{ fromJSON('{"output"') }}
+permissions: {}
+env:
+  WORKFLOW: ${{ fromJSON('{"env"') }}
+jobs:
+  skipped:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo
+`}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call")
+	expected := []string{`.github/workflows/ci.yml expression-call/invalid-json at "value: ${{ fromJSON('{\"output\"') }}"`}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
 	}
 }

@@ -177,6 +177,30 @@ func (document *documentPlacesUnderConditions) addEnvironment(environment *defin
 	}
 }
 
+func (document *documentPlacesUnderConditions) addContainer(container *definition.Container, place placeUnderConditions) {
+	if container == nil {
+		return
+	}
+	document.add(container.Pos, place)
+	document.add(container.ValuePos, place)
+	for _, value := range []*definition.String{container.Expression, container.Image, container.PortsExpression, container.VolumesExpression, container.Options, container.Command, container.Entrypoint} {
+		document.addString(value, place)
+	}
+	for _, values := range [][]*definition.String{container.Ports, container.Volumes} {
+		for _, value := range values {
+			document.addString(value, place)
+		}
+	}
+	document.addEnvironment(container.Env, place)
+	if credentials := container.Credentials; credentials != nil {
+		document.add(credentials.Pos, place)
+		document.add(credentials.MappingPos, place)
+		document.addString(credentials.Username, place)
+		document.addString(credentials.Password, place)
+		document.addString(credentials.Expression, place)
+	}
+}
+
 func (document *documentPlacesUnderConditions) recordWorkflow(workflow workflows.BoundWorkflow) {
 	if !workflow.Present() {
 		return
@@ -229,16 +253,16 @@ func (document *documentPlacesUnderConditions) recordJob(job workflows.BoundJob)
 			document.addString(run.Expression, setUp)
 		}
 	}
-	if job.Container != nil {
-		document.add(job.Container.Pos, setUp)
-		document.add(job.Container.ValuePos, setUp)
-	}
+	// The runner evaluates the job container and the service containers only for a job that runs.
+	// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Runner.Worker/JobExtension.cs#L250-L273
+	document.addContainer(job.Container, setUp)
 	if job.Services != nil {
 		document.add(job.Services.Pos, setUp)
+		document.addString(job.Services.Expression, setUp)
 		for _, service := range job.Services.Value {
-			if service != nil && service.Container != nil {
-				document.add(service.Container.Pos, setUp)
-				document.add(service.Container.ValuePos, setUp)
+			if service != nil {
+				document.addString(service.Name, setUp)
+				document.addContainer(service.Container, setUp)
 			}
 		}
 	}
