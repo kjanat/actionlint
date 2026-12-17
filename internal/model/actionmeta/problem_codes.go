@@ -12,7 +12,6 @@ const (
 	CodeConstantCondition                  ProblemCode = "constant-condition"
 	CodeInvalidJSON                        ProblemCode = "invalid-json"
 	CodeFormatPlaceholder                  ProblemCode = "format-placeholder"
-	CodeUnusedFormatArgument               ProblemCode = "unused-format-argument"
 	CodeMissingField                       ProblemCode = "missing-field"
 	CodeUnexpectedField                    ProblemCode = "unexpected-field"
 	CodeMisspelledActionMetadataKey        ProblemCode = "misspelled-action-metadata-key"

@@ -69,8 +69,6 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 					code = actionmeta.CodeInvalidJSON
 				case "format-placeholder":
 					code = actionmeta.CodeFormatPlaceholder
-				case "unused-format-argument":
-					code = actionmeta.CodeUnusedFormatArgument
 				}
 			case "expression-reference":
 				if finding.Code == "unknown-property" && field == inputDefaultField {
