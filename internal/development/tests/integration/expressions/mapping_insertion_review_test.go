@@ -307,7 +307,7 @@ func TestMatrixSourceKeyExpressions(t *testing.T) {
 	for _, tc := range []struct{ key, want, rule string }{
 		{"${{ missing }}", `undefined variable "missing"`, "expression-reference"},
 		{"${{ env.NAME }}", `context "env" is not allowed`, "context-availability"},
-		{"${{ 1 + }}", "unexpected character", "expression-syntax"},
+		{"${{ 1 + }}", "unexpected number", "expression-syntax"},
 		{"${{ 'axis' }}", "", ""},
 		{"${{ vars.AXIS }}", "", ""},
 	} {

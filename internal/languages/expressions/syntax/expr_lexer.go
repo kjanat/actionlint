@@ -282,7 +282,7 @@ func (lex *Lexer) lexNum() *Token {
 			return lex.lexHexInt()
 		}
 	} else if !isNum(r) && r != '.' {
-		return lex.unexpected(r, "integer part of number", expectedDigitChars)
+		return lex.unreadableNumber()
 	}
 	for isNum(r) {
 		r = lex.eat()
@@ -298,7 +298,7 @@ func (lex *Lexer) lexNum() *Token {
 			digits++
 		}
 		if digits == 0 {
-			return lex.unexpected(r, "fraction part of float number", expectedDigitChars)
+			return lex.unreadableNumber()
 		}
 		k = TokenKindFloat
 	}
@@ -459,7 +459,7 @@ func (lex *Lexer) Next() *Token {
 		return lex.lexIdent()
 	}
 
-	if isNum(r) || r == '-' || (r == '+' || r == '.' && lex.dotStartsANumber()) && lex.digitOrDotFollows() {
+	if isNum(r) || r == '-' || r == '+' || r == '.' && lex.dotStartsANumber() {
 		return lex.lexNum()
 	}
 
@@ -513,9 +513,36 @@ func (lex *Lexer) dotStartsANumber() bool {
 	}
 }
 
-func (lex *Lexer) digitOrDotFollows() bool {
-	next := lex.scan.Pos().Offset + 1
-	return next < len(lex.src) && (isNum(rune(lex.src[next])) || lex.src[next] == '.')
+// unreadableNumber reads the rest of a number token up to a token boundary, as the runner does,
+// and reports the token, which the runner reads as NaN and rejects.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Tokens/LexicalAnalyzer.cs#L120-L139
+func (lex *Lexer) unreadableNumber() *Token {
+	for r := lex.scan.Peek(); r != scanner.EOF && !isNumberTokenBoundary(r); r = lex.scan.Peek() {
+		lex.scan.Next()
+	}
+	if lex.lexErr == nil {
+		token := lex.src[lex.start.Offset:lex.scan.Pos().Offset]
+		message := fmt.Sprintf("got unexpected number %q, which the runner cannot read as a number", token)
+		if strings.TrimLeft(token, "+-") == "Infinity" {
+			message = fmt.Sprintf("got unexpected number %q. actionlint does not read infinity literals", token)
+		}
+		lex.lexErr = &SyntaxError{
+			Message:   locatedWithinExpression(message, lex.src, lex.start.Offset),
+			Offset:    lex.start.Offset,
+			EndOffset: lex.scan.Pos().Offset,
+			Position:  sourcetext.Position{Line: lex.start.Line, Column: lex.start.Column},
+		}
+	}
+	return lex.eof()
+}
+
+func isNumberTokenBoundary(r rune) bool {
+	switch r {
+	case '(', '[', ')', ']', ',', '!', '>', '<', '=', '&', '|', '}':
+		return true
+	default:
+		return isWhitespace(r)
+	}
 }
 
 func (lex *Lexer) Offset() int {

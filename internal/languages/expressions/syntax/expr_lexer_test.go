@@ -140,11 +140,6 @@ func TestLexOneToken(t *testing.T) {
 			kind:  TokenKindInt,
 		},
 		{
-			what:  "dot operator",
-			input: ".",
-			kind:  TokenKindDot,
-		},
-		{
 			what:  "int with a plus sign",
 			input: "+1",
 			kind:  TokenKindInt,
@@ -710,13 +705,25 @@ func TestLexExprError(t *testing.T) {
 		{
 			what:  "invalid char after -",
 			input: "-a",
-			want:  "got unexpected character 'a' while lexing integer part of number",
+			want:  `got unexpected number "-a", which the runner cannot read as a number`,
+			col:   1,
+		},
+		{
+			what:  "dot followed by a name at the start of an expression",
+			input: ".x",
+			want:  `got unexpected number ".x", which the runner cannot read as a number`,
+			col:   1,
+		},
+		{
+			what:  "plus followed by a name",
+			input: "+x",
+			want:  `got unexpected number "+x", which the runner cannot read as a number`,
 			col:   1,
 		},
 		{
 			what:  "EOF after -",
 			input: "-",
-			want:  "got unexpected EOF while lexing integer part of number",
+			want:  `got unexpected number "-", which the runner cannot read as a number`,
 			col:   1,
 		},
 		{

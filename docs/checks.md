@@ -221,7 +221,7 @@ test.yaml:6:24: invalid-syntax: got unexpected character '"' while lexing expres
   |
 6 |       - run: echo '${{ "hello" }}'
   |                        ^
-test.yaml:7:26: invalid-syntax: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. located at position 3 within the expression [expression-syntax]
+test.yaml:7:26: invalid-syntax: got unexpected number "+", which the runner cannot read as a number. located at position 3 within the expression [expression-syntax]
   |
 7 |       - run: echo '${{ 1 + 1 }}'
   |                          ^

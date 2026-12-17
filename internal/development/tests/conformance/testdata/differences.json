@@ -52,7 +52,7 @@
       "1:17:16: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/coerce_number.json/string/8": [
-      "1:18:17: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 18 within the expression"
+      "1:18:17: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 18 within the expression"
     ],
     "languageservices/expressions/testdata/coerce_number.json/string/9": [
       "1:12:11: undefined variable \"NaN\". available variables are "
@@ -61,7 +61,7 @@
       "1:15:14: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/coerce_string.json/number/28": [
-      "1:15:14: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 15 within the expression"
+      "1:15:14: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 15 within the expression"
     ],
     "languageservices/expressions/testdata/coerce_string.json/number/29": [
       "1:15:14: undefined variable \"NaN\". available variables are "
@@ -70,19 +70,19 @@
       "1:15:14: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/format.json/format/17": [
-      "1:15:14: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 15 within the expression"
+      "1:15:14: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 15 within the expression"
     ],
     "languageservices/expressions/testdata/format.json/format/18": [
       "1:15:14: undefined variable \"NaN\". available variables are "
     ],
     "languageservices/expressions/testdata/number.json/number/10": [
-      "1:15:14: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. located at position 15 within the expression"
+      "1:15:14: got unexpected number \"+Infinity\". actionlint does not read infinity literals. located at position 15 within the expression"
     ],
     "languageservices/expressions/testdata/number.json/number/11": [
       "1:15:14: undefined variable \"NaN\". available variables are "
     ],
     "languageservices/expressions/testdata/number.json/number/8": [
-      "1:15:14: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 15 within the expression"
+      "1:15:14: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 15 within the expression"
     ],
     "languageservices/expressions/testdata/number.json/number/9": [
       "1:15:14: undefined variable \"Infinity\". available variables are "
@@ -100,7 +100,7 @@
       "1:1:0: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_eq.json/coerce_number_string/12": [
-      "1:1:0: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 1 within the expression"
+      "1:1:0: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 1 within the expression"
     ],
     "languageservices/expressions/testdata/op_eq.json/coerce_number_string/13": [
       "1:1:0: undefined variable \"NaN\". available variables are "
@@ -109,7 +109,7 @@
       "1:17:16: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_eq.json/coerce_string_number/12": [
-      "1:18:17: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 18 within the expression"
+      "1:18:17: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 18 within the expression"
     ],
     "languageservices/expressions/testdata/op_eq.json/coerce_string_number/13": [
       "1:10:9: undefined variable \"NaN\". available variables are "
@@ -123,7 +123,7 @@
       "1:13:12: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_eq.json/number/7": [
-      "1:1:0: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 1 within the expression"
+      "1:1:0: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 1 within the expression"
     ],
     "languageservices/expressions/testdata/op_eq.json/number/8": [
       "1:6:5: undefined variable \"Infinity\". available variables are "
@@ -144,10 +144,10 @@
       "1:8:7: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/8": [
-      "1:9:8: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 9 within the expression"
+      "1:9:8: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 9 within the expression"
     ],
     "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/9": [
-      "1:8:7: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 8 within the expression"
+      "1:8:7: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 8 within the expression"
     ],
     "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/4": [
       "1:1:0: undefined variable \"NaN\". available variables are "
@@ -162,13 +162,13 @@
       "1:1:0: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/8": [
-      "1:1:0: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 1 within the expression"
+      "1:1:0: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 1 within the expression"
     ],
     "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/9": [
-      "1:1:0: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 1 within the expression"
+      "1:1:0: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 1 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx.json/array-index-out-of-range/2": [
-      "1:5:4: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 5 within the expression"
+      "1:5:4: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx.json/array-index-out-of-range/3": [
       "1:5:4: undefined variable \"Infinity\". available variables are \"foo\""
@@ -189,7 +189,7 @@
       "1:5:4: undefined variable \"Infinity\". available variables are \"foo\""
     ],
     "languageservices/expressions/testdata/op_idx.json/object-index-coercion/6": [
-      "1:5:4: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 5 within the expression"
+      "1:5:4: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/double-index/0": [
       "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
@@ -285,10 +285,10 @@
       "1:8:7: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/8": [
-      "1:9:8: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 9 within the expression"
+      "1:9:8: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 9 within the expression"
     ],
     "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/9": [
-      "1:8:7: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 8 within the expression"
+      "1:8:7: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 8 within the expression"
     ],
     "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/4": [
       "1:1:0: undefined variable \"NaN\". available variables are "
@@ -303,10 +303,10 @@
       "1:1:0: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/8": [
-      "1:1:0: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 1 within the expression"
+      "1:1:0: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 1 within the expression"
     ],
     "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/9": [
-      "1:1:0: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 1 within the expression"
+      "1:1:0: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 1 within the expression"
     ],
     "languageservices/expressions/testdata/op_ne.json/coerce_bool_number/3": [
       "1:10:9: undefined variable \"NaN\". available variables are "
@@ -318,7 +318,7 @@
       "1:1:0: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_ne.json/coerce_number_string/12": [
-      "1:1:0: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 1 within the expression"
+      "1:1:0: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 1 within the expression"
     ],
     "languageservices/expressions/testdata/op_ne.json/coerce_number_string/13": [
       "1:1:0: undefined variable \"NaN\". available variables are "
@@ -327,7 +327,7 @@
       "1:17:16: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_ne.json/coerce_string_number/12": [
-      "1:18:17: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 18 within the expression"
+      "1:18:17: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 18 within the expression"
     ],
     "languageservices/expressions/testdata/op_ne.json/coerce_string_number/13": [
       "1:10:9: undefined variable \"NaN\". available variables are "
@@ -353,7 +353,7 @@
       "1:13:12: undefined variable \"Infinity\". available variables are "
     ],
     "languageservices/expressions/testdata/op_ne.json/number/9": [
-      "1:1:0: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 1 within the expression"
+      "1:1:0: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 1 within the expression"
     ],
     "languageservices/expressions/testdata/op_not.json/not/10": [
       "1:3:2: undefined variable \"Infinity\". available variables are "
@@ -362,7 +362,7 @@
       "1:3:2: undefined variable \"NaN\". available variables are "
     ],
     "languageservices/expressions/testdata/op_not.json/not/9": [
-      "1:3:2: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'. located at position 3 within the expression"
+      "1:3:2: got unexpected number \"-Infinity\". actionlint does not read infinity literals. located at position 3 within the expression"
     ],
     "languageservices/expressions/testdata/syntax-errors.json/depth-errors/9": [
       "1:8:7: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 8 within the expression"
