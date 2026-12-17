@@ -49,3 +49,16 @@ func TestFixVendorLockIn(t *testing.T) {
 		}
 	}
 }
+
+func TestFixVendorLockInLeavesAScalarThatAnotherKeyRepeats(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "workflow.yml")
+	before := "on: push\nenv:\n  ACTION: &action https://github.com/mlugg/setup-zig@v2\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: *action\npermissions: {}\n"
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan, got := previewFix(t, "fix", "--norc", path)
+	if len(plan.Changes) != 0 {
+		t.Fatalf("the fix edits the env value: %+v; plan=%+v", got, plan)
+	}
+}

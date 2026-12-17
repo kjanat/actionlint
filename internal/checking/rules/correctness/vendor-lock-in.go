@@ -64,7 +64,7 @@ func VendorLockIn(w workflows.BoundWorkflow, uses *definition.String, target str
 	}
 	if ref.Shorthand() != "" {
 		finding.Message = fmt.Sprintf("GitHub Actions requires repository shorthand in uses; write %q instead of the full GitHub URL", ref.Shorthand())
-		if source := w.ScalarSource(uses); source != nil {
+		if source := w.ScalarSource(uses); source != nil && !source.RepeatedByAnotherKey {
 			start, startOK := source.Position(1, 1)
 			end, endOK := source.EndPos(1, ref.PrefixLength()+1)
 			if startOK && endOK {

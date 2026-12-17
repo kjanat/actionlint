@@ -97,17 +97,18 @@ func (l *delayedSprintf) String() string {
 }
 
 type Parser struct {
-	keyRenames           keycheck.Renames
-	scalarDocument       *sourcemap.Document
-	errs                 []*SyntaxError
-	sourceLines          []string
-	aliases              map[*codec.Node]*codec.Node
-	aliasesProjected     bool
-	scalarContexts       map[sourcetext.Position]sourcemap.Context
-	scalarSources        map[sourcetext.Position]*definition.ScriptSource
-	scalarComments       map[sourcetext.Position]scalarCommentNodes
-	scalarDeclarations   map[sourcetext.Position]scalarCommentNodes
-	workflowCallFindings []*SyntaxError
+	keyRenames                  keycheck.Renames
+	scalarDocument              *sourcemap.Document
+	errs                        []*SyntaxError
+	sourceLines                 []string
+	aliases                     map[*codec.Node]*codec.Node
+	aliasesProjected            bool
+	scalarContexts              map[sourcetext.Position]sourcemap.Context
+	scalarSources               map[sourcetext.Position]*definition.ScriptSource
+	scalarsRepeatedByAnotherKey map[sourcetext.Position]bool
+	scalarComments              map[sourcetext.Position]scalarCommentNodes
+	scalarDeclarations          map[sourcetext.Position]scalarCommentNodes
+	workflowCallFindings        []*SyntaxError
 }
 
 func NewSourceParser(source []byte) *Parser {

@@ -15,6 +15,8 @@ import (
 func (p *Parser) IndexScalarSources(root *codec.Node) {
 	p.scalarContexts = make(map[sourcetext.Position]sourcemap.Context)
 	p.scalarSources = make(map[sourcetext.Position]*definition.ScriptSource)
+	anchorKeys := make(map[sourcetext.Position]string)
+	aliasKeys := make(map[sourcetext.Position][]string)
 	p.indexScalarComments(root)
 	var visit func(*codec.Node, sourcemap.Context)
 	visit = func(n *codec.Node, context sourcemap.Context) {
@@ -23,6 +25,23 @@ func (p *Parser) IndexScalarSources(root *codec.Node) {
 		}
 		if n.Kind == codec.ScalarNode {
 			p.scalarContexts[*PosAt(n)] = context
+		}
+		if n.Kind == codec.MappingNode {
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				key, value := n.Content[i].Value, n.Content[i+1]
+				if value.Kind == codec.ScalarNode && value.Anchor != "" {
+					anchorKeys[*PosAt(value)] = key
+				}
+				if value.Kind == codec.AliasNode && value.Alias != nil && value.Alias.Kind == codec.ScalarNode {
+					aliasKeys[*PosAt(value.Alias)] = append(aliasKeys[*PosAt(value.Alias)], key)
+				}
+			}
+		} else if n.Kind == codec.SequenceNode {
+			for _, value := range n.Content {
+				if value.Kind == codec.AliasNode && value.Alias != nil && value.Alias.Kind == codec.ScalarNode {
+					aliasKeys[*PosAt(value.Alias)] = append(aliasKeys[*PosAt(value.Alias)], "")
+				}
+			}
 		}
 		if n.Kind == codec.MappingNode || n.Kind == codec.SequenceNode {
 			context.Flow = context.Flow || n.Style&codec.FlowStyle != 0
@@ -35,6 +54,11 @@ func (p *Parser) IndexScalarSources(root *codec.Node) {
 		}
 	}
 	visit(root, sourcemap.Context{Indent: -1})
+	p.scalarsRepeatedByAnotherKey = make(map[sourcetext.Position]bool)
+	for anchored, keys := range aliasKeys {
+		anchorKey, keyed := anchorKeys[anchored]
+		p.scalarsRepeatedByAnotherKey[anchored] = !keyed || slices.ContainsFunc(keys, func(key string) bool { return key != anchorKey })
+	}
 }
 
 // Collection positions can point at properties preceding their first entry.
@@ -117,6 +141,7 @@ func (p *Parser) scalarSource(key sourcetext.Position, value string) *definition
 	scriptSource.ScalarEnd = decoded.End
 	scriptSource.Comments = p.scalarComments[key].comments(p.sourceLines, scriptSource)
 	scriptSource.Spans = decoded.Spans
+	scriptSource.RepeatedByAnotherKey = p.scalarsRepeatedByAnotherKey[key]
 	p.scalarSources[key] = scriptSource
 	return scriptSource
 }

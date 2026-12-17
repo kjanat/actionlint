@@ -72,6 +72,32 @@ func TestScriptEnvironmentFixIsDetached(t *testing.T) {
 	}
 }
 
+func TestScriptEnvironmentFixLeavesARunThatAnotherKeyRepeats(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, steps string
+		wantFixes   int
+	}{
+		{"run repeated by an environment variable", "      - run: &script echo \"${{ github.workspace }}\"\n        shell: bash\n        env:\n          SCRIPT: *script\n", 0},
+		{"run repeated by another run", "      - run: &script echo \"${{ github.workspace }}\"\n        shell: bash\n      - run: *script\n        shell: bash\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rule, workflow := newTestCheckerForSource(t, "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"+tc.steps)
+			job := testJob(t, workflow, "test")
+			for _, err := range []error{rule.VisitWorkflowPre(workflow), rule.VisitJobPre(job), rule.VisitStep(testStep(t, job, 0))} {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			findings := rule.Findings()
+			if len(findings) != 1 || len(findings[0].Fixes) != tc.wantFixes {
+				t.Fatalf("want one finding with %d fixes: %+v", tc.wantFixes, findings)
+			}
+		})
+	}
+}
+
 func TestScriptEnvironmentVariable(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ expression, variable string }{

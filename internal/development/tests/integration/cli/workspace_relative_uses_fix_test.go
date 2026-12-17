@@ -129,3 +129,62 @@ func TestWorkspaceRelativeUsesFixAfterACheckoutIntoADirectoryKeepsTheResolvedMan
 		})
 	}
 }
+
+func TestWorkspaceRelativeUsesFixLeavesAScalarThatAnotherKeyRepeats(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, steps, fixed string
+	}{
+		{
+			name:  "uses repeats the working directory",
+			steps: "      - run: echo ok\n        working-directory: &src ./local\n      - uses: *src\n",
+		},
+		{
+			name:  "working directory repeats uses",
+			steps: "      - uses: &src ./local\n      - run: echo ok\n        working-directory: *src\n",
+		},
+		{
+			name:  "uses repeats uses",
+			steps: "      - uses: &src ./local\n      - uses: *src\n",
+			fixed: "      - uses: &src $/local\n      - uses: *src\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for _, directory := range []string{".git", ".github/workflows", "local"} {
+				if err := os.MkdirAll(filepath.Join(dir, directory), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			action := "name: build\ndescription: build\nruns:\n  using: composite\n  steps:\n    - run: echo\n      shell: bash\n"
+			if err := os.WriteFile(filepath.Join(dir, "local", "action.yml"), []byte(action), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			workflow := func(steps string) string {
+				return "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: self-hosted\n    steps:\n" + steps
+			}
+			path := filepath.Join(dir, ".github", "workflows", "build.yml")
+			if err := os.WriteFile(path, []byte(workflow(tc.steps)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := testRunCommand("", "fix", "--offline", "--include-suggested", "--quiet", path); got.Status != 0 {
+				t.Fatalf("fix: %+v", got)
+			}
+			written, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tc.steps
+			if tc.fixed != "" {
+				want = tc.fixed
+			}
+			if string(written) != workflow(want) {
+				t.Fatalf("fixed workflow:\n%s\nwant:\n%s", written, workflow(want))
+			}
+			if got := testRunCommand("", "--offline", path); got.Status != 0 {
+				t.Fatalf("check after the fix: %+v", got)
+			}
+		})
+	}
+}

@@ -336,7 +336,7 @@ func workspaceRelativeUsesFinding(step workflows.BoundStep, uses *definition.Str
 	reference, expressible := target.selfRepositoryReference()
 	replaced, endsWithThePath := strings.CutSuffix(uses.Value, target.path)
 	source := step.Workflow().ScalarSource(uses)
-	if !expressible || !endsWithThePath || !strings.HasPrefix(replaced, "./") || !strings.HasSuffix(replaced, "/") || source == nil || !strings.HasPrefix(source.Value, replaced) {
+	if !expressible || !endsWithThePath || !strings.HasPrefix(replaced, "./") || !strings.HasSuffix(replaced, "/") || source == nil || source.RepeatedByAnotherKey || !strings.HasPrefix(source.Value, replaced) {
 		return finding
 	}
 	length := utf8.RuneCountInString(strings.TrimSuffix(replaced, "/"))

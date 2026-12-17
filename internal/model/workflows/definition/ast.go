@@ -23,13 +23,14 @@ type scriptSourceLine struct {
 
 // ScriptSource maps spans in a decoded run script back to positions in the YAML source.
 type ScriptSource struct {
-	ContentStart sourcetext.Position
-	ScalarEnd    sourcetext.Position
-	Value        string
-	Lines        []scriptSourceLine
-	Spans        []sourcemap.Span
-	Literal      bool
-	Comments     []ScalarComment
+	ContentStart         sourcetext.Position
+	ScalarEnd            sourcetext.Position
+	Value                string
+	Lines                []scriptSourceLine
+	Spans                []sourcemap.Span
+	Literal              bool
+	Comments             []ScalarComment
+	RepeatedByAnotherKey bool
 }
 
 // ScalarComment is a YAML comment on a scalar declaration.
