@@ -339,7 +339,7 @@ func workspaceRelativeUsesFinding(step workflows.BoundStep, uses *definition.Str
 	if !expressible || !endsWithThePath || !strings.HasPrefix(replaced, "./") || !strings.HasSuffix(replaced, "/") || source == nil || !strings.HasPrefix(source.Value, replaced) {
 		return finding
 	}
-	length := utf8.RuneCountInString(replaced)
+	length := utf8.RuneCountInString(strings.TrimSuffix(replaced, "/"))
 	start, startKnown := source.Position(1, 1)
 	end, endKnown := source.EndPos(1, length+1)
 	if !startKnown || !endKnown || end.Line != start.Line || end.Column != start.Column+length {
@@ -347,7 +347,7 @@ func workspaceRelativeUsesFinding(step workflows.BoundStep, uses *definition.Str
 	}
 	finding.Fixes = []results.Fix{{
 		Description: fmt.Sprintf("Write \"%s\"", reference), Applicability: applicability.Suggested,
-		Edits: []results.Edit{{Start: *start, End: *end, Replacement: "$/"}},
+		Edits: []results.Edit{{Start: *start, End: *end, Replacement: "$"}},
 	}}
 	return finding
 }
