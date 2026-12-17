@@ -3,6 +3,7 @@ package composites
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
@@ -76,7 +77,9 @@ const (
 )
 
 type placeUnderConditions struct {
-	start                                  sourcetext.Position
+	start sourcetext.Position
+	// end is the zero Position for a place that holds only its start, such as a mapping.
+	end                                    sourcetext.Position
 	guards                                 conditionsGuardingThePlace
 	skippedByTheConditionOfItsStep         bool
 	skippedByTheConditionOfItsJobOrACaller bool
@@ -91,7 +94,7 @@ func (place placeUnderConditions) skipped(document *documentPlacesUnderCondition
 	case guardedByTheConditionOfEveryStepRunningJob:
 		return !slices.Contains(document.stepRunningJobsSkipped, false)
 	case guardedByEveryCallOfTheActionManifest:
-		return everyCallChainSkipped(document.callChainsReachingTheDocument)
+		return everyCallChainSkipped(document.callChainsSkippingTheSteps)
 	default:
 		return false
 	}
@@ -100,8 +103,13 @@ func (place placeUnderConditions) skipped(document *documentPlacesUnderCondition
 type documentPlacesUnderConditions struct {
 	places                          []placeUnderConditions
 	manifestOutsideTheStepsRecorded bool
-	callChainsReachingTheDocument   []bool
-	stepRunningJobsSkipped          []bool
+	scalarSources                   map[sourcetext.Position]*definition.ScriptSource
+	// callChainsSkippingTheManifestLoad holds, for each call of an action manifest, whether a job or
+	// a ./ step condition keeps GitHub from loading it. callChainsSkippingTheSteps holds whether a
+	// job or step condition keeps GitHub from running it.
+	callChainsSkippingTheManifestLoad []bool
+	callChainsSkippingTheSteps        []bool
+	stepRunningJobsSkipped            []bool
 }
 
 type placesUnderConditionsByDocument map[string]*documentPlacesUnderConditions
@@ -137,9 +145,22 @@ func (document *documentPlacesUnderConditions) add(position *sourcetext.Position
 }
 
 func (document *documentPlacesUnderConditions) addString(value *definition.String, place placeUnderConditions) {
-	if value != nil {
-		document.add(value.Pos, place)
+	if value == nil || value.Pos == nil {
+		return
 	}
+	switch source := document.scalarSources[*value.Pos]; {
+	case source != nil:
+		place.end = source.ScalarEnd
+	case value.SourceScalar.End.Line != 0:
+		place.end = value.SourceScalar.End
+	case !strings.Contains(value.Value, "\n"):
+		width := len(value.Value)
+		if value.Quoted {
+			width += 2
+		}
+		place.end = sourcetext.Position{Line: value.Pos.Line, Column: value.Pos.Column + max(width, 1)}
+	}
+	document.add(value.Pos, place)
 }
 
 func (document *documentPlacesUnderConditions) addEnvironment(environment *definition.Env, place placeUnderConditions) {
@@ -160,6 +181,7 @@ func (document *documentPlacesUnderConditions) recordWorkflow(workflow workflows
 	if !workflow.Present() {
 		return
 	}
+	document.scalarSources = workflow.ExpressionSources
 	setUp := placeUnderConditions{guards: guardedByTheConditionOfEveryStepRunningJob}
 	document.addEnvironment(workflow.Env, setUp)
 	if workflow.Defaults != nil {
@@ -283,6 +305,9 @@ func (document *documentPlacesUnderConditions) recordStep(step workflows.BoundSt
 	if !step.Present() {
 		return
 	}
+	if document.scalarSources == nil {
+		document.scalarSources = step.Workflow().ExpressionSources
+	}
 	skipped := skippedByAConstantFalseCondition(step.If)
 	run := placeUnderConditions{guards: guardedByTheStepAndTheJobConditions, skippedByTheConditionOfItsStep: skipped, skippedByTheConditionOfItsJobOrACaller: skippedByTheConditionOfItsJobOrACaller}
 	beforeTheStepCondition := run
@@ -310,7 +335,7 @@ func (document *documentPlacesUnderConditions) recordStep(step workflows.BoundSt
 	if action, isAction := step.Action(); isAction {
 		downloaded := beforeTheStepCondition
 		if action.Uses != nil && !action.Uses.ContainsExpression() {
-			if form := callreferences.FormOf(action.Uses.Value); form == callreferences.FormWorkspace || form == callreferences.FormSelfRepository {
+			if callreferences.FormOf(action.Uses.Value) == callreferences.FormWorkspace {
 				downloaded = run
 			}
 		}
@@ -336,7 +361,15 @@ func (document *documentPlacesUnderConditions) recordActionManifestOutsideTheSte
 		if node == nil || node.Alias != nil {
 			return
 		}
-		document.add(&sourcetext.Position{Line: node.Line, Column: node.Column}, byTheCalls)
+		place := byTheCalls
+		if node.Kind == codec.ScalarNode && node.Style&(codec.LiteralStyle|codec.FoldedStyle) == 0 && !strings.Contains(node.Value, "\n") {
+			width := len(node.Value)
+			if node.Style&(codec.DoubleQuotedStyle|codec.SingleQuotedStyle) != 0 {
+				width += 2
+			}
+			place.end = sourcetext.Position{Line: node.Line, Column: node.Column + max(width, 1)}
+		}
+		document.add(&sourcetext.Position{Line: node.Line, Column: node.Column}, place)
 		if node.Kind != codec.MappingNode {
 			for _, child := range node.Content {
 				visit(child, false)
@@ -363,10 +396,18 @@ func comparePositions(left, right sourcetext.Position) int {
 	return cmp.Or(cmp.Compare(left.Line, right.Line), cmp.Compare(left.Column, right.Column))
 }
 
+func (place placeUnderConditions) holds(position sourcetext.Position) bool {
+	if place.end.Line == 0 {
+		return place.start == position
+	}
+	return comparePositions(place.start, position) <= 0 && comparePositions(position, place.end) < 0
+}
+
+// placesHolding returns the innermost recorded places whose range holds the position.
 func (document *documentPlacesUnderConditions) placesHolding(position sourcetext.Position) []placeUnderConditions {
 	var holding []placeUnderConditions
 	for _, place := range document.places {
-		if comparePositions(place.start, position) > 0 {
+		if !place.holds(position) {
 			continue
 		}
 		if len(holding) != 0 {
@@ -382,13 +423,15 @@ func (document *documentPlacesUnderConditions) placesHolding(position sourcetext
 	return holding
 }
 
+// skips keeps every finding at a position that no recorded place holds, since its field or the
+// time GitHub evaluates it is unknown.
 func (document *documentPlacesUnderConditions) skips(item *finding.Finding, when whenGitHubRejectsTheFinding, isActionManifest bool) bool {
 	if when == rejectedWhenTheUsingStepLoadsTheActionManifest {
-		return isActionManifest && everyCallChainSkipped(document.callChainsReachingTheDocument)
+		return isActionManifest && everyCallChainSkipped(document.callChainsSkippingTheManifestLoad)
 	}
 	holding := document.placesHolding(item.Start)
 	if len(holding) == 0 {
-		return isActionManifest && everyCallChainSkipped(document.callChainsReachingTheDocument)
+		return false
 	}
 	for _, place := range holding {
 		if !place.skipped(document) {

@@ -90,6 +90,7 @@ type compositeAnalyzer struct {
 	operatingSystems                  []runnerapi.OS
 
 	skippedByTheConditionOfTheJobOrACaller bool
+	skippedBeforeActionManifestsLoad       bool
 }
 
 func (analysis *compositeAnalyzer) cancelled() error {
@@ -164,6 +165,7 @@ func (analysis *compositeAnalyzer) beginJob(declaration workflows.BoundJob) erro
 	}
 	analysis.actions.BeginJob(analysis.workflowEnv, analysis.workflowShell, declaration)
 	analysis.skippedByTheConditionOfTheJobOrACaller = analysis.placesUnderConditionsOf("").recordJob(declaration)
+	analysis.skippedBeforeActionManifestsLoad = analysis.skippedByTheConditionOfTheJobOrACaller
 	return nil
 }
 

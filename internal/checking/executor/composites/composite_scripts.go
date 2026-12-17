@@ -95,9 +95,14 @@ func (analysis *compositeAnalyzer) visitActionScripts(call workflows.BoundStep, 
 		return false, err
 	}
 	callFrame.skippedByTheConditionOfTheJobOrACaller = analysis.skippedByTheConditionOfTheJobOrACaller || skippedByAConstantFalseCondition(call.If)
+	// The runner loads a $/ or remote action manifest at job setup.
+	// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Runner.Worker/ActionManager.cs#L272-L280
+	callFrame.skippedBeforeActionManifestsLoad = analysis.skippedBeforeActionManifestsLoad ||
+		resolved.ReferenceForm == callreferences.FormWorkspace && skippedByAConstantFalseCondition(call.If)
 	if meta != nil {
 		document := analysis.placesUnderConditionsOf(meta.Path())
-		document.callChainsReachingTheDocument = append(document.callChainsReachingTheDocument, callFrame.skippedByTheConditionOfTheJobOrACaller)
+		document.callChainsSkippingTheManifestLoad = append(document.callChainsSkippingTheManifestLoad, callFrame.skippedBeforeActionManifestsLoad)
+		document.callChainsSkippingTheSteps = append(document.callChainsSkippingTheSteps, callFrame.skippedByTheConditionOfTheJobOrACaller)
 	}
 	outcome, err = analysis.invocations.Resolve(callContext, outcome)
 	if err != nil {

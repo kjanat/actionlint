@@ -608,3 +608,99 @@ jobs:
 		})
 	}
 }
+
+const actionWithAnUnsupportedRuntime = `name: broken
+description: test
+runs:
+  using: node0
+  main: index.js
+`
+
+// The runner prepares a $/ action and loads its manifest at job setup, before any step condition.
+// It loads a ./ action when its step runs.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Runner.Worker/ActionManager.cs#L272-L280
+func TestManifestLoadFindingOfASkippedStepFollowsWhenGitHubLoadsTheManifest(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		uses     string
+		expected []string
+	}{
+		{"$/broken", []string{`broken/action.yml action-runtime/runtime-unsupported at "using: node0"`}},
+		{"./broken", []string{}},
+	} {
+		t.Run(tc.uses, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{
+				"broken/action.yml": actionWithAnUnsupportedRuntime,
+				"broken/index.js":   "",
+				".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - if: false
+        uses: ` + tc.uses + `
+`,
+			}
+			actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "action-runtime")
+			if diff := cmp.Diff(tc.expected, actual); diff != "" {
+				t.Errorf("findings (-expected +actual):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestFindingInAFieldWithoutARecordedPlaceStays(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  skipped:
+    if: false
+    runs-on: ubuntu-latest
+    services:
+      database:
+        image: postgres:18
+        credentials:
+          username: user
+          password: ${{ fromJSON('{"password"') }}
+    steps:
+      - run: echo
+`}
+	actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "expression-call")
+	expected := []string{`.github/workflows/ci.yml expression-call/invalid-json at "password: ${{ fromJSON('{\"password\"') }}"`}
+	if diff := cmp.Diff(expected, actual); diff != "" {
+		t.Errorf("findings (-expected +actual):\n%s", diff)
+	}
+}
+
+func TestMissingSelfRepositoryActionOfASkippedStepStays(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		uses     string
+		expected []string
+	}{
+		{"$/missing", []string{`.github/workflows/ci.yml missing-local-action/ at "uses: $/missing"`}},
+		{"./missing", []string{}},
+	} {
+		t.Run(tc.uses, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{".github/workflows/ci.yml": `on: push
+permissions: {}
+jobs:
+  running:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - if: false
+        uses: ` + tc.uses + `
+`}
+			actual := findingsOfRules(t, files, []string{".github/workflows/ci.yml"}, "missing-local-action")
+			if diff := cmp.Diff(tc.expected, actual); diff != "" {
+				t.Errorf("findings (-expected +actual):\n%s", diff)
+			}
+		})
+	}
+}
