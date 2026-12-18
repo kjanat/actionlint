@@ -27,7 +27,7 @@ syft                      = "1.58.0"
 tinygo                    = "0.45.0"
 wasm-tools                = "1.264.0"
 wit-bindgen               = "0.63.0"
-uv                        = "0.13.17"
+uv                        = "0.14.0"
 yamllint                  = { version = "1.38.0", depends = ["uv"] }
 zizmor                    = "1.33.1"
 grant                     = "0.8.0"
