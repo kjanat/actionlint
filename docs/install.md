@@ -256,11 +256,11 @@ uvx --from actionlint-py-kjanat actionlint
 
 Installation downloads the binary from this repository's GitHub releases and checks its SHA-256 checksum. The wrapper may package an older actionlint release.
 
-## Trunk
+### [Trunk][trunk-plugin]
 
-The [Trunk plugin on `main`][trunk-plugin] installs Actionlint from this
-repository. The [Trunk plugin release `v1.11.0`][trunk-plugin-v1.11.0] still
-installs upstream Actionlint.
+```sh
+trunk check enable actionlint
+```
 
 <a id="packages-for-upstream-actionlint"></a>
 
@@ -311,7 +311,6 @@ Use the [project's flake](#nix), [mise](#mise) or a [release archive](#prebuilt-
 [releases]: https://github.com/kjanat/actionlint/releases "GitHub releases for kjanat/actionlint"
 [scoop-badge]: https://img.shields.io/scoop/v/actionlint?bucket=https%3A%2F%2Fgithub.com%2Fkjanat%2Fscoop-bucket&label=Scoop&labelColor=E83F5B&color=black
 [scoop-bucket]: https://github.com/kjanat/scoop-bucket/blob/master/bucket/actionlint.json "Scoop bucket for kjanat/actionlint"
-[trunk-plugin-v1.11.0]: https://github.com/trunk-io/plugins/blob/v1.11.0/linters/actionlint/plugin.yaml "Trunk actionlint plugin at v1.11.0"
 [trunk-plugin]: https://github.com/trunk-io/plugins/tree/main/linters/actionlint "Trunk actionlint plugin"
 [upstream]: https://github.com/rhysd/actionlint "Upstream actionlint project"
 [uv-tools]: https://docs.astral.sh/uv/guides/tools/ "uv tools documentation"
