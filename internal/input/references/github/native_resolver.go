@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
@@ -21,6 +22,17 @@ func (nativeResolver) NewSession() references.Resolver {
 
 func (nativeResolver) Resolve(ctx context.Context, request references.Request) (references.ResolutionRecord, error) {
 	defer accounting.RecordResolverCall(ctx, &accounting.RequestReport{AllRequestsReported: true}, false)
+	workflow := request.Kind == "workflow"
+	if !workflow && request.Kind != "action" {
+		return references.ResolutionRecord{}, fmt.Errorf("unknown reference consumer %q", request.Kind)
+	}
+	raw := request.Ref
+	if raw == "" || strings.ContainsAny(raw, "~^:?*[\\") || strings.Contains(raw, "@{") || strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return references.ResolutionRecord{}, errors.New("unsupported GitHub reference syntax")
+	}
+	if workflow && (raw == "HEAD" || strings.HasPrefix(raw, "refs/")) {
+		return references.ResolutionRecord{}, errors.New("unsupported GitHub workflow reference spelling")
+	}
 	access := references.RepositoryAccessFromContext(ctx)
 	if access == nil {
 		return references.ResolutionRecord{}, errors.New("GitHub repository access is unavailable")
@@ -35,13 +47,22 @@ func (nativeResolver) Resolve(ctx context.Context, request references.Request) (
 	}
 	identity := git.Repository()
 	result := references.ResolutionRecord{Version: 1, Repository: identity.Name, RepositoryID: identity.ID, ObservedAt: identity.ObservedAt}
-	if objectIDMatchesFormat(request.Ref, git.listing.objectFormat) {
-		result.SelectedObject = strings.ToLower(request.Ref)
-	} else {
-		names := []string{"refs/tags/" + request.Ref, "refs/heads/" + request.Ref}
-		if request.Ref == "HEAD" || strings.HasPrefix(request.Ref, "refs/") {
-			names = []string{request.Ref}
+	if objectIDMatchesFormat(raw, git.listing.objectFormat) {
+		if workflow && raw != strings.ToLower(raw) {
+			return references.ResolutionRecord{}, errors.New("unsupported GitHub workflow object ID spelling")
 		}
+		result.SelectedObject = strings.ToLower(raw)
+	} else {
+		// Commitish's measured GitHub profiles differ for actions and workflows.
+		// Actions try the literal and refs/ prefixes before tag and branch names.
+		var names []string
+		if !workflow {
+			if raw == "HEAD" || strings.HasPrefix(raw, "refs/") {
+				names = append(names, raw)
+			}
+			names = append(names, "refs/"+raw)
+		}
+		names = append(names, "refs/tags/"+raw, "refs/heads/"+raw)
 		for _, name := range names {
 			id, found, err := git.Reference(ctx, name)
 			if err != nil {
@@ -71,10 +92,33 @@ func (nativeResolver) Resolve(ctx context.Context, request references.Request) (
 	case references.RepositoryCommit:
 		result.Commit = result.SelectedObject
 	case references.RepositoryTree:
+		if !workflow || result.SelectedRef == "" {
+			return references.ResolutionRecord{}, errors.New("unsupported GitHub tree selection")
+		}
 		result.Tree = result.SelectedObject
 	case references.RepositoryPeeledTag:
+		if workflow && result.SelectedRef == "" {
+			return references.ResolutionRecord{}, errors.New("unsupported GitHub workflow tag object ID")
+		}
+		target, found, err := git.Object(ctx, object.Commit)
+		if err != nil {
+			return references.ResolutionRecord{}, err
+		}
+		if _, commit := target.(references.RepositoryCommit); !found || !commit {
+			return references.ResolutionRecord{}, errors.New("GitHub tag target is not a commit")
+		}
 		result.Commit = object.Commit
 	case references.RepositoryPeeledTreeTag:
+		if !workflow || result.SelectedRef == "" {
+			return references.ResolutionRecord{}, errors.New("unsupported GitHub tree tag selection")
+		}
+		target, found, err := git.Object(ctx, object.Tree)
+		if err != nil {
+			return references.ResolutionRecord{}, err
+		}
+		if _, tree := target.(references.RepositoryTree); !found || !tree {
+			return references.ResolutionRecord{}, errors.New("GitHub tag target is not a tree")
+		}
 		result.Tree = object.Tree
 	default:
 		return references.ResolutionRecord{}, errors.New("unsupported GitHub object type")

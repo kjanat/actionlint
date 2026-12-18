@@ -45,7 +45,7 @@ Before rolling back to a binary that predates Dockerfile-only evidence, stop eve
 
 ## Reference resolution
 
-The native GitHub resolver uses the remote repository’s advertised object format (SHA-1 or SHA-256). It selects exact object IDs or qualified refs, and prefers tags over branches for short names. A matching tag and branch triggers a warning, even when both point to the same commit. Git ref and object acquisition is handled by git-remote-refs.
+The native GitHub resolver uses the remote repository’s advertised object format (SHA-1 or SHA-256). It follows Commitish’s GitHub action and workflow selection profiles: actions try literal qualified refs and the `refs/` prefix before tags and branches, while workflows try tags before branches without the action-specific prefixes. The resolver accepts both object formats, rejects unsupported workflow spellings and warns when multiple candidates match, even when they point to the same commit. Git ref and object acquisition is handled by git-remote-refs.
 
 To replace the default resolver, load a component that implements `kjanat:actionlint-resolver/reference-resolver@0.1.0` with `--plugin` or a config plugin declaration. actionlint accepts one resolver per analysis. The plugin reads repository data through `repository-objects@0.1.0`, limited to the repository it resolves.
 
