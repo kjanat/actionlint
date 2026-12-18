@@ -47,6 +47,7 @@ func (nativeResolver) Resolve(ctx context.Context, request references.Request) (
 	}
 	identity := git.Repository()
 	result := references.ResolutionRecord{Version: 1, Repository: identity.Name, RepositoryID: identity.ID, ObservedAt: identity.ObservedAt}
+	var alternatives []struct{ name, id string }
 	if objectIDMatchesFormat(raw, git.listing.objectFormat) {
 		if workflow && raw != strings.ToLower(raw) {
 			return references.ResolutionRecord{}, errors.New("unsupported GitHub workflow object ID spelling")
@@ -74,7 +75,7 @@ func (nativeResolver) Resolve(ctx context.Context, request references.Request) (
 			if result.SelectedObject == "" {
 				result.SelectedRef, result.SelectedObject = name, id
 			} else {
-				network.Warn(ctx, fmt.Sprintf("Ambiguous GitHub reference %s@%s: %s (%s) takes precedence over %s (%s)", request.Repository, request.Ref, result.SelectedRef, result.SelectedObject, name, id))
+				alternatives = append(alternatives, struct{ name, id string }{name, id})
 			}
 		}
 	}
@@ -123,12 +124,40 @@ func (nativeResolver) Resolve(ctx context.Context, request references.Request) (
 	default:
 		return references.ResolutionRecord{}, errors.New("unsupported GitHub object type")
 	}
+	selectedTarget := result.Commit
+	if selectedTarget == "" {
+		selectedTarget = result.Tree
+	}
+	var warnings []string
+	for _, alternate := range alternatives {
+		if alternate.id == result.SelectedObject {
+			continue
+		}
+		object, found, err := git.Object(ctx, alternate.id)
+		if err != nil || !found {
+			// An unavailable alternative does not change the selected revision.
+			continue
+		}
+		target := alternate.id
+		switch object := object.(type) {
+		case references.RepositoryPeeledTag:
+			target = object.Commit
+		case references.RepositoryPeeledTreeTag:
+			target = object.Tree
+		}
+		if target != selectedTarget {
+			warnings = append(warnings, fmt.Sprintf("Ambiguous GitHub reference %s@%s: %s resolves to %s and takes precedence over %s (%s)", request.Repository, raw, result.SelectedRef, selectedTarget, alternate.name, target))
+		}
+	}
 	result.FetchLog, err = git.Finish(ctx)
 	if err != nil {
 		return references.ResolutionRecord{}, err
 	}
 	if err := references.ValidateResult(request, result); err != nil {
 		return references.ResolutionRecord{}, err
+	}
+	for _, warning := range warnings {
+		network.Warn(ctx, warning)
 	}
 	return result, nil
 }

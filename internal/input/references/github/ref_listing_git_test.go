@@ -264,7 +264,7 @@ func TestV2OIDOnlyListingUsesDiscoveredObjectFormat(t *testing.T) {
 	}
 }
 
-func TestNativeResolverWarnsForIdenticalBranchAndTag(t *testing.T) {
+func TestNativeResolverDoesNotWarnForSameTarget(t *testing.T) {
 	t.Parallel()
 	for _, width := range []int{40, 64} {
 		id := strings.Repeat("a", width)
@@ -275,7 +275,12 @@ func TestNativeResolverWarnsForIdenticalBranchAndTag(t *testing.T) {
 		packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
 		advertisement := packet("# service=git-upload-pack\n") + "0000" +
 			packet(id+" HEAD\x00object-format="+format+"\n") +
-			packet(id+" refs/heads/v1\n") + packet(id+" refs/tags/v1\n") + "0000"
+			packet(id+" refs/heads/v1\n") + packet(id+" refs/tags/v1\n") +
+			packet(id+" refs/heads/v2\n") +
+			packet(strings.Repeat("b", width)+" refs/tags/v2\n") +
+			packet(id+" refs/tags/v2^{}\n") +
+			packet(strings.Repeat("b", width)+" refs/tags/heads/v2\n") +
+			packet(id+" refs/tags/heads/v2^{}\n") + "0000"
 		client := newListingClient(t, Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Host == "github.com" {
 				return respond(r, http.StatusOK, gitwire.ContentType, advertisement), nil
@@ -284,21 +289,22 @@ func TestNativeResolverWarnsForIdenticalBranchAndTag(t *testing.T) {
 		})}, nativeResolver{})
 		ctx, session := network.WithSession(t.Context(), network.Options{})
 		resolver := references.BindRepositoryAccess(nativeResolver{}, client)
-		for _, name := range []string{"refs/heads/v1", "refs/tags/v1", "v1"} {
-			result, err := resolver.Resolve(ctx, references.Request{Version: 1, Repository: "example/action", Ref: name, Kind: "action"})
-			want := name
-			if name == "v1" {
-				want = "refs/tags/v1"
+		for _, tc := range []struct{ kind, name, want string }{
+			{"action", "refs/heads/v1", "refs/heads/v1"},
+			{"action", "refs/tags/v1", "refs/tags/v1"},
+			{"action", "v1", "refs/tags/v1"},
+			{"action", "v2", "refs/tags/v2"},
+			{"action", "heads/v2", "refs/heads/v2"},
+			{"workflow", "v1", "refs/tags/v1"},
+			{"workflow", "v2", "refs/tags/v2"},
+		} {
+			result, err := resolver.Resolve(ctx, references.Request{Version: 1, Repository: "example/action", Ref: tc.name, Kind: tc.kind})
+			if err != nil || result.SelectedRef != tc.want || result.Commit != id {
+				t.Fatalf("%s/%s: %+v, %v", tc.kind, tc.name, result, err)
 			}
-			if err != nil || result.SelectedRef != want || result.Commit != id {
-				t.Fatalf("%s: %+v, %v", name, result, err)
+			if len(session.Warnings()) != 0 {
+				t.Fatalf("same target produced warning: %v", session.Warnings())
 			}
-			if name != "v1" && len(session.Warnings()) != 0 {
-				t.Fatalf("qualified reference produced warning: %v", session.Warnings())
-			}
-		}
-		if len(session.Warnings()) != 1 {
-			t.Fatalf("expected a branch/tag collision warning: %v", session.Warnings())
 		}
 	}
 }
