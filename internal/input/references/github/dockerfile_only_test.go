@@ -289,7 +289,7 @@ func assertDockerfileEvidenceCache(t *testing.T, client *GitHub, request actions
 	t.Helper()
 	ctx := t.Context()
 	objects := []string{sha}
-	if fullSHA1(request.Ref()) && object != sha {
+	if fullObjectID(request.Ref()) && object != sha {
 		objects = append(objects, object)
 	}
 	for _, key := range objects {
@@ -302,7 +302,7 @@ func assertDockerfileEvidenceCache(t *testing.T, client *GitHub, request actions
 			t.Fatalf("cached proof for %s: %+v, %t, %v", key, record, found, err)
 		}
 	}
-	if !fullSHA1(request.Ref()) {
+	if !fullObjectID(request.Ref()) {
 		data, err := os.ReadFile(client.namedCachePath(request))
 		if err != nil {
 			t.Fatal(err)

@@ -82,7 +82,7 @@ func (r *listingResolver) Resolve(ctx context.Context, request references.Reques
 		candidates = []string{request.Ref}
 	}
 	selected, object := "", ""
-	if fullSHA1(request.Ref) {
+	if fullObjectID(request.Ref) {
 		candidates, object = nil, strings.ToLower(request.Ref)
 	}
 	for _, name := range candidates {

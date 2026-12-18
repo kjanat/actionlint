@@ -227,7 +227,7 @@ func (g *GitHub) readCommitTree(ctx context.Context, ref actions.Reference, id r
 		}
 		tree, outcome, missing, err := g.verifiedCommitTree(ctx, ref, commit, transferReady)
 		return immutableReadResult[commitTreeObservation]{
-			value: commitTreeObservation{tree: tree, outcome: outcome}, verified: outcome == commitVerified && fullSHA1(tree), missing: missing, err: err,
+			value: commitTreeObservation{tree: tree, outcome: outcome}, verified: outcome == commitVerified && sameObjectFormat(tree, commit), missing: missing, err: err,
 		}
 	})
 	objects.commit = lease

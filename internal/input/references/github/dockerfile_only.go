@@ -96,6 +96,9 @@ func (r tagListingResult) matches(object string) bool {
 	if r.listing == nil || r.err != nil || r.missing != nil {
 		return false
 	}
+	if !objectIDMatchesFormat(object, r.listing.objectFormat) {
+		return r.listing.refs["refs/tags/"+object] != "" || r.listing.refs["refs/heads/"+object] != ""
+	}
 	_, tag := r.listing.peeled[object]
 	return tag
 }
@@ -233,7 +236,7 @@ func directoryTreeReads(directory string) uint64 {
 
 func (g *GitHub) confirmDockerfileOnly(ctx context.Context, ref actions.Reference, id repository.ID, treeSHA string, objects *verifiedGitObjects) (string, *availability.Unavailability, error) {
 	unresolved := availability.Inaccessible()
-	if !fullSHA1(treeSHA) {
+	if !fullObjectID(treeSHA) {
 		return "", &unresolved, nil
 	}
 	directory := ref.Directory()
@@ -263,7 +266,7 @@ func (g *GitHub) confirmDockerfileOnly(ctx context.Context, ref actions.Referenc
 		}
 		next, rest, _ := strings.Cut(directory, "/")
 		entry := entries[next]
-		if entry.Type != "tree" || entry.Mode != "040000" || !fullSHA1(entry.SHA) {
+		if entry.Type != "tree" || entry.Mode != "040000" || !sameObjectFormat(entry.SHA, treeSHA) {
 			return "", &unresolved, nil
 		}
 		treeSHA, directory = entry.SHA, rest

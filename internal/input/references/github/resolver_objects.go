@@ -123,18 +123,6 @@ func validRef(name string) bool {
 	return true
 }
 
-func validSHA(id string) bool {
-	if len(id) != 40 {
-		return false
-	}
-	for _, c := range id {
-		if !strings.ContainsRune("0123456789abcdefABCDEF", c) {
-			return false
-		}
-	}
-	return true
-}
-
 // Protocol v0 advertises peeled IDs without their types. Classify them through REST.
 func (s *listingSession) legacyObject(ctx context.Context, id string) (references.RepositoryObject, bool, error) {
 	ref, err := actions.ParseReference("github.com", s.name+"@"+id)
@@ -231,7 +219,7 @@ func (s *listingSession) readLegacyTag(ctx context.Context, ref actions.Referenc
 		SHA    string
 		Object struct{ SHA, Type string }
 	}
-	if json.Unmarshal(data, &tag) != nil || !strings.EqualFold(tag.SHA, id) || !validSHA(tag.Object.SHA) {
+	if json.Unmarshal(data, &tag) != nil || !strings.EqualFold(tag.SHA, id) || !sameObjectFormat(tag.Object.SHA, id) {
 		return nil, false, errors.New("invalid GitHub tag response")
 	}
 	switch tag.Object.Type {

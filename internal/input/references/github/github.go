@@ -87,23 +87,19 @@ func New(options Options) (*GitHub, error) {
 	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
-func fullSHA1(value string) bool {
-	if len(value) != 40 {
+func fullObjectID(value string) bool {
+	if len(value) != 40 && len(value) != 64 {
 		return false
 	}
 	_, err := hex.DecodeString(value)
 	return err == nil
 }
 
-func fullSHA256(value string) bool {
-	if len(value) != 64 {
-		return false
-	}
-	_, err := hex.DecodeString(value)
-	return err == nil
+func sameObjectFormat(id, other string) bool {
+	return len(id) == len(other) && fullObjectID(id) && fullObjectID(other)
 }
 
-// Lookup natively acquires only full SHA-1 commit requests, and named refs require an injected resolver.
+// Lookup natively acquires full Git object IDs; named refs use a resolver.
 func (g *GitHub) Lookup(ctx context.Context, ref actions.Reference) (actions.Manifest, error) {
 	file, err := g.lookupFile(ctx, ref, "action", []string{"action.yml", "action.yaml"})
 	if err != nil {
@@ -135,17 +131,20 @@ func (g *GitHub) lookupFile(ctx context.Context, ref actions.Reference, kind str
 	if g.mode == Offline || network.Settings(ctx).Offline {
 		var file repositoryFile
 		var err error
-		if !fullSHA1(ref.Ref()) {
+		if !fullObjectID(ref.Ref()) {
 			file, err = g.offlineNamed(ctx, ref, kind, filenames)
 		} else {
 			file, err = g.offline(ctx, ref, filenames)
+			if err == nil && !file.Available() && file.missing.Reason() == availability.CacheMissReason {
+				named, namedErr := g.offlineNamed(ctx, ref, kind, filenames)
+				if namedErr != nil || named.Available() {
+					file, err = named, namedErr
+				}
+			}
 		}
 		return evidence.accept(file, err)
 	}
-	if fullSHA256(ref.Ref()) {
-		return unavailableFile(availability.UnsupportedObjectFormat()), nil
-	}
-	if !fullSHA1(ref.Ref()) && g.resolver == nil {
+	if !fullObjectID(ref.Ref()) && g.resolver == nil {
 		return unavailableFile(availability.ResolverNotConfigured()), nil
 	}
 	budgeted, stop := network.StartLookupBudget(ctx, lookupBudget)
@@ -154,7 +153,7 @@ func (g *GitHub) lookupFile(ctx context.Context, ref actions.Reference, kind str
 		file repositoryFile
 		err  error
 	)
-	if fullSHA1(ref.Ref()) {
+	if fullObjectID(ref.Ref()) {
 		file, err = g.lookupCommitFile(budgeted, ref, kind, filenames)
 	} else {
 		file, err = g.lookupNamedFile(budgeted, ref, kind, filenames)
@@ -170,6 +169,9 @@ func (g *GitHub) lookupFile(ctx context.Context, ref actions.Reference, kind str
 }
 
 func (g *GitHub) lookupCommitFile(ctx context.Context, ref actions.Reference, kind string, filenames []string) (repositoryFile, error) {
+	if pinned, ok := g.selections.lookup(ref, kind); ok {
+		return g.fetchResolvedFile(ctx, ref, kind, filenames, pinned)
+	}
 	if kind == "workflow" && ref.Ref() != strings.ToLower(ref.Ref()) {
 		return unavailableFile(availability.Failed()), nil
 	}
@@ -208,6 +210,9 @@ func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, k
 	commit, object, route, missing := selectResolution(ref, kind, resolved, expectedID)
 	if missing != nil {
 		return unavailableFile(*missing), nil
+	}
+	if !objectIDMatchesFormat(commit, listing.objectFormat) || object != "" && !objectIDMatchesFormat(object, listing.objectFormat) {
+		return unavailableFile(availability.InvalidResolverResult()), nil
 	}
 	candidate := namedSelection{
 		resolverRepositoryID: resolved.RepositoryID, commit: commit, object: object, observedAt: resolved.ObservedAt, route: route,
@@ -262,12 +267,12 @@ func (g *GitHub) fetchResolvedFile(ctx context.Context, ref actions.Reference, k
 
 func selectResolution(ref actions.Reference, kind string, resolved references.ResolutionRecord, learned repository.ID) (string, string, actions.Route, *availability.Unavailability) {
 	invalid := availability.InvalidResolverResult()
-	if resolved.Version != 1 || resolved.Error != "" || resolved.RepositoryID.Conflicts(learned) || !strings.EqualFold(resolved.Repository, ref.Repository()) || !fullSHA1(resolved.Commit) || resolved.Tree != "" || resolved.ObservedAt == "" || len(resolved.FetchLog) == 0 {
+	if resolved.Version != 1 || resolved.Error != "" || resolved.RepositoryID.Conflicts(learned) || !strings.EqualFold(resolved.Repository, ref.Repository()) || !fullObjectID(resolved.Commit) || resolved.Tree != "" || resolved.ObservedAt == "" || len(resolved.FetchLog) == 0 {
 		return "", "", actions.Route{}, &invalid
 	}
 	route := actions.ObjectRoute()
 	if kind == "action" {
-		if !fullSHA1(resolved.SelectedObject) {
+		if !sameObjectFormat(resolved.SelectedObject, resolved.Commit) {
 			return "", "", actions.Route{}, &invalid
 		}
 		if resolved.SelectedRef != "" || !strings.EqualFold(ref.Ref(), resolved.SelectedObject) {
@@ -296,7 +301,7 @@ func selectedFile(ref actions.Reference, repository, kind string, id repository.
 func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, id repository.ID, commit, object string, route actions.Route, observed string) (repositoryFile, error) {
 	filename, content, missing, err := g.fetchRawFile(ctx, ref, commit, kind, filenames)
 	if err == nil && missing != nil && missing.Reason() == availability.InaccessibleReason {
-		tagEligible := fullSHA1(ref.Ref()) && strings.EqualFold(commit, ref.Ref()) && g.resolver != nil && ctx.Value(rawNotFoundKey{}) == nil
+		tagEligible := fullObjectID(ref.Ref()) && strings.EqualFold(commit, ref.Ref()) && g.resolver != nil && ctx.Value(rawNotFoundKey{}) == nil
 		if kind == "action" && slices.Equal(filenames, []string{"action.yml", "action.yaml"}) {
 			var listing *refListing
 			filename, id, listing, missing, err = g.confirmDockerfileAfterRawManifestMisses(ctx, ref, commit, id, tagEligible)
@@ -308,7 +313,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 			if listingErr != nil || unavailableListing != nil {
 				return unavailable(unavailableListing, listingErr)
 			}
-			if _, tag := listing.peeled[commit]; tag {
+			if (tagListingResult{listing: listing}).matches(commit) {
 				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
 			}
 		}
@@ -378,7 +383,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 					return unavailableFile(*invalid), nil
 				}
 				selection.observedAt = resolved.ObservedAt
-			case !fullSHA1(ref.Ref()) || !listingForFallback.unavailableToResolver.Load() || ctx.Err() != nil:
+			case !fullObjectID(ref.Ref()) || !listingForFallback.unavailableToResolver.Load() || ctx.Err() != nil:
 				return unavailableError(resolveErr)
 			}
 		}
@@ -488,7 +493,7 @@ func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, 
 		SHA  string
 		Tree struct{ SHA string }
 	}
-	if json.Unmarshal(content, &object) == nil && strings.EqualFold(object.SHA, commit) {
+	if json.Unmarshal(content, &object) == nil && strings.EqualFold(object.SHA, commit) && (object.Tree.SHA == "" || sameObjectFormat(object.Tree.SHA, commit)) {
 		return object.Tree.SHA, commitVerified, nil, nil
 	}
 	reason := availability.Failed()
@@ -712,7 +717,7 @@ func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, lea
 	if !legacyDockerfile && !slices.Contains(filenames, record.Filename) {
 		return cacheRecord{}, false, errors.New("invalid repository metadata cache record")
 	}
-	if (legacyDockerfile || cacheFile == dockerfileEvidenceFilename) && (record.Content != "" || record.RepositoryID.IsZero() || !fullSHA1(record.Commit) || (record.TagObject != "" && !fullSHA1(record.TagObject))) {
+	if (legacyDockerfile || cacheFile == dockerfileEvidenceFilename) && (record.Content != "" || record.RepositoryID.IsZero() || !fullObjectID(record.Commit) || (record.TagObject != "" && !fullObjectID(record.TagObject))) {
 		return cacheRecord{}, false, errors.New("invalid Dockerfile evidence cache record")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, record.ObservedAt); err != nil {
@@ -726,9 +731,9 @@ func (g *GitHub) readCacheRecord(ctx context.Context, ref actions.Reference, lea
 
 func (r cacheRecord) selectedBy(object string) bool {
 	if r.TagObject == "" {
-		return strings.EqualFold(r.Commit, object)
+		return fullObjectID(r.Commit) && strings.EqualFold(r.Commit, object)
 	}
-	return strings.EqualFold(r.TagObject, object) && fullSHA1(r.Commit) && !strings.EqualFold(r.Commit, object)
+	return strings.EqualFold(r.TagObject, object) && sameObjectFormat(r.Commit, object) && !strings.EqualFold(r.Commit, object)
 }
 
 func (g *GitHub) offline(ctx context.Context, ref actions.Reference, filenames []string) (repositoryFile, error) {
@@ -802,7 +807,7 @@ func (g *GitHub) storeSelection(ctx context.Context, manifest repositoryFile) er
 
 func (g *GitHub) storeTagObject(ctx context.Context, manifest repositoryFile) error {
 	requested := strings.ToLower(manifest.reference.Ref())
-	if fullSHA1(requested) && requested != manifest.Identity().Commit() {
+	if sameObjectFormat(requested, manifest.Identity().Commit()) && requested != manifest.Identity().Commit() {
 		return g.storeAt(ctx, manifest, requested)
 	}
 	return nil

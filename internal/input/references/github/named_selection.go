@@ -42,7 +42,7 @@ func (s *namedSelections) lookup(ref actions.Reference, kind string) (namedSelec
 }
 
 func (s *namedSelections) pin(ref actions.Reference, kind string, candidate namedSelection) (namedSelection, bool) {
-	if fullSHA1(ref.Ref()) {
+	if fullObjectID(ref.Ref()) && candidate.route.Object() {
 		return candidate, true
 	}
 	key := selectionKey(ref, kind)

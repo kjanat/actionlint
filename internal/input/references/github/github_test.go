@@ -41,6 +41,15 @@ func ref(t *testing.T, spec string) actions.Reference {
 
 func TestDefaultOnlineImmutableMetadataAndWarmOffline(t *testing.T) {
 	t.Parallel()
+	for _, width := range []int{40, 64} {
+		t.Run(strings.Repeat("a", width), func(t *testing.T) {
+			testDefaultOnlineImmutableMetadataAndWarmOffline(t, width)
+		})
+	}
+}
+
+func testDefaultOnlineImmutableMetadataAndWarmOffline(t *testing.T, width int) {
+	sha := strings.Repeat("a", width)
 	cache := t.TempDir()
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "raw.githubusercontent.com" || r.URL.Path != "/example/action/"+sha+"/sub/action.yml" {
@@ -81,7 +90,7 @@ func TestDefaultOnlineImmutableMetadataAndWarmOffline(t *testing.T) {
 	}
 }
 
-func TestNativeHostDoesNotResolveNamesOrSHA256(t *testing.T) {
+func TestNativeHostWithoutResolverDoesNotResolveNames(t *testing.T) {
 	t.Parallel()
 	client, err := New(Options{Mode: Online, Transport: transport(func(*http.Request) (*http.Response, error) {
 		t.Fatal("unsupported request used network")
@@ -95,7 +104,6 @@ func TestNativeHostDoesNotResolveNamesOrSHA256(t *testing.T) {
 		want availability.Reason
 	}{
 		{"example/action@v4", availability.ResolverNotConfiguredReason},
-		{"example/action@" + strings.Repeat("a", 64), availability.UnsupportedObjectFormatReason},
 	} {
 		m, err := client.Lookup(t.Context(), ref(t, tc.spec))
 		if err != nil || m.Reason() != tc.want {

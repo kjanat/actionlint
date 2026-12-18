@@ -11,7 +11,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
-	"actionlint.kjanat.dev/v2/internal/model/availability"
+	"actionlint.kjanat.dev/v2/internal/integrations/network"
+	gitremoterefs "github.com/kjanat/git-remote-refs/go"
 )
 
 func TestGitAdvertisementDoesNotIdentifyTagTargetTypes(t *testing.T) {
@@ -53,6 +54,14 @@ func TestGitAdvertisementDoesNotIdentifyTagTargetTypes(t *testing.T) {
 
 func TestV2ScopedListingFiltersBeforePeeling(t *testing.T) {
 	t.Parallel()
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			testV2ScopedListingFiltersBeforePeeling(t, format)
+		})
+	}
+}
+
+func testV2ScopedListingFiltersBeforePeeling(t *testing.T, format string) {
 	directory := t.TempDir()
 	git := func(input string, args ...string) string {
 		t.Helper()
@@ -64,7 +73,7 @@ func TestV2ScopedListingFiltersBeforePeeling(t *testing.T) {
 		}
 		return string(output)
 	}
-	git("", "init", "--initial-branch=main", "--object-format=sha1")
+	git("", "init", "--initial-branch=main", "--object-format="+format)
 	tree := strings.TrimSpace(git("", "mktree"))
 	commit := strings.TrimSpace(git("initial\n", "commit-tree", tree))
 	git("", "update-ref", "refs/heads/main", commit)
@@ -72,9 +81,16 @@ func TestV2ScopedListingFiltersBeforePeeling(t *testing.T) {
 	tag := strings.TrimSpace(git("", "rev-parse", "refs/tags/v1"))
 	pack := git(tag+"\n"+commit+"\n", "pack-objects", "--stdout")
 	packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
-	discovery := packet("version 2\n") + packet("ls-refs\n") + packet("fetch=shallow\n") + "0000"
+	discovery := packet("version 2\n") + packet("ls-refs\n") + packet("fetch=shallow\n") + packet("object-format="+format+"\n") + "0000"
+	branchTip := strings.Repeat("b", len(commit))
+	branch := strings.TrimSpace(git("branch revision\n", "commit-tree", tree))
+	git("", "update-ref", "refs/heads/v1", branch)
+	cache := t.TempDir()
 	listings, fetches := 0, 0
-	client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+	client, err := New(Options{CacheDir: cache, Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "raw.githubusercontent.com" && r.URL.Path == "/example/action/"+commit+"/action.yml" {
+			return respond(r, http.StatusOK, rawText, actionSource), nil
+		}
 		if r.Method == http.MethodGet && r.URL.Host+r.URL.RequestURI() == gitDiscoveryRequest {
 			return respond(r, http.StatusOK, gitwire.ContentType, discovery), nil
 		}
@@ -93,7 +109,7 @@ func TestV2ScopedListingFiltersBeforePeeling(t *testing.T) {
 			}
 			// A server may return extra refs. main must be filtered, and
 			// the prefix match v10 must not become an object fetch candidate.
-			return respond(r, http.StatusOK, "application/x-git-upload-pack-result", packet(commit+" refs/heads/main\n")+packet(tag+" refs/tags/v1 peeled:"+commit+"\n")+packet(branchTip+" refs/tags/v10\n")+"0000"), nil
+			return respond(r, http.StatusOK, "application/x-git-upload-pack-result", packet(commit+" refs/heads/main\n")+packet(tag+" refs/tags/v1 peeled:"+commit+"\n")+packet(branch+" refs/heads/v1\n")+packet(branchTip+" refs/tags/v10\n")+"0000"), nil
 		case strings.Contains(string(body), "command=fetch"):
 			fetches++
 			if !strings.Contains(string(body), "want "+tag+"\n") || strings.Contains(string(body), "want "+branchTip+"\n") || strings.Count(string(body), "want ") != 1 {
@@ -126,6 +142,30 @@ func TestV2ScopedListingFiltersBeforePeeling(t *testing.T) {
 	cached, missing, err := client.listings.getForRef(t.Context(), client, "example/action", requiredRefListing, "v1")
 	if err != nil || missing != nil || cached != listed || listings != 1 || fetches != 1 {
 		t.Fatalf("cached listing = %v, %v, %v; listings = %d, fetches = %d", cached, missing, err, listings, fetches)
+	}
+
+	ctx, netSession := network.WithSession(t.Context(), network.Options{})
+	resolver := references.BindRepositoryAccess(nativeResolver{}, client)
+	result, err := resolver.Resolve(withRefListing(ctx, listed), references.Request{Version: 1, Repository: "example/action", Ref: "v1", Kind: "action"})
+	if err != nil || result.Commit != commit || result.SelectedObject != tag || result.SelectedRef != "refs/tags/v1" {
+		t.Fatalf("native resolution = %+v, %v", result, err)
+	}
+	client.resolver = func() references.Resolver { return resolver }
+	request := ref(t, "example/action@v1")
+	manifest, err := client.Lookup(ctx, request)
+	if err != nil || !manifest.Available() || manifest.Identity().Commit() != commit || manifest.Selection().Object() != tag {
+		t.Fatalf("manifest = %v, %v", manifest, err)
+	}
+	offline, err := New(Options{Mode: Offline, CacheDir: cache})
+	if err != nil {
+		t.Fatal(err)
+	}
+	warm, err := offline.Lookup(ctx, request)
+	if err != nil || !warm.Available() || warm.Selection().Object() != tag || warm.Identity().Commit() != commit {
+		t.Fatalf("offline manifest = %v, %v", warm, err)
+	}
+	if warnings := netSession.Warnings(); len(warnings) != 1 || !strings.Contains(warnings[0], "refs/heads/v1") || !strings.Contains(warnings[0], "refs/tags/v1") {
+		t.Fatalf("warnings = %v", warnings)
 	}
 }
 
@@ -196,6 +236,10 @@ func TestV2OIDOnlyListingUsesDiscoveredObjectFormat(t *testing.T) {
 	for _, format := range []string{"sha1", "sha256"} {
 		t.Run(format, func(t *testing.T) {
 			t.Parallel()
+			id := sha
+			if format == "sha256" {
+				id = strings.Repeat("a", 64)
+			}
 			requests := 0
 			client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
 				requests++
@@ -209,17 +253,52 @@ func TestV2OIDOnlyListingUsesDiscoveredObjectFormat(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			listed, missing, err := client.listings.getForRef(t.Context(), client, "example/action", requiredRefListing, sha)
+			listed, missing, err := client.listings.getForRef(t.Context(), client, "example/action", requiredRefListing, id)
 			if err != nil || requests != 1 {
 				t.Fatalf("listing = %v, %v, %v; requests = %d", listed, missing, err, requests)
 			}
-			if format == "sha256" {
-				if listed != nil || missing == nil || missing.Reason() != availability.UnsupportedObjectFormat().Reason() {
-					t.Fatalf("SHA-256 repository = %v, %v", listed, missing)
-				}
-			} else if listed == nil || missing != nil || !listed.covered[sha] || len(listed.exact) != 0 {
-				t.Fatalf("SHA-1 OID-only listing = %v, %v", listed, missing)
+			if listed == nil || missing != nil || listed.objectFormat != gitremoterefs.ObjectFormat(format) || !listed.covered[id] || len(listed.exact) != 0 {
+				t.Fatalf("%s OID-only listing = %v, %v", format, listed, missing)
 			}
 		})
+	}
+}
+
+func TestNativeResolverWarnsForIdenticalBranchAndTag(t *testing.T) {
+	t.Parallel()
+	for _, width := range []int{40, 64} {
+		id := strings.Repeat("a", width)
+		format := "sha1"
+		if width == 64 {
+			format = "sha256"
+		}
+		packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
+		advertisement := packet("# service=git-upload-pack\n") + "0000" +
+			packet(id+" HEAD\x00object-format="+format+"\n") +
+			packet(id+" refs/heads/v1\n") + packet(id+" refs/tags/v1\n") + "0000"
+		client := newListingClient(t, Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host == "github.com" {
+				return respond(r, http.StatusOK, gitwire.ContentType, advertisement), nil
+			}
+			return nil, fmt.Errorf("unexpected request %s", r.URL)
+		})}, nativeResolver{})
+		ctx, session := network.WithSession(t.Context(), network.Options{})
+		resolver := references.BindRepositoryAccess(nativeResolver{}, client)
+		for _, name := range []string{"refs/heads/v1", "refs/tags/v1", "v1"} {
+			result, err := resolver.Resolve(ctx, references.Request{Version: 1, Repository: "example/action", Ref: name, Kind: "action"})
+			want := name
+			if name == "v1" {
+				want = "refs/tags/v1"
+			}
+			if err != nil || result.SelectedRef != want || result.Commit != id {
+				t.Fatalf("%s: %+v, %v", name, result, err)
+			}
+			if name != "v1" && len(session.Warnings()) != 0 {
+				t.Fatalf("qualified reference produced warning: %v", session.Warnings())
+			}
+		}
+		if len(session.Warnings()) != 1 {
+			t.Fatalf("expected a branch/tag collision warning: %v", session.Warnings())
+		}
 	}
 }

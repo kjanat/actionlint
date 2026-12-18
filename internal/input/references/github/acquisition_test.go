@@ -321,8 +321,8 @@ func TestNewRefListing(t *testing.T) {
 		}
 	}
 	sha256Format := header + packet(strings.Repeat("a", 64)+" HEAD\x00object-format=sha256\n") + "0000"
-	if _, err := refListingOfAdvertisement(t, sha256Format); !errors.Is(err, errUnsupportedObjectIDs) {
-		t.Fatalf("sha256 listing error=%v", err)
+	if parsed, err := refListingOfAdvertisement(t, sha256Format); err != nil || parsed.refs["HEAD"] != strings.Repeat("a", 64) {
+		t.Fatalf("sha256 listing=%v,%v", parsed, err)
 	}
 }
 
@@ -360,10 +360,11 @@ func TestListingSessionFinishMakesNoRequests(t *testing.T) {
 	if object, found, err := session.Object(t.Context(), strings.ToUpper(tagObject)); err != nil || !found || object != (references.RepositoryPeeledTag{Commit: sha}) {
 		t.Fatalf("tag object=%v,%t,%v", object, found, err)
 	}
-	for _, id := range []string{strings.Repeat("a", 64), "abc"} {
-		if _, _, err := session.Object(t.Context(), id); err == nil {
-			t.Fatalf("object %q accepted", id)
-		}
+	if object, found, err := session.Object(t.Context(), strings.Repeat("a", 64)); err != nil || found || object != nil {
+		t.Fatalf("object from another format = %v, %t, %v", object, found, err)
+	}
+	if _, _, err := session.Object(t.Context(), "abc"); err == nil {
+		t.Fatal("malformed object ID accepted")
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -802,9 +803,9 @@ func TestRESTFallbackRechecksReusedIdentityBeforePublishingCachedTag(t *testing.
 	}
 }
 
-func TestRepositoryListingWithoutSHA1ObjectIDsIsUnsupported(t *testing.T) {
+func TestRepositoryListingWithUnknownObjectFormatIsUnsupported(t *testing.T) {
 	t.Parallel()
-	for format, id := range map[string]string{"sha256": strings.Repeat("a", 64), "md5": strings.Repeat("a", 40)} {
+	for format, id := range map[string]string{"md5": strings.Repeat("a", 40)} {
 		t.Run(format, func(t *testing.T) {
 			t.Parallel()
 			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {

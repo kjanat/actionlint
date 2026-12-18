@@ -32,7 +32,7 @@ func (g *GitHub) namedCachePath(ref actions.Reference) string {
 }
 
 func (g *GitHub) storeNamed(ctx context.Context, file repositoryFile) (err error) {
-	if g.cacheDir == "" || fullSHA1(file.reference.Ref()) || fullSHA256(file.reference.Ref()) {
+	if g.cacheDir == "" || sameObjectFormat(file.reference.Ref(), file.identity.Commit()) {
 		return nil
 	}
 	path := g.namedCachePath(file.reference)
@@ -70,7 +70,7 @@ func (g *GitHub) offlineNamed(ctx context.Context, ref actions.Reference, kind s
 	defer input.Close()
 	data, err := io.ReadAll(io.LimitReader(input, 4097))
 	var named cachedRef
-	if err != nil || len(data) > 4096 || json.Unmarshal(data, &named) != nil || named.Name != ref.Ref() || !fullSHA1(named.Commit) {
+	if err != nil || len(data) > 4096 || json.Unmarshal(data, &named) != nil || named.Name != ref.Ref() || !fullObjectID(named.Commit) {
 		return repositoryFile{}, errors.New("invalid cached Git reference")
 	}
 	record, exists, err := g.cached(ctx, ref, named.RepositoryID, named.Commit, filenames)

@@ -27,11 +27,12 @@ const (
 
 var (
 	errEnvironment          = errors.New("GitHub Git or raw file host is unavailable")
-	errUnsupportedObjectIDs = errors.New("repository does not use SHA-1 object IDs")
+	errUnsupportedObjectIDs = errors.New("repository uses an unsupported Git object format")
 	errInvalidRefListing    = errors.New("invalid Git reference listing")
 )
 
 type refListing struct {
+	objectFormat gitremoterefs.ObjectFormat
 	legacy       bool
 	covered      map[string]bool
 	exact        map[string]bool
@@ -148,6 +149,10 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 	legacy := listed != nil
 	var exact map[string]bool
 	if !legacy {
+		format, err := session.ObjectFormat()
+		if err != nil {
+			return nil, err
+		}
 		if wanted != nil {
 			exact = make(map[string]bool)
 			for name := range wanted {
@@ -156,7 +161,7 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 					exact[name] = true
 					continue
 				}
-				if fullSHA1(name) {
+				if objectIDMatchesFormat(name, format) {
 					continue
 				}
 				candidates, err := session.Candidates(name)
@@ -170,10 +175,6 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 		}
 		// An OID-only lookup goes straight from discovery to fetch.
 		if wanted != nil && len(exact) == 0 {
-			format, err := session.ObjectFormat()
-			if err != nil {
-				return nil, err
-			}
 			listed = &gitremoterefs.RefList{ObjectFormat: format}
 		} else {
 			listed, err = session.ListRefs(slices.Sorted(maps.Keys(exact))...)
@@ -199,7 +200,7 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 func (l *refListing) fetchCandidates(session *gitremoterefs.Session) {
 	ids := map[string]bool{}
 	for ref := range l.covered {
-		if fullSHA1(ref) {
+		if objectIDMatchesFormat(ref, l.objectFormat) {
 			ids[strings.ToLower(ref)] = true
 		}
 	}
@@ -252,8 +253,12 @@ func unavailableStatus(status int) *availability.Unavailability {
 	return &reason
 }
 
+func objectIDMatchesFormat(id string, format gitremoterefs.ObjectFormat) bool {
+	return fullObjectID(id) && (format == gitremoterefs.SHA1 && len(id) == 40 || format == gitremoterefs.SHA256 && len(id) == 64)
+}
+
 func newRefListing(listed *gitremoterefs.RefList) (*refListing, error) {
-	if listed.ObjectFormat != gitremoterefs.SHA1 {
+	if listed.ObjectFormat != gitremoterefs.SHA1 && listed.ObjectFormat != gitremoterefs.SHA256 {
 		return nil, errUnsupportedObjectIDs
 	}
 	refs := make(map[string]string)
@@ -261,6 +266,9 @@ func newRefListing(listed *gitremoterefs.RefList) (*refListing, error) {
 	var canonical strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(listed.Refs)) {
 		ref := listed.Refs[name]
+		if !objectIDMatchesFormat(ref.OID, listed.ObjectFormat) || ref.Peeled != "" && !objectIDMatchesFormat(ref.Peeled, listed.ObjectFormat) {
+			return nil, fmt.Errorf("%w: object ID does not match repository format", errInvalidRefListing)
+		}
 		canonical.WriteString(ref.OID)
 		canonical.WriteByte(' ')
 		canonical.WriteString(name)
@@ -291,7 +299,7 @@ func newRefListing(listed *gitremoterefs.RefList) (*refListing, error) {
 			objects[tag] = references.RepositoryPeeledTag{Commit: commit}
 		}
 	}
-	return &refListing{refs: refs, objects: objects, peeled: peeled, digest: sha256hex.Digest([]byte(canonical.String())), listingBytes: canonical.Len()}, nil
+	return &refListing{objectFormat: listed.ObjectFormat, refs: refs, objects: objects, peeled: peeled, digest: sha256hex.Digest([]byte(canonical.String())), listingBytes: canonical.Len()}, nil
 }
 
 type refListingPurpose uint8
@@ -545,6 +553,9 @@ func (s *listingSession) Reference(ctx context.Context, name string) (string, bo
 		if err != nil {
 			return "", false, err
 		}
+		if extra.objectFormat != listing.objectFormat {
+			return "", false, errors.New("repository object format changed during Git resolution")
+		}
 		listing = extra
 		s.log = append(s.log, "listing sha256:"+extra.digest)
 	}
@@ -566,11 +577,11 @@ func (s *listingSession) Object(ctx context.Context, id string) (references.Repo
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	if len(id) == 64 {
-		return nil, false, errors.New("repository object access does not support SHA-256 object IDs")
-	}
-	if !validSHA(id) {
+	if !fullObjectID(id) {
 		return nil, false, errors.New("invalid Git object ID")
+	}
+	if !objectIDMatchesFormat(id, s.listing.objectFormat) {
+		return nil, false, nil
 	}
 	id = strings.ToLower(id)
 	object, found := s.listing.objects[id]
@@ -638,6 +649,9 @@ func (s *listingSession) recheckObservations(ctx context.Context) error {
 		}
 		if missing != nil {
 			return fmt.Errorf("GitHub reference listing is unavailable: %s", missing.Reason())
+		}
+		if fresh.objectFormat != s.listing.objectFormat {
+			return errors.New("repository object format changed during Git resolution")
 		}
 		for name, id := range s.observed {
 			if fresh.refs[name] != id {
