@@ -11,6 +11,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
+	"actionlint.kjanat.dev/v2/internal/model/availability"
 )
 
 func TestGitAdvertisementDoesNotIdentifyTagTargetTypes(t *testing.T) {
@@ -184,6 +185,40 @@ func TestV2ExactRecheckValidatesEntireResponse(t *testing.T) {
 			_, err = session.Finish(ctx)
 			if tc.wantError != (err != nil) || tc.wantError && !errors.Is(err, errEnvironment) || listings != 2 {
 				t.Fatalf("Finish error = %v; listings = %d", err, listings)
+			}
+		})
+	}
+}
+
+func TestV2OIDOnlyListingUsesDiscoveredObjectFormat(t *testing.T) {
+	t.Parallel()
+	packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+			requests := 0
+			client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				requests++
+				if r.Method != http.MethodGet || r.URL.Host+r.URL.RequestURI() != gitDiscoveryRequest {
+					return nil, fmt.Errorf("unexpected request %s %s", r.Method, r.URL)
+				}
+				// Do not advertise fetch: this test exercises the listing fast path only.
+				discovery := packet("version 2\n") + packet("ls-refs\n") + packet("object-format="+format+"\n") + "0000"
+				return respond(r, http.StatusOK, gitwire.ContentType, discovery), nil
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			listed, missing, err := client.listings.getForRef(t.Context(), client, "example/action", requiredRefListing, sha)
+			if err != nil || requests != 1 {
+				t.Fatalf("listing = %v, %v, %v; requests = %d", listed, missing, err, requests)
+			}
+			if format == "sha256" {
+				if listed != nil || missing == nil || missing.Reason() != availability.UnsupportedObjectFormat().Reason() {
+					t.Fatalf("SHA-256 repository = %v, %v", listed, missing)
+				}
+			} else if listed == nil || missing != nil || !listed.covered[sha] || len(listed.exact) != 0 {
+				t.Fatalf("SHA-1 OID-only listing = %v, %v", listed, missing)
 			}
 		})
 	}

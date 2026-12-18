@@ -170,7 +170,11 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 		}
 		// An OID-only lookup goes straight from discovery to fetch.
 		if wanted != nil && len(exact) == 0 {
-			listed = &gitremoterefs.RefList{ObjectFormat: gitremoterefs.SHA1}
+			format, err := session.ObjectFormat()
+			if err != nil {
+				return nil, err
+			}
+			listed = &gitremoterefs.RefList{ObjectFormat: format}
 		} else {
 			listed, err = session.ListRefs(slices.Sorted(maps.Keys(exact))...)
 		}
