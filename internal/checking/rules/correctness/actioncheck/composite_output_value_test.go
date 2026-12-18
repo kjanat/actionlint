@@ -37,10 +37,10 @@ func TestCompositeOutputRequiresValue(t *testing.T) {
 			for _, call := range []struct {
 				name     string
 				findings []*finding.Finding
-				want     sourcetext.Position
+				path     string
 			}{
-				{"standalone", actioncheck.Standalone(meta, actionmeta.ReferencedFiles{}), sourcetext.ZeroIfNil(tc.standalone)},
-				{"local call", actioncheck.Check(meta, &caller, actionmeta.ReferencedFiles{}), caller},
+				{"standalone", actioncheck.Standalone(meta, actionmeta.ReferencedFiles{}), ""},
+				{"local call", actioncheck.Check(meta, &caller, actionmeta.ReferencedFiles{}), "action.yml"},
 			} {
 				if tc.standalone == nil {
 					for _, f := range call.findings {
@@ -54,11 +54,35 @@ func TestCompositeOutputRequiresValue(t *testing.T) {
 					t.Fatalf("%s: want one finding, got %+v", call.name, call.findings)
 				}
 				f := call.findings[0]
-				if f.Rule != "syntax-check" || f.Code != "missing-field" || f.Severity != severity.Warning || f.Start.Line != call.want.Line || f.Start.Column != call.want.Column || f.Message != message {
-					t.Fatalf("%s: want %s at %+v, got %+v", call.name, message, call.want, f)
+				if f.Rule != "syntax-check" || f.Code != "missing-field" || f.Severity != severity.Warning || f.Path != call.path || f.Start != *tc.standalone || f.Message != message {
+					t.Fatalf("%s: want %s in %q at %+v, got %+v", call.name, message, call.path, tc.standalone, f)
 				}
 			}
 		})
+	}
+}
+
+func TestCompositeOutputValueCheckReadsTheFirstDuplicateOutputsKey(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, first, second string
+		want                bool
+	}{
+		{"first mapping lacks the value", "{probe: {description: test}}", "{probe: {value: ok}}", true},
+		{"first mapping has the value", "{probe: {value: ok}}", "{probe: {description: test}}", false},
+	} {
+		source := "name: Probe\ndescription: Audit\noutputs: " + tc.first + "\noutputs: " + tc.second + "\nruns: {using: composite, steps: []}\n"
+		meta, _ := actionmeta.ParseActionMetadata("action.yml", []byte(source))
+		if meta == nil {
+			t.Fatalf("%s: no metadata for a document with a duplicate key", tc.name)
+		}
+		found := false
+		for _, f := range actioncheck.Standalone(meta, actionmeta.ReferencedFiles{}) {
+			found = found || f.Code == "missing-field"
+		}
+		if found != tc.want {
+			t.Errorf("%s: missing-field finding = %t, want %t", tc.name, found, tc.want)
+		}
 	}
 }
 

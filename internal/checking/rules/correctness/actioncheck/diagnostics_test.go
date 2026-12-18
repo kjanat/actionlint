@@ -89,7 +89,7 @@ func TestInputDefaultReportsUnknownProperty(t *testing.T) {
 		t.Fatalf("want one finding, got %+v", findings)
 	}
 	got := findings[0]
-	if got.Rule != "expression-reference" || got.Code != "unknown-property" || got.Start.Line != 6 || got.Start.Column != 27 {
+	if got.Rule != "expression-reference" || got.Code != "unknown-property" || got.Start.Line != 6 || got.Start.Column != 34 {
 		t.Fatalf("unknown property finding has the wrong rule or position: %+v", got)
 	}
 	const want = `default value of input "autofix" in metadata of "example" action references an unknown property: property "workflow_names" is not defined in github`

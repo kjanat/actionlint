@@ -11,7 +11,7 @@ import (
 
 func TestActionInputMappingPreservesSourceScalarTags(t *testing.T) {
 	t.Parallel()
-	workflow, errs := ParseWorkflow([]byte("on: push\nenv:\n  NULL: key-value\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: example/action@v1\n        with:\n          NULL: key-value\n          null-value: null\n          null-text: 'null'\n          false-value: false\n          false-text: 'false'\n"))
+	workflow, errs := ParseWorkflow([]byte("on: push\nenv:\n  'NULL': key-value\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: example/action@v1\n        with:\n          'NULL': key-value\n          null-value: null\n          null-text: 'null'\n          false-value: false\n          false-text: 'false'\n"))
 	if len(errs) != 0 {
 		t.Fatal(errs)
 	}
@@ -21,14 +21,14 @@ func TestActionInputMappingPreservesSourceScalarTags(t *testing.T) {
 	}
 	inputs := mappings.Resolve(definition.InputMapping(action))
 	if got := inputs.Lookup("null"); !got.Known() || got.Kind() != value.String {
-		t.Fatalf("plain null-looking key state=%v kind=%v", got.State(), got.Kind())
+		t.Fatalf("quoted null-looking key state=%v kind=%v", got.State(), got.Kind())
 	}
 	if got, ok := inputs.Lookup("null").Text(); !ok || got != "key-value" {
-		t.Fatalf("plain null-looking key value=%q known=%v", got, ok)
+		t.Fatalf("quoted null-looking key value=%q known=%v", got, ok)
 	}
 	env := mappings.Resolve(definition.EnvMappingView(workflow.Env)).Lookup("null")
 	if text, ok := env.Text(); !ok || text != "key-value" {
-		t.Fatalf("plain null-looking environment key value=%q known=%v", text, ok)
+		t.Fatalf("quoted null-looking environment key value=%q known=%v", text, ok)
 	}
 	if got := inputs.Lookup("null-value"); !got.Known() || got.Kind() != value.Null {
 		t.Fatalf("unquoted null input state=%v kind=%v", got.State(), got.Kind())

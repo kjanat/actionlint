@@ -1,3 +1,5 @@
+//go:build !js
+
 // Package oci pulls oci:// plugin sources through oras-go. This package is the
 // only package that imports oras-go. oras-go is the transport, and this package
 // verifies every fetched manifest and blob against its digest and publishes it

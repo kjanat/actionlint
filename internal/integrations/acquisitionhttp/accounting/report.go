@@ -53,11 +53,18 @@ type RequestCounts struct {
 	Priority                 Priority         `json:"priority"`
 	Attempts                 uint64           `json:"attempts"`
 	Failures                 uint64           `json:"failures"`
+	FailureCauses            []FailureCause   `json:"failure_causes,omitempty"`
 	QuotaRejections          uint64           `json:"quota_rejections"`
 	CacheHits                uint64           `json:"cache_hits"`
 	CacheMisses              uint64           `json:"cache_misses"`
 	UnreportedResolverCalls  uint64           `json:"unreported_resolver_calls"`
 	ResolverReportedAttempts uint64           `json:"resolver_reported_attempts"`
+}
+
+// FailureCause holds an HTTP status or a fixed transport label, and no URL, header or response body.
+type FailureCause struct {
+	Cause string `json:"cause"`
+	Count uint64 `json:"count"`
 }
 
 // RequestReport sets AllRequestsReported only when it includes every remote attempt, failed ones too.

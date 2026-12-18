@@ -208,7 +208,9 @@ test('real WebAssembly server publishes versioned diagnostics and clears them af
 		page,
 		'on: push\njobs:\n  test:\n    steps:\n      - run: echo hi\n\npermissions: {}\n',
 	);
-	expect(missingRunner.some(d => d.code === 'syntax-check' && String(d.message).includes('runs-on'))).toBe(true);
+	expect(missingRunner.some(d => d.code === 'syntax-check/missing-key' && String(d.message).includes('runs-on'))).toBe(
+		true,
+	);
 	const events = await check(
 		page,
 		'on: foo\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n\npermissions: {}\n',
@@ -255,7 +257,7 @@ test('JavaScript action entry files are checked through the virtual workspace ho
 		[entry]: 'export {};\n',
 	});
 	const workflow =
-		'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./local\n\npermissions: {}\n';
+		'on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./local\n\npermissions: {}\n';
 	expect(await check(page, workflow)).toEqual([]);
 	expect(await page.evaluate(() => window.browserSession?.reads)).toContain(entry);
 	await page.evaluate(uri => {

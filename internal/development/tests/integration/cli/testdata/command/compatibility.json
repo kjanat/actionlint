@@ -96,7 +96,7 @@
   },
   "stdin-empty": {
     "status": 1,
-    "stdout": "\u003cstdin\u003e:1:1: workflow is empty [syntax-check]\n",
+    "stdout": "\u003cstdin\u003e:1:1: empty-value: workflow is empty [syntax-check]\n",
     "stderr": ""
   },
   "stdin-good": {

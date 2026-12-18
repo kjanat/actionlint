@@ -66,7 +66,7 @@ func providerStatuses(sources pluginselection.Sources, tools []contract.Registra
 		case completed[registration.Name] != 0:
 		case toolDisabledInConfigurations(registration.Name, result.Configurations):
 			status.Inactive = inactiveDisabledConfig
-		case len(status.Incomplete) != 0:
+		default:
 			status.Inactive = inactiveNoCheck
 		}
 		statuses = append(statuses, status)

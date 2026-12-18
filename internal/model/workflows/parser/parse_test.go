@@ -116,13 +116,11 @@ jobs:
 				}
 				return
 			}
-			if len(errs) != 2 {
-				t.Fatalf("wanted anchor and alias errors, got %v", errs)
+			if len(errs) != 1 {
+				t.Fatalf("wanted the anchor error alone, got %v", errs)
 			}
-			for i, err := range errs {
-				if err.Position.Line != 6+i || err.Position.Column != 14 || !strings.Contains(err.Message, `"git+opts"`) {
-					t.Fatalf("unexpected anchor diagnostic: %v", err)
-				}
+			if err := errs[0]; err.Position.Line != 6 || err.Position.Column != 14 || !strings.Contains(err.Message, `anchor name "git+opts"`) {
+				t.Fatalf("unexpected anchor diagnostic: %v", err)
 			}
 		})
 	}

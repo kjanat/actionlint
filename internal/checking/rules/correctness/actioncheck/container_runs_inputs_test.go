@@ -19,10 +19,10 @@ func TestContainerRunsReportUndeclaredInputs(t *testing.T) {
 		name, runs string
 		want       []want
 	}{
-		{"argument", "  args:\n    - ${{ inputs.__unknown_probe }}\n", []want{{8, 11, `property "__unknown_probe" is not defined in inputs at "runs.args[0]" in action metadata`}}},
-		{"environment value", "  env:\n    KEY: ${{ inputs.__unknown_probe }}\n", []want{{8, 14, `property "__unknown_probe" is not defined in inputs at "runs.env.KEY" in action metadata`}}},
-		{"environment key", "  env:\n    ${{ inputs.__unknown_probe }}: value\n", []want{{8, 9, `property "__unknown_probe" is not defined in inputs at "runs.env" in action metadata`}}},
-		{"suggestion", "  args:\n    - ${{ inputs.knwon }}\n", []want{{8, 11, `property "knwon" is not defined in inputs; did you mean "known"? at "runs.args[0]" in action metadata`}}},
+		{"argument", "  args:\n    - ${{ inputs.__unknown_probe }}\n", []want{{8, 18, `property "__unknown_probe" is not defined in inputs at "runs.args[0]" in action metadata`}}},
+		{"environment value", "  env:\n    KEY: ${{ inputs.__unknown_probe }}\n", []want{{8, 21, `property "__unknown_probe" is not defined in inputs at "runs.env.KEY" in action metadata`}}},
+		{"environment key", "  env:\n    ${{ inputs.__unknown_probe }}: value\n", []want{{8, 16, `property "__unknown_probe" is not defined in inputs at "runs.env" in action metadata`}}},
+		{"suggestion", "  args:\n    - ${{ inputs.knwon }}\n", []want{{8, 18, `property "knwon" is not defined in inputs; did you mean "known"? at "runs.args[0]" in action metadata`}}},
 		{"declared input", "  args:\n    - ${{ inputs.known }}\n  env:\n    ${{ inputs.known }}: ${{ inputs.known }}\n", nil},
 		{"declared input in another case", "  args:\n    - ${{ inputs.KNOWN }}\n", nil},
 		{"container command inputs", "  args:\n    - ${{ inputs.args }}\n    - ${{ inputs.entrypoint }}\n", nil},

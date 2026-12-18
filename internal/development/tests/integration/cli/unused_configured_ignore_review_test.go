@@ -58,11 +58,13 @@ func TestUnusedConfiguredIgnoreNoticeMeetsConfiguredIgnores(t *testing.T) {
 		name, ruleConfig, entries string
 		args, want                []string
 		rulesAtFirstEntry         []string
+		rulesAtSecondEntry        []string
 	}{
 		{
 			"notice suppressed by an unused-suppression ignore",
 			ignoreRuleConfigWithoutForbiddenSuppression, staleIgnoreEntry + unusedSuppressionIgnoreEntry, nil,
 			[]string{"script-interpolation"},
+			nil,
 			nil,
 		},
 		{
@@ -70,12 +72,14 @@ func TestUnusedConfiguredIgnoreNoticeMeetsConfiguredIgnores(t *testing.T) {
 			ignoreRuleConfigWithoutForbiddenSuppression, unusedSuppressionIgnoreEntry, nil,
 			[]string{"script-interpolation", "unused-suppression"},
 			[]string{"unused-suppression"},
+			nil,
 		},
 		{
 			"notice suppression forbidden by policy",
 			ignoreRuleConfig, staleIgnoreEntry + unusedSuppressionIgnoreEntry, nil,
 			[]string{"forbidden-suppression", "script-interpolation", "unused-suppression"},
-			[]string{"forbidden-suppression", "unused-suppression"},
+			[]string{"unused-suppression"},
+			[]string{"forbidden-suppression"},
 		},
 		{
 			"notice hidden by ignore-regex",
@@ -83,12 +87,14 @@ func TestUnusedConfiguredIgnoreNoticeMeetsConfiguredIgnores(t *testing.T) {
 			[]string{"--ignore-regex=^configured ignore of "},
 			[]string{"script-interpolation"},
 			nil,
+			nil,
 		},
 		{
 			"notice hidden by ignore selector",
 			ignoreRuleConfigWithoutForbiddenSuppression, staleIgnoreEntry,
 			[]string{"--ignore=unused-suppression"},
 			[]string{"script-interpolation"},
+			nil,
 			nil,
 		},
 	} {
@@ -100,6 +106,10 @@ func TestUnusedConfiguredIgnoreNoticeMeetsConfiguredIgnores(t *testing.T) {
 			var want []configuredIgnoreDiagnosticPosition
 			for _, rule := range tc.rulesAtFirstEntry {
 				want = append(want, configuredIgnoreDiagnosticPosition{rule, firstEntryLine})
+			}
+			secondEntryLine := firstEntryLine + strings.Count(staleIgnoreEntry, "\n")
+			for _, rule := range tc.rulesAtSecondEntry {
+				want = append(want, configuredIgnoreDiagnosticPosition{rule, secondEntryLine})
 			}
 			if got := configuredIgnoreDiagnosticPositions(result); !slices.Equal(got, want) {
 				t.Fatalf("config diagnostics = %+v, want %+v", got, want)

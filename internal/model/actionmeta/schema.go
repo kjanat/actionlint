@@ -28,6 +28,9 @@ const (
 	actionSchemaUnion
 )
 
+// runsOfAnUnknownRuntime names the schema of a runs mapping whose using value selects no runtime, so its other keys have no known meaning.
+const runsOfAnUnknownRuntime = "runs-of-an-unknown-runtime"
+
 type actionSchemaDefinition struct {
 	kind       actionSchemaKind
 	properties map[string]string
@@ -82,7 +85,7 @@ func (rule *schemaChecker) checkActionMetadataSchema(meta *Metadata) {
 		if n.Kind == codec.AliasNode {
 			rule.metadataErrorfAt(meta, n.Line, n.Column, nil, CodeYAMLAlias, "YAML aliases are not supported in action metadata; replace alias %q", n.Value)
 		}
-		if message := parser.RawYAMLTagError(n); message != "" {
+		if message := parser.ActionManifestYAMLTagError(n); message != "" {
 			rule.metadataErrorfAt(meta, n.Line, n.Column, nil, CodeYAMLTag, "%s in action metadata", message)
 		}
 		for _, child := range n.Content {
@@ -94,9 +97,77 @@ func (rule *schemaChecker) checkActionMetadataSchema(meta *Metadata) {
 		return
 	}
 	rule.checkActionSchemaValue(meta, meta.Root, "action-root", schemaPath{}, 0, false)
+	rule.checkExtraBrandingKeys(meta)
+}
+
+// https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#branding
+var documentedBrandingKeys = []string{"color", "icon"}
+
+func (rule *schemaChecker) checkExtraBrandingKeys(meta *Metadata) {
+	_, branding := FirstMappingEntryNamed(Node(meta.Root), "branding")
+	if branding == nil || branding.Kind != codec.MappingNode {
+		return
+	}
+	for i := 0; i+1 < len(branding.Content); i += 2 {
+		key := branding.Content[i]
+		name := Scalar(key)
+		if name == nil || containsKey(documentedBrandingKeys, *name) {
+			continue
+		}
+		rule.extraKeyAdvisory(meta, key, *name, "branding")
+	}
+}
+
+// The runner reads "default" and "deprecationMessage" of an input and never reads "required".
+// https://github.com/actions/runner/blob/b48fb9722f7a73c5ccdc6701d795c34c4158d81f/src/Runner.Worker/ActionManifestManager.cs#L521-L551
+func (rule *schemaChecker) checkRequiredIsABoolean(meta *Metadata, value *codec.Node, location schemaPath) {
+	value = Node(value)
+	if value == nil || isBoolean(value) {
+		return
+	}
+	message := fmt.Sprintf("the value at %q in action metadata is a %s, and a boolean is expected. write true or false", location.Display(), nonBooleanKindName(value))
+	if isNull(value) {
+		message = fmt.Sprintf("the value at %q in action metadata is null, and a boolean is expected. write true or false", location.Display())
+	}
+	if value.Kind == codec.ScalarNode && value.Tag == "!!str" {
+		message = fmt.Sprintf("GitHub reads %q as a string at %q in action metadata, and a boolean is expected. write true or false", value.Value, location.Display())
+	}
+	rule.advisories = append(rule.advisories, MetadataProblem{
+		Code: CodeNonBooleanRequired, Path: meta.Path(), Start: sourcetext.Position{Line: value.Line, Column: value.Column}, Message: message,
+	})
+}
+
+func isBoolean(node *codec.Node) bool {
+	return node != nil && node.Kind == codec.ScalarNode && node.Tag == "!!bool"
+}
+
+func nonBooleanKindName(node *codec.Node) string {
+	if node.Kind == codec.ScalarNode {
+		return "number"
+	}
+	return parser.NodeKindName(node.Kind)
+}
+
+func containsKey(keys []string, name string) bool {
+	return slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, name) })
+}
+
+func (rule *schemaChecker) extraKeyAdvisory(meta *Metadata, key *codec.Node, name, mapping string) {
+	at := ""
+	if mapping != "" {
+		at = fmt.Sprintf(" at %q", mapping)
+	}
+	rule.advisories = append(rule.advisories, MetadataProblem{
+		Code: CodeExtraKey, Path: meta.Path(), Start: sourcetext.Position{Line: key.Line, Column: key.Column},
+		Message: fmt.Sprintf("GitHub ignores key %q%s in action metadata", name, at),
+	})
 }
 
 func (rule *schemaChecker) actionSchemaError(meta *Metadata, n *codec.Node, path schemaPath, code ProblemCode, message string) {
+	if path.Display() == "" {
+		rule.metadataErrorfAt(meta, n.Line, n.Column, nil, code, "%s in action metadata", message)
+		return
+	}
 	rule.metadataErrorfAt(meta, n.Line, n.Column, nil, code, "%s at \"%s\" in action metadata", message, path.Display())
 }
 
@@ -119,11 +190,15 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 	}
 	rule.active[visit] = true
 	defer delete(rule.active, visit)
-	if depth > 100 {
+	// The runner counts mappings and sequences and fails on the 101st nested collection (TemplateMemory.cs).
+	if depth >= 100 && (n.Kind == codec.MappingNode || n.Kind == codec.SequenceNode) {
 		rule.actionSchemaError(meta, n, location, CodeNestingDepth, "action metadata exceeds maximum nesting depth of 100")
 		return
 	}
 	d, ok := actionMetadataSchema[definitionName]
+	if definitionName == runsOfAnUnknownRuntime {
+		d, ok = actionSchemaDefinition{kind: actionSchemaMapping, properties: map[string]string{"using": "non-empty-string"}, loose: "any"}, true
+	}
 	if !ok && definitionName != "string" {
 		return
 	}
@@ -140,6 +215,10 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 				variant = "node-runs"
 				if meta.Runs.Plugin != "" && meta.Runs.Using == "" {
 					variant = "plugin-runs"
+				}
+				if _, known := Runtimes[strings.ToLower(meta.Runs.Using)]; !known && meta.Runs.Using != "" {
+					rule.checkActionSchemaMappingValue(meta, n, runsOfAnUnknownRuntime, location, depth, evaluated, seen)
+					return
 				}
 			}
 		case "composite-step":
@@ -247,6 +326,12 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 				} else if syntax.IsMappingInsertion(expr.Value) {
 					// The template reader treats insert as a mapping directive,
 					// whose value is another mapping or a mapping expression.
+					if d.loose == "string" && (value.Kind == codec.MappingNode || value.Kind == codec.SequenceNode) {
+						// The runner fails the step that uses the action with "A mapping was not expected" (GitHub run 49587897453).
+						rule.actionSchemaError(meta, value, location, CodeInvalidFieldType, "\"${{ insert }}\" takes an expression, and the runner fails the step that uses the action for a "+parser.NodeKindName(value.Kind))
+						rule.checkNestingDepthBelowInsertedCollection(meta, value, location, depth+1)
+						continue
+					}
 					rule.checkActionSchemaMappingValue(meta, value, definitionName, location, depth+1, evaluated, seen)
 					continue
 				} else {
@@ -268,6 +353,7 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 			lower := strings.ToLower(*name)
 			if seen[lower] {
 				rule.actionSchemaError(meta, key, location, CodeDuplicateField, fmt.Sprintf("duplicate key %q", *name))
+				continue
 			}
 			seen[lower] = true
 			child, known := d.properties[lower]
@@ -289,9 +375,12 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 					}, editableKeyPosition(key, evaluated), *name, suggestion)
 					continue
 				}
-				if documented := documentedLooseMappingKeys[definitionName]; documented != nil {
-					rule.checkLooseKeySpelling(meta, n, key, *name, documented, location, evaluated, scalar)
+				if documented := documentedLooseMappingKeys[definitionName]; documented != nil && !containsKey(documented, *name) && !strings.Contains(*name, "${{") && !rule.checkLooseKeySpelling(meta, n, key, *name, documented, location, evaluated, scalar) {
+					rule.extraKeyAdvisory(meta, key, *name, location.Display())
 				}
+			}
+			if definitionName == "input" && lower == "required" {
+				rule.checkRequiredIsABoolean(meta, value, childPath)
 			}
 			rule.checkActionSchemaValue(meta, value, child, childPath, depth+1, evaluated)
 		}
@@ -301,6 +390,19 @@ func (rule *schemaChecker) checkActionSchemaMappingValue(meta *Metadata, node *c
 			}
 		}
 	case actionSchemaUnion:
+	}
+}
+
+func (rule *schemaChecker) checkNestingDepthBelowInsertedCollection(meta *Metadata, n *codec.Node, location schemaPath, depth int) {
+	if n.Kind != codec.MappingNode && n.Kind != codec.SequenceNode {
+		return
+	}
+	if depth >= 100 {
+		rule.actionSchemaError(meta, n, location, CodeNestingDepth, "action metadata exceeds maximum nesting depth of 100")
+		return
+	}
+	for _, child := range n.Content {
+		rule.checkNestingDepthBelowInsertedCollection(meta, child, location, depth+1)
 	}
 }
 
@@ -388,6 +490,23 @@ func Validate(meta *Metadata) MetadataValidation {
 	return MetadataValidation{Problems: checker.problems, Advisories: checker.advisories, ExpressionFields: checker.expressions, ExpressionResultTypeRequirements: checker.expressionResultTypeRequirements}
 }
 
+// StructuralProblems returns the schema findings about the shape of a manifest whose YAML parsed.
+func StructuralProblems(meta *Metadata) []MetadataProblem {
+	if meta == nil || meta.Root == nil {
+		return nil
+	}
+	problems := slices.DeleteFunc(Validate(meta).Problems, func(problem MetadataProblem) bool { return !problem.Code.Structural() })
+	if root := Node(meta.Root); root.Kind == codec.MappingNode {
+		if key, _ := FirstMappingEntryNamed(root, "runs"); key == nil {
+			problems = append(problems, MetadataProblem{
+				Code: CodeMissingField, Path: meta.Path(), Start: sourcetext.Position{Line: 1, Column: 1},
+				Message: `"runs" section is missing in action metadata`,
+			})
+		}
+	}
+	return problems
+}
+
 var actionSchemaTypeExpectations = map[actionSchemaKind]string{
 	actionSchemaString:   "expected a scalar string",
 	actionSchemaBoolean:  "expected a boolean or expression",
@@ -440,11 +559,12 @@ func (rule *schemaChecker) checkStepKeys(meta *Metadata, step *CompositeStep, in
 		}
 		suggestion := messages.CloseKey(name, allowed)
 		pos := step.Position
+		if sourcePos.Line > 0 {
+			pos = sourcePos
+		}
 		hint := keycheck.Hint(suggestion)
 		if suggestion == "" {
 			hint = ". expected one of " + messages.SortedQuotes(allowed)
-		} else if sourcePos.Line > 0 {
-			pos = sourcePos
 		}
 		rule.addKeyRename(&rule.problems, MetadataProblem{
 			Code: CodeUnexpectedField, Path: meta.Path(), Start: pos, StepIndex: &index,
@@ -489,7 +609,7 @@ var documentedLooseMappingKeys = map[string][]string{
 	"input":       {"default", "deprecationMessage", "description", "required"},
 }
 
-func (rule *schemaChecker) checkLooseKeySpelling(meta *Metadata, mapping, key *codec.Node, name string, documented []string, location schemaPath, evaluated bool, scalar func(*codec.Node) *string) {
+func (rule *schemaChecker) checkLooseKeySpelling(meta *Metadata, mapping, key *codec.Node, name string, documented []string, location schemaPath, evaluated bool, scalar func(*codec.Node) *string) (advised bool) {
 	absent := slices.DeleteFunc(slices.Clone(documented), func(candidate string) bool {
 		for i := 0; i+1 < len(mapping.Content); i += 2 {
 			if declared := scalar(mapping.Content[i]); declared != nil && strings.EqualFold(*declared, candidate) {
@@ -500,7 +620,7 @@ func (rule *schemaChecker) checkLooseKeySpelling(meta *Metadata, mapping, key *c
 	})
 	suggestion := messages.CloseKey(name, absent)
 	if suggestion == "" {
-		return
+		return false
 	}
 	at := ""
 	if display := location.Display(); display != "" {
@@ -510,6 +630,7 @@ func (rule *schemaChecker) checkLooseKeySpelling(meta *Metadata, mapping, key *c
 		Code: CodeMisspelledActionMetadataKey, Path: meta.Path(), Start: sourcetext.Position{Line: key.Line, Column: key.Column},
 		Message: fmt.Sprintf("GitHub ignores key %q%s in action metadata%s", name, at, keycheck.Hint(suggestion)),
 	}, editableKeyPosition(key, evaluated), name, suggestion)
+	return true
 }
 
 func (rule *schemaChecker) expressionFindings(value *ExprString, field, location string, key bool, inputs calls.Inputs) []ExpressionProblem {

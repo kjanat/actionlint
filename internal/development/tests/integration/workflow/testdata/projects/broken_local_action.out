@@ -1,5 +1,17 @@
-/workflows/test\.yaml:7:15: could not parse action metadata in ".+broken_input": line 7: .+ \[syntax-check\]/
-/workflows/test\.yaml:10:15: could not parse action metadata in ".+broken_output": line 4: yaml: outputs must be mapping node but scalar node was found at line:4, col:10 \[syntax-check\]/
-/workflows/test\.yaml:11:15: could not parse action metadata in ".+duplicate_input": line 5: input "FOO" is duplicated \[syntax-check\]/
-/workflows/test\.yaml:14:15: could not parse action metadata in ".+duplicate_output": line 5: output "FOO" is duplicated \[syntax-check\]/
-/workflows/test\.yaml:15:15: could not parse action metadata in ".+multiple_unmarshal_errors": yaml: construct errors: line 4: yaml: .+; line 5: yaml: .+ \[syntax-check\]/
+/broken_input/action\.yml:1:1: "runs\.using" is missing in local action "test" defined at ".+broken_input" \[syntax-check\]/
+/broken_input/action\.yml:7:7: the value at "inputs\.hello\.required" in action metadata is a mapping, and a boolean is expected\. write true or false \[syntax-check\]/
+/broken_output/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
+/broken_output/action\.yml:4:10: expected a mapping at "outputs" in action metadata \[syntax-check\]/
+/duplicate_input/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
+/duplicate_input/action\.yml:7:3: duplicate key "FOO" at "inputs" in action metadata \[syntax-check\]/
+/duplicate_output/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
+/duplicate_output/action\.yml:7:3: duplicate key "FOO" at "outputs" in action metadata \[syntax-check\]/
+/multiple_unmarshal_errors/action\.yml:1:1: "runs" section is missing in action metadata \[syntax-check\]/
+/multiple_unmarshal_errors/action\.yml:4:9: expected a mapping at "inputs" in action metadata \[syntax-check\]/
+/multiple_unmarshal_errors/action\.yml:5:10: expected a mapping at "outputs" in action metadata \[syntax-check\]/
+workflows/test.yaml:7:15: "./action/broken_input" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:10:15: "./action/broken_output" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:11:15: "./action/duplicate_input" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:14:15: "./action/duplicate_output" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:15:15: "./action/multiple_unmarshal_errors" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:17:15: "./action/broken_output" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]

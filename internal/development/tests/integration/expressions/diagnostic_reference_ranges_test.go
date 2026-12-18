@@ -14,25 +14,23 @@ import (
 
 func TestWorkflowIndexedReferenceDiagnosticRanges(t *testing.T) {
 	t.Parallel()
-	for _, expression := range []string{
-		`fromJSON('{"win":"windows-latest"}')['mac']`,
-		`steps.foo.outputs['bar']`,
-		`fromJSON('{"win":1}').mac`,
+	for _, reference := range []struct{ expression, unknownProperty string }{
+		{`fromJSON('{"win":"windows-latest"}')['mac']`, `'mac'`},
+		{`steps.foo.outputs['bar']`, `foo`},
+		{`fromJSON('{"win":1}').mac`, `mac`},
 	} {
+		expression := reference.expression
 		for _, scalar := range []string{
 			"${{ " + expression + " }}",
-			">-\n      ${{ " + strings.ReplaceAll(expression, "[", "\n      [") + " }}",
+			">-\n            ${{ " + strings.ReplaceAll(expression, "[", "\n            [") + " }}",
 		} {
-			src := "on: push\nenv:\n  VALUE: " + scalar + "\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n" + "\npermissions: {}\n"
+			src := "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n        env:\n          VALUE: " + scalar + "\n\npermissions: {}\n"
 			result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: t.TempDir()}, []workspace.InputFile{{Path: "ci.yml", Content: []byte(src)}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			start := strings.Index(src, "${{ ") + 4
-			end := strings.Index(src, " }}")
-			if strings.HasPrefix(expression, "steps.foo") {
-				end = start + len("steps.foo")
-			}
+			start := strings.Index(src, reference.unknownProperty)
+			end := start + len(reference.unknownProperty)
 			found := false
 			for _, d := range result.Diagnostics {
 				if strings.HasPrefix(d.Message, "property ") {
@@ -49,19 +47,24 @@ func TestWorkflowIndexedReferenceDiagnosticRanges(t *testing.T) {
 
 func TestFunctionDiagnosticRangeIgnoresResultAccess(t *testing.T) {
 	t.Parallel()
-	for _, call := range []string{`format('{0}{1}', 1, 2, 3)`, `startWith('a', 'b')`, `startsWith('a')`} {
+	for _, finding := range []struct{ call, reported string }{
+		{`format('{0}{1}', 1, 2, 3)`, `3`},
+		{`startWith('a', 'b')`, `startWith`},
+		{`startsWith('a')`, `startsWith`},
+	} {
+		call := finding.call
 		for _, suffix := range []string{"", "[0]", ".x", "[0].x"} {
 			src := "on: push\nenv:\n  VALUE: ${{ " + call + suffix + " }}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n" + "\npermissions: {}\n"
 			result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: t.TempDir()}, []workspace.InputFile{{Path: "ci.yml", Content: []byte(src)}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			start := strings.Index(src, call)
+			start := strings.Index(src, call) + strings.LastIndex(call, finding.reported)
 			found := false
 			for _, d := range result.Diagnostics {
 				if strings.Contains(d.Message, "format string") || strings.Contains(d.Message, "undefined function") || strings.Contains(d.Message, "number of arguments") {
 					found = true
-					assertDiagnosticOffsetRange(t, src, d.Diagnostic, start, start+strings.IndexByte(call, '('))
+					assertDiagnosticOffsetRange(t, src, d.Diagnostic, start, start+len(finding.reported))
 				}
 			}
 			if !found {

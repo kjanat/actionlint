@@ -228,26 +228,97 @@ func mayCancelInProgress(concurrency *definition.Concurrency, event string) bool
 		return false
 	}
 	if concurrency.Expression != nil {
-		resolved, known := evaluateForEvent(concurrency.Expression.Value, event)
-		mapping, object := resolved.(map[string]any)
-		return !known || object && mapping["cancel-in-progress"] == true
+		expression := syntax.ParseAssignedExpression(concurrency.Expression.Value)
+		if expression == nil {
+			return true
+		}
+		resolved, known := evaluateForRun(expression, event, "")
+		if known {
+			mapping, object := resolved.(map[string]any)
+			return object && mapping["cancel-in-progress"] == true
+		}
+		return !mappingHasPerRunGroup(expression, event)
 	}
 	cancel := concurrency.CancelInProgress
-	if cancel == nil || cancel.Expression == nil {
-		return cancel != nil && cancel.Value
+	if cancel == nil {
+		return false
 	}
-	resolved, known := evaluateForEvent(cancel.Expression.Value, event)
-	return !known || resolved == true
+	if cancel.Expression == nil {
+		return cancel.Value && !groupIsPerRun(concurrency.Group, event)
+	}
+	expression := syntax.ParseAssignedExpression(cancel.Expression.Value)
+	if expression == nil {
+		return true
+	}
+	resolved, known := evaluateForRun(expression, event, "")
+	if !known {
+		return true
+	}
+	return resolved == true && !groupIsPerRun(concurrency.Group, event)
 }
 
-func evaluateForEvent(text, event string) (any, bool) {
-	expression := syntax.ParseAssignedExpression(text)
-	if expression == nil {
-		return nil, false
+func groupIsPerRun(group *definition.String, event string) bool {
+	if group == nil {
+		return false
 	}
+	expressions, parsed := evaluate.TemplateExpressions(group.Value)
+	if !parsed {
+		return false
+	}
+	found := false
+	for _, expression := range expressions {
+		if isRunIdentifier(expression) {
+			if found {
+				return false
+			}
+			found = true
+			continue
+		}
+		if _, known := evaluateForRun(expression, event, ""); !known && syntax.StaticReference(expression) != "github.workflow" {
+			return false
+		}
+	}
+	return found
+}
+
+func isRunIdentifier(expression syntax.Node) bool {
+	path, _ := syntax.ReferencePath(expression)
+	return len(path) == 2 && path[0] == "github" && (path[1] == "run_id" || path[1] == "run_number")
+}
+
+func mappingHasPerRunGroup(expression syntax.Node, event string) bool {
+	decode, ok := expression.(*syntax.FuncCallNode)
+	if !ok || !strings.EqualFold(decode.Callee, "fromJSON") || len(decode.Args) != 1 {
+		return false
+	}
+	format, ok := decode.Args[0].(*syntax.FuncCallNode)
+	if !ok || !strings.EqualFold(format.Callee, "format") || len(format.Args) != 2 || !isRunIdentifier(format.Args[1]) {
+		return false
+	}
+	if _, ok := format.Args[0].(*syntax.StringNode); !ok {
+		return false
+	}
+	// The identifier is the only substitution. Check that it survives JSON decoding in the group.
+	const marker = "ACTIONLINT_RUN_IDENTIFIER"
+	resolved, _ := evaluateForRun(expression, event, marker)
+	mapping, _ := resolved.(map[string]any)
+	group, _ := mapping["group"].(string)
+	if !strings.Contains(group, marker) {
+		return false
+	}
+	resolvedWithNumber, _ := evaluateForRun(expression, event, "1")
+	mappingWithNumber, _ := resolvedWithNumber.(map[string]any)
+	groupWithNumber, ok := mappingWithNumber["group"].(string)
+	return ok && group != groupWithNumber
+}
+
+func evaluateForRun(expression syntax.Node, event, runIdentifier string) (any, bool) {
 	return evaluate.ExpressionValueWithLookup(expression, func(name string) (any, bool) {
-		if strings.EqualFold(name, "github.event_name") {
+		switch {
+		case strings.EqualFold(name, "github.event_name"):
 			return event, true
+		case strings.EqualFold(name, "github.run_id"), strings.EqualFold(name, "github.run_number"):
+			return runIdentifier, runIdentifier != ""
 		}
 		return nil, false
 	})

@@ -25,7 +25,7 @@ func TestActionInputMappingInsertions(t *testing.T) {
 		{"array", "${{ fromJSON('[]') }}", "with must be object"},
 		{"nested array", `${{ fromJSON('{"token":[]}') }}`, "with.token must be string"},
 		{"undefined", "${{ missing }}", `undefined variable "missing"`},
-		{"invalid literal", "[]", "mapping node is expected"},
+		{"rejected literal sequence", "[]", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -38,7 +38,7 @@ jobs:
         with:
           path: source
           ${{ insert }}: ` + tc.value + "\n" + "\npermissions: {}\n"
-			errs := lintCredentialsExpressionTest(t, source)
+			errs := diagnosticsBesideRejectedLiteralInsertions(t, source, "with", lintCredentialsExpressionTest(t, source))
 			if tc.want == "" {
 				if len(errs) != 0 {
 					t.Fatal(errs)
@@ -175,8 +175,7 @@ jobs:
     steps:
       - uses: actions/github-script@v8
         with:
-          ${{ insert }}:
-            script: "${{ github.event.issue.title }}"
+          ${{ insert }}: {script: "${{ github.event.issue.title }}"}
 permissions: {}
 `, "potentially untrusted"},
 		{"unknown axis types", `on: push
@@ -196,7 +195,7 @@ permissions: {}
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			errs := lintMatrixWithKnownRunnerLabels(t, tc.source)
+			errs := diagnosticsBesideRejectedLiteralInsertions(t, tc.source, "with", lintMatrixWithKnownRunnerLabels(t, tc.source))
 			if tc.want == "" {
 				if len(errs) != 0 {
 					t.Fatal(errs)
@@ -237,7 +236,7 @@ func TestRepeatedMappingInsertions(t *testing.T) {
 				}
 				source := insertionSectionWorkflow(tc.section, contents)
 				workflow, errs := parser.ParseWorkflow([]byte(source))
-				if len(errs) != 0 {
+				if errs = syntaxErrorsBesideRejectedLiteralInsertions(t, source, tc.section, errs); len(errs) != 0 {
 					t.Fatal(errs)
 				}
 				switch tc.section {
@@ -332,7 +331,7 @@ func TestDockerInsertedReservedInputs(t *testing.T) {
 				}
 				source := strings.Replace(insertionSectionWorkflow("with", "{'${{ insert }}': "+mapping+"}"), "example/action@v1", "docker://alpine:3", 1)
 				workflow, errs := parser.ParseWorkflow([]byte(source))
-				if len(errs) != 0 {
+				if errs = syntaxErrorsBesideRejectedLiteralInsertions(t, source, "with", errs); len(errs) != 0 {
 					t.Fatal(errs)
 				}
 				action := workflow.Jobs["test"].Steps[0].Exec.(*definition.ExecAction)

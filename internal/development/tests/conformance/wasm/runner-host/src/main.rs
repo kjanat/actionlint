@@ -109,9 +109,13 @@ fn main() -> wasmtime::Result<()> {
     if let Some(error) = outcome.error {
         wasmtime::bail!(error);
     }
+    let digest: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     println!(
         "{}",
-        json!({ "Digest": format!("{:x}", Sha256::digest(&bytes)), "Name": descriptor.name, "Version": descriptor.version, "Targets": descriptor.targets, "Answers": outcome.answers.into_iter().map(normalize).collect::<Vec<_>>() })
+        json!({ "Digest": digest, "Name": descriptor.name, "Version": descriptor.version, "Targets": descriptor.targets, "Answers": outcome.answers.into_iter().map(normalize).collect::<Vec<_>>() })
     );
     Ok(())
 }

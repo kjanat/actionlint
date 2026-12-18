@@ -82,6 +82,16 @@ func styleHelpFlags(text string, style *color.Color) string {
 	})
 }
 
+type helpFlagValue struct{ pflag.Value }
+
+func addHelpFlag(flags *pflag.FlagSet, flag pflag.Flag) {
+	if flag.Value.Type() == "bool" {
+		// Hide IsBoolFlag on this copy so pflag omits [=true|false] before aligning and wrapping help.
+		flag.Value = helpFlagValue{flag.Value}
+	}
+	flags.AddFlag(&flag)
+}
+
 func (a *commandApp) help(c *cobra.Command, _ []string) {
 	a.helpShown = true
 	c.Flags().Visit(func(f *pflag.Flag) { a.set[f.Name] = true })
@@ -148,7 +158,7 @@ func (a *commandApp) help(c *cobra.Command, _ []string) {
 		flags.AddFlagSet(c.InheritedFlags())
 		flags.VisitAll(func(f *pflag.Flag) {
 			if groups := f.Annotations[commandGroupAnnotation]; len(groups) > 0 && groups[0] == group {
-				fs.AddFlag(f)
+				addHelpFlag(fs, *f)
 			}
 		})
 		if usage := fs.FlagUsagesWrapped(width); usage != "" {
@@ -217,7 +227,7 @@ func (a *commandApp) rootHelp(out io.Writer, width int, colored, links bool) {
 		for _, item := range group.flags {
 			display := *a.root.Flags().Lookup(item.name)
 			display.Usage = item.usage
-			flags.AddFlag(&display)
+			addHelpFlag(flags, display)
 		}
 		_, _ = fmt.Fprintf(out, "\n%s\n%s", heading.Sprint(group.name+":"), styleHelpFlags(flags.FlagUsagesWrapped(width), option))
 	}

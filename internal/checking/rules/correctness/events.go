@@ -1,6 +1,7 @@
 package correctness
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,17 +105,10 @@ func (rule *eventsCheck) filterNotAvailable(pos *sourcetext.Position, filter, ho
 }
 
 func (rule *eventsCheck) checkExclusiveFilters(filter, ignore *definition.WebhookEventFilter, hook string, available []string) {
-	ok := slices.Contains(available, hook)
-
-	if ok {
-		if !filter.IsEmpty() && !ignore.IsEmpty() {
-			p := sourcetext.NilUnlessPresent(filter.Name.Position())
-			if q := sourcetext.NilUnlessPresent(ignore.Name.Position()); p.IsBefore(*q) {
-				p = q
-			}
-			rule.Errorf(p, "both %q and %q filters cannot be used for the same event %q. note: use '!' to negate patterns", filter.Name.Text(), ignore.Name.Text(), hook)
-		}
-	} else {
+	if !filter.IsEmpty() && !ignore.IsEmpty() {
+		rule.Errorf(sourcetext.NilUnlessPresent(ignore.Name.Position()), "both %q and %q filters cannot be used for the same event %q. note: use '!' to negate patterns", filter.Name.Text(), ignore.Name.Text(), hook)
+	}
+	if !slices.Contains(available, hook) {
 		if !filter.IsEmpty() {
 			rule.filterNotAvailable(sourcetext.NilUnlessPresent(filter.Name.Position()), filter.Name.Text(), hook, available)
 		}
@@ -134,16 +128,14 @@ func (rule *eventsCheck) checkWebhookEvent(event *definition.WebhookEvent) {
 		return
 	}
 
-	rule.checkTypes(event.Hook.Text(), sourcetext.NilUnlessPresent(event.Hook.Position()), event.Types, types)
+	rule.checkTypes(event.Hook.Text(), event.Types, types)
 
 	if hook == "workflow_run" {
 		if len(event.Workflows) == 0 {
 			rule.Error(event.Pos, "no workflow is configured for \"workflow_run\" event")
 		}
-	} else {
-		if len(event.Workflows) != 0 {
-			rule.Errorf(event.Pos, "\"workflows\" cannot be configured for %q event. it is only for workflow_run event", hook)
-		}
+	} else if event.WorkflowsName != nil {
+		rule.Findings = append(rule.Findings, reporting.Warning("events", "", event.WorkflowsName.Pos, "\"workflows\" filter is not available for %s event. GitHub loads the workflow and the filter belongs to workflow_run event", hook))
 	}
 
 	rule.checkExclusiveFilters(
@@ -166,9 +158,11 @@ func (rule *eventsCheck) checkWebhookEvent(event *definition.WebhookEvent) {
 	)
 }
 
-func (rule *eventsCheck) checkTypes(hook string, pos *sourcetext.Position, types []*definition.String, expected []string) {
-	if len(expected) == 0 && len(types) > 0 {
-		rule.Errorf(pos, "\"types\" cannot be specified for %q Webhook event", hook)
+func (rule *eventsCheck) checkTypes(hook string, types []*definition.String, expected []string) {
+	if len(expected) == 0 {
+		for _, ty := range types {
+			rule.Errorf(ty.Pos, "activity type %q cannot be specified for %q Webhook event, which has no activity types", ty.Value, hook)
+		}
 		return
 	}
 
@@ -195,7 +189,7 @@ func (rule *eventsCheck) checkWorkflowCallEvent(event *definition.WorkflowCallEv
 		if !i.Default.ContainsExpression() {
 			switch i.Type {
 			case definition.WorkflowCallEventInputTypeNumber:
-				if _, err := strconv.ParseFloat(i.Default.Text(), 64); err != nil {
+				if _, err := strconv.ParseFloat(i.Default.Text(), 64); err != nil && !errors.Is(err, strconv.ErrRange) {
 					rule.Errorf(
 						sourcetext.NilUnlessPresent(i.Default.Position()),
 						"input of workflow_call event %q is typed as number but its default value %q cannot be parsed as a float number: %s",
@@ -232,8 +226,13 @@ func (rule *eventsCheck) checkWorkflowCallEvent(event *definition.WorkflowCallEv
 func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDispatchEvent) {
 	for n, i := range event.Inputs {
 		if i.Type == definition.WorkflowDispatchEventInputTypeChoice {
-			if len(i.Options) == 0 {
+			if i.Options == nil {
 				rule.Errorf(sourcetext.NilUnlessPresent(i.Name.Position()), "input type of %q is \"choice\" but \"options\" is not set", n)
+				continue
+			}
+			if len(i.Options) == 0 {
+				// GitHub loads a choice input with "options: []".
+				rule.Findings = append(rule.Findings, reporting.Warning("events", "choice-without-options", sourcetext.NilUnlessPresent(i.Name.Position()), "input type of %q is \"choice\" but its \"options\" is empty. GitHub loads the workflow and the input offers nothing to choose", n))
 				continue
 			}
 			seen := make(map[string]struct{}, len(i.Options))
@@ -254,13 +253,13 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 				}
 			}
 		} else {
-			if len(i.Options) > 0 {
-				rule.Errorf(sourcetext.NilUnlessPresent(i.Name.Position()), "\"options\" can not be set to %q input because its input type is not \"choice\"", n)
+			if i.Options != nil {
+				rule.Errorf(i.OptionsPos, "\"options\" can not be set to %q input because its input type is not \"choice\"", n)
 			}
 			if i.Default != nil {
 				switch i.Type {
 				case definition.WorkflowDispatchEventInputTypeNumber:
-					if _, err := strconv.ParseFloat(i.Default.Text(), 64); err != nil {
+					if _, err := strconv.ParseFloat(i.Default.Text(), 64); err != nil && !errors.Is(err, strconv.ErrRange) {
 						rule.Errorf(
 							sourcetext.NilUnlessPresent(i.Default.Position()),
 							"type of %q input is \"number\" but its default value %q cannot be parsed as a float number: %s",
@@ -285,8 +284,8 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 	// https://github.blog/changelog/2025-12-04-actions-workflow-dispatch-workflows-now-support-25-inputs
 	if len(event.Inputs) > 25 {
 		rule.Errorf(
-			event.Pos,
-			"maximum number of inputs for \"workflow_dispatch\" event is 25 but %d inputs are provided. see https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#providing-inputs",
+			event.InputsPos,
+			"workflow_dispatch has %d inputs, more than the 25 GitHub accepts. see https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#providing-inputs",
 			len(event.Inputs),
 		)
 	}
@@ -294,5 +293,5 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 
 // https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#image_version
 func (rule *eventsCheck) checkImageVersionEvent(event *definition.ImageVersionEvent) {
-	rule.checkTypes("image_version", event.Pos, event.Types, events.AllWebhookTypes["image_version"])
+	rule.checkTypes("image_version", event.Types, events.AllWebhookTypes["image_version"])
 }

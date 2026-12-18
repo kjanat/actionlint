@@ -3,7 +3,11 @@ package parsing
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
+	"slices"
+
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 
 	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
 
@@ -22,7 +26,11 @@ type Document struct {
 	Facts      *definition.Workflow
 	ParseError error
 	Parsed     *ParsedSource
+	// structureChecked says that SyntaxErrors holds the schema findings of an action manifest that failed to decode.
+	structureChecked bool
 }
+
+func (d Document) StructureCheckedDespiteDecodeFailure() bool { return d.structureChecked }
 
 type ParsedSource struct {
 	text        string
@@ -67,6 +75,10 @@ func Action(sourcePath string, content []byte) Document {
 		for _, issue := range document.SyntaxErrors {
 			issue.Position.Line, issue.Position.Column = max(1, issue.Position.Line), max(1, issue.Position.Column)
 		}
+		if _, fatal := codec.FatalLoadError(err); metadata.Root != nil && !fatal {
+			document.SyntaxErrors = structuralDefectsBesideDecodeErrors(metadata, document.SyntaxErrors)
+			document.structureChecked = true
+		}
 	} else {
 		document.Facts = traversal
 	}
@@ -74,6 +86,27 @@ func Action(sourcePath string, content []byte) Document {
 		document.Parsed = actionSource(text, metadata, traversal, err)
 	}
 	return document
+}
+
+func structuralDefectsBesideDecodeErrors(metadata *actionmeta.Metadata, decodeErrors []*parser.SyntaxError) []*parser.SyntaxError {
+	var defects []*parser.SyntaxError
+	reported := map[sourcetext.Position]bool{}
+	for _, problem := range actionmeta.StructuralProblems(metadata) {
+		reported[problem.Start] = true
+		defects = append(defects, &parser.SyntaxError{
+			Message: problem.Message, Position: problem.Start, Kind: "syntax-check",
+			Code: parser.Code(problem.Code), Replacement: problem.Replacement,
+		})
+	}
+	for _, decodeError := range decodeErrors {
+		if !reported[decodeError.Position] {
+			defects = append(defects, decodeError)
+		}
+	}
+	slices.SortStableFunc(defects, func(a, b *parser.SyntaxError) int {
+		return cmp.Or(cmp.Compare(a.Position.Line, b.Position.Line), cmp.Compare(a.Position.Column, b.Position.Column))
+	})
+	return defects
 }
 
 func (d Document) Kind() DocumentKind { return d.kind }
@@ -84,7 +117,7 @@ func (d Document) ParseStatus() string {
 		if d.Workflow == nil {
 			return "failed"
 		}
-		if len(d.SyntaxErrors) != 0 {
+		if d.HasPartialSyntaxErrors() {
 			return "partial"
 		}
 	case KindAction:
@@ -98,6 +131,15 @@ func (d Document) ParseStatus() string {
 		return "failed"
 	}
 	return "complete"
+}
+
+func (d Document) HasPartialSyntaxErrors() bool {
+	for _, issue := range d.SyntaxErrors {
+		if !issue.Complete {
+			return true
+		}
+	}
+	return false
 }
 
 func (d Document) CanAnalyze() bool { return d.Facts != nil }

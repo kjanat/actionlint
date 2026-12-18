@@ -33,6 +33,12 @@ func TestCheckResultSchema(t *testing.T) {
 		Invocation: report.CheckInvocation{Entry: entry, ID: invocation.ID(strings.Repeat("a", 64))},
 		Rule:       "shellcheck", Reason: "tool unavailable",
 	})
+	partial.Providers = []report.ProviderStatus{
+		{Kind: report.PluginProvider, Name: "github.com/kjanat/actionlint-plugin-shellcheck", Version: "v0.3.1", Digest: strings.Repeat("a", 64), OnDemand: true},
+		{Kind: report.ToolProvider, Name: "shellcheck", Inactive: "completed no check", Incomplete: []string{"tool unavailable"}},
+	}
+	partial.CollectedByRule = []report.RuleCollection{{Rule: "shellcheck", Findings: 0, Completed: 0}, {Rule: "workflow-run-names", Findings: 1, Completed: 0}}
+	partial.FindingsAddedDuringSuppressionEvaluationByRule = []report.RuleFindingCount{{Rule: "unused-suppression", Findings: 1}}
 	encoded, err := json.Marshal(exitcode.AnalysisResult(partial, false))
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +62,35 @@ func TestCheckResultSchema(t *testing.T) {
 	}
 	if err := schema.Validate(projected); err != nil {
 		t.Fatalf("incomplete-check result violates its schema: %v\n%s", err, encoded)
+	}
+	providers, _ := projected["providers"].([]any)
+	rules, _ := projected["rules"].([]any)
+	if len(providers) != 2 || len(rules) != 3 {
+		t.Fatalf("providers or rules missing from result: %s", encoded)
+	}
+	for _, malformed := range []struct{ field, records string }{
+		{"providers", `[{"kind":"linter","name":"ruff"}]`},
+		{"providers", `[{"kind":"plugin","name":"p","digest":"ABC"}]`},
+		{"providers", `[{"kind":"plugin","name":"p","on_demand":false}]`},
+		{"providers", `[{"kind":"tool","name":"ruff","inactive":""}]`},
+		{"providers", `[{"kind":"tool"}]`},
+		{"rules", `[{"rule":"shellcheck","collected":-1,"completed":0}]`},
+		{"rules", `[{"rule":"shellcheck","collected":0}]`},
+		{"rules", `[{"rule":"unused-suppression","collected":0,"added_during_suppression_evaluation":0}]`},
+		{"rules", `[{"rule":"shellcheck","completed":1}]`},
+		{"rules", `[{"rule":"shellcheck","collected":0,"completed":null}]`},
+		{"rules", `[{"rule":"unused-suppression","collected":0,"added_during_suppression_evaluation":1.5}]`},
+	} {
+		original := projected[malformed.field]
+		var value any
+		if err := json.Unmarshal([]byte(malformed.records), &value); err != nil {
+			t.Fatal(err)
+		}
+		projected[malformed.field] = value
+		if err := schema.Validate(projected); err == nil {
+			t.Errorf("schema accepted malformed %s: %s", malformed.field, malformed.records)
+		}
+		projected[malformed.field] = original
 	}
 	var records struct {
 		Checks []map[string]json.RawMessage `json:"incomplete_checks"`

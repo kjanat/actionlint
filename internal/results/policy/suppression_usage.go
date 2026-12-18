@@ -86,26 +86,36 @@ func (u *suppressionUses) observe(ref sourcetext.Reference, position sourcetext.
 func (u *suppressionUses) discardUnproven(files []evaluatedBatch, checks []report.IncompleteCheck) {
 	incomplete := make(map[checkRevision]bool)
 	unavailable := make(map[checkRule]bool)
+	someRuleUnavailable := make(map[checkRevision]bool)
 	for _, check := range checks {
 		if check.Rule == "" {
 			incomplete[checkRevision{check.Source.Document, check.Source.Revision}] = true
 		} else {
 			unavailable[checkRule{check.Source.Document, check.Source.Revision, check.Rule}] = true
+			someRuleUnavailable[checkRevision{check.Source.Document, check.Source.Revision}] = true
 		}
 	}
 	for index := range files {
 		file := &files[index]
-		isKnownRule := suppression.KnownRulePredicate(file.Processor.SuppressionRules(file.Policy.AdditionalRules...), file.Processor.RuleSet.Names())
+		ruleNames := file.Processor.SuppressionRules(file.Policy.AdditionalRules...)
+		isKnownRule := suppression.KnownRulePredicate(ruleNames, file.Processor.RuleSet.Names())
 		file.Findings = slices.DeleteFunc(file.Findings, func(finding *finding.Finding) bool {
 			ref := finding.Reference
 			if finding.UnusedSuppressionRule == "" || ref == nil {
 				return false
 			}
-			selectedRule := suppression.ParseSelector(finding.UnusedSuppressionRule, isKnownRule).RuleName
-			skipped := unavailable[checkRule{ref.Document, ref.Revision, selectedRule}]
-			return (incomplete[checkRevision{ref.Document, ref.Revision}] ||
-				skipped ||
-				u.seen[suppressionUse{ref.Document, ref.Revision, finding.UnusedSuppressionRule, finding.Start}])
+			if u.seen[suppressionUse{ref.Document, ref.Revision, finding.UnusedSuppressionRule, finding.Start}] {
+				return true
+			}
+			selected := suppression.ParseSelector(finding.UnusedSuppressionRule, isKnownRule)
+			skipped := unavailable[checkRule{ref.Document, ref.Revision, selected.RuleName}] ||
+				selected.SelectsDiagnosticCodeOfAnyRule() && someRuleUnavailable[checkRevision{ref.Document, ref.Revision}]
+			unproven := incomplete[checkRevision{ref.Document, ref.Revision}] || skipped
+			if unproven && selected.SelectsDiagnosticCodeOfAnyRule() && suppression.RuleNameSimilarToSelector(selected, ruleNames) != "" {
+				finding.UnusedSuppressionRule = ""
+				return false
+			}
+			return unproven
 		})
 	}
 }

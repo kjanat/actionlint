@@ -4,10 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
-	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/actioncheck"
+	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
-	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
+	"actionlint.kjanat.dev/v2/internal/input/workspace"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
 
@@ -22,6 +21,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - uses: ` + spec + "\n" + "\npermissions: {}\n"
 			check := func(errs []results.Diagnostic) {
 				if invalid {
@@ -39,14 +39,15 @@ runs:
   using: composite
   steps:
     - uses: ` + spec + "\n"
-			meta, err := actionmeta.ParseActionMetadata("action.yml", []byte(source))
+			result, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: t.TempDir()}, []workspace.InputFile{{Path: "action.yml", Content: []byte(source)}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			findings := actioncheck.Check(meta, &sourcetext.Position{Line: 1, Column: 1}, actionmeta.ReferencedFiles{})
 			var diagnostics []results.Diagnostic
-			for _, finding := range findings {
-				diagnostics = append(diagnostics, finding.Diagnostic)
+			for _, finding := range result.Diagnostics {
+				if finding.Rule == "invalid-action-reference" {
+					diagnostics = append(diagnostics, finding.Diagnostic)
+				}
 			}
 			check(diagnostics)
 		})

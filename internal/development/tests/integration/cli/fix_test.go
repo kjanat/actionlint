@@ -179,8 +179,9 @@ func TestFixMisspelledLooseActionMetadataKeyNeedsReview(t *testing.T) {
 	report := testRunCommand("", "check", "--norc", "--diagnostic-width", "180", path)
 	if report.Status != 0 || strings.Count(report.Stdout, "warning[misspelled-action-metadata-key]") != 2 ||
 		!strings.Contains(report.Stdout, `GitHub ignores key "defaut" at "inputs.probe" in action metadata. did you mean "default"?`) ||
-		strings.Contains(report.Stdout, "x-internal") {
-		t.Fatalf("expected two warnings: %+v", report)
+		strings.Count(report.Stdout, "warning[syntax-check] extra-key") != 1 ||
+		!strings.Contains(report.Stdout, `GitHub ignores key "x-internal" at "inputs.probe" in action metadata`) {
+		t.Fatalf("expected two misspelled keys and one extra key: %+v", report)
 	}
 	if plan, preview := previewFix(t, "fix", "--norc", path); len(plan.Changes) != 0 || len(plan.Skipped) != 2 {
 		t.Fatalf("expected two skipped renames: %+v, %+v", preview, plan)

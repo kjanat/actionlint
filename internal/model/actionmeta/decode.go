@@ -143,7 +143,7 @@ func (d manifestDecoder) inputs(root codec.Entered) (calls.Inputs, []*KeyValue, 
 		if isNull(definition.Node()) {
 			if sectionErr == nil {
 				if _, exists := md[id]; exists {
-					sectionErr = d.session.Wrap(n, fmt.Errorf("input %q is duplicated", name))
+					sectionErr = d.session.Wrap(kn.Node(), fmt.Errorf("input %q is duplicated", name))
 				} else {
 					md[id] = calls.Input{Name: name}
 				}
@@ -191,7 +191,11 @@ func (d manifestDecoder) inputs(root codec.Entered) (calls.Inputs, []*KeyValue, 
 			seen[field] = true
 			switch field {
 			case "required":
-				err = fieldValue.Decode(&required)
+				var requiredNode codec.Entered
+				requiredNode, err = fieldValue.Enter()
+				if err == nil && isBoolean(requiredNode.Node()) {
+					err = requiredNode.Decode(&required)
+				}
 			case "default":
 				err = defaultNode.Decode(&defaultValue)
 			case "deprecationmessage":
@@ -213,7 +217,7 @@ func (d manifestDecoder) inputs(root codec.Entered) (calls.Inputs, []*KeyValue, 
 			continue
 		}
 		if _, exists := md[id]; exists {
-			sectionErr = d.session.Wrap(n, fmt.Errorf("input %q is duplicated", name))
+			sectionErr = d.session.Wrap(kn.Node(), fmt.Errorf("input %q is duplicated", name))
 			continue
 		}
 		md[id] = calls.Input{Name: name, Required: required && defaultValue == nil, Deprecated: deprecated, DeprecationMessage: strings.TrimSpace(deprecation)}
@@ -241,7 +245,7 @@ func (d manifestDecoder) outputs(root codec.Entered) (calls.Outputs, error) {
 		name := Key(kn.Node())
 		id := strings.ToLower(name)
 		if _, exists := md[id]; exists {
-			return nil, d.session.Wrap(n, fmt.Errorf("output %q is duplicated", name))
+			return nil, d.session.Wrap(kn.Node(), fmt.Errorf("output %q is duplicated", name))
 		}
 		md[id] = calls.Output{Name: name}
 	}

@@ -18,6 +18,9 @@ type Error struct {
 	Code      string
 	// Advisory marks a finding that does not invalidate the expression.
 	Advisory bool
+	// AtValueStart places the finding at the start of the YAML value that holds the expression,
+	// where GitHub reports it.
+	AtValueStart bool
 }
 
 func (e *Error) Error() string {

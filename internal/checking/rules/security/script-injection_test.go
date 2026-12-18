@@ -34,7 +34,7 @@ func TestScriptInjectionCombinesIndependentValueSources(t *testing.T) {
 				t.Fatalf("unexpected semantic findings: %v", result.Findings)
 			}
 			var codes []string
-			for _, finding := range ScriptInjection(node, result.Findings) {
+			for _, finding := range ScriptInjection(node, result.Findings, result.Types) {
 				if finding.Rule != "script-injection" {
 					t.Fatalf("wrong rule: %+v", finding)
 				}

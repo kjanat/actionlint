@@ -59,7 +59,7 @@ func TestEvaluationPolicyAndDeclarationRanges(t *testing.T) {
 func TestInvalidDirectiveDoesNotSuppress(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{
-		"run: echo ok # actionlint:ignore unknown -- reviewed",
+		"run: echo ok # actionlint:ignore expression/ -- reviewed",
 		"run: echo ok # actionlint:ignore expression --",
 		"run: echo ok # actionlint:ignore-next-line expression -- reviewed",
 		"# actionlint-ignore expression -- reviewed\nrun: echo ok",

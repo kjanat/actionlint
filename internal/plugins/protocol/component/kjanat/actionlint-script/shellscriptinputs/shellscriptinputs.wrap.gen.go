@@ -23,7 +23,7 @@ type shellScriptInputsWrapper struct {
 // handles minted by callee during those calls.
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) ShellScriptInputs {
 	w_ := &shellScriptInputsWrapper{callerInst: caller}
-	w_.fnForScript = host.WrapExportedFunc(callee.ExportedFunc("for-script"))
+	w_.fnForScript = host.LookupExport(callee, "for-script")
 	return w_
 }
 

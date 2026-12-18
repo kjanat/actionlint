@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
@@ -93,6 +95,47 @@ func waitForTransferResult(ctx context.Context, transferReady, ready <-chan stru
 	return ctx.Err()
 }
 
+// The raw file host falls back to another host, and the REST API is the last host a lookup tries.
+func (g *GitHub) exchangeRESTRetryingOneTransientFailure(ctx context.Context, request *http.Request, limit int, transferReady chan<- struct{}) (exchanged, error) {
+	result, err := g.exchangeWithTransferReady(ctx, request, limit, transferReady)
+	if !transientRequestFailure(ctx, result, err) {
+		return result, err
+	}
+	if err := g.waitBeforeRetry(ctx); err != nil {
+		return exchanged{}, err
+	}
+	return g.exchange(ctx, request, limit)
+}
+
+func (g *GitHub) waitBeforeRetry(ctx context.Context) error {
+	pause := time.NewTimer(g.pauseBeforeRetryingTransientFailure)
+	defer pause.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-pause.C:
+		return nil
+	}
+}
+
+func transientRequestFailure(ctx context.Context, result exchanged, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if err == nil {
+		switch result.status {
+		case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		}
+		return false
+	}
+	if errors.Is(err, context.Canceled) || isQuotaRejection(err) || errors.Is(err, network.ErrOffline) || errors.Is(err, accounting.ErrInvalidRequest) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	timeout, ok := errors.AsType[net.Error](err)
+	return !ok || !timeout.Timeout()
+}
+
 func (g *GitHub) readResponse(request *http.Request, limit int) (exchanged, error) {
 	response, err := g.client.Do(request)
 	if err != nil {
@@ -104,6 +147,7 @@ func (g *GitHub) readResponse(request *http.Request, limit int) (exchanged, erro
 		return result, nil
 	}
 	result.body, err = io.ReadAll(io.LimitReader(response.Body, int64(limit)+1))
+	accounting.TrackResponseBodyFailure(request, err)
 	return result, err
 }
 

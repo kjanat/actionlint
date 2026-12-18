@@ -6,7 +6,7 @@ on:
   pull_request: null
   workflow_dispatch: null
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ case(github.event_name == 'pull_request', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions: { contents: read }
 defaults: { run: { shell: "bash --noprofile --norc -exo pipefail {0}" } }
@@ -23,7 +23,8 @@ jobs:
     if: ${{ !cancelled() && needs.checks.result == 'success' }}
     name: Unit tests (${{ matrix.os }})
     strategy:
-      fail-fast: true
+      # Each platform reports independently, including when a runner crashes.
+      fail-fast: false
       matrix: { os: [ubuntu-26.04, ubuntu-26.04-arm, macos-latest, macos-26-intel, windows-2025-vs2026, windows-11-vs2026-arm] }
     # Keep every required platform check present without allocating its native runner when unselected.
     runs-on: ${{ (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['unit']) && matrix.os || 'ubuntu-slim' }}
@@ -36,18 +37,18 @@ jobs:
         if: env.CI_UNIT == 'true'
         with: &NoCreds { persist-credentials: false }
       # Parallel setup steps race while the runner rewrites event.json on Windows.
-      - uses: &SetupGo actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: &SetupGo actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: env.CI_UNIT == 'true'
         with: &GoMod { go-version-file: go.mod }
-      - uses: &SetupUv astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: &SetupUv astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: env.CI_UNIT == 'true'
         with: &NoCache { enable-cache: false }
       - name: Install Node.js, npm, Bun and ShellCheck
         if: env.CI_UNIT == 'true'
-        uses: &SetupMise jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        uses: &SetupMise jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         env: &MiseTemp { TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" }
         with: &TestTools
-          version: 2026.11.10
+          version: 2026.12.10
           mise_dir: "${{ github.workspace }}-mise"
           cache: true
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
@@ -64,12 +65,37 @@ jobs:
       - name: Install the YAML language server for editor completion tests
         if: env.CI_UNIT == 'true'
         run: bun install --frozen-lockfile --ignore-scripts
-      - if: env.CI_UNIT == 'true'
-        run: go test -trimpath ./...
-      # Check that actionlint builds without CGO.
-      - if: env.CI_UNIT == 'true'
-        run: go build ./cmd/actionlint
-        env: { CGO_ENABLED: 0 }
+      - name: Build the CLI for shell completion tests without CGO
+        if: env.CI_UNIT == 'true'
+        run: |
+          go build -trimpath -o "${ACTIONLINT_TEST_BIN_DIR}/" ./cmd/actionlint
+        env:
+          CGO_ENABLED: 0
+          ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
+      # The CLI suite runs many Git commands. Give it the Intel runner before
+      # starting the other packages so it does not compete for CPU and disk.
+      - name: Run CLI integration tests on Intel macOS
+        if: env.CI_UNIT == 'true' && runner.os == 'macOS' && runner.arch == 'X64'
+        run: go test -trimpath ./internal/development/tests/integration/cli
+        env:
+          ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
+      - name: Run Go unit and integration tests
+        if: env.CI_UNIT == 'true'
+        run: |
+          if [[ "${RUNNER_OS}/${RUNNER_ARCH}" != macOS/X64 ]]; then
+            exec go test -trimpath ./...
+          fi
+
+          all_packages=$(go list ./...)
+          packages=()
+          while IFS= read -r package; do
+            if [[ "${package}" != */internal/development/tests/integration/cli ]]; then
+              packages+=("${package}")
+            fi
+          done <<< "${all_packages}"
+          go test -trimpath "${packages[@]}"
+        env:
+          ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
   race:
     needs: [changes, checks]
     if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['race']) }}
@@ -108,7 +134,7 @@ jobs:
       - name: Install project tools
         uses: *SetupMise
         with:
-          version: 2026.11.10
+          version: 2026.12.10
           mise_dir: "${{ github.workspace }}-mise"
           cache: true
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
@@ -151,7 +177,7 @@ jobs:
       - name: Install project tools
         uses: *SetupMise
         with:
-          version: 2026.11.10
+          version: 2026.12.10
           mise_dir: "${{ github.workspace }}-mise"
           cache: true
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
@@ -181,11 +207,11 @@ jobs:
       - parallel:
           - &Go { uses: *SetupGo, with: *GoMod }
           - name: Install syft for SBOM generation
-            uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+            uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
           - name: Install Node.js, npm, Bun, Pandoc and GoReleaser
             uses: *SetupMise
             with: {
-              version: 2026.11.10,
+              version: 2026.12.10,
               mise_dir: "${{ github.workspace }}-mise",
               cache: true,
               cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
@@ -257,7 +283,7 @@ jobs:
       - *Uv
       - uses: *SetupMise
         with: {
-          version: 2026.11.10,
+          version: 2026.12.10,
           mise_dir: "${{ github.workspace }}-mise",
           cache: true,
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
@@ -295,7 +321,7 @@ jobs:
       - *ActCheckNocred
       - uses: *SetupMise
         with: {
-          version: 2026.11.10,
+          version: 2026.12.10,
           mise_dir: "${{ github.workspace }}-mise",
           cache: true,
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
@@ -337,7 +363,7 @@ jobs:
     name: Component plugins
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env: { MISE_ENABLE_TOOLS: "bun,tinygo,wasi-sdk,kprint,wasm-tools,wit-bindgen" }
+    env: { MISE_ENABLE_TOOLS: "bun,tinygo,wasi-sdk,kprint,wasm-tools,wit-bindgen,github:kjanat/wacogo" }
     steps:
       - *ActCheckNocred
       - parallel:
@@ -345,14 +371,14 @@ jobs:
           - name: Install the WebAssembly build tools and formatter
             uses: *SetupMise
             with:
-              version: 2026.11.10
+              version: 2026.12.10
               mise_dir: "${{ github.workspace }}-mise"
               cache: true
               cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
               cache_save_post: true
               monorepo: false
               add_shims_to_path: false
-            env: { MISE_ENABLE_TOOLS: "bun,tinygo,wasi-sdk,kprint,wasm-tools,wit-bindgen" }
+            env: { MISE_ENABLE_TOOLS: "bun,tinygo,wasi-sdk,kprint,wasm-tools,wit-bindgen,github:kjanat/wacogo" }
           - name: Install the pinned Rust toolchain and targets
             run: rustup toolchain install
       - name: Cache Cargo dependencies and workspace builds
@@ -366,7 +392,7 @@ jobs:
       - name: Verify generated plugin interfaces
         run: |
           mise run --force protocol:go
-          go run -C internal/development/generators/plugin-contract .
+          mise run --force bindings
           git diff --exit-code -- ':(glob)internal/plugins/pluginexecution/component/*.gen.go' ':(glob)internal/plugins/protocol/component/**/*.gen.go' plugins/sdk/rust/wit plugins/sdk/rust/json plugins/sdk/go/packaging/analyzer.wit plugins/sdk/go/bindings
           untracked="$(git ls-files --others --exclude-standard -- internal/plugins/pluginexecution/component internal/plugins/protocol/component plugins/sdk/rust/wit plugins/sdk/rust/json plugins/sdk/go/packaging/analyzer.wit plugins/sdk/go/bindings)"
           test -z "${untracked}"
@@ -385,7 +411,11 @@ jobs:
           git diff --exit-code -- internal/plugins/pluginexecution/component/testdata/plugins/no-sudo.wasm
       - name: Install PSScriptAnalyzer for the PowerShell example
         shell: pwsh
-        run: Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+        run: |
+          if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+            Register-PSRepository -Default
+          }
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
       - name: Load the Rust, C and TinyGo examples
         run: go run ./cmd/actionlint --no-config --no-tool shellcheck --no-tool ruff
           --plugin internal/plugins/pluginexecution/component/testdata/plugins/pipe-to-shell.wasm
@@ -408,24 +438,28 @@ jobs:
     name: Example providers with real scanners
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env: { MISE_ENABLE_TOOLS: "node,bun,uv,yamllint,zizmor,grype,syft,grant,poutine,runner-guard,runner-run" }
+    env: { MISE_ENABLE_TOOLS: "go,node,bun,uv,yamllint,zizmor,grype,syft,grant,poutine,runner-guard,runner-run" }
     steps:
       - *ActCheckNocred
       - *GoGomod
       - name: Install Bun and the scanners
         uses: *SetupMise
         with: {
-          version: 2026.11.10,
+          version: 2026.12.10,
           mise_dir: "${{ github.workspace }}-mise",
           cache: true,
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}",
           monorepo: false,
           add_shims_to_path: false,
         }
-        env: { MISE_ENABLE_TOOLS: "node,bun,uv,yamllint,zizmor,grype,syft,grant,poutine,runner-guard,runner-run" }
+        env: { MISE_ENABLE_TOOLS: "go,node,bun,uv,yamllint,zizmor,grype,syft,grant,poutine,runner-guard,runner-run" }
       - name: Install PSScriptAnalyzer
         shell: pwsh
-        run: Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+        run: |
+          if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+            Register-PSRepository -Default
+          }
+          Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force
       - name: Build actionlint
         run: go build -o "${RUNNER_TEMP}/actionlint" ./cmd/actionlint;
           printf 'ACTIONLINT=%s\n' "${RUNNER_TEMP}/actionlint" >> "${GITHUB_ENV}"
@@ -499,7 +533,7 @@ jobs:
               --require-label org.opencontainers.image.licenses:spdx
               - < distribution/docker/Dockerfile
           - name: Lint Dockerfile with droast
-            uses: immanuwell/dockerfile-roast@1c87b2aa189338c24db4acde40864dae8994de8f # 1.7.0
+            uses: immanuwell/dockerfile-roast@08a71c7dfff654840e1abfac46cd7ef47415f179 # 1.9.0
             with: { files: distribution/docker/Dockerfile }
   action:
     needs: [changes, checks]

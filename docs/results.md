@@ -68,9 +68,51 @@ The optional `documents` array outlines the parsed workflows and action manifest
 }
 ```
 
-`parse_status` is `complete`, `partial` when the parser recovered a tree despite errors, or `failed`. A `complete` outline can still describe invalid input. Positions follow the diagnostic convention and are omitted when unknown.
+`parse_status` is `complete`, `partial` when the parser recovered a tree despite errors, or `failed`. An unused YAML anchor reports a `syntax-check` finding and leaves the status `complete`. A `complete` outline can still describe invalid input. Positions follow the diagnostic convention and are omitted when unknown.
 
 Known step kinds are `run`, `uses`, `wait`, `cancel`, `parallel` and `unknown`. Consumers must tolerate new kinds. A `uses` string can carry a structured `reference` of kind repository, workspace, self-repository, container, builtin or unknown. A job's `./` workflow call is a self-repository reference, like `$/`. Outlines omit script bodies and do not expand composite steps into callers.
+
+## Analyzer coverage
+
+`providers` lists the plugins and external tools selected for the analysis. `rules` lists every rule that ran:
+
+```json
+{
+  "providers": [
+    {
+      "kind": "plugin",
+      "name": "github.com/kjanat/actionlint-plugin-shellcheck",
+      "version": "v0.3.1",
+      "digest": "6c5ec0746a001b468283442ee7ddcacf5fa31bafc0ebe91ed2b4c9f05e71af31"
+    },
+    {
+      "kind": "tool",
+      "name": "ruff",
+      "inactive": "disabled by --no-tool or disable-tools"
+    },
+    {
+      "kind": "tool",
+      "name": "shellcheck"
+    }
+  ],
+  "rules": [
+    {
+      "rule": "missing-permissions",
+      "collected": 2,
+      "completed": 1
+    },
+    {
+      "rule": "shellcheck",
+      "collected": 1,
+      "completed": 2
+    }
+  ]
+}
+```
+
+An idle provider carries its reason in `inactive`. A tool that finishes no document is idle with `completed no check`. When a provider's checks stop early, `incomplete` lists why, including the error of a tool that failed. `incomplete_checks` records that error under the tool's rule. `digest` is the SHA-256 digest of a plugin artifact, and `on_demand: true` marks a plugin that loads only when a script needs it. When projects configure a provider differently, the provider appears once per state.
+
+`collected` counts a rule's findings before inline suppressions, rule levels and ignore settings apply. `completed` counts the analyzed documents on which the rule finished. `added_during_suppression_evaluation` counts the `inline-suppression`, `forbidden-suppression` and `unused-suppression` findings from suppression evaluation. A rule that runs only during suppression evaluation has no `completed` count. In the example, `missing-permissions` checks the workflow and `shellcheck` checks the workflow and its local composite action. Both lists are sorted. A result omits an empty list.
 
 ## TypeScript and compatibility
 

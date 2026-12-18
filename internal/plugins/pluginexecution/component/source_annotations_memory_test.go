@@ -19,7 +19,7 @@ func TestSourceAnnotationsShareTheCallMemoryBudget(t *testing.T) {
 	if plugin.annotationsFactory == nil {
 		t.Fatal("annotated component did not create its optional import factory")
 	}
-	// Leave one page beyond the host imports for stdin and none for annotations.
+	// Leave one page for the invocation context and none for source annotations.
 	plugin.memory.limit = callImportMemory(t, plugin) + 1<<16
 	plugin.limits.MemoryPages = uint32(plugin.memory.limit >> 16)
 	if _, err := plugin.AnalyzeDocument(t.Context(), checkinputs.AnalyzerInput{}); !errors.Is(err, errMemoryBudget) {

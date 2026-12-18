@@ -2,7 +2,7 @@ on: push
 
 jobs:
   upper:
-    uses: ./reusable/upper.yaml
+    uses: ./.github/workflows/upper.yaml
     with:
       my_input_1: hello
       my_input_2: world
@@ -10,7 +10,7 @@ jobs:
       my_secret_1: hello
       my_secret_2: world
   lower:
-    uses: ./reusable/lower.yaml
+    uses: ./.github/workflows/lower.yaml
     with:
       my_input_1: hello
       my_input_2: world

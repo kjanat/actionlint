@@ -33,6 +33,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - uses: ./local
 permissions: {}
 `)

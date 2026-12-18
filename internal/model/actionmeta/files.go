@@ -31,12 +31,19 @@ func (r Runs) FileReferences() []string {
 	if strings.HasPrefix(using, "node") {
 		files = append(files, r.Main, r.Pre, r.Post)
 	}
-	if using == "docker" && !ImageOnRegistry(r.Image) {
+	if using == "docker" && ImageIsDockerfile(r.Image) {
 		files = append(files, r.Image)
 	}
 	return slices.DeleteFunc(files, func(file string) bool { return file == "" })
 }
 
-func ImageOnRegistry(image string) bool {
-	return strings.HasPrefix(image, "docker://") || strings.HasPrefix(image, "gcr.io/") || strings.HasPrefix(image, "pkg.dev/") || strings.HasPrefix(image, "ghcr.io/") || strings.HasPrefix(image, "docker.io/")
+// ImageIsDockerfile classifies a runs.image value as the runner does in DockerUtil.IsDockerfile.
+// The runner pulls every other value from a registry.
+func ImageIsDockerfile(image string) bool {
+	lower := strings.ToLower(image)
+	if strings.HasPrefix(lower, "docker://") {
+		return false
+	}
+	name := lower[strings.LastIndexByte(lower, '/')+1:]
+	return strings.HasPrefix(name, "dockerfile.") || strings.HasSuffix(name, "dockerfile")
 }

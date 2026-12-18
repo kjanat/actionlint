@@ -6,6 +6,7 @@ import { realpathSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const [actionDirectory, binary] = process.argv.slice(2);
@@ -462,14 +463,26 @@ try {
 		const base = process.platform === 'darwin' ? join(pluginCache, 'Library/Caches') : pluginCache;
 		await rm(join(base, 'actionlint/artifacts', pluginDigest));
 	}
-	const warm = await run(
-		{
-			...pluginInputs,
-			config: pluginConfig('https://unavailable.invalid/plugin.wasm'),
-		},
-		1,
-		pluginEnvironment,
-	);
+	const warmInputs = { ...pluginInputs, config: pluginConfig('https://unavailable.invalid/plugin.wasm') };
+	// A cache can take time to become readable after the service accepts the upload.
+	let warm;
+	for (let attempt = 0;; attempt++) {
+		try {
+			warm = await run(warmInputs, 1, pluginEnvironment);
+			break;
+		} catch (error) {
+			if (
+				!realCache || !(error instanceof assert.AssertionError) || error.actual !== 3
+				|| !error.message.includes('plugin artifact https://unavailable.invalid/plugin.wasm:')
+			) throw error;
+			if (attempt === 4) {
+				throw new Error(`The uploaded plugin cache could not be restored. Cold run output:\n${cold.log}`, {
+					cause: error,
+				});
+			}
+			await delay(1_000 * 2 ** attempt);
+		}
+	}
 	assert.deepEqual(warm.analysis.diagnostics, cold.analysis.diagnostics);
 	const install = spawnSync(candidate, ['plugin', 'install', 'shellcheck@v0.3.0'], {
 		cwd: workspace,

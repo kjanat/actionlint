@@ -2,4 +2,4 @@ on: workflow_call
 
 jobs:
   test:
-    uses: owner/repo/x.yml@ref
+    uses: owner/repo/.github/workflows/x.yml@ref

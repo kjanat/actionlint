@@ -227,7 +227,7 @@ func TestCompositeOnlyConfiguredEngine(t *testing.T) {
 			t.Run(tool.name+"/"+mode, func(t *testing.T) {
 				t.Parallel()
 				root, paths, _ := configuredEngineFixture(t)
-				cfgSource := fmt.Sprintf("overrides:\n  - includes: [inner/action.yml]\n    tools:\n      %s:\n        backend:\n          wasm: {path: composite.wasm}\n", tool.name)
+				cfgSource := fmt.Sprintf("lint: {rules: {disable: [workspace-relative-uses]}}\noverrides:\n  - includes: [inner/action.yml]\n    tools:\n      %s:\n        backend:\n          wasm: {path: composite.wasm}\n", tool.name)
 				manifest := filepath.Join(root, "inner", "action.yml")
 				if err := os.MkdirAll(filepath.Dir(manifest), 0o755); err != nil {
 					t.Fatal(err)

@@ -32,7 +32,7 @@ func TestFmtCompositeArgumentInterpolation(t *testing.T) {
 			t.Parallel()
 			root, _ := testutil.ExecutableFixture(t, "shellcheck", "ruff")
 			fixturefiles.Write(t, root, "fmt/action.yml", tc.source)
-			result := testutil.Composite(t, root, "- uses: ./fmt", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./fmt", checking.Options{})
 			interpolation := false
 			for _, finding := range result.Diagnostics {
 				if finding.Rule != "script-interpolation" {

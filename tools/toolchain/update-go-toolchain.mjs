@@ -10,6 +10,10 @@ const cacheURL = 'https://cache.nixos.org';
 const gitRevision = /^[a-f0-9]{40}$/;
 const compilerPin =
 	/^(?<prefix>[ \t]*inputs\.nixpkgs-go\s*=\s*\{\s*url\s*=\s*"github:NixOS\/nixpkgs\/)(?<revision>[a-f0-9]{40})(?<suffix>";)/m;
+const compilerVersion = /^(\s*goVersion = ")\d+\.\d+\.\d+(";)/m;
+const goModules = ['go.mod', 'plugins/sdk/go/go.mod', 'plugins/examples/insecure-download/go.mod'];
+
+export class ToolchainUnavailableError extends Error {}
 
 /** @typedef {(command: string, args: string[]) => string} Run */
 
@@ -94,19 +98,25 @@ in {
 
 /** @param {string[]} outputs @param {Run} run */
 function availableInCache(outputs, run) {
-	try {
-		run('nix', ['path-info', '--store', cacheURL, ...outputs]);
-		return true;
-	} catch {
-		return false;
+	// Nix reports missing store paths as null in JSON and propagates command failures.
+	const paths = JSON.parse(run('nix', ['path-info', '--json', '--store', cacheURL, ...outputs]));
+	for (const path of outputs) {
+		const info = paths?.[path];
+		if (typeof info !== 'object' || Array.isArray(info)) {
+			throw new Error(`Invalid cache response for ${path}`);
+		}
 	}
+	return outputs.every(path => paths[path] !== null);
 }
 
 /**
  * @param {string} version
- * @param {{root?: string, run?: Run, write?: (path: string, content: string) => void}} options
+ * @param {{root?: string, run?: Run, write?: (path: string, content: string) => void, allowPendingNix?: boolean}} options
  */
-export function updateToolchain(version, { root = process.cwd(), run, write = writeFileSync } = {}) {
+export function updateToolchain(
+	version,
+	{ root = process.cwd(), run, write = writeFileSync, allowPendingNix = false } = {},
+) {
 	const match = /^go(\d+)\.(\d+)\.(\d+)$/.exec(version);
 	if (!match) throw new Error(`Invalid Go toolchain: ${version}`);
 	const expected = version.slice(2);
@@ -136,24 +146,35 @@ export function updateToolchain(version, { root = process.cwd(), run, write = wr
 		}
 	}
 	if (!revision) {
-		throw new Error(
-			`No nixpkgs revision provides ${version} on all supported systems with both Linux builds on ${cacheURL}`,
-		);
+		const message =
+			`No nixpkgs revision provides ${version} on all supported systems with both Linux builds on ${cacheURL}`;
+		if (!allowPendingNix) throw new ToolchainUnavailableError(message);
+		console.log(`::notice title=Nix compiler update deferred::${message}`);
 	}
 
 	// Validate every replacement before touching the repository.
 	const replacements = (/** @type {[string, RegExp, string][]} */ ([
-		['go.mod', /^toolchain go\d+\.\d+\.\d+$/m, `toolchain ${version}`],
+		...goModules.map(name => /** @type {[string, RegExp, string]} */ (
+			[name, /^toolchain go\d+\.\d+\.\d+$/m, `toolchain ${version}`]
+		)),
 		['distribution/docker/Dockerfile', /^ARG GOLANG_VER=\d+\.\d+\.\d+$/m, `ARG GOLANG_VER=${expected}`],
-		['flake.nix', compilerPin, `$<prefix>${revision}$<suffix>`],
 	])).map(([name, pattern, replacement]) => {
 		const before = read(name);
 		if (!pattern.test(before)) throw new Error(`Missing toolchain setting in ${name}`);
 		return { name, before, after: before.replace(pattern, replacement) };
 	}).filter(({ before, after }) => before !== after);
+	if (revision) {
+		const before = read('flake.nix');
+		if (!compilerVersion.test(before)) throw new Error('Missing Go compiler version in flake.nix');
+		const after = before.replace(compilerPin, `$<prefix>${revision}$<suffix>`)
+			.replace(compilerVersion, (_match, prefix, suffix) => `${prefix}${expected}${suffix}`);
+		if (before !== after) replacements.push({ name: 'flake.nix', before, after });
+	}
 	if (!replacements.length) return revision;
+	const updateNix = replacements.some(({ name }) => name === 'flake.nix');
 	try {
 		for (const { name, after } of replacements) write(resolve(root, name), after);
+		if (!updateNix) return revision;
 		run('nix', ['flake', 'lock']);
 		const updated = JSON.parse(read('flake.lock'));
 		if (updated.nodes['nixpkgs-go']?.locked.rev !== revision) {
@@ -165,7 +186,10 @@ export function updateToolchain(version, { root = process.cwd(), run, write = wr
 		run('nix', ['flake', 'check', '--all-systems', '--no-build', '--no-update-lock-file']);
 	} catch (error) {
 		const failures = [error];
-		for (const { name, before } of [...replacements, { name: 'flake.lock', before: originalLock }]) {
+		for (const { name, before } of [
+			...replacements,
+			...(updateNix ? [{ name: 'flake.lock', before: originalLock }] : []),
+		]) {
 			try {
 				write(resolve(root, name), before);
 			} catch (restoreError) {
@@ -189,9 +213,9 @@ export function reportFailure(error) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	try {
-		updateToolchain(process.argv[2] ?? '');
+		updateToolchain(process.argv[2] ?? '', { allowPendingNix: process.argv[3] === '--allow-pending-nix' });
 	} catch (error) {
 		reportFailure(error);
-		process.exitCode = 1;
+		process.exitCode = error instanceof ToolchainUnavailableError ? 75 : 1;
 	}
 }

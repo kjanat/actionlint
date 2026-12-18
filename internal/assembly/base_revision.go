@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/files"
-	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configreport"
@@ -109,18 +108,17 @@ func RemoveFindingsPresentAtBaseRevision(ctx context.Context, base BaseRevision,
 
 func findingLocations(ctx context.Context, findingPath func(string) string) func(results.PublishedDiagnostic) introducedfindings.FindingLocation {
 	reader := files.New(ctx, nil, nil)
-	enclosingNodes := map[sourcetext.Reference]string{}
+	decodedDocumentsByPath := map[string]introducedfindings.DecodedYAMLDocument{}
 	return func(finding results.PublishedDiagnostic) introducedfindings.FindingLocation {
 		enclosingNode := ""
 		if finding.Reference != nil {
-			reference := sourcetext.Reference{Document: finding.Reference.Document, Address: finding.Reference.Address}
-			cached, known := enclosingNodes[reference]
+			decoded, known := decodedDocumentsByPath[finding.Reference.Document]
 			if !known {
-				document, _ := reader.ReadFile(filepath.FromSlash(reference.Document))
-				cached = introducedfindings.EnclosingNodeOfFinding(finding, document)
-				enclosingNodes[reference] = cached
+				content, _ := reader.ReadFile(filepath.FromSlash(finding.Reference.Document))
+				decoded = introducedfindings.DecodeYAMLDocument(content)
+				decodedDocumentsByPath[finding.Reference.Document] = decoded
 			}
-			enclosingNode = cached
+			enclosingNode = introducedfindings.EnclosingNodeOfFinding(finding, decoded)
 		}
 		return introducedfindings.LocationOfFinding(finding, findingPath(finding.Path), enclosingNode)
 	}

@@ -105,11 +105,12 @@ func TestProviderStatusesFollowParticipation(t *testing.T) {
 			{Rule: "actionlint-tool", Reason: "executable not found"},
 		},
 	}
-	got := providerStatuses(pluginselection.Sources{}, toolRegistrations("ruff", "shellcheck", "actionlint-tool", "zizmor"), result)
+	got := providerStatuses(pluginselection.Sources{}, toolRegistrations("ruff", "shellcheck", "actionlint-tool", "zizmor", "unchecked-tool"), result)
 	want := []report.ProviderStatus{
 		{Kind: report.ToolProvider, Name: "actionlint-tool", Inactive: inactiveNoCheck, Incomplete: []string{"executable not found"}},
 		{Kind: report.ToolProvider, Name: "ruff"},
 		{Kind: report.ToolProvider, Name: "shellcheck", Incomplete: []string{"exited with status 3", "timed out"}},
+		{Kind: report.ToolProvider, Name: "unchecked-tool", Inactive: inactiveNoCheck},
 		{Kind: report.ToolProvider, Name: "zizmor", Inactive: inactiveDisabledConfig},
 	}
 	if !reflect.DeepEqual(got, want) {

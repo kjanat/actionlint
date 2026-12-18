@@ -15,13 +15,14 @@
   },
   "dependencies": {
     "@actions/cache": "6.3.0",
-    "string-width": "8.3.0",
-    "undici": "7.30.1"
+    "string-width": "9.0.0",
+    "undici": "8.14.1"
   },
   "devDependencies": {
     "@kjanat/actionlint": "workspace:*",
     "@types/node": ">=24",
-    "tsdown": "0.23.1"
+    "supports-color": "^11.0.0",
+    "tsdown": "0.23.10"
   },
   "engines": {
     "node": ">=24"

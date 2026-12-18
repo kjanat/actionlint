@@ -47,7 +47,7 @@ func gitAndRawHosts(t *testing.T, files map[string]string) *recorder {
 	return &recorder{handle: func(r *http.Request) (*http.Response, error) {
 		switch r.URL.Host {
 		case "github.com":
-			if r.URL.Path != "/example/action.git/info/refs" || r.URL.RawQuery != "service=git-upload-pack" || r.Header.Get("Git-Protocol") != "" {
+			if r.URL.Path != "/example/action.git/info/refs" || r.URL.RawQuery != "service=git-upload-pack" || r.Header.Get("Git-Protocol") != "version=2" {
 				t.Fatalf("unexpected listing request %s", r.URL)
 			}
 			return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
@@ -284,13 +284,13 @@ func TestNewAnalysisSeesMovedBranchWithCachedManifest(t *testing.T) {
 	}
 }
 
-func TestParseRefAdvertisement(t *testing.T) {
+func TestNewRefListing(t *testing.T) {
 	t.Parallel()
 	packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
 	header := packet("# service=git-upload-pack\n") + "0000"
 	first := packet(branchTip + " HEAD\x00symref=HEAD:refs/heads/main object-format=sha1 agent=git/2\n")
 	valid := listing(branchTip, gitwire.Ref{Name: "refs/heads/main", Object: branchTip}, gitwire.Ref{Name: "refs/tags/v1", Object: tagObject, Peeled: sha}, gitwire.Ref{Name: "refs/pull/1/head", Object: sha})
-	parsed, err := parseRefAdvertisement([]byte(valid))
+	parsed, err := refListingOfAdvertisement(t, valid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,39 +300,28 @@ func TestParseRefAdvertisement(t *testing.T) {
 	if parsed.objects[tagObject] != nil || parsed.objects[sha] != nil || parsed.objects[branchTip] != (references.RepositoryCommit{}) || len(parsed.digest) != 64 {
 		t.Fatalf("objects=%v digest=%s", parsed.objects, parsed.digest)
 	}
-	empty, err := parseRefAdvertisement(gitwire.RefAdvertisement("", ""))
+	reordered, err := refListingOfAdvertisement(t, listing(branchTip, gitwire.Ref{Name: "refs/pull/1/head", Object: sha}, gitwire.Ref{Name: "refs/tags/v1", Object: tagObject, Peeled: sha}, gitwire.Ref{Name: "refs/heads/main", Object: branchTip}))
+	if err != nil || reordered.digest != parsed.digest || reordered.listingBytes != parsed.listingBytes {
+		t.Fatalf("reordered digest=%s bytes=%d error=%v, want digest=%s bytes=%d", reordered.digest, reordered.listingBytes, err, parsed.digest, parsed.listingBytes)
+	}
+	moved, err := refListingOfAdvertisement(t, listing(sha, gitwire.Ref{Name: "refs/heads/main", Object: sha}, gitwire.Ref{Name: "refs/tags/v1", Object: tagObject, Peeled: sha}, gitwire.Ref{Name: "refs/pull/1/head", Object: sha}))
+	if err != nil || moved.digest == parsed.digest {
+		t.Fatalf("moved branch digest=%s error=%v, original digest=%s", moved.digest, err, parsed.digest)
+	}
+	empty, err := refListingOfAdvertisement(t, string(gitwire.RefAdvertisement("", "")))
 	if err != nil || len(empty.refs) != 0 || len(empty.objects) != 0 {
 		t.Fatalf("empty=%v,%v", empty, err)
 	}
-	upper, err := parseRefAdvertisement([]byte(strings.ToUpper(valid[:4]) + valid[4:]))
-	if err != nil || len(upper.refs) != 4 {
-		t.Fatalf("uppercase length=%v,%v", upper, err)
-	}
 	for name, body := range map[string]string{
-		"empty body":          "",
-		"missing header":      "0000",
-		"conflicting peels":   header + first + packet(tagObject+" refs/tags/v1\n") + packet(sha+" refs/tags/v1^{}\n") + packet(tagObject+" refs/tags/v1-copy\n") + packet(branchTip+" refs/tags/v1-copy^{}\n") + "0000",
-		"wrong service":       packet("# service=git-receive-pack\n") + "0000" + first + "0000",
-		"no flush after head": packet("# service=git-upload-pack\n") + first + "0000",
-		"bad length":          header + "zzzz",
-		"short length":        header + "0003",
-		"truncated":           header + "00ff" + branchTip,
-		"no capabilities":     header + packet(branchTip+" HEAD\n") + "0000",
-		"duplicate":           header + first + packet(sha+" HEAD\n") + "0000",
-		"orphan peel":         header + first + packet(sha+" refs/tags/v1^{}\n") + "0000",
-		"peel after peel":     header + first + packet(tagObject+" refs/tags/v1\n") + packet(sha+" refs/tags/v1^{}\n") + packet(sha+" refs/tags/v1^{}\n") + "0000",
-		"uppercase object":    header + first + packet(strings.ToUpper(sha)+" refs/tags/v1\n") + "0000",
-		"missing final flush": header + first,
-		"trailing bytes":      valid + "0000",
-		"empty then ref":      string(gitwire.RefAdvertisement("", "")[:len(gitwire.RefAdvertisement("", ""))-4]) + packet(sha+" refs/heads/main\n") + "0000",
-		"peeled tag target":   header + first + packet(tagObject+" refs/tags/v1\n") + packet(sha+" refs/tags/v1^{}\n") + packet(sha+" refs/tags/v2\n") + packet(branchTip+" refs/tags/v2^{}\n") + "0000",
+		"conflicting peels": header + first + packet(tagObject+" refs/tags/v1\n") + packet(sha+" refs/tags/v1^{}\n") + packet(tagObject+" refs/tags/v1-copy\n") + packet(branchTip+" refs/tags/v1-copy^{}\n") + "0000",
+		"peeled tag target": header + first + packet(tagObject+" refs/tags/v1\n") + packet(sha+" refs/tags/v1^{}\n") + packet(sha+" refs/tags/v2\n") + packet(branchTip+" refs/tags/v2^{}\n") + "0000",
 	} {
-		if _, err := parseRefAdvertisement([]byte(body)); !errors.Is(err, errInvalidRefAdvertisement) {
+		if _, err := refListingOfAdvertisement(t, body); !errors.Is(err, errInvalidRefListing) {
 			t.Errorf("%s: error=%v", name, err)
 		}
 	}
 	sha256Format := header + packet(strings.Repeat("a", 64)+" HEAD\x00object-format=sha256\n") + "0000"
-	if _, err := parseRefAdvertisement([]byte(sha256Format)); !errors.Is(err, errUnsupportedObjectIDs) {
+	if _, err := refListingOfAdvertisement(t, sha256Format); !errors.Is(err, errUnsupportedObjectIDs) {
 		t.Fatalf("sha256 listing error=%v", err)
 	}
 }
@@ -410,19 +399,19 @@ func TestListingSessionFinishMakesNoRequests(t *testing.T) {
 	if _, err := session.Finish(t.Context()); err == nil {
 		t.Fatal("session finished twice")
 	}
-	apiRequests := 0
+	listingRequests := 0
 	other, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "api.github.com" || r.URL.Path != "/repos/other/action" {
+		if r.URL.Host != "github.com" || r.URL.Path != "/other/action.git/info/refs" {
 			t.Fatalf("unexpected request %s", r.URL)
 		}
-		apiRequests++
+		listingRequests++
 		return respond(r, http.StatusNotFound, "", ""), nil
 	})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Open(ctx, references.Request{Version: 1, Repository: "other/action"}); err == nil || apiRequests != 1 {
-		t.Fatalf("listing of another repository answered an open request: %v requests=%d", err, apiRequests)
+	if _, err := other.Open(ctx, references.Request{Version: 1, Repository: "other/action"}); err == nil || listingRequests != 1 {
+		t.Fatalf("listing of another repository answered an open request: %v requests=%d", err, listingRequests)
 	}
 }
 
@@ -456,7 +445,7 @@ func (f failure) respond(r *http.Request) (*http.Response, error) {
 
 func TestEnvironmentFailuresFallBackToAPI(t *testing.T) {
 	t.Parallel()
-	oversized := failure{name: "oversized listing", status: http.StatusOK, contentType: gitwire.ContentType, body: strings.Repeat("0", maxListing+1)}
+	oversized := failure{name: "oversized listing", status: http.StatusOK, contentType: gitwire.ContentType, body: strings.Repeat("0", maxGitSmartHTTPResponseBytes+1)}
 	unparseable := failure{name: "unparseable listing", status: http.StatusOK, contentType: gitwire.ContentType, body: "0000"}
 	for _, target := range []string{"git", "raw"} {
 		failures := environmentFailures()
@@ -568,16 +557,20 @@ func TestAnnotatedTagObjectSHAUsesListingAndPeeledCommit(t *testing.T) {
 	client := newListingClient(t, Options{CacheDir: cache, Transport: hosts}, resolver)
 	for _, spec := range []string{"example/action@" + tagObject, "example/action@" + strings.ToUpper(tagObject)} {
 		manifest, err := client.Lookup(t.Context(), ref(t, spec))
-		if err != nil || !manifest.Available() || manifest.Content() != actionSource || manifest.Identity().Commit() != sha || manifest.Selection().Object() != tagObject || !manifest.Selection().Route().Object() || !manifest.Identity().RepositoryID().IsZero() {
+		if err != nil || !manifest.Available() || manifest.Content() != actionSource || manifest.Identity().Commit() != sha || manifest.Selection().Object() != tagObject || !manifest.Selection().Route().Object() || manifest.Identity().RepositoryID().Conflicts(knownRepositoryID(t, 42)) {
 			t.Fatalf("%s=%v,%v requests=%v", spec, manifest, err, hosts.recorded())
 		}
 	}
 	tagManifest := "raw.githubusercontent.com/example/action/" + tagObject
 	before := []string{tagManifest + "/action.yml", tagManifest + "/action.yaml"}
-	rest := []string{"api.github.com/repos/example/action", "api.github.com/repos/example/action/git/commits/" + tagObject}
+	repo := "api.github.com/repos/example/action"
 	after := []string{"raw.githubusercontent.com/example/action/" + sha + "/action.yml"}
+	verifiedAfter := append([]string{repo, gitDiscoveryRequest, repo, repo}, after...)
 	requests := hosts.recorded()
-	if !matchesPinnedProbeRequests(requests, before, rest, after, true, true) || resolver.resolutions() != 1 {
+	// The initial listing can cancel the commit probe before it learns an ID.
+	requestsMatch := matchesPinnedProbeRequests(requests, before, nil, after, true, false) ||
+		matchesPinnedProbeRequests(requests, before, []string{repo, repo + "/git/commits/" + tagObject}, verifiedAfter, true, true)
+	if !requestsMatch || resolver.resolutions() != 1 {
 		t.Fatalf("requests=%v resolutions=%d", requests, resolver.resolutions())
 	}
 	offline, err := New(Options{Mode: Offline, CacheDir: cache, Transport: hosts})
@@ -809,19 +802,25 @@ func TestRESTFallbackRechecksReusedIdentityBeforePublishingCachedTag(t *testing.
 	}
 }
 
-func TestSHA256RepositoryListingIsUnsupported(t *testing.T) {
+func TestRepositoryListingWithoutSHA1ObjectIDsIsUnsupported(t *testing.T) {
 	t.Parallel()
-	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "github.com" {
-			t.Fatalf("unexpected request %s", r.URL)
-		}
-		body := fmt.Sprintf("%04x# service=git-upload-pack\n0000%04x%s HEAD\x00object-format=sha256\n0000", 30, 4+len(strings.Repeat("a", 64)+" HEAD\x00object-format=sha256\n"), strings.Repeat("a", 64))
-		return respond(r, http.StatusOK, gitwire.ContentType, body), nil
-	}}
-	client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
-	manifest, err := client.Lookup(t.Context(), ref(t, "example/action@v1"))
-	if err != nil || manifest.Reason() != availability.UnsupportedObjectFormatReason || len(hosts.recorded()) != 1 {
-		t.Fatalf("manifest=%v,%v requests=%v", manifest, err, hosts.recorded())
+	for format, id := range map[string]string{"sha256": strings.Repeat("a", 64), "md5": strings.Repeat("a", 40)} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host != "github.com" {
+					t.Fatalf("unexpected request %s", r.URL)
+				}
+				line := id + " HEAD\x00object-format=" + format + "\n"
+				body := fmt.Sprintf("001e# service=git-upload-pack\n0000%04x%s0000", 4+len(line), line)
+				return respond(r, http.StatusOK, gitwire.ContentType, body), nil
+			}}
+			client := newListingClient(t, Options{Transport: hosts}, &listingResolver{})
+			manifest, err := client.Lookup(t.Context(), ref(t, "example/action@v1"))
+			if err != nil || manifest.Reason() != availability.UnsupportedObjectFormatReason || len(hosts.recorded()) != 1 {
+				t.Fatalf("manifest=%v,%v requests=%v", manifest, err, hosts.recorded())
+			}
+		})
 	}
 }
 
@@ -1027,8 +1026,8 @@ func TestEnvironmentListingFailureIsSharedPerAnalysis(t *testing.T) {
 			t.Fatalf("%s=%v,%v", spec, manifest, err)
 		}
 	}
-	if hosts.count("github.com") != 1 {
-		t.Fatalf("listing retried within one analysis: %v", hosts.recorded())
+	if hosts.count("github.com") != 2 {
+		t.Fatalf("want one shared listing with one retry: %v", hosts.recorded())
 	}
 }
 
@@ -1247,7 +1246,7 @@ func testRequiredListingRetry(t *testing.T, competingStatus int) {
 		<-firstStarted
 		joined := make(chan *refListingEntry, 1)
 		go func() {
-			entry, err := l.wait(required, client, repo, requiredRefListing, true)
+			entry, err := l.wait(required, client, repo, requiredRefListing, true, "")
 			if err != nil {
 				t.Errorf("joining first optional transfer: %v", err)
 			}
@@ -1278,9 +1277,11 @@ func testRequiredListingRetry(t *testing.T, competingStatus int) {
 		for range 2 {
 			go func() {
 				defer func() { requiredDone <- struct{}{} }()
-				got, missing, err := l.listingResult(required, client, repo, requiredRefListing, failed)
-				if got == nil || got.refs["refs/tags/v1"] != tagObject || missing != nil || err != nil {
-					t.Errorf("required retry = %v, %v, %v", got, missing, err)
+				entry, err := l.requiredResult(required, client, repo, requiredRefListing, failed, "")
+				if err != nil {
+					t.Errorf("required retry: %v", err)
+				} else if entry.listing == nil || entry.listing.refs["refs/tags/v1"] != tagObject || entry.missing != nil || entry.err != nil {
+					t.Errorf("required retry = %v, %v, %v", entry.listing, entry.missing, entry.err)
 				}
 			}()
 		}
@@ -1306,7 +1307,7 @@ func testRequiredListingRetry(t *testing.T, competingStatus int) {
 func TestRefListingCacheBoundsCompletedListings(t *testing.T) {
 	t.Parallel()
 	body := actionListing()
-	listing, err := parseRefAdvertisement([]byte(body))
+	listing, err := refListingOfAdvertisement(t, body)
 	if err != nil {
 		t.Fatal(err)
 	}

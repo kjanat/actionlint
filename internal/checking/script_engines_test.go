@@ -237,7 +237,7 @@ func TestShellcheckBackendFollowsCompositeConfiguration(t *testing.T) {
 	files := map[string]string{
 		".git/HEAD":                        "ref: refs/heads/main\n",
 		".github/actionlint.yaml":          "tools:\n  shellcheck:\n    backend:\n      wasm: {path: workflow.wasm}\noverrides:\n  - includes: ['.github/actions/**/action.yml']\n    tools:\n      shellcheck:\n        backend:\n          wasm: {path: action.wasm}\n",
-		".github/workflows/ci.yml":         "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/setup\n      - run: echo workflow\npermissions: {}\n",
+		".github/workflows/ci.yml":         "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v6\n      - uses: ./.github/actions/setup\n      - run: echo workflow\npermissions: {}\n",
 		".github/actions/setup/action.yml": "name: setup\ndescription: setup\nruns:\n  using: composite\n  steps:\n    - run: echo action\n      shell: bash\n",
 	}
 	for path, content := range files {

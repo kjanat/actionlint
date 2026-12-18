@@ -158,31 +158,23 @@ func TestExprInsecureDetectUntrustedValue(t *testing.T) {
 		},
 		testCase{
 			"matrix.foo[github.event.issue.title].bar[github.event.issue.body]",
-			[]string{
-				"github.event.issue.body",
-				"github.event.issue.title",
-			},
+			nil,
 		},
 		testCase{
 			"github.event.pages[github.event.issue.title].page_name",
 			[]string{
-				"github.event.issue.title",
 				"github.event.pages.*.page_name",
 			},
 		},
 		testCase{
 			"github.event.pages[foo[github.event.issue.title]].page_name",
 			[]string{
-				"github.event.issue.title",
 				"github.event.pages.*.page_name",
 			},
 		},
 		testCase{
 			"github.event.issue.body[github.event.issue.title][github.head_ref]",
-			[]string{
-				"github.head_ref",
-				"github.event.issue.title",
-			},
+			nil,
 		},
 		testCase{
 			"github.event.pages[format('0')].page_name",
@@ -199,15 +191,12 @@ func TestExprInsecureDetectUntrustedValue(t *testing.T) {
 		testCase{
 			"github.event.pages[github.event.commits[github.event.issue.title].author.name].page_name",
 			[]string{
-				"github.event.issue.title",
-				"github.event.commits.*.author.name",
 				"github.event.pages.*.page_name",
 			},
 		},
 		testCase{
 			"github.event.pages[format('{0}', github.event.issue.title)].page_name",
 			[]string{
-				"github.event.issue.title",
 				"github.event.pages.*.page_name",
 			},
 		},

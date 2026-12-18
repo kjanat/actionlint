@@ -21,7 +21,7 @@ func TestInlineSuppressionMultilinePlainComments(t *testing.T) {
 				name, rule, config string
 				kinds              []string
 			}{
-				{"unsupported", "unknown-rule", "", []string{"inline-suppression"}},
+				{"malformed", "cache-operation/", "", []string{"inline-suppression"}},
 				{"prohibited", "cache-operation", "policy: {disallow-suppressions: true}", []string{"unused-suppression", "forbidden-suppression"}},
 			} {
 				t.Run(value+"/"+ending+"/"+tc.name, func(t *testing.T) {
@@ -50,7 +50,7 @@ func TestInlineSuppressionMultilinePlainComments(t *testing.T) {
 
 func TestInlineSuppressionScalarPrefixes(t *testing.T) {
 	t.Parallel()
-	const invalid = "# actionlint:ignore unknown-rule -- reviewed"
+	const invalid = "# actionlint:ignore cache-operation/ -- reviewed"
 	const allowed = "# actionlint:ignore cache-operation -- reviewed"
 	for _, tc := range []struct {
 		name, value      string
@@ -63,7 +63,7 @@ func TestInlineSuppressionScalarPrefixes(t *testing.T) {
 		{"property and value", "name: !!str " + invalid + "\n  title " + allowed + "\n", 2, 3},
 		{"property and block header", "name: !!str " + allowed + "\n  | " + invalid + "\n    title\n", 3, 2},
 		{"standalone before scalar", `name: !!str
-  # actionlint:ignore-next-line unknown-rule -- reviewed
+  # actionlint:ignore-next-line cache-operation/ -- reviewed
   title
 `, 3, 0},
 		{"block body is text", "name: !!str\n  | " + invalid + "\n    title " + allowed + "\n", 3, 0},
@@ -150,9 +150,18 @@ func TestInlineSuppressionRuleAndDiagnosticCodeSelectors(t *testing.T) {
 		}},
 		{"# ignore[script-injecton/untrusted-interpolation]", "", []string{
 			"script-injection untrusted-interpolation",
-			`inline-suppression unknown inline suppression rule "script-injecton". Did you mean "script-injection"? Run actionlint rules to list available rules.`,
+			`unused-suppression inline suppression of "script-injecton/untrusted-interpolation" did not match any findings. Did you mean "script-injection"?`,
 		}},
 		{"# ignore script-injecton/untrusted-interpolation", "", []string{"script-injection untrusted-interpolation"}},
+		{"# ignore untrusted-interpolation", "", nil},
+		{"# ignore untrusted-interpolation IGNORES CRAP", "", nil},
+		{"# ignore IGNORES untrusted-interpolation", "", nil},
+		{"# ignore IGNORES CRAP", "", []string{"script-injection untrusted-interpolation"}},
+		{"# ignore[untrusted-interpolation]", "", nil},
+		{"# ignore[secret-interpolation]", "", []string{
+			"script-injection untrusted-interpolation",
+			`unused-suppression inline suppression of "secret-interpolation" did not match any findings`,
+		}},
 	} {
 		t.Run(tc.directive+"/"+tc.config, func(t *testing.T) {
 			t.Parallel()

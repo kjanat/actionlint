@@ -198,6 +198,7 @@ type UntrustedInputChecker struct {
 	start           syntax.Node
 	errs            []*typecheck.Error
 	safeCalls       int
+	indexDepth      int
 	booleanContexts int
 	visits          []untrustedInputVisit
 }
@@ -205,6 +206,7 @@ type UntrustedInputChecker struct {
 type untrustedInputVisit struct {
 	node    syntax.Node
 	boolean bool
+	index   bool
 }
 
 func NewUntrustedInputChecker(roots UntrustedInputSearchRoots) *UntrustedInputChecker {
@@ -442,7 +444,15 @@ func (u *UntrustedInputChecker) OnVisitNodeEnter(n syntax.Node) {
 			}
 		}
 	}
-	u.visits = append(u.visits, untrustedInputVisit{node: n, boolean: boolean})
+	// The template pastes the result of a[b], and b stays out of the script text.
+	index := false
+	if len(u.visits) > 0 {
+		if parent, ok := u.visits[len(u.visits)-1].node.(*syntax.IndexAccessNode); ok && parent.Index == n {
+			index = true
+			u.indexDepth++
+		}
+	}
+	u.visits = append(u.visits, untrustedInputVisit{node: n, boolean: boolean, index: index})
 	if boolean {
 		u.booleanContexts++
 	}
@@ -459,12 +469,18 @@ func (u *UntrustedInputChecker) OnVisitNodeLeave(n syntax.Node) {
 			if visit.boolean {
 				u.booleanContexts--
 			}
+			if visit.index {
+				u.indexDepth--
+			}
 		}
 	}()
 	if u.safeCalls > 0 {
 		if f, ok := n.(*syntax.FuncCallNode); ok && functions.IsStringPredicate(f.Callee) {
 			u.safeCalls--
 		}
+		return
+	}
+	if u.indexDepth > 0 {
 		return
 	}
 
@@ -524,6 +540,7 @@ func (u *UntrustedInputChecker) Errs() []*typecheck.Error {
 func (u *UntrustedInputChecker) Init() {
 	u.errs = u.errs[:0]
 	u.safeCalls = 0
+	u.indexDepth = 0
 	u.booleanContexts = 0
 	u.visits = u.visits[:0]
 	u.reset()

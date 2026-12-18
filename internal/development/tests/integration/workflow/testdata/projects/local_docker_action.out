@@ -1,9 +1,25 @@
-/missing_files/action\.yaml:7:3: file "Dockerfile" does not exist in ".+missing_files"\. it is specified at "image" key in "runs" section in "Docker action" action \[missing-file\]/
+/all_invalid_keys/action\.yaml:8:3: "main" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
+/all_invalid_keys/action\.yaml:9:3: "pre" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
+/all_invalid_keys/action\.yaml:10:11: constant expression "true" in runs\.pre-if is always truthy\. remove runs\.pre-if \[if-cond\]/
+/all_invalid_keys/action\.yaml:10:11: the runner evaluates runs\.pre-if only for an action with runs\.pre-entrypoint, and "runs" has no "pre-entrypoint"\. add runs\.pre-entrypoint, or remove runs\.pre-if \[action-lifecycle-condition\]/
+/all_invalid_keys/action\.yaml:11:3: "post" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
+/all_invalid_keys/action\.yaml:12:12: constant expression "true" in runs\.post-if is always truthy\. remove runs\.post-if \[if-cond\]/
+/all_invalid_keys/action\.yaml:12:12: the runner evaluates runs\.post-if only for an action with runs\.post-entrypoint, and "runs" has no "post-entrypoint"\. add runs\.post-entrypoint, or remove runs\.post-if \[action-lifecycle-condition\]/
+/all_invalid_keys/action\.yaml:13:3: "steps" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
+/invalid_dockerfile/action\.yaml:7:10: "image" key names the registry image "Dockerfile2" without the docker:// prefix in "Docker action" action, and a call through owner/repository@ref fails when the job sets up\. write it as "docker://Dockerfile2"\. the action is defined at ".+invalid_dockerfile" \[invalid-dockerfile\]/
+/missing_files/action\.yaml:7:10: file "Dockerfile" does not exist in ".+missing_files"\. it is specified at "image" key in "runs" section in "Docker action" action \[missing-file\]/
+/missing_image/action\.yaml:6:3: "image" is required in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+missing_image" \[syntax-check\]/
+/ok_docker_docker\.io/action\.yaml:7:10: "image" key names the registry image "docker\.io/rhysd/actionlint:latest" without the docker:// prefix in "Docker action" action, and a call through owner/repository@ref fails when the job sets up\. write it as "docker://docker\.io/rhysd/actionlint:latest"\. the action is defined at ".+ok_docker_docker\.io" \[invalid-dockerfile\]/
+/ok_docker_ghcr\.io/action\.yaml:7:10: "image" key names the registry image "ghcr\.io/rhysd/actionlint:latest" without the docker:// prefix in "Docker action" action, and a call through owner/repository@ref fails when the job sets up\. write it as "docker://ghcr\.io/rhysd/actionlint:latest"\. the action is defined at ".+ok_docker_ghcr\.io" \[invalid-dockerfile\]/
+workflows/test.yaml:7:15: "./ok_dockerfile" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:8:15: "./ok_registry" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:9:15: "./ok_all_keys" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/test.yaml:9:15: the runner skips the pre-hook of local action "./ok_all_keys" [local-action-pre-hook]
-/workflows/test\.yaml:10:15: "image" is required in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+missing_image" \[syntax-check\]/
-/workflows/test\.yaml:11:15: "main" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
-/workflows/test\.yaml:11:15: "post" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
-/workflows/test\.yaml:11:15: "pre" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
-/workflows/test\.yaml:11:15: "steps" is not allowed in "runs" section because "Docker action" is a Docker action\. the action is defined at ".+all_invalid_keys" \[syntax-check\]/
+workflows/test.yaml:10:15: "./missing_image" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:11:15: "./all_invalid_keys" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:12:15: "./missing_files" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
 workflows/test.yaml:12:15: the runner skips the pre-hook of local action "./missing_files" [local-action-pre-hook]
-/workflows/test\.yaml:14:15: the local file "Dockerfile2" referenced from "image" key must be named "Dockerfile" in "Docker action" action\. the action is defined at ".+invalid_dockerfile" \[invalid-dockerfile\]/
+workflows/test.yaml:13:15: "./ok_dockerfile_subdir" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:14:15: "./invalid_dockerfile" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:15:15: "./ok_docker_ghcr.io" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]
+workflows/test.yaml:16:15: "./ok_docker_docker.io" runs from the runner workspace, and no earlier step checks out a repository, so the runner finds no action there [missing-local-action]

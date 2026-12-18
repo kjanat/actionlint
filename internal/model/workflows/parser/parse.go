@@ -1,7 +1,7 @@
 package parser
 
 import (
-	"bytes"
+	"errors"
 	"fmt"
 	"iter"
 	"maps"
@@ -17,6 +17,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/keycheck"
 	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
+	"actionlint.kjanat.dev/v2/internal/model/severity"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 
 	"actionlint.kjanat.dev/v2/internal/languages/messages"
@@ -73,6 +74,12 @@ type workflowMappingEntry struct {
 	val *codec.Node
 }
 
+type declaredMappingKey struct {
+	pos      *sourcetext.Position
+	spelling string
+	inserted bool
+}
+
 type delayedSprintf struct {
 	result string
 	// An empty arg means the format string takes no argument.
@@ -92,16 +99,18 @@ func (l *delayedSprintf) String() string {
 }
 
 type Parser struct {
-	keyRenames           keycheck.Renames
-	scalarDocument       *sourcemap.Document
-	errs                 []*SyntaxError
-	sourceLines          []string
-	aliases              map[*codec.Node]*codec.Node
-	scalarContexts       map[sourcetext.Position]sourcemap.Context
-	scalarSources        map[sourcetext.Position]*definition.ScriptSource
-	scalarComments       map[sourcetext.Position]scalarCommentNodes
-	scalarDeclarations   map[sourcetext.Position]scalarCommentNodes
-	workflowCallFindings []*SyntaxError
+	keyRenames                  keycheck.Renames
+	scalarDocument              *sourcemap.Document
+	errs                        []*SyntaxError
+	sourceLines                 []string
+	aliases                     map[*codec.Node]*codec.Node
+	aliasesProjected            bool
+	scalarContexts              map[sourcetext.Position]sourcemap.Context
+	scalarSources               map[sourcetext.Position]*definition.ScriptSource
+	scalarsRepeatedByAnotherKey map[sourcetext.Position]bool
+	scalarComments              map[sourcetext.Position]scalarCommentNodes
+	scalarDeclarations          map[sourcetext.Position]scalarCommentNodes
+	workflowCallFindings        []*SyntaxError
 }
 
 func NewSourceParser(source []byte) *Parser {
@@ -132,6 +141,9 @@ func (p *Parser) typeErrorf(n *codec.Node, format string, args ...any) {
 }
 
 func (p *Parser) kindErrorf(n *codec.Node, code Code, format string, args ...any) {
+	if n.Kind == codec.AliasNode && p.aliasesProjected {
+		return
+	}
 	m := fmt.Sprintf(format, args...)
 	if alias, ok := p.aliases[n]; ok {
 		m += fmt.Sprintf(". alias %q refers to the anchor at line:%d, column:%d", alias.Value, n.Line, n.Column)
@@ -141,6 +153,16 @@ func (p *Parser) kindErrorf(n *codec.Node, code Code, format string, args ...any
 }
 
 func (p *Parser) unexpectedKey(s *definition.String, sec string, expected []string) {
+	p.unknownKey(s, sec, expected, GitHubRejectsTheFile)
+}
+
+// unexpectedEventKey reports an unknown key under an event. GitHub loads the workflow file and
+// ignores the key.
+func (p *Parser) unexpectedEventKey(s *definition.String, sec string, expected []string) {
+	p.unknownKey(s, sec, expected, GitHubLoadsTheFile)
+}
+
+func (p *Parser) unknownKey(s *definition.String, sec string, expected []string, verdict LoadVerdict) {
 	if !strings.ContainsRune(sec, ' ') {
 		sec = fmt.Sprintf("%q section", sec)
 	}
@@ -157,7 +179,7 @@ func (p *Parser) unexpectedKey(s *definition.String, sec string, expected []stri
 	if suggestion != "" {
 		m = fmt.Sprintf("unexpected key %q for %s", s.Value, sec) + keycheck.Hint(suggestion)
 	}
-	issue := &SyntaxError{Position: *s.Pos, Kind: "syntax-check", Code: CodeUnknownKey, Message: m}
+	issue := &SyntaxError{Position: *s.Pos, Kind: "syntax-check", Code: CodeUnknownKey, Message: m, LoadVerdict: verdict}
 	p.errs = append(p.errs, issue)
 	p.keyRenames.Add(*s.Pos, s.Value, suggestion, func(replacement sourcetext.Replacement) {
 		issue.Replacement = &replacement
@@ -268,11 +290,11 @@ func (p *Parser) parseStringSequence(sec string, n *codec.Node, allowEmpty bool)
 	return ss
 }
 
-func (p *Parser) parseStringOrStringSequence(sec string, n *codec.Node) []*definition.String {
+func (p *Parser) parseStringOrStringSequence(sec string, n *codec.Node, allowEmptySequence bool) []*definition.String {
 	if n.Kind == codec.ScalarNode {
 		return []*definition.String{p.parseString(n, false)}
 	}
-	return p.parseStringSequence(sec, n, false)
+	return p.parseStringSequence(sec, n, allowEmptySequence)
 }
 
 func (p *Parser) parseLiteralBool(n *codec.Node) *definition.Bool {
@@ -304,6 +326,15 @@ func (p *Parser) parseBool(n *codec.Node) *definition.Bool {
 		Value: strings.EqualFold(n.Value, "true"),
 		Pos:   PosAt(n),
 	}
+}
+
+// GitHub rejects an expression in "background" when it loads the workflow.
+func (p *Parser) parseBackground(n *codec.Node) *definition.Bool {
+	if n.Kind == codec.ScalarNode && n.Tag == definition.YamlTagStr && strings.Contains(n.Value, "${{") {
+		p.error(n, CodeExpressionForm, "\"background\" takes true or false and no ${{...}} expression")
+		return nil
+	}
+	return p.parseLiteralBool(n)
 }
 
 func (p *Parser) parseInt(n *codec.Node) *definition.Int {
@@ -384,8 +415,13 @@ func (p *Parser) parseFloat(n *codec.Node) *definition.Float {
 		var i int
 		i, err = parseYAMLInteger(n.Value)
 		f = float64(i)
+	} else if infinity, ok := yamlInfinity(n.Value); ok {
+		f = infinity
 	} else {
 		f, err = strconv.ParseFloat(n.Value, 64)
+		if errors.Is(err, strconv.ErrRange) {
+			err = nil
+		}
 	}
 	if err != nil {
 		p.errorf(n, CodeInvalidValue, "invalid float value: %q: %s", n.Value, err.Error())
@@ -399,6 +435,21 @@ func (p *Parser) parseFloat(n *codec.Node) *definition.Float {
 	return &definition.Float{
 		Value: f,
 		Pos:   PosAt(n),
+	}
+}
+
+// yamlInfinity reads the YAML 1.2 core schema spellings of infinity.
+func yamlInfinity(value string) (float64, bool) {
+	sign := 1
+	unsigned := strings.TrimPrefix(value, "+")
+	if rest, negative := strings.CutPrefix(value, "-"); negative {
+		sign, unsigned = -1, rest
+	}
+	switch unsigned {
+	case ".inf", ".Inf", ".INF":
+		return math.Inf(sign), true
+	default:
+		return 0, false
 	}
 }
 
@@ -420,7 +471,7 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 			return
 		}
 
-		keys := make(map[string]*sourcetext.Position, len(n.Content)/2)
+		keys := make(map[string]declaredMappingKey, len(n.Content)/2)
 		empty := true
 		for i := 0; i < len(n.Content); i += 2 {
 			keyNode := n.Content[i]
@@ -437,6 +488,12 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 				continue
 			}
 			k := newString(n.Content[i])
+			if keyNode.Tag == definition.YamlTagNull && keyNode.Style == 0 {
+				p.errorfAt(k.Pos, CodeEmptyValue, "key %q is a YAML null, which GitHub reads as an empty key. quote it to use it as text", k.Value)
+				p.checkRawYAMLTags(n.Content[i+1])
+				empty = false
+				continue
+			}
 			if insertions && emptyResolvedMappingKey(definition.SemanticValue(k)) {
 				p.errorAt(k.Pos, CodeEmptyValue, "string should not be empty")
 				p.checkRawYAMLTags(n.Content[i+1])
@@ -468,35 +525,37 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 							Value: declaration.Name,
 							Pos:   &sourcetext.Position{Line: origin.Line, Column: origin.Column},
 						}
-					case mappings.InvalidKey:
-						if n.Content[i+1].Kind == codec.ScalarNode && emptyResolvedMappingKey(declaration.Key) {
-							origin := declaration.Origin.Span.Start
-							pos := &sourcetext.Position{Line: origin.Line, Column: origin.Column}
-							if origin.Line == 0 || origin.Column == 0 {
-								pos = PosAt(n.Content[i+1])
-							}
-							p.errorAt(pos, CodeEmptyValue, "string should not be empty")
-						}
-					case mappings.UnknownKey:
+					case mappings.InvalidKey, mappings.UnknownKey:
 					}
 				}
 				for _, name := range slices.Sorted(maps.Keys(insertedKeys)) {
 					inserted := insertedKeys[name]
 					if previous, duplicate := keys[name]; duplicate {
-						p.errorfAt(inserted.Pos, CodeDuplicateKey, "key %q is duplicated in %s. previously defined at %s. note that this key is case insensitive", inserted.Value, where.String(), previous.String())
+						// GitHub loads the workflow file and fails the run at startup.
+						p.errs = append(p.errs, &SyntaxError{
+							Message:  fmt.Sprintf("key %q is duplicated in %s. previously defined at %s. note that this key is case insensitive", inserted.Value, where.String(), previous.pos.String()),
+							Position: *inserted.Pos, Kind: "syntax-check", Code: CodeDuplicateKey, LoadVerdict: GitHubLoadsTheFile,
+						})
 					} else {
-						keys[name] = inserted.Pos
+						keys[name] = declaredMappingKey{pos: inserted.Pos, spelling: inserted.Value, inserted: true}
 					}
 				}
 				empty = false
 				continue
 			}
-			if pos, ok := keys[id]; ok {
+			duplicateID := strings.ToLower(keyNode.Value)
+			if previous, ok := keys[duplicateID]; ok {
 				var note string
-				if !caseSensitive {
+				if !caseSensitive || previous.spelling != keyNode.Value {
 					note = ". note that this key is case insensitive"
 				}
-				p.errorfAt(k.Pos, CodeDuplicateKey, "key %q is duplicated in %s. previously defined at %s%s", k.Value, where.String(), pos.String(), note)
+				message := fmt.Sprintf("key %q is duplicated in %s. previously defined at %s%s", k.Value, where.String(), previous.pos.String(), note)
+				if previous.inserted {
+					// GitHub loads the workflow file and fails the run at startup.
+					p.errs = append(p.errs, &SyntaxError{Message: message, Position: *k.Pos, Kind: "syntax-check", Code: CodeDuplicateKey, LoadVerdict: GitHubLoadsTheFile})
+				} else {
+					p.errorAt(k.Pos, CodeDuplicateKey, message)
+				}
 				continue
 			}
 
@@ -504,7 +563,7 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 				break
 			}
 
-			keys[id] = k.Pos
+			keys[duplicateID] = declaredMappingKey{pos: k.Pos, spelling: keyNode.Value}
 			empty = false
 		}
 
@@ -512,6 +571,22 @@ func (p *Parser) parseMappingEntries(where delayedSprintf, n *codec.Node, allowE
 			p.errorf(n, CodeEmptyValue, "%s should not be empty. please remove this section if it's unnecessary", where.String())
 		}
 	}
+}
+
+// GitHub reports a missing required key at the mapping that lacks it, which starts at its first key.
+// An empty or null value already has its own finding.
+func (p *Parser) missingKeyf(n *codec.Node, format string, args ...any) {
+	if n.Kind == codec.MappingNode && len(n.Content) != 0 {
+		p.errorf(n, CodeMissingKey, format, args...)
+	}
+}
+
+func (p *Parser) rejectNullSection(section string, n *codec.Node) bool {
+	if n.Kind != codec.ScalarNode || n.Tag != definition.YamlTagNull {
+		return false
+	}
+	p.errorf(n, CodeEmptyValue, "%q section should not be empty. please remove this section if it's unnecessary", section)
+	return true
 }
 
 func (p *Parser) parseSectionMapping(section string, n *codec.Node, allowEmpty, caseSensitive bool) iter.Seq[workflowMappingEntry] {
@@ -543,7 +618,7 @@ func (p *Parser) parseScheduleEvent(pos *sourcetext.Position, n *codec.Node) *de
 					entry.Timezone = s
 				}
 			default:
-				p.unexpectedKey(e.key, "element of \"schedule\" section", []string{"cron", "timezone"})
+				p.unexpectedEventKey(e.key, "element of \"schedule\" section", []string{"cron", "timezone"})
 			}
 		}
 		if entry.Cron != nil {
@@ -586,13 +661,15 @@ func (p *Parser) parseWorkflowDispatchEventInput(name *definition.String, n *cod
 				p.errorf(e.val, CodeInvalidValue, `input type of workflow_dispatch event must be one of "string", "number", "boolean", "choice", "environment" but got %q`, e.val.Value)
 			}
 		case "options":
-			if p.checkSequence("options", e.val, false) {
+			if p.checkSequence("options", e.val, true) {
+				ret.Options = []*definition.String{}
+				ret.OptionsPos = PosAt(e.val)
 				for _, option := range e.val.Content {
 					ret.Options = append(ret.Options, p.parseString(option, true))
 				}
 			}
 		default:
-			p.unexpectedKey(e.key, "inputs", []string{"description", "required", "default", "type", "options"})
+			p.unexpectedEventKey(e.key, "inputs", []string{"description", "required", "default", "type", "options"})
 		}
 	}
 
@@ -604,11 +681,12 @@ func (p *Parser) parseWorkflowDispatchEvent(pos *sourcetext.Position, n *codec.N
 
 	for e := range p.parseSectionMapping("workflow_dispatch", n, true, true) {
 		if e.id != "inputs" {
-			p.unexpectedKey(e.key, "workflow_dispatch", []string{"inputs"})
+			p.unexpectedEventKey(e.key, "workflow_dispatch", []string{"inputs"})
 			continue
 		}
 
 		ret.Inputs = map[string]*definition.DispatchInput{}
+		ret.InputsPos = e.key.Pos
 		for e := range p.parseSectionMapping("inputs", e.val, true, false) {
 			ret.Inputs[e.id] = p.parseWorkflowDispatchEventInput(e.key, e.val)
 		}
@@ -622,9 +700,9 @@ func (p *Parser) parseRepositoryDispatchEvent(pos *sourcetext.Position, n *codec
 
 	for e := range p.parseSectionMapping("repository_dispatch", n, true, true) {
 		if e.id == "types" {
-			ret.Types = p.parseStringOrStringSequence("types", e.val)
+			ret.Types = p.parseStringOrStringSequence("types", e.val, true)
 		} else {
-			p.unexpectedKey(e.key, "repository_dispatch", []string{"types"})
+			p.unexpectedEventKey(e.key, "repository_dispatch", []string{"types"})
 		}
 	}
 
@@ -632,7 +710,7 @@ func (p *Parser) parseRepositoryDispatchEvent(pos *sourcetext.Position, n *codec
 }
 
 func (p *Parser) parseWebhookEventFilter(name *definition.String, n *codec.Node) *definition.WebhookEventFilter {
-	v := p.parseStringOrStringSequence(name.Value, n)
+	v := p.parseStringOrStringSequence(name.Value, n, true)
 	return &definition.WebhookEventFilter{Name: name, Values: v}
 }
 
@@ -642,7 +720,7 @@ func (p *Parser) parseWebhookEvent(name *definition.String, n *codec.Node) *defi
 	for e := range p.parseSectionMapping(name.Value, n, true, true) {
 		switch e.id {
 		case "types":
-			ret.Types = p.parseStringOrStringSequence(e.key.Value, e.val)
+			ret.Types = p.parseStringOrStringSequence(e.key.Value, e.val, true)
 		case "branches":
 			ret.Branches = p.parseWebhookEventFilter(e.key, e.val)
 		case "branches-ignore":
@@ -656,9 +734,11 @@ func (p *Parser) parseWebhookEvent(name *definition.String, n *codec.Node) *defi
 		case "paths-ignore":
 			ret.PathsIgnore = p.parseWebhookEventFilter(e.key, e.val)
 		case "workflows":
-			ret.Workflows = p.parseStringOrStringSequence(e.key.Value, e.val)
+			ret.WorkflowsName = e.key
+			ret.WorkflowsPos = PosAt(e.val)
+			ret.Workflows = p.parseStringOrStringSequence(e.key.Value, e.val, true)
 		default:
-			p.unexpectedKey(e.key, name.Value, []string{
+			p.unexpectedEventKey(e.key, name.Value, []string{
 				"types",
 				"branches",
 				"branches-ignore",
@@ -702,7 +782,7 @@ func (p *Parser) parseWorkflowCallEventInput(id string, name *definition.String,
 	}
 
 	if !typed {
-		p.errorfAt(name.Pos, CodeMissingKey, "\"type\" is missing at %q input of workflow_call event", name.Value)
+		p.errorf(n, CodeMissingKey, "\"type\" is missing at %q input of workflow_call event", name.Value)
 	}
 
 	return ret
@@ -733,14 +813,14 @@ func (p *Parser) parseWorkflowCallEventOutput(name *definition.String, n *codec.
 		case "description":
 			output.Description = p.parseString(e.val, true)
 		case "value":
-			output.Value = p.parseString(e.val, false)
+			output.Value = p.parseString(e.val, true)
 		default:
 			p.unexpectedKey(e.key, "outputs at workflow_call event", []string{"description", "value"})
 		}
 	}
 
 	if output.Value == nil {
-		p.errorfAt(name.Pos, CodeMissingKey, "\"value\" is missing at %q output of workflow_call event", name.Value)
+		p.errorf(n, CodeMissingKey, "\"value\" is missing at %q output of workflow_call event", name.Value)
 	}
 
 	return output
@@ -760,6 +840,9 @@ func (p *Parser) parseWorkflowCallEvent(pos *sourcetext.Position, n *codec.Node)
 			}
 		case "secrets":
 			ret.Secrets = map[string]*definition.WorkflowCallEventSecret{}
+			if p.rejectNullSection("secrets", e.val) {
+				continue
+			}
 			for e := range p.parseSectionMapping("secrets", e.val, true, false) {
 				ret.Secrets[e.id] = p.parseWorkflowCallEventSecret(e.key, e.val)
 			}
@@ -782,13 +865,13 @@ func (p *Parser) parseImageVersionEvent(pos *sourcetext.Position, n *codec.Node)
 	for e := range p.parseSectionMapping("image_version", n, true, true) {
 		switch e.id {
 		case "types":
-			ret.Types = p.parseStringOrStringSequence("types", e.val)
+			ret.Types = p.parseStringOrStringSequence("types", e.val, true)
 		case "names":
-			ret.Names = p.parseStringOrStringSequence("names", e.val)
+			ret.Names = p.parseStringOrStringSequence("names", e.val, true)
 		case "versions":
-			ret.Versions = p.parseStringOrStringSequence("versions", e.val)
+			ret.Versions = p.parseStringOrStringSequence("versions", e.val, true)
 		default:
-			p.unexpectedKey(e.key, "image_version", []string{"types", "names", "versions"})
+			p.unexpectedEventKey(e.key, "image_version", []string{"types", "names", "versions"})
 		}
 	}
 
@@ -797,23 +880,44 @@ func (p *Parser) parseImageVersionEvent(pos *sourcetext.Position, n *codec.Node)
 
 func (p *Parser) parseEventWithNoConfig(n *codec.Node) definition.Event {
 	s := p.parseString(n, false)
-	switch s.Value {
-	case "":
+	if s.Value == "" {
 		return nil
-	case "schedule":
-		p.error(n, CodeTypeMismatch, "schedule event must be configured with mapping")
-		return nil
-	case "repository_dispatch":
-		return &definition.RepositoryDispatchEvent{Pos: PosAt(n)}
-	case "workflow_dispatch":
-		return &definition.WorkflowDispatchEvent{Pos: PosAt(n)}
-	case "workflow_call":
-		return &definition.WorkflowCallEvent{Pos: PosAt(n)}
-	case "image_version":
-		return &definition.ImageVersionEvent{Pos: PosAt(n)}
-	default:
-		return &definition.WebhookEvent{Hook: s, Pos: PosAt(n)}
 	}
+	return eventWithNoConfig(s)
+}
+
+// GitHub matches an event name without case.
+func eventWithNoConfig(written *definition.String) definition.Event {
+	name := *written
+	name.Value = strings.ToLower(written.Value)
+	switch name.Value {
+	case "schedule":
+		return &definition.ScheduledEvent{Pos: name.Pos}
+	case "repository_dispatch":
+		return &definition.RepositoryDispatchEvent{Pos: name.Pos}
+	case "workflow_dispatch":
+		return &definition.WorkflowDispatchEvent{Pos: name.Pos}
+	case "workflow_call":
+		return &definition.WorkflowCallEvent{Pos: name.Pos}
+	case "image_version":
+		return &definition.ImageVersionEvent{Pos: name.Pos}
+	default:
+		return &definition.WebhookEvent{Hook: &name, Pos: name.Pos}
+	}
+}
+
+// GitHub reads the value of an event key in another case than lower case as a mapping or null,
+// also for an event such as schedule that takes a sequence under its lower-case key.
+func (p *Parser) parseEventNamedInAnotherCase(key *definition.String, n *codec.Node) definition.Event {
+	if n.Kind != codec.MappingNode && (n.Kind != codec.ScalarNode || n.Tag != definition.YamlTagNull) {
+		p.typeErrorf(n, "%q section is %s node but mapping node is expected", key.Value, NodeKindName(n.Kind))
+		return nil
+	}
+	event := eventWithNoConfig(key)
+	if webhook, ok := event.(*definition.WebhookEvent); ok {
+		return p.parseWebhookEvent(webhook.Hook, n)
+	}
+	return event
 }
 
 func (p *Parser) parseEvents(n *codec.Node) []definition.Event {
@@ -829,8 +933,20 @@ func (p *Parser) parseEvents(n *codec.Node) []definition.Event {
 		return nil
 	case codec.MappingNode:
 		ret := []definition.Event{}
-		for e := range p.parseSectionMapping("on", n, true, true) {
+		on, holdTheirColon := p.eventMappingAsGitHubReadsIt(n)
+		for e := range p.parseSectionMapping("on", on, true, true) {
 			pos := e.key.Pos
+			if pos != nil && holdTheirColon[*pos] {
+				// GitHub rejects on: {pull_request:} with "Unexpected value 'pull_request:'".
+				ret = append(ret, p.parseWebhookEvent(e.key, e.val))
+				continue
+			}
+			if e.id != strings.ToLower(e.id) {
+				if event := p.parseEventNamedInAnotherCase(e.key, e.val); event != nil {
+					ret = append(ret, event)
+				}
+				continue
+			}
 			switch e.id {
 			case "schedule":
 				if e := p.parseScheduleEvent(pos, e.val); e != nil {
@@ -905,6 +1021,9 @@ func (p *Parser) parseEnvMapping(n *codec.Node, allowEmpty bool) *definition.Env
 	env := &definition.Env{Vars: map[string]*definition.EnvVar{}}
 	for e := range p.parseMappingEntries(sprintf("%q section", "env"), n, allowEmpty, false, true) {
 		if syntax.IsMappingInsertion(e.key.Value) {
+			if p.rejectInsertedCollection("env", e.val) {
+				continue
+			}
 			env.Insertions = append(env.Insertions, p.parseEnvMapping(e.val, true))
 			continue
 		}
@@ -917,10 +1036,22 @@ func (p *Parser) parseEnvMapping(n *codec.Node, allowEmpty bool) *definition.Env
 	return env
 }
 
+// GitHub rejects a mapping or a sequence under "${{ insert }}" in a mapping of strings when it loads the workflow.
+func (p *Parser) rejectInsertedCollection(section string, n *codec.Node) (isSequence bool) {
+	if n.Kind != codec.MappingNode && n.Kind != codec.SequenceNode {
+		return false
+	}
+	p.errorf(n, CodeTypeMismatch, "\"${{ insert }}\" in %q section takes an expression, and GitHub rejects a %s here", section, NodeKindName(n.Kind))
+	return n.Kind == codec.SequenceNode
+}
+
 func (p *Parser) parseDefaults(pos *sourcetext.Position, n *codec.Node) *definition.Defaults {
 	ret := &definition.Defaults{Pos: pos}
+	if p.rejectNullSection("defaults", n) {
+		return ret
+	}
 
-	for e := range p.parseSectionMapping("defaults", n, false, true) {
+	for e := range p.parseSectionMapping("defaults", n, true, true) {
 		if e.id != "run" {
 			p.unexpectedKey(e.key, "defaults", []string{"run"})
 			continue
@@ -941,10 +1072,6 @@ func (p *Parser) parseDefaults(pos *sourcetext.Position, n *codec.Node) *definit
 				p.unexpectedKey(e.key, "run", []string{"shell", "working-directory"})
 			}
 		}
-	}
-
-	if ret.Run == nil {
-		p.error(n, CodeMissingKey, "\"defaults\" section should have \"run\" section")
 	}
 
 	return ret
@@ -986,7 +1113,7 @@ func (p *Parser) parseConcurrency(pos *sourcetext.Position, n *codec.Node) *defi
 		}
 	}
 	if ret.Group == nil {
-		p.errorAt(pos, CodeMissingKey, "group name is missing in \"concurrency\" section")
+		p.missingKeyf(n, "group name is missing in \"concurrency\" section")
 	}
 	if ret.Queue != nil && ret.CancelInProgress != nil && ret.Queue.Value == "max" && ret.CancelInProgress.Expression == nil && ret.CancelInProgress.Value {
 		p.errorfAt(ret.Queue.Pos, CodeConflictingKeys, "\"queue: max\" cannot be combined with \"cancel-in-progress: true\" in \"concurrency\" section")
@@ -1019,7 +1146,7 @@ func (p *Parser) parseEnvironment(pos *sourcetext.Position, n *codec.Node) *defi
 		}
 	}
 	if ret.Name == nil {
-		p.errorAt(pos, CodeMissingKey, "name is missing in \"environment\" section")
+		p.missingKeyf(n, "name is missing in \"environment\" section")
 	}
 	return ret
 }
@@ -1054,16 +1181,18 @@ func (p *Parser) checkRawYAMLTags(n *codec.Node) {
 	}
 }
 
-func RawYAMLTagError(n *codec.Node) string {
+// ActionManifestYAMLTagError also rejects a bare "!", which the workflow service accepts and the
+// runner's manifest reader does not.
+func ActionManifestYAMLTagError(n *codec.Node) string {
+	// The reader marks a bare "!" without TaggedStyle.
+	if n.Kind == codec.ScalarNode && n.Tag == "!" && n.Style == 0 {
+		return "the non-specific tag \"!\" is not supported in an action manifest; remove it or quote the value"
+	}
 	_, message := rawYAMLTagProblem(n)
 	return message
 }
 
 func rawYAMLTagProblem(n *codec.Node) (Code, string) {
-	// The reader marks a bare "!" without TaggedStyle. GitHub rejects it on a plain scalar.
-	if n.Kind == codec.ScalarNode && n.Tag == "!" && n.Style == 0 {
-		return CodeUnknownTag, "the non-specific tag \"!\" is not supported by GitHub Actions; remove it or quote the value"
-	}
 	if n.Kind != codec.ScalarNode || n.Style&codec.TaggedStyle == 0 || n.Tag == definition.YamlTagStr {
 		return "", ""
 	}
@@ -1126,7 +1255,7 @@ func (p *Parser) ParseMatrixCombinations(sec string, n *codec.Node) *definition.
 		}
 	}
 
-	if ok := p.checkSequence(sec, n, false); !ok {
+	if ok := p.checkSequence(sec, n, true); !ok {
 		return nil
 	}
 
@@ -1229,7 +1358,26 @@ func (p *Parser) parseStrategy(pos *sourcetext.Position, n *codec.Node) *definit
 		return ret
 	}
 
-	for e := range p.parseSectionMapping("strategy", n, false, true) {
+	if p.rejectNullSection("strategy", n) {
+		return ret
+	}
+
+	p.parseStrategyEntries(ret, n)
+	return ret
+}
+
+// GitHub runs a strategy that inserts a mapping of strategy keys (run 48331006818 of
+// kjanat/action-ref-lab).
+func (p *Parser) parseStrategyEntries(ret *definition.Strategy, n *codec.Node) {
+	for e := range p.parseMappingEntries(sprintf("%q section", "strategy"), n, true, true, true) {
+		if syntax.IsMappingInsertion(e.key.Value) {
+			if e.val.Kind == codec.MappingNode {
+				p.parseStrategyEntries(ret, e.val)
+			} else if expression := p.mayParseExpression(e.val); expression != nil {
+				ret.InsertedExpressions = append(ret.InsertedExpressions, expression)
+			}
+			continue
+		}
 		switch e.id {
 		case "matrix":
 			ret.Matrix = p.parseMatrix(e.key.Pos, e.val)
@@ -1241,8 +1389,6 @@ func (p *Parser) parseStrategy(pos *sourcetext.Position, n *codec.Node) *definit
 			p.unexpectedKey(e.key, "strategy", []string{"matrix", "fail-fast", "max-parallel"})
 		}
 	}
-
-	return ret
 }
 
 func (p *Parser) parseCredentials(pos *sourcetext.Position, n *codec.Node) *definition.Credentials {
@@ -1253,6 +1399,9 @@ func (p *Parser) parseCredentials(pos *sourcetext.Position, n *codec.Node) *defi
 		return ret
 	}
 
+	if n.Kind == codec.MappingNode {
+		ret.MappingPos = PosAt(n)
+	}
 	for e := range p.parseSectionMapping("credentials", n, false, true) {
 		switch e.id {
 		case "username":
@@ -1264,16 +1413,11 @@ func (p *Parser) parseCredentials(pos *sourcetext.Position, n *codec.Node) *defi
 		}
 	}
 
-	if ret.Username == nil || ret.Password == nil {
-		p.errorAt(pos, CodeMissingKey, "both \"username\" and \"password\" must be specified in \"credentials\" section")
-		return nil
-	}
-
 	return ret
 }
 
 func (p *Parser) parseContainer(sec string, pos *sourcetext.Position, n *codec.Node) *definition.Container {
-	ret := &definition.Container{Pos: pos}
+	ret := &definition.Container{Pos: pos, ValuePos: PosAt(n)}
 	if expr := p.mayParseExpression(n); expr != nil {
 		ret.Expression = expr
 		return ret
@@ -1291,7 +1435,8 @@ func (p *Parser) parseContainer(sec string, pos *sourcetext.Position, n *codec.N
 	}
 
 	if n.Kind == codec.ScalarNode {
-		ret.Image = p.parseString(n, false)
+		// An empty job container runs the job without a container.
+		ret.Image = p.parseString(n, sec == "container")
 		return ret
 	}
 
@@ -1336,7 +1481,7 @@ func (p *Parser) parseContainer(sec string, pos *sourcetext.Position, n *codec.N
 	}
 
 	if ret.Image == nil {
-		p.errorfAt(pos, CodeMissingKey, "\"image\" is missing in %q section", sec)
+		p.missingKeyf(n, "\"image\" is missing in %q section", sec)
 	}
 
 	return ret
@@ -1359,14 +1504,6 @@ func (p *Parser) parseServices(n *codec.Node) *definition.Services {
 	return ret
 }
 
-func (p *Parser) parseTimeoutMinutes(n *codec.Node) *definition.Float {
-	f := p.parseFloat(n)
-	if f != nil && f.Expression == nil && f.Value <= 0.0 {
-		p.errorf(n, CodeInvalidValue, "value at \"timeout-minutes\" must be greater than zero: %v", f.Value)
-	}
-	return f
-}
-
 func (p *Parser) parseActionInputMapping(n *codec.Node, allowEmpty bool, docker *definition.ExecAction) *definition.ActionInputMapping {
 	if n.Kind == codec.ScalarNode {
 		expression := p.parseExpression(n, "mapping value for \"with\" section")
@@ -1377,6 +1514,9 @@ func (p *Parser) parseActionInputMapping(n *codec.Node, allowEmpty bool, docker 
 	for e := range p.parseMappingEntries(sprintf("%q section", "with"), n, allowEmpty, false, true) {
 		switch {
 		case syntax.IsMappingInsertion(e.key.Value):
+			if p.rejectInsertedCollection("with", e.val) {
+				continue
+			}
 			mapping.Insertions = append(mapping.Insertions, p.parseActionInputMapping(e.val, true, docker))
 		case p.parseDockerInput(e, docker):
 		default:
@@ -1459,6 +1599,9 @@ func (p *Parser) parseStepExecAction(entries []workflowMappingEntry, isDocker bo
 			if isDocker {
 				for e := range with {
 					if syntax.IsMappingInsertion(e.key.Value) {
+						if p.rejectInsertedCollection("with", e.val) {
+							continue
+						}
 						ret.InputInsertions = append(ret.InputInsertions, p.parseActionInputMapping(e.val, true, ret))
 						continue
 					}
@@ -1469,6 +1612,9 @@ func (p *Parser) parseStepExecAction(entries []workflowMappingEntry, isDocker bo
 			} else {
 				for e := range with {
 					if syntax.IsMappingInsertion(e.key.Value) {
+						if p.rejectInsertedCollection("with", e.val) {
+							continue
+						}
 						ret.InputInsertions = append(ret.InputInsertions, p.parseActionInputMapping(e.val, true, nil))
 						continue
 					}
@@ -1536,7 +1682,7 @@ func (p *Parser) parseStepExecWait(entries []workflowMappingEntry) *definition.E
 		switch e.id {
 		case "wait":
 			waitGiven = true
-			ret.Names = p.parseStringOrStringSequence("wait", e.val)
+			ret.Names = p.parseStringOrStringSequence("wait", e.val, false)
 		case "wait-all":
 			if e.val.Tag != definition.YamlTagNull {
 				if b := p.parseLiteralBool(e.val); b != nil && !b.Value {
@@ -1640,9 +1786,9 @@ func (p *Parser) ParseStep(n *codec.Node) *definition.Step {
 		case "continue-on-error":
 			ret.ContinueOnError = p.parseBool(e.val)
 		case "timeout-minutes":
-			ret.TimeoutMinutes = p.parseTimeoutMinutes(e.val)
+			ret.TimeoutMinutes = p.parseFloat(e.val)
 		case "background":
-			ret.Background = p.parseBool(e.val)
+			ret.Background = p.parseBackground(e.val)
 		case "uses":
 			uses := e.val.Value
 			if literal := syntax.LiteralExpressionValue(uses); literal != nil {
@@ -1678,27 +1824,36 @@ func (p *Parser) ParseStep(n *codec.Node) *definition.Step {
 		ret.Exec = p.parseStepExecRun(entries)
 	case isWait:
 		ret.Exec = p.parseStepExecWait(entries)
+		ret.If, ret.Env, ret.TimeoutMinutes, ret.Background = nil, nil, nil, nil
 	case isCancel:
 		ret.Exec = p.parseStepExecCancel(entries)
+		ret.If, ret.Env, ret.TimeoutMinutes, ret.Background = nil, nil, nil, nil
 	case isParallel:
 		ret.Exec = p.parseStepExecParallel(entries)
 	default:
+		known := []string{
+			"id", "if", "name", "env", "continue-on-error", "timeout-minutes", "background",
+			"run", "shell", "working-directory", "uses", "with", "wait", "wait-all", "cancel", "parallel",
+		}
 		kinds := []string{"run", "uses", "wait", "wait-all", "cancel", "parallel"}
-		var misspelled *definition.String
+		misspelledKinds := 0
 		for _, entry := range entries {
-			if messages.CloseKey(entry.key.Value, kinds) == "" {
-				continue
+			if !slices.Contains(known, entry.id) && messages.CloseKey(entry.key.Value, kinds) != "" {
+				misspelledKinds++
 			}
-			if misspelled != nil {
-				misspelled = nil
-				break
+		}
+		for _, entry := range entries {
+			switch {
+			case slices.Contains(known, entry.id):
+			case misspelledKinds > 1 && messages.CloseKey(entry.key.Value, kinds) != "":
+				p.errorfAt(entry.key.Pos, CodeUnknownKey, "unexpected key %q for \"step\" section. expected one of %v", entry.key.Value, messages.SortedQuotes(known))
+			default:
+				p.unexpectedKey(entry.key, "step", known)
 			}
-			misspelled = entry.key
 		}
-		if misspelled != nil {
-			p.unexpectedKey(misspelled, "step", kinds)
+		if n.Kind == codec.MappingNode && len(n.Content) != 0 {
+			p.error(n, CodeMissingKey, "step must run script with \"run\" section or run action with \"uses\" section")
 		}
-		p.error(n, CodeMissingKey, "step must run script with \"run\" section or run action with \"uses\" section")
 	}
 
 	return ret
@@ -1723,15 +1878,15 @@ func (p *Parser) ParseSteps(n *codec.Node) []*definition.Step {
 
 func (p *Parser) parseRunsOn(n *codec.Node) *definition.Runner {
 	if expr := p.mayParseExpression(n); expr != nil {
-		return &definition.Runner{Expression: expr}
+		return &definition.Runner{Expression: expr, ValuePos: PosAt(n)}
 	}
 
 	if n.Kind == codec.ScalarNode || n.Kind == codec.SequenceNode {
-		labels := p.parseStringOrStringSequence("runs-on", n)
-		return &definition.Runner{Labels: labels}
+		labels := p.parseStringOrStringSequence("runs-on", n, false)
+		return &definition.Runner{Labels: labels, ValuePos: PosAt(n)}
 	}
 
-	r := &definition.Runner{}
+	r := &definition.Runner{ValuePos: PosAt(n)}
 	for e := range p.parseSectionMapping("runs-on", n, false, true) {
 		switch e.id {
 		case "labels":
@@ -1739,7 +1894,7 @@ func (p *Parser) parseRunsOn(n *codec.Node) *definition.Runner {
 				r.LabelsExpr = expr
 				continue
 			}
-			r.Labels = p.parseStringOrStringSequence("labels", e.val)
+			r.Labels = p.parseStringOrStringSequence("labels", e.val, true)
 		case "group":
 			r.Group = p.parseString(e.val, false)
 		default:
@@ -1750,7 +1905,7 @@ func (p *Parser) parseRunsOn(n *codec.Node) *definition.Runner {
 	return r
 }
 
-func (p *Parser) parseSnapshot(pos *sourcetext.Position, n *codec.Node) *definition.Snapshot {
+func (p *Parser) parseSnapshot(n *codec.Node) *definition.Snapshot {
 	if expr := p.mayParseExpression(n); expr != nil {
 		return &definition.Snapshot{Expression: expr}
 	}
@@ -1772,7 +1927,7 @@ func (p *Parser) parseSnapshot(pos *sourcetext.Position, n *codec.Node) *definit
 			}
 		}
 		if ret.ImageName == nil {
-			p.errorAt(pos, CodeMissingKey, "\"snapshot\" section must have \"image-name\" configuration")
+			p.missingKeyf(n, "\"snapshot\" section must have \"image-name\" configuration")
 		}
 		return ret
 	case codec.DocumentNode, codec.SequenceNode, codec.AliasNode:
@@ -1809,7 +1964,7 @@ func (p *Parser) parseJob(id *definition.String, n *codec.Node) *definition.Job 
 			if v.Kind == codec.ScalarNode {
 				ret.Needs = []*definition.String{p.parseString(v, false)}
 			} else {
-				ret.Needs = p.parseStringSequence("needs", v, false)
+				ret.Needs = p.parseStringSequence("needs", v, true)
 			}
 		case "runs-on":
 			ret.RunsOn = p.parseRunsOn(v)
@@ -1832,7 +1987,7 @@ func (p *Parser) parseJob(id *definition.String, n *codec.Node) *definition.Job 
 		case "steps":
 			ret.Steps = p.ParseSteps(v)
 		case "timeout-minutes":
-			ret.TimeoutMinutes = p.parseTimeoutMinutes(v)
+			ret.TimeoutMinutes = p.parseFloat(v)
 		case "cancel-timeout-minutes":
 			ret.CancelTimeoutMinutes = p.parseFloat(v)
 		case "strategy":
@@ -1873,7 +2028,7 @@ func (p *Parser) parseJob(id *definition.String, n *codec.Node) *definition.Job 
 			}
 			callOnlyKey = k
 		case "snapshot":
-			ret.Snapshot = p.parseSnapshot(k.Pos, v)
+			ret.Snapshot = p.parseSnapshot(v)
 		default:
 			p.unexpectedKey(e.key, "job", []string{
 				"name",
@@ -1916,7 +2071,7 @@ func (p *Parser) parseJob(id *definition.String, n *codec.Node) *definition.Job 
 		}
 	} else {
 		if ret.RunsOn == nil {
-			p.errorfAt(id.Pos, CodeMissingKey, "\"runs-on\" section is missing in job %q", id.Value)
+			p.missingKeyf(n, "\"runs-on\" section is missing in job %q", id.Value)
 		}
 		if callOnlyKey != nil {
 			p.errorfAt(
@@ -1967,6 +2122,7 @@ func (p *Parser) parse(n *codec.Node) *definition.Workflow {
 		case "on":
 			w.On = p.parseEvents(v)
 			w.OnPos = k.Pos
+			w.OnValuePos = PosAt(v)
 		case "permissions":
 			w.Permissions = p.parsePermissions(k.Pos, v)
 		case "cache-mode":
@@ -1980,7 +2136,7 @@ func (p *Parser) parse(n *codec.Node) *definition.Workflow {
 		case "jobs":
 			w.Jobs = p.parseJobs(v)
 		case "run-name":
-			w.RunName = p.parseString(v, false)
+			w.RunName = p.parseString(v, true)
 		default:
 			p.unexpectedKey(k, "workflow", []string{
 				"name",
@@ -1998,10 +2154,10 @@ func (p *Parser) parse(n *codec.Node) *definition.Workflow {
 	}
 
 	if w.OnPos == nil {
-		p.error(n, CodeMissingKey, "\"on\" section is missing in workflow")
+		p.missingKeyf(n.Content[0], "\"on\" section is missing in workflow")
 	}
 	if w.Jobs == nil {
-		p.error(n, CodeMissingKey, "\"jobs\" section is missing in workflow")
+		p.missingKeyf(n.Content[0], "\"jobs\" section is missing in workflow")
 	}
 
 	return w
@@ -2042,11 +2198,8 @@ func ParseReusableWorkflow(b []byte) (workflow *definition.Workflow, findings, w
 
 func documentFindings(b []byte) []*SyntaxError {
 	var findings []*SyntaxError
-	if bytes.HasPrefix(b, []byte("\xef\xbb\xbf")) {
-		findings = append(findings, &SyntaxError{Message: "a byte order mark makes GitHub read the first key with a U+FEFF prefix; remove it", Position: sourcetext.Position{Line: 1, Column: 1}, Kind: "syntax-check", Code: CodeBOM})
-	}
 	if mark, ok := codec.FollowingDocument(b); ok {
-		findings = append(findings, &SyntaxError{Message: "GitHub Actions reads one YAML document; remove the document starting here", Position: sourcetext.Position{Line: mark.Line, Column: mark.Column}, Kind: "syntax-check", Code: CodeMultipleDocuments})
+		findings = append(findings, &SyntaxError{Message: "GitHub Actions reads one YAML document; remove the document starting here", Position: sourcetext.Position{Line: mark.Line, Column: mark.Column}, Kind: "syntax-check", Code: CodeMultipleDocuments, LoadVerdict: GitHubLoadsTheFile})
 	}
 	return findings
 }
@@ -2059,16 +2212,38 @@ func parseDocument(source []byte, root *codec.Node) (*definition.Workflow, []*Sy
 func runDocumentParser(source []byte, root *codec.Node) (*definition.Workflow, *Parser) {
 	p := NewSourceParser(source)
 	p.IndexScalarSources(root)
-	p.checkFlowMappingNulls(root, false)
-	uses := inspectYAMLAliases(root, func(node *codec.Node, _ YamlAliasDiagnostic, message string) {
-		p.error(node, CodeAlias, message)
+	readingStoppedAtAnAnchorOrAlias := false
+	uses := inspectYAMLAliases(root, func(node *codec.Node, kind YamlAliasDiagnostic, message string) {
+		if readingStoppedAtAnAnchorOrAlias {
+			return
+		}
+		readingStoppedAtAnAnchorOrAlias = kind == yamlAliasDiagnosticInvalidName || kind == yamlAliasDiagnosticRecursive || kind == yamlAliasDiagnosticUndeclared
+		issue := &SyntaxError{
+			Message: message, Position: sourcetext.Position{Line: node.Line, Column: node.Column}, Kind: "syntax-check", Code: CodeAlias,
+			Complete: kind == YamlAliasDiagnosticUnusedAnchor || kind == YamlAliasDiagnosticRedefinedAnchor,
+		}
+		if kind == YamlAliasDiagnosticRedefinedAnchor {
+			issue.Severity = severity.Warning
+		}
+		if issue.Complete {
+			issue.LoadVerdict = GitHubLoadsTheFile
+		}
+		if readingStoppedAtAnAnchorOrAlias {
+			p.errs = p.errs[:0]
+		}
+		p.errs = append(p.errs, issue)
 	})
-	if err := admitYAMLAliasUses(root, uses); err != nil {
+	// GitHub stops reading a workflow file at an anchor or alias name with a '+' and at an alias to an anchor that is still open.
+	if readingStoppedAtAnAnchorOrAlias {
+		return nil, p
+	}
+	if err := AdmitYAMLAliases(root); err != nil {
 		p.errs = append(p.errs, HandleYAMLUnmarshalError(err)...)
 		return nil, p
 	}
 	projected, aliases := projectYAMLAliases(root, uses)
 	p.aliases = aliases
+	p.aliasesProjected = true
 	workflow := p.parse(projected)
 	p.keyRenames.Resolve(root, p.sourceLines)
 	workflow.ExpressionSources = p.ExpressionSources(projected)

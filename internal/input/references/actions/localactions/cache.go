@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -19,6 +20,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/parsing"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/parser"
 )
 
 type metadataSource struct {
@@ -31,9 +33,17 @@ type metadataSource struct {
 
 // ParseError reports an unparsable action manifest and is immutable once created.
 type ParseError struct {
-	path  string
-	cause error
+	path    string
+	cause   error
+	defects []*parser.SyntaxError
 }
+
+// WithDefects attaches the findings of a manifest whose YAML parsed and whose decoding failed.
+func (e *ParseError) WithDefects(defects []*parser.SyntaxError) *ParseError {
+	return &ParseError{path: e.path, cause: e.cause, defects: slices.Clone(defects)}
+}
+
+func (e *ParseError) Defects() []*parser.SyntaxError { return slices.Clone(e.defects) }
 
 func NewParseError(path string, cause error) *ParseError {
 	return &ParseError{path: path, cause: cause}
@@ -222,6 +232,9 @@ func (c *ManifestCache) LookupMetadata(spec string) (MetadataResult, bool) {
 	loaded := MetadataResult{status: MetadataResolved, metadata: meta}
 	if err := parseErr; err != nil {
 		cause := NewParseError(loadedSource.path, err)
+		if document.StructureCheckedDespiteDecodeFailure() {
+			cause = cause.WithDefects(document.SyntaxErrors)
+		}
 		loaded = MetadataResult{status: MetadataParseFailed, cause: cause}
 	} else {
 		c.debug("New metadata parsed from action %s: %s action %q", dir, meta.Runs.Using, meta.Name)

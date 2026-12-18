@@ -16,38 +16,39 @@ args    = ["run", "golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize
 [tools]
 jq                        = "1.8.2"
 bun                       = "1.4.5"
-npm                       = { version = "12.2.0", depends = ["bun"] }
+npm                       = { version = "12.2.3", depends = ["bun"] }
 go                        = "latest"                                                             # set using idiomatic_version_file_enable_tools and go.mod's toolchain
 node                      = "26"
-shellcheck                = "0.11.0"
+shellcheck                = "0.12.0"
 rshellcheck               = "1.2.0"
-grype                     = "0.121.1"
-ruff                      = "0.17.0"
-syft                      = "1.56.0"
-tinygo                    = "0.43.0"
-wasm-tools                = "1.263.0"
+grype                     = "0.124.0"
+ruff                      = "0.17.8"
+syft                      = "1.58.0"
+tinygo                    = "0.45.0"
+wasm-tools                = "1.264.0"
 wit-bindgen               = "0.63.0"
-uv                        = "0.13.7"
+uv                        = "0.14.0"
 yamllint                  = { version = "1.38.0", depends = ["uv"] }
-zizmor                    = "1.31.1"
+zizmor                    = "1.33.1"
 grant                     = "0.8.0"
 poutine                   = { version = "1.1.6", os = ["linux", "macos"] }
 runner-guard              = "3.1.5"
-tombi                     = "1.11.1"
+tombi                     = "1.12.0"
 markscribe                = "0.8.1"
 pandoc                    = {
-  version                               = "3.13",
+  version                               = "3.15",
   platforms.windows-arm64.asset_pattern = "pandoc-{{ version }}-windows-x86_64.zip",
 }
 kprint                    = { version = "0.64.1", depends = ["bun"] }
 runner-run                = { version = "0.28.0", depends = ["bun"] }
 typescript                = "7.0.2"
 biome                     = {
-  version        = "2.6.6",
+  version        = "2.6.11",
   version_prefix = "@biomejs/biome@",
 }
-golangci-lint             = { version = "2.15.0", depends = ["go"] }
+golangci-lint             = { version = "2.16.0", depends = ["go"] }
 gopls                     = { version = "0.24.0", depends = ["go"] }
+"github:kjanat/wacogo"    = { version = "0.7.0", bin = "wacogo-witgen" }
 "github:rhysd/actionlint" = { version = "1.7.12", depends = ["cargo:rshellcheck"] }
 wasi-sdk                  = {
   version        = "34",
@@ -58,9 +59,10 @@ wasi-sdk                  = {
     windows-arm64 = { filter_bins = ["wasm32-wasip2-clang.exe", "wasm32-wasip2-clang++.exe"] }
   }
 }
-goreleaser                = "2.20.0"
+goreleaser                = "2.20.6"
 
 [tool_alias]
+grype         = "go:github.com/anchore/grype/cmd/grype"
 golangci-lint = "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint"
 gopls         = "go:golang.org/x/tools/gopls"
 wit-bindgen   = "github:bytecodealliance/wit-bindgen"
@@ -200,6 +202,7 @@ run     = "bash plugins/examples/{{ vars.fixture }}/build.sh \"{{ config_root }}
 exe = "{% if os() == 'windows' %}.exe{% endif %}"
 
 [monorepo]
+lockfile     = false
 config_roots = [
   ".github/actions/*",
   ".github/ci",

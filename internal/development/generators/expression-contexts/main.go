@@ -20,11 +20,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	extast "github.com/yuin/goldmark/extension/ast"
-	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/extension"
+	extast "github.com/yuin/goldmark/v2/extension/ast"
+	"github.com/yuin/goldmark/v2/parser"
 )
 
 const theURL = "https://raw.githubusercontent.com/github/docs/refs/heads/main/content/actions/reference/workflows-and-actions/contexts.md"
@@ -38,8 +37,11 @@ func textOf(n ast.Node, src []byte) string {
 	var b strings.Builder
 	_ = ast.Walk(n, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if entering {
-			if t, ok := n.(*ast.Text); ok {
-				b.Write(t.Value(src))
+			switch t := n.(type) {
+			case *ast.Text:
+				b.WriteString(t.Value.Str(src))
+			case *ast.CodeSpan:
+				b.WriteString(t.Value.Value(src))
 			}
 		}
 		return ast.WalkContinue, nil
@@ -87,8 +89,8 @@ func (sc switchCases) Contains(key string) bool {
 }
 
 func parseContextAvailabilityTable(src []byte) (*extast.Table, bool) {
-	md := goldmark.New(goldmark.WithExtensions(extension.Table))
-	root := md.Parser().Parse(text.NewReader(src))
+	p := parser.New(parser.WithExtensions(extension.NewTableParser()))
+	root := p.Parse(src)
 	n := root.FirstChild()
 
 	for ; n != nil; n = n.NextSibling() {
@@ -186,7 +188,11 @@ func WorkflowKeyAvailability(key string) ([]string, []string) {
 
 	keys := []string{}
 	cases := switchCases{}
-	for n := t.FirstChild(); n != nil; n = n.NextSibling() {
+	body, ok := t.LastChild().(*extast.TableBody)
+	if !ok {
+		return errors.New("no rows in context availability table")
+	}
+	for n := body.FirstChild(); n != nil; n = n.NextSibling() {
 		r, ok := n.(*extast.TableRow)
 		if !ok {
 			continue

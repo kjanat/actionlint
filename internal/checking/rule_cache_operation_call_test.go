@@ -33,7 +33,7 @@ func TestCacheOperationCallerCeilings(t *testing.T) {
 					caller := `on: push
 jobs:
   call:
-` + grant + "    uses: " + prefix + "callee.yaml\n"
+` + grant + "    uses: " + prefix + ".github/workflows/callee.yaml\n"
 					callee := `on: workflow_call
 jobs:
   build:
@@ -52,12 +52,8 @@ jobs:
 							}
 							return
 						}
-						line := 4
-						if grant != "" {
-							line++
-						}
-						if len(diagnostics) != 1 || diagnostics[0].Rule != "cache-operation" || filepath.Base(diagnostics[0].Path) != "caller.yaml" || diagnostics[0].Start.Line != line || !strings.Contains(diagnostics[0].Message, `of "`+prefix+`callee.yaml"`) || !strings.Contains(diagnostics[0].Message, `caller-imposed cache-mode "`+mode+`"`) {
-							t.Fatalf("want exactly one source-spelled call-site diagnostic: %v", diagnostics)
+						if len(diagnostics) != 1 || diagnostics[0].Rule != "cache-operation" || filepath.Base(diagnostics[0].Path) != "callee.yaml" || diagnostics[0].Start.Line != 6 || !strings.Contains(diagnostics[0].Message, `of "`+prefix+`.github/workflows/callee.yaml"`) || !strings.Contains(diagnostics[0].Message, `caller-imposed cache-mode "`+mode+`"`) {
+							t.Fatalf("want exactly one diagnostic at the cache step of the called workflow: %v", diagnostics)
 						}
 					})
 				})
@@ -81,7 +77,7 @@ permissions: {}
 cache-mode: read
 jobs:
   call:
-    uses: $/callee.yaml`
+    uses: $/.github/workflows/callee.yaml`
 	for _, tc := range []struct {
 		name, caller, callee, leaf, config string
 		kind, file, fragment               string
@@ -93,28 +89,28 @@ jobs:
 		{name: "nested inherited mode", caller: caller, callee: `on: workflow_call
 jobs:
   nested:
-    uses: $/leaf.yaml
+    uses: $/.github/workflows/leaf.yaml
 permissions: {}
-`, leaf: save, kind: "cache-operation", file: "caller.yaml", fragment: `of "$/leaf.yaml"`},
+`, leaf: save, kind: "cache-operation", file: "leaf.yaml", fragment: `of "$/.github/workflows/leaf.yaml"`},
 		{name: "nested explicit ceiling stays at callee", caller: `on: push
 jobs:
   call:
-    uses: $/callee.yaml
+    uses: $/.github/workflows/callee.yaml
 permissions: {}
 `, callee: `on: workflow_call
 jobs:
   nested:
     cache-mode: read
-    uses: $/leaf.yaml
+    uses: $/.github/workflows/leaf.yaml
 permissions: {}
 `, leaf: save},
 		{name: "cycle", caller: caller, callee: `on: workflow_call
 jobs:
   recurse:
-    uses: $/callee.yaml
+    uses: $/.github/workflows/callee.yaml
 permissions: {}
-`},
-		{name: "remote", caller: strings.ReplaceAll(caller, "$/callee.yaml", "owner/repo/.github/workflows/callee.yaml@main")},
+`, kind: "workflow-call", file: "caller.yaml", fragment: "is in a loop of workflow calls"},
+		{name: "remote", caller: strings.ReplaceAll(caller, "$/.github/workflows/callee.yaml", "owner/repo/.github/workflows/callee.yaml@main")},
 		{name: "missing", caller: caller, kind: "workflow-call", file: "caller.yaml", fragment: "could not read reusable workflow"},
 		{name: "malformed", caller: caller, callee: "on: [", kind: "workflow-call", file: "caller.yaml", fragment: "error while parsing reusable workflow"},
 	} {
@@ -157,6 +153,7 @@ permissions: {}
 func TestCacheOperationDistinctCallerCeilings(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	workflows := createWorkflowsDirectory(t, root)
 	callee := `on: workflow_call
 jobs:
   build:
@@ -173,19 +170,19 @@ permissions: {}
 cache-mode: read
 jobs:
   call:
-    uses: $/callee.yaml
+    uses: $/.github/workflows/callee.yaml
 permissions: {}
 `,
 		"write.yaml": `on: push
 cache-mode: write
 jobs:
   call:
-    uses: $/callee.yaml
+    uses: $/.github/workflows/callee.yaml
 permissions: {}
 `,
 	}
 	for name, source := range files {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(source), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(workflows, name), []byte(source), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -196,7 +193,7 @@ permissions: {}
 		cache := newCapturedWorkflowCache(t, project.RootDir(), root, nil)
 		for range 2 {
 			for _, name := range order {
-				diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: name, Content: []byte(files[name]), Project: project, Config: project.Config()}, nil, nil, cache)
+				diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, name), Content: []byte(files[name]), Project: project, Config: project.Config()}, nil, nil, cache)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -211,14 +208,14 @@ permissions: {}
 		}
 		paths := make([]string, 0, len(order))
 		for _, name := range order {
-			paths = append(paths, filepath.Join(root, name))
+			paths = append(paths, filepath.Join(workflows, name))
 		}
 		request.Sources = readFixtureSources(t, paths, project, nil)
 		diagnostics, err := testFindings(runTestAnalysis(t.Context(), request))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(diagnostics) != 1 || diagnostics[0].Rule != "cache-operation" || filepath.Base(diagnostics[0].Path) != "read.yaml" {
+		if len(diagnostics) != 1 || diagnostics[0].Rule != "cache-operation" || filepath.Base(diagnostics[0].Path) != "callee.yaml" || !strings.Contains(diagnostics[0].Message, `caller-imposed cache-mode "read"`) {
 			t.Fatal(diagnostics)
 		}
 	}
@@ -246,7 +243,7 @@ func TestCacheOperationReportedAtNarrowestCeilingFile(t *testing.T) {
 				}
 				caller += `jobs:
   call:
-    uses: $/callee.yaml`
+    uses: $/.github/workflows/callee.yaml`
 				callee := "on: workflow_call\n"
 				if tc.workflow {
 					callee += "cache-mode: " + tc.intermediate + "\n"
@@ -257,7 +254,7 @@ func TestCacheOperationReportedAtNarrowestCeilingFile(t *testing.T) {
 				if tc.intermediate != "" && !tc.workflow {
 					callee += "    cache-mode: " + tc.intermediate + "\n"
 				}
-				callee += "    uses: $/leaf.yaml"
+				callee += "    uses: $/.github/workflows/leaf.yaml"
 				files := map[string]string{
 					"caller.yaml": caller,
 					"callee.yaml": callee,
@@ -276,8 +273,9 @@ permissions: {}
 				}
 				files["caller.yaml"] = strings.TrimRight(files["caller.yaml"], "\n") + "\npermissions: {}\n"
 				root := t.TempDir()
+				workflows := createWorkflowsDirectory(t, root)
 				for name, source := range files {
-					if err := os.WriteFile(filepath.Join(root, name), []byte(source), 0o600); err != nil {
+					if err := os.WriteFile(filepath.Join(workflows, name), []byte(source), 0o600); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -298,14 +296,9 @@ permissions: {}
 					if len(diagnostics) != wantCount {
 						t.Fatalf("want operation=%t unused=%t in %q, got %v", wantOperation, wantUnused, entry, diagnostics)
 					}
-					before, _, found := strings.Cut(files[tc.owner], "    uses:")
-					if !found {
-						t.Fatal("fixture has no workflow call")
-					}
-					line := strings.Count(before, "\n") + 1
 					for _, finding := range diagnostics {
 						switch {
-						case wantOperation && finding.Rule == "cache-operation" && filepath.Base(finding.Path) == tc.owner && finding.Start.Line == line && strings.Contains(finding.Message, `of "$/leaf.yaml"`):
+						case wantOperation && finding.Rule == "cache-operation" && filepath.Base(finding.Path) == "leaf.yaml" && finding.Start.Line == 6 && strings.Contains(finding.Message, `of "$/.github/workflows/leaf.yaml"`):
 							wantOperation = false
 						case wantUnused && finding.Rule == "unused-suppression" && finding.UnusedSuppressionRule == "cache-operation" && filepath.Base(finding.Path) == suppressed:
 							wantUnused = false
@@ -318,7 +311,7 @@ permissions: {}
 					cache := newCapturedWorkflowCache(t, project.RootDir(), root, nil)
 					for range 2 {
 						for _, name := range order {
-							diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: name, Content: []byte(files[name]), Project: project, Config: project.Config()}, nil, nil, cache)
+							diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, name), Content: []byte(files[name]), Project: project, Config: project.Config()}, nil, nil, cache)
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -327,7 +320,7 @@ permissions: {}
 					}
 					paths := make([]string, 0, len(order))
 					for _, name := range order {
-						paths = append(paths, filepath.Join(root, name))
+						paths = append(paths, filepath.Join(workflows, name))
 					}
 					request.Sources = readFixtureSources(t, paths, project, nil)
 					diagnostics, err := testFindings(runTestAnalysis(t.Context(), request))
@@ -351,7 +344,7 @@ func TestCacheOperationParallelCallerCeilings(t *testing.T) {
 					caller := "on: push\ncache-mode: " + mode + `
 jobs:
   call:
-    uses: $/callee.yaml`
+    uses: $/.github/workflows/callee.yaml`
 					if suppressed {
 						caller += " # actionlint:ignore cache-operation -- reviewed skipped operation"
 					}
@@ -381,8 +374,12 @@ jobs:
 							}
 							return
 						}
-						if len(diagnostics) != 1 || diagnostics[0].Rule != wantRule || filepath.Base(diagnostics[0].Path) != "caller.yaml" || diagnostics[0].Start.Line != 5 || wantRule == "cache-operation" && !strings.Contains(diagnostics[0].Message, action) {
-							t.Fatalf("wanted one call-site cache-operation diagnostic: %v", diagnostics)
+						wantFile, wantLine := "caller.yaml", 5
+						if wantRule == "cache-operation" {
+							wantFile, wantLine = "callee.yaml", 8
+						}
+						if len(diagnostics) != 1 || diagnostics[0].Rule != wantRule || filepath.Base(diagnostics[0].Path) != wantFile || diagnostics[0].Start.Line != wantLine || wantRule == "cache-operation" && !strings.Contains(diagnostics[0].Message, action) {
+							t.Fatalf("wanted one %s diagnostic at %s:%d: %v", wantRule, wantFile, wantLine, diagnostics)
 						}
 					})
 				})
@@ -397,8 +394,9 @@ func checkCacheOperationCalls(t *testing.T, sources map[string]string, config st
 		sources["caller.yaml"] = strings.TrimRight(caller, "\n") + "\npermissions: {}\n"
 	}
 	root := t.TempDir()
+	workflows := createWorkflowsDirectory(t, root)
 	for name, source := range sources {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(source), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(workflows, name), []byte(source), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -425,8 +423,8 @@ func checkCacheOperationCalls(t *testing.T, sources map[string]string, config st
 				if !found {
 					continue
 				}
-				seedCapturedWorkflow(t, cache, name, []byte(source))
-				fromAST, _, _ := cache.Lookup("./" + name)
+				seedCapturedWorkflow(t, cache, filepath.Join(workflowsDirectory, name), []byte(source))
+				fromAST, _, _ := cache.Lookup("./" + workflowsDirectory + "/" + name)
 				fromFile, err := calls.ParseMetadata([]byte(source))
 				if err != nil {
 					t.Fatal(err)
@@ -437,7 +435,7 @@ func checkCacheOperationCalls(t *testing.T, sources map[string]string, config st
 			}
 		}
 		for range 2 {
-			diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: "caller.yaml", Content: []byte(sources["caller.yaml"]), Project: project, Config: lConfig}, nil, nil, cache)
+			diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, "caller.yaml"), Content: []byte(sources["caller.yaml"]), Project: project, Config: lConfig}, nil, nil, cache)
 			if err != nil {
 				t.Fatal(err)
 			}

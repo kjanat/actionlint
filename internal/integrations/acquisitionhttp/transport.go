@@ -53,7 +53,7 @@ type Connections struct {
 	Resolver  *net.Resolver
 }
 
-// Transport requires public DNS answers and pinned connections for every request without an exact initial-endpoint grant.
+// Transport requires public DNS answers and pinned connections for every direct request without an exact initial-endpoint grant, and a proxied request keeps its hostname.
 func Transport(initial *url.URL, grant Grant, connections Connections) (http.RoundTripper, error) {
 	base, dns := connections.Transport, connections.Resolver
 	if base == nil {
@@ -132,18 +132,19 @@ func (t *transport) prepare(request *http.Request, selected endpoint.Authority, 
 			proxy = &proxyValue
 		}
 	}
-	// HTTP forward proxies use Request.Host as their absolute-form target;
-	// HTTPS proxies share TLS configuration between proxy and target. Neither
-	// supports this numeric-target pinning while preserving TLS identity.
-	if proxy != nil && (proxy.Scheme != "http" || request.URL.Scheme != "https") {
-		return nil, nil, ErrUnsupportedProxy
+	checked.DisableKeepAlives = true
+	checked.Proxy = func(*http.Request) (*url.URL, error) { return proxy, nil }
+	if proxy != nil {
+		// A proxy resolves the target hostname itself, and some proxies refuse a numeric CONNECT target.
+		if literal, err := netip.ParseAddr(selected.Host); err == nil && !publicAddress(literal) {
+			return nil, nil, ErrPrivateDestination
+		}
+		return request, checked, nil
 	}
 	addresses, err := t.publicAddresses(request.Context(), selected.Host)
 	if err != nil {
 		return nil, nil, err
 	}
-	checked.DisableKeepAlives = true
-	checked.Proxy = func(*http.Request) (*url.URL, error) { return proxy, nil }
 	if checked.TLSClientConfig == nil {
 		checked.TLSClientConfig = &tls.Config{}
 	}
@@ -154,9 +155,6 @@ func (t *transport) prepare(request *http.Request, selected endpoint.Authority, 
 		baseDial = dialer.DialContext
 	}
 	checked.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		if proxy != nil {
-			return baseDial(ctx, network, address)
-		}
 		// Reuse this lookup's numeric answers. Do not resolve again at dial.
 		for _, ip := range addresses {
 			if err := ctx.Err(); err != nil {

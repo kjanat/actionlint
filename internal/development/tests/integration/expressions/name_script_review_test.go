@@ -30,7 +30,7 @@ func TestCompositeNameAndScalarDiagnostics(t *testing.T) {
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 			fixturefiles.Write(t, root, "inner/action.yml", "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: |\n        "+tc.script+"\n")
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if tc.rule == "" {
 				if len(result.Diagnostics) != 0 {
 					t.Fatal(result.Diagnostics)
@@ -58,7 +58,7 @@ func TestCompositeInterpolationIndependentOfActionValidation(t *testing.T) {
 				body := "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: ${{ true }}\n"
 				fixturefiles.Write(t, root, ".github/actionlint.yaml", config)
 				fixturefiles.Write(t, root, "inner/action.yml", body)
-				result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+				result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 				if standalone {
 					cfg, err := checking.ConfigurationRules().ParseConfig([]byte(config))
 					if err != nil {
@@ -90,7 +90,7 @@ func TestCompositeInvalidNamePreservesIndependentScriptFinding(t *testing.T) {
 		root, _ := testutil.ExecutableFixture(t, "shellcheck")
 		fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 		fixturefiles.Write(t, root, "inner/action.yml", "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: |\n        "+script+"\n")
-		result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+		result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 		counts := map[string]int{}
 		for _, finding := range result.Diagnostics {
 			counts[finding.Rule]++

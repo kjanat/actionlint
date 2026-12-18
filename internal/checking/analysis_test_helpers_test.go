@@ -53,6 +53,17 @@ type capturedWorkflowCache struct {
 	snapshots *declarations.CapturedSnapshots
 }
 
+const workflowsDirectory = ".github/workflows"
+
+func createWorkflowsDirectory(tb testing.TB, root string) string {
+	tb.Helper()
+	directory := filepath.Join(root, workflowsDirectory)
+	if err := os.MkdirAll(directory, 0o750); err != nil {
+		tb.Fatal(err)
+	}
+	return directory
+}
+
 func newCapturedWorkflowCache(tb testing.TB, root, cwd string, debug io.Writer) *capturedWorkflowCache {
 	tb.Helper()
 	if cwd == "" {

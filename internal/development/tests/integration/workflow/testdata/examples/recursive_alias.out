@@ -1,0 +1,1 @@
+test.yaml:10:14: recursive alias "recursive" is found. anchor was declared at line:7, column:9 [syntax-check]

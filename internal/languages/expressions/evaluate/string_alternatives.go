@@ -176,33 +176,58 @@ func unionStrings(first, second []string) ([]string, bool) {
 // TemplateStringAlternatives never parses evaluated text again as an expression.
 func TemplateStringAlternatives(source string) ([]string, bool) {
 	results := []string{""}
+	complete := visitTemplateParts(source, func(literal string) bool {
+		var withinLimits bool
+		results, withinLimits = concatenateStrings(results, []string{literal})
+		return withinLimits
+	}, func(expression syntax.Node) bool {
+		values, enumerable := StringAlternatives(expression)
+		if !enumerable {
+			return false
+		}
+		var withinLimits bool
+		results, withinLimits = concatenateStrings(results, values)
+		return withinLimits
+	})
+	if !complete {
+		return nil, false
+	}
+	return results, true
+}
+
+func TemplateExpressions(source string) ([]syntax.Node, bool) {
+	var expressions []syntax.Node
+	parsed := visitTemplateParts(source, func(string) bool { return true }, func(expression syntax.Node) bool {
+		expressions = append(expressions, expression)
+		return true
+	})
+	if !parsed {
+		return nil, false
+	}
+	return expressions, true
+}
+
+func visitTemplateParts(source string, visitLiteral func(string) bool, visitExpression func(syntax.Node) bool) bool {
 	for {
 		index := strings.Index(source, "${{")
 		if index < 0 {
-			return concatenateStrings(results, []string{source})
+			return visitLiteral(source)
 		}
-		var complete bool
-		results, complete = concatenateStrings(results, []string{source[:index]})
-		if !complete {
-			return nil, false
+		if !visitLiteral(source[:index]) {
+			return false
 		}
 		source = source[index+3:]
 		lexer := syntax.NewLexer(source)
-		expr, err := syntax.NewParser().ParseExpression(lexer)
+		expression, err := syntax.NewParser().ParseExpression(lexer)
 		if err != nil {
-			return nil, false
+			return false
 		}
 		end := lexer.Offset()
 		if end < 2 || end > len(source) || source[end-2:end] != "}}" {
-			return nil, false
+			return false
 		}
-		values, complete := StringAlternatives(expr)
-		if !complete {
-			return nil, false
-		}
-		results, complete = concatenateStrings(results, values)
-		if !complete {
-			return nil, false
+		if !visitExpression(expression) {
+			return false
 		}
 		source = source[end:]
 	}

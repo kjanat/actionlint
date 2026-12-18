@@ -8,6 +8,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking"
+	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 )
@@ -91,6 +92,43 @@ func TestReusableIgnoreReportedFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			item := &finding.Finding{Rule: "shellcheck", Start: sourcetext.Position{Line: 1, Column: 6}, Path: script, Source: results.DiagnosticSource{Content: []byte("echo $VALUE\n")}, SuppressionOrigin: &results.SuppressionOrigin{Lines: sourcetext.LineRange{First: 10, Last: 10}}}
+			got := fixtureConfigured(t, workflow, root, []byte(reusableIgnoreSource), []*finding.Finding{item}, cfg)
+			if len(got) != tc.want {
+				t.Fatalf("got %d findings, want %d", len(got), tc.want)
+			}
+		})
+	}
+}
+
+func TestReusableIgnoreOfLocalActionManifestFindingMatchesTheCallSite(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	workflow := filepath.Join(root, ".github", "workflows", "ci.yml")
+	manifest := filepath.Join(root, "generated", "action.yml")
+	for _, tc := range []struct {
+		selector string
+		want     int
+	}{
+		{"file: generated/action.yml", 0},
+		{"file: .github/workflows/ci.yml", 0},
+		{"file: .github/workflows/other.yml", 1},
+		{"file: .github/workflows/ci.yml, job: build, step: generated", 0},
+		{"file: .github/workflows/ci.yml, job: other", 1},
+		{"uses: ./generated", 0},
+		{"uses: ./different", 1},
+	} {
+		t.Run(tc.selector, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := checking.ConfigurationRules().ParseConfig([]byte("ignores: [{rule: action-runtime, " + tc.selector + "}]"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			item := &finding.Finding{
+				Rule: "action-runtime", Start: sourcetext.Position{Line: 4, Column: 3}, Path: manifest,
+				Source:            results.DiagnosticSource{Content: []byte("name: generated\ndescription: test\nruns:\n  using: node16\n  main: index.js\n")},
+				SuppressionOrigin: &results.SuppressionOrigin{Lines: sourcetext.LineRange{First: 8, Last: 8}},
+				IgnoreOrigin:      &workflows.IgnoreOrigin{Metadata: true, Job: "build"},
+			}
 			got := fixtureConfigured(t, workflow, root, []byte(reusableIgnoreSource), []*finding.Finding{item}, cfg)
 			if len(got) != tc.want {
 				t.Fatalf("got %d findings, want %d", len(got), tc.want)

@@ -35,7 +35,7 @@
   "overrides": {
     "fast-xml-parser": "^5.12.0",
     "minimatch@>=7 <11": "^11.0.8",
-    "undici": ">=8.11.2"
+    "undici@<8.11.2": ">=8.11.2"
   },
   "dependencies": {
     "feather-icons": "4.28.0"
@@ -46,8 +46,8 @@
     "@types/bun": "^1.4.4",
     "@types/node": "^26",
     "@typescript/native": "npm:typescript@^7",
-    "biome": "npm:@biomejs/biome@2.6.6",
-    "pkg-pr-new": "0.0.93",
+    "biome": "npm:@biomejs/biome@2.6.11",
+    "pkg-pr-new": "0.0.95",
     "runner-run": "^0.28",
     "tsrs": "catalog:",
     "typescript": "npm:@typescript/typescript6@^6",
@@ -77,6 +77,6 @@
   "catalog": {
     "@kjanat/dreamcli": "^5.6.0",
     "ansispeck": "^0.4.3",
-    "tsrs": "7.1.0-beta.tsrs4"
+    "tsrs": "7.1.0-rc.5"
   }
 }

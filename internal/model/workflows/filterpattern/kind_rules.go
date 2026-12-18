@@ -22,10 +22,6 @@ func (pattern parsedFilterPattern) segments() []filterPatternSegment {
 			current = filterPatternSegment{openingSeparatorColumn: element.column}
 			continue
 		}
-		if _, ok := element.atom.(leadingDirectoriesWildcard); ok {
-			current = filterPatternSegment{openingSeparatorColumn: element.column + 2}
-			continue
-		}
 		current.elements = append(current.elements, element)
 	}
 	return append(segments, current)
@@ -76,23 +72,7 @@ func reportEmptySegments(segments []filterPatternSegment, messages emptySegmentM
 	}
 }
 
-func (parser *filterPatternParser) reportSingleCharacterClasses(pattern parsedFilterPattern) {
-	for _, element := range pattern.elements {
-		if class, ok := element.atom.(characterClass); ok && class.singleCharacterClosingColumn != 0 {
-			parser.reportUnexpected(class.singleCharacterClosingColumn, ']', "character match []", "character match with single character is useless. simply use x instead of [x]")
-		}
-	}
-}
-
 func (parser *filterPatternParser) reportRepositoryFilePathProblems(pattern parsedFilterPattern) {
-	if len(pattern.elements) != 0 {
-		for _, element := range []filterPatternElement{pattern.elements[0], pattern.elements[len(pattern.elements)-1]} {
-			if literal, ok := element.atom.(literalCharacter); ok && !literal.escaped && unicode.IsSpace(literal.character) {
-				parser.reportAt(element.column, 0, "leading and trailing spaces are not allowed in glob path")
-				break
-			}
-		}
-	}
 	segments := pattern.segments()
 	reportEmptySegments(segments, emptySegmentMessages{
 		leading: func(column int) {
@@ -136,6 +116,8 @@ func (parser *filterPatternParser) reportGitReferenceNameProblems(pattern parsed
 			parser.reportInvalidGitReferenceNameCharacter(element.column, literal.character, gitReferenceNameCharacterReason)
 		case literal.character == '\\':
 			parser.reportInvalidGitReferenceNameCharacter(element.column, '\\', `ref name cannot contain \`)
+		case literal.character == '\n' || literal.character == '\r':
+			// GitHub loads a tag pattern with a line break.
 		case literal.character < 0x20 || literal.character == 0x7f:
 			parser.reportInvalidGitReferenceNameCharacter(element.column, literal.character, "ref name cannot contain ASCII control characters")
 		}

@@ -1,1 +1,1 @@
-test.yaml:1:6: schedule event must be configured with mapping [syntax-check]
+test.yaml:4:3: job "test" does not declare token permissions; add "permissions" on this job or the workflow, or use "permissions: {}" to grant none [missing-permissions]

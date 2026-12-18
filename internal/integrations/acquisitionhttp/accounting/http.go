@@ -2,7 +2,10 @@ package accounting
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -67,16 +70,92 @@ func TrackHTTPAttempt(request *http.Request, send func(*http.Request) (*http.Res
 	defer current.active.Store(false)
 	response, err := send(request.Clone(context.WithValue(request.Context(), attemptKey{}, current)))
 	session.mu.Lock()
-	stats := session.groups[group]
-	if err != nil || response != nil && response.StatusCode >= 400 {
-		stats.Failures++
+	if cause := failureCauseOf(response, err); cause != "" {
+		session.countFailure(group, cause)
 	}
-	session.groups[group] = stats
 	if response != nil {
 		session.observe(key, response)
 	}
 	session.mu.Unlock()
 	return response, err
+}
+
+// TrackResponseBodyFailure counts a body read error against an attempt whose status line arrived.
+func TrackResponseBodyFailure(request *http.Request, err error) {
+	if err == nil || request == nil || request.URL == nil {
+		return
+	}
+	session := RequestTrackerFromContext(request.Context())
+	if session == nil {
+		return
+	}
+	group, _, _ := requestKeys(request)
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	session.countFailure(group, failureCauseOf(nil, err))
+}
+
+// countFailure runs under the session lock.
+func (s *RequestTracker) countFailure(group groupKey, cause string) {
+	stats := s.groups[group]
+	stats.Failures++
+	s.groups[group] = stats
+	if s.failureCauses[group] == nil {
+		s.failureCauses[group] = map[string]uint64{}
+	}
+	s.failureCauses[group][cause]++
+}
+
+const (
+	CanceledCause         = "canceled"
+	TimeoutCause          = "timeout"
+	DNSLookupCause        = "DNS lookup failed"
+	TLSCause              = "TLS handshake failed"
+	ConnectionClosedCause = "connection closed"
+	TransportCause        = "transport error"
+	ResponseTooLargeCause = "response too large"
+)
+
+func HTTPStatusCause(status int) string { return "HTTP " + strconv.Itoa(status) }
+
+var ErrResponseTooLarge = errors.New("response body exceeds size limit")
+
+func failureCauseOf(response *http.Response, err error) string {
+	if errors.Is(err, ErrResponseTooLarge) {
+		return ResponseTooLargeCause
+	}
+	if err == nil {
+		if response != nil && response.StatusCode >= 400 {
+			return HTTPStatusCause(response.StatusCode)
+		}
+		return ""
+	}
+	if errors.Is(err, context.Canceled) {
+		return CanceledCause
+	}
+	if timeout, ok := errors.AsType[net.Error](err); errors.Is(err, context.DeadlineExceeded) || ok && timeout.Timeout() {
+		return TimeoutCause
+	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return DNSLookupCause
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return TLSCause
+	}
+	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
+		return TLSCause
+	}
+	if _, ok := errors.AsType[tls.AlertError](err); ok {
+		return TLSCause
+	}
+	// crypto/tls reports a TLS alert as a net.OpError with one of these two operations.
+	if alert, ok := errors.AsType[*net.OpError](err); ok && (alert.Op == "remote error" || alert.Op == "local error") {
+		return TLSCause
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return ConnectionClosedCause
+	}
+	return TransportCause
 }
 
 func quotaResource(text string) bool {

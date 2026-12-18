@@ -136,6 +136,18 @@ func Key(n *codec.Node) string {
 	return n.Value
 }
 
+func FirstMappingEntryNamed(mapping *codec.Node, name string) (key, value *codec.Node) {
+	if mapping == nil || mapping.Kind != codec.MappingNode {
+		return nil, nil
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if strings.EqualFold(Key(mapping.Content[i]), name) {
+			return mapping.Content[i], Node(mapping.Content[i+1])
+		}
+	}
+	return nil, nil
+}
+
 func Fields(node *codec.Node) *codec.Node {
 	n := Node(node)
 	if n.Kind != codec.MappingNode {

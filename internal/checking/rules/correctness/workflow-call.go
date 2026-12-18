@@ -1,6 +1,9 @@
 package correctness
 
 import (
+	"maps"
+	"slices"
+
 	"actionlint.kjanat.dev/v2/internal/checking/cachepolicy"
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/workflowcall"
@@ -69,6 +72,7 @@ func (rule *workflowCallCheck) debug(format string, args ...any) {
 
 func (rule *workflowCallCheck) checkJob(n workflows.BoundJob) {
 	if n.WorkflowCall == nil {
+		rule.usesNamesAWorkflowFileOutsideTheWorkflowsDirectory(n.DeclaredUses)
 		return
 	}
 
@@ -79,13 +83,10 @@ func (rule *workflowCallCheck) checkJob(n workflows.BoundJob) {
 	if _, hosted := callreferences.ParseRepositoryURL(u.Value); hosted {
 		return // vendor-lock-in reports URL-form uses declarations.
 	}
-
-	if _, ok := callreferences.LocalWorkflow(u.Value); ok {
-		rule.checkWorkflowCall(n.WorkflowCall, n.Permissions, n.CacheMode)
+	if rule.usesNamesAWorkflowFileOutsideTheWorkflowsDirectory(u) {
 		return
 	}
-
-	if _, ok := callreferences.WorkflowRef(u.Value); ok {
+	if isWorkflowFileReference(u.Value) {
 		rule.checkWorkflowCall(n.WorkflowCall, n.Permissions, n.CacheMode)
 		return
 	}
@@ -95,6 +96,103 @@ func (rule *workflowCallCheck) checkJob(n workflows.BoundJob) {
 		"reusable workflow call %q at \"uses\" is not following the format \"owner/repo/path/to/workflow.yml@ref\", \"./path/to/workflow.yml\", nor \"$/path/to/workflow.yml\". see https://docs.github.com/en/actions/learn-github-actions/reusing-workflows for more details",
 		u.Value,
 	)
+}
+
+func isWorkflowFileReference(uses string) bool {
+	_, local := callreferences.LocalWorkflow(uses)
+	_, remote := callreferences.WorkflowRef(uses)
+	return local || remote
+}
+
+func (rule *workflowCallCheck) usesNamesAWorkflowFileOutsideTheWorkflowsDirectory(u *definition.String) bool {
+	if u == nil || u.ContainsExpression() || !isWorkflowFileReference(u.Value) || callreferences.WorkflowFileInWorkflowsDirectory(u.Value) {
+		return false
+	}
+	if _, hosted := callreferences.ParseRepositoryURL(u.Value); hosted {
+		return false
+	}
+	// GitHub rejects the calling workflow: "references to workflows must be rooted in '.github/workflows'".
+	rule.Errorf(
+		reporting.SourcePosition(u),
+		"reusable workflow call %q at \"uses\" names a file outside \".github/workflows\". GitHub calls only a workflow file that lies directly in that directory",
+		u.Value,
+	)
+	return true
+}
+
+func (rule *workflowCallCheck) loopOfCallsReachedFrom(called string, metadata *calls.Metadata) (closesAt string, found bool) {
+	start, local := callreferences.LocalWorkflow(called)
+	if !local {
+		return "", false
+	}
+	active := map[string]bool{start: true}
+	finished := map[string]bool{}
+	var search func(*calls.Metadata) (string, bool)
+	search = func(current *calls.Metadata) (string, bool) {
+		for _, id := range slices.Sorted(maps.Keys(current.JobCacheAccess)) {
+			next := current.JobCacheAccess[id].Uses
+			if next == "" || finished[next] {
+				continue
+			}
+			if active[next] {
+				return next, true
+			}
+			active[next] = true
+			if nested, err := rule.cache.LookupForCall(next); err == nil && nested != nil {
+				if closesAt, found := search(nested); found {
+					return closesAt, true
+				}
+			}
+			active[next] = false
+			finished[next] = true
+		}
+		return "", false
+	}
+	return search(metadata)
+}
+
+type defectBehindACall struct {
+	uses                         string
+	outsideTheWorkflowsDirectory bool
+	rejection                    reusableworkflows.LoadRejection
+}
+
+func (rule *workflowCallCheck) defectBehind(called string, metadata *calls.Metadata) (defectBehindACall, bool) {
+	visited := map[string]bool{}
+	var search func(*calls.Metadata, bool) (defectBehindACall, bool)
+	search = func(current *calls.Metadata, remote bool) (defectBehindACall, bool) {
+		for _, id := range slices.Sorted(maps.Keys(current.WorkflowCallOfJob)) {
+			next := current.WorkflowCallOfJob[id]
+			if visited[next] || !isWorkflowFileReference(next) {
+				continue
+			}
+			if _, hosted := callreferences.ParseRepositoryURL(next); hosted {
+				continue
+			}
+			if !callreferences.WorkflowFileInWorkflowsDirectory(next) {
+				return defectBehindACall{uses: next, outsideTheWorkflowsDirectory: true}, true
+			}
+			_, local := callreferences.LocalWorkflow(next)
+			// A local reference in a remote workflow names a file of that remote repository and
+			// revision. The local cache holds only files of the caller's repository, so skip it.
+			if !local || remote {
+				continue
+			}
+			visited[next] = true
+			nested, err := rule.cache.LookupForCall(next)
+			if rejection, rejected := rule.cache.RejectionAtLoad(next); rejected {
+				return defectBehindACall{uses: next, rejection: rejection}, true
+			}
+			if err == nil && nested != nil {
+				if defect, found := search(nested, remote || !local); found {
+					return defect, true
+				}
+			}
+		}
+		return defectBehindACall{}, false
+	}
+	_, local := callreferences.LocalWorkflow(called)
+	return search(metadata, !local)
 }
 
 func (rule *workflowCallCheck) checkWorkflowCall(call *definition.WorkflowCall, jobPerms *definition.Permissions, jobCacheMode *definition.CacheMode) {
@@ -107,6 +205,23 @@ func (rule *workflowCallCheck) checkWorkflowCall(call *definition.WorkflowCall, 
 	}
 	if m == nil {
 		rule.debug("Skip workflow call %q since no metadata was found", u.Value)
+		return
+	}
+	if rejection, rejected := rule.cache.RejectionAtLoad(u.Value); rejected {
+		rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:%d, column:%d: %s", u.Value, rejection.Line, rejection.Column, rejection.Message)
+	} else if defect, found := rule.defectBehind(u.Value, m); found && defect.outsideTheWorkflowsDirectory {
+		rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q leads to a call of %q, a file outside \".github/workflows\", and GitHub rejects the workflow that calls it", u.Value, defect.uses)
+	} else if found {
+		rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q leads to %q, which has an error that GitHub rejects at load, and GitHub rejects the workflow that calls it. line:%d, column:%d: %s", u.Value, defect.uses, defect.rejection.Line, defect.rejection.Column, defect.rejection.Message)
+	}
+
+	if closesAt, found := rule.loopOfCallsReachedFrom(u.Value, m); found {
+		// GitHub rejects a workflow file in a loop of workflow calls.
+		if start, _ := callreferences.LocalWorkflow(u.Value); closesAt == start {
+			rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q is in a loop of workflow calls, and GitHub rejects a workflow file whose calls lead back to a workflow that is already running", u.Value)
+		} else {
+			rule.Errorf(reporting.SourcePosition(u), "reusable workflow %q leads to %q, which is in a loop of workflow calls, and GitHub rejects a workflow file whose calls lead back to a workflow that is already running", u.Value, closesAt)
+		}
 		return
 	}
 

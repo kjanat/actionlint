@@ -7,7 +7,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/typecheck"
-	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
 )
 
@@ -32,11 +31,9 @@ type StepEnvironmentDeclaration struct {
 	Line int
 }
 
-func StepEnvironmentKey(name string) string {
-	return runnerjson.OrdinalIgnoreCaseKey(name)
-}
+type EarlierStepEnvironment func(reference string) (StepEnvironmentDeclaration, bool)
 
-func StepLocalEnvReference(root syntax.Node, evaluation typecheck.EvaluationResults, earlier map[string]StepEnvironmentDeclaration) []*typecheck.Error {
+func StepLocalEnvReference(root syntax.Node, evaluation typecheck.EvaluationResults, earlier EarlierStepEnvironment) []*typecheck.Error {
 	var findings []*typecheck.Error
 	syntax.Visit(root, func(node, _ syntax.Node, entering bool) {
 		if !entering {
@@ -46,7 +43,7 @@ func StepLocalEnvReference(root syntax.Node, evaluation typecheck.EvaluationResu
 		if !ok {
 			return
 		}
-		declaration, found := earlier[StepEnvironmentKey(name)]
+		declaration, found := earlier(name)
 		if !found {
 			return
 		}
@@ -67,7 +64,7 @@ func environmentReference(node syntax.Node) (string, bool) {
 	var name string
 	switch node := node.(type) {
 	case *syntax.ObjectDerefNode:
-		receiver, name = node.Receiver, node.Property
+		receiver, name = node.Receiver, node.PropertyName()
 	case *syntax.IndexAccessNode:
 		key, ok := node.Index.(*syntax.StringNode)
 		if !ok {

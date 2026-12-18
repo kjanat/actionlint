@@ -20,7 +20,6 @@ func TestEnvironmentInsertionInvocationSafety(t *testing.T) {
 		checkout, shell, path bool
 	}{
 		{"unknown", "${{ fromJSON(vars.ENV) }}", true, true, true},
-		{"safe literals", "{VALUE: text}", false, false, false},
 		{"constant object", `${{ fromJSON('{"VALUE":"text"}') }}`, false, false, false},
 		{"empty object", `${{ fromJSON('{}') }}`, false, false, false},
 		{"constant path", `${{ fromJSON('{"PATH":"custom"}') }}`, true, false, true},
@@ -32,32 +31,54 @@ func TestEnvironmentInsertionInvocationSafety(t *testing.T) {
 		{"evaluated value remains data", `${{ fromJSON('{"BASH_ENV":"${{ '''' }}"}') }}`, false, true, false},
 		{"evaluated name remains data", `${{ fromJSON('{"${{ ''PATH'' }}":"custom"}') }}`, false, false, false},
 		{"invalid object", `${{ fromJSON('[]') }}`, true, true, true},
-		{"nested path", "{'${{ insert }}': {PATH: custom}}", true, false, true},
-		{"shell startup", "{BASH_ENV: startup.sh}", false, true, false},
-		{"checkout wrapper", "{GIT_EXEC_PATH: custom}", true, false, false},
-		{"loader", "{LD_PRELOAD: custom.so}", true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			workflow, errs := parser.ParseWorkflow([]byte("on: push\nenv:\n  ${{ insert }}: " + tc.value + "\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps: [{run: echo ok}]\n"))
-			if len(errs) != 0 {
-				t.Fatal(errs)
-			}
-			env := workflow.Env
-			if len(env.Vars) != 0 || len(env.Insertions) != 1 {
-				t.Fatalf("directive parsed as an environment variable: %+v", env)
-			}
-			semantic := mappings.Resolve(definition.EnvMappingView(env))
-			if got := execution.CheckoutEnvironmentUnknown(semantic, runners.MacOrLinux); got != tc.checkout {
-				t.Errorf("checkout environment unknown: %v, want %v (complete=%v entries=%v)", got, tc.checkout, semantic.Complete(), mappingSummary(semantic))
-			}
-			if got := execution.ShellEnvironmentUnknown(semantic); got != tc.shell {
-				t.Errorf("shell environment unknown: %v, want %v (complete=%v entries=%v)", got, tc.shell, semantic.Complete(), mappingSummary(semantic))
-			}
-			if got := execution.ShellPathUnknown(semantic); got != tc.path {
-				t.Errorf("shell path unknown: %v, want %v (complete=%v entries=%v)", got, tc.path, semantic.Complete(), mappingSummary(semantic))
-			}
+			requireEnvironmentInsertionInvocationSafety(t, tc.value, "[]", tc.checkout, tc.shell, tc.path)
 		})
+	}
+}
+
+func TestRejectedLiteralEnvironmentInsertionKeepsInvocationSafety(t *testing.T) {
+	t.Parallel()
+	const rejectedMapping = `3:18: "${{ insert }}" in "env" section takes an expression, and GitHub rejects a mapping here [syntax-check]`
+	const rejectedNestedMapping = `3:36: "${{ insert }}" in "env" section takes an expression, and GitHub rejects a mapping here [syntax-check]`
+	for _, tc := range []struct {
+		name, value, syntaxFindings string
+		checkout, shell, path       bool
+	}{
+		{"safe literals", "{VALUE: text}", "[" + rejectedMapping + "]", false, false, false},
+		{"nested path", "{'${{ insert }}': {PATH: custom}}", "[" + rejectedMapping + " " + rejectedNestedMapping + "]", true, false, true},
+		{"shell startup", "{BASH_ENV: startup.sh}", "[" + rejectedMapping + "]", false, true, false},
+		{"checkout wrapper", "{GIT_EXEC_PATH: custom}", "[" + rejectedMapping + "]", true, false, false},
+		{"loader", "{LD_PRELOAD: custom.so}", "[" + rejectedMapping + "]", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			requireEnvironmentInsertionInvocationSafety(t, tc.value, tc.syntaxFindings, tc.checkout, tc.shell, tc.path)
+		})
+	}
+}
+
+func requireEnvironmentInsertionInvocationSafety(t *testing.T, value, syntaxFindings string, checkout, shell, path bool) {
+	t.Helper()
+	workflow, errs := parser.ParseWorkflow([]byte("on: push\nenv:\n  ${{ insert }}: " + value + "\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps: [{run: echo ok}]\n"))
+	if got := fmt.Sprint(errs); got != syntaxFindings {
+		t.Fatalf("syntax findings: %s, want %s", got, syntaxFindings)
+	}
+	env := workflow.Env
+	if len(env.Vars) != 0 || len(env.Insertions) != 1 {
+		t.Fatalf("directive parsed as an environment variable: %+v", env)
+	}
+	semantic := mappings.Resolve(definition.EnvMappingView(env))
+	if got := execution.CheckoutEnvironmentUnknown(semantic, runners.MacOrLinux); got != checkout {
+		t.Errorf("checkout environment unknown: %v, want %v (complete=%v entries=%v)", got, checkout, semantic.Complete(), mappingSummary(semantic))
+	}
+	if got := execution.ShellEnvironmentUnknown(semantic); got != shell {
+		t.Errorf("shell environment unknown: %v, want %v (complete=%v entries=%v)", got, shell, semantic.Complete(), mappingSummary(semantic))
+	}
+	if got := execution.ShellPathUnknown(semantic); got != path {
+		t.Errorf("shell path unknown: %v, want %v (complete=%v entries=%v)", got, path, semantic.Complete(), mappingSummary(semantic))
 	}
 }
 

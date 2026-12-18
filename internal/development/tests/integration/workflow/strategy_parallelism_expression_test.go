@@ -2,7 +2,7 @@ package workflow_test
 
 import (
 	"fmt"
-	"strings"
+	"slices"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
@@ -13,14 +13,17 @@ import (
 
 func TestStrategyExpressionParallelism(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, value, message string }{
-		{"fraction", "1.5", "must be an integer"},
-		{"fraction below one", "0.5", "must be an integer"},
-		{"zero", "0", "must be greater than zero"},
-		{"negative", "-2", "must be greater than zero"},
-		{"positive", "2", ""},
-		{"integral float", "2.0", ""},
-		{"exponent", "2e1", ""},
+	for _, tc := range []struct {
+		name, value string
+		messages    []string
+	}{
+		{"fraction", "1.5", []string{`"max-parallel" value 1.5 is truncated to 1`}},
+		{"fraction below one", "0.5", []string{`"max-parallel" value 0.5 is truncated to 0`, `"max-parallel" must be greater than zero but is 0`}},
+		{"zero", "0", []string{`"max-parallel" must be greater than zero but is 0`}},
+		{"negative", "-2", []string{`"max-parallel" must be greater than zero but is -2`}},
+		{"positive", "2", nil},
+		{"integral float", "2.0", nil},
+		{"exponent", "2e1", nil},
 	} {
 		for _, form := range []string{"strategy", "field", "JSON field"} {
 			t.Run(form+"/"+tc.name, func(t *testing.T) {
@@ -50,12 +53,21 @@ permissions: {}
 				if err != nil {
 					t.Fatal(err)
 				}
-				if tc.message == "" {
-					if len(errs) != 0 {
-						t.Fatalf("valid parallelism rejected: %v", errs)
+				want := tc.messages
+				if form == "strategy" {
+					want = nil
+				}
+				var got []string
+				for _, diagnostic := range errs {
+					if diagnostic.Rule != "numeric-values" {
+						t.Fatalf("parallelism finding of another rule: %v", errs)
 					}
-				} else if len(errs) != 1 || errs[0].Rule != "expression" || !strings.Contains(errs[0].Message, tc.message) {
-					t.Fatalf("want one %q diagnostic, got %v", tc.message, errs)
+					got = append(got, diagnostic.Message)
+				}
+				slices.Sort(got)
+				want = slices.Sorted(slices.Values(want))
+				if !slices.Equal(got, want) {
+					t.Fatalf("messages = %q, want %q", got, want)
 				}
 			})
 		}

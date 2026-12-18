@@ -6,7 +6,9 @@ import type {
 	DiagnosticRecord,
 	DocumentOutline,
 	JobOutline,
+	ProviderStatus,
 	RelatedLocation,
+	RuleOutcome,
 	SourceRevision,
 	StepOutline,
 	UsesReference,
@@ -69,6 +71,14 @@ export function documentOutlines(result: CheckResult): DocumentOutline[] {
 
 export function runtimeSteps(runs: ActionRunsOutline): StepOutline[] {
 	return runs.kind === 'composite' ? runs.steps : [];
+}
+
+export function inactiveProviders(result: CheckResult): ProviderStatus[] {
+	return (result.providers ?? []).filter((provider) => provider.inactive !== undefined);
+}
+
+export function rulesWithCollectedFindings(result: CheckResult): RuleOutcome[] {
+	return (result.rules ?? []).filter((rule) => rule.collected > 0);
 }
 
 export function referenceHost(reference: UsesReference): string | undefined {

@@ -1,1 +1,3 @@
-test.yaml:4:3: cyclic dependencies in "needs" job configurations are detected. detected cycle is "from" -> "to" -> "from" [job-needs]
+test.yaml:4:3: every job has "needs", so no job can start and GitHub rejects the workflow. give at least one job no "needs" [job-needs]
+test.yaml:5:13: cyclic dependencies in "needs" job configurations are detected. detected cycle is "from" -> "to" -> "from" [job-needs]
+test.yaml:10:13: cyclic dependencies in "needs" job configurations are detected. detected cycle is "from" -> "to" -> "from" [job-needs]

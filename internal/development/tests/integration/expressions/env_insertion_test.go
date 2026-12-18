@@ -40,12 +40,12 @@ func TestEnvironmentMappingInsertions(t *testing.T) {
 			{"invalid tab in expression name", `${{ fromJSON('{"BAD\tNAME":"value"}') }}`, `environment variable name "BAD\tNAME" is invalid`},
 			{"lowercase expression name", `${{ fromJSON('{"text":"value"}') }}`, ""},
 			{"invalid nested expression name", `{'${{ insert }}': "${{ fromJSON('{\"BAD NAME\":\"value\"}') }}"}`, `environment variable name "BAD NAME" is invalid`},
-			{"invalid literal array", "[]", "mapping node is expected"},
+			{"rejected literal array", "[]", ""},
 		} {
 			t.Run(scope.name+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				source := "on: push\n" + fmt.Sprintf(scope.source, tc.value) + "permissions: {}\n"
-				errs := lintCredentialsExpressionTest(t, source)
+				errs := diagnosticsBesideRejectedLiteralInsertions(t, source, "env", lintCredentialsExpressionTest(t, source))
 				if tc.want == "" {
 					if len(errs) != 0 {
 						t.Fatalf("unexpected diagnostics: %v", errs)
@@ -126,10 +126,11 @@ jobs:
           ${{ insert }}: *shared
 permissions: {}
 `
-	if errs := lintCredentialsExpressionTest(t, source); len(errs) != 0 {
-		t.Fatalf("valid mapping alias rejected: %v", errs)
+	errs := lintCredentialsExpressionTest(t, source)
+	if len(errs) != 1 || errs[0].Rule != "syntax-check" || errs[0].Message != `"${{ insert }}" in "env" section takes an expression, and GitHub rejects a mapping here` || errs[0].Start.Line != 2 || errs[0].Start.Column != 6 {
+		t.Fatalf("want the aliased mapping rejected at its anchor, got %v", errs)
 	}
-	_, errs := parser.ParseWorkflow([]byte(`on: push
+	_, syntaxErrors := parser.ParseWorkflow([]byte(`on: push
 env: &recursive
   ${{ insert }}: *recursive
 jobs:
@@ -138,10 +139,10 @@ jobs:
     steps: [{run: echo ok}]
 permissions: {}
 `))
-	for _, err := range errs {
+	for _, err := range syntaxErrors {
 		if strings.Contains(err.Message, "recursive alias") {
 			return
 		}
 	}
-	t.Fatalf("recursive alias was not rejected: %v", errs)
+	t.Fatalf("recursive alias was not rejected: %v", syntaxErrors)
 }

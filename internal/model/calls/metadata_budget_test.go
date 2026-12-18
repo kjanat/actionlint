@@ -13,12 +13,12 @@ func TestMetadataAdmissionRejectsExpansionOutsideSelectedDeclarations(t *testing
 	t.Parallel()
 	var source strings.Builder
 	source.WriteString("on: workflow_call\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        a0: &a0 [value]\n")
-	for level := 1; level <= 8; level++ {
+	for level := 1; level <= 9; level++ {
 		fmt.Fprintf(&source, "        a%d: &a%d [*a%d, *a%d, *a%d]\n", level, level, level-1, level-1, level-1)
 	}
 	source.WriteString("    steps: [{run: echo ok}]\n")
 	metadata, err := ParseMetadata([]byte(source.String()))
-	if _, ok := errors.AsType[*codec.AdmissionError](err); !ok || metadata != nil || !strings.Contains(err.Error(), "excessive aliasing") {
+	if _, ok := errors.AsType[*codec.AdmissionError](err); !ok || metadata != nil || !strings.Contains(err.Error(), "more than 50000 YAML events") {
 		t.Fatalf("reusable metadata silently dropped rejected job facts: metadata=%v error=%v", metadata, err)
 	}
 }

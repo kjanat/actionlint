@@ -50,8 +50,8 @@ func TestMetadataParseFindingCarriesItsLookupRevision(t *testing.T) {
 			if !cached || !exists || len(findings) != 1 || !findings[0].MetadataParseSource.Valid() || findings[0].MetadataParseSource != document.Capture().Revision() {
 				t.Fatalf("finding was not bound at creation: findings=%+v source=%+v", findings, document)
 			}
-			if findings[0].Start.Line != 3 || findings[0].Start.Column != 5 || document.Address() != filepath.Join(root, "broken", "action.yml") || string(document.Content()) != string(content) || reads.Load() != 1 {
-				t.Fatalf("parse finding lost its caller or reread source: finding=%+v reads=%d", findings[0], reads.Load())
+			if findings[0].Path != filepath.Join(root, "broken", "action.yml") || findings[0].Start.Line != 2 || findings[0].Start.Column != 1 || string(findings[0].Source.Content) != string(content) || findings[0].SuppressionOrigin == nil || findings[0].SuppressionOrigin.Lines.First != 3 || document.Address() != filepath.Join(root, "broken", "action.yml") || string(document.Content()) != string(content) || reads.Load() != 1 {
+				t.Fatalf("parse finding lost its manifest position, its caller or reread source: finding=%+v reads=%d", findings[0], reads.Load())
 			}
 		})
 	}

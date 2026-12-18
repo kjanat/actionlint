@@ -22,9 +22,13 @@ import (
 func checkCacheModeCall(t *testing.T, caller string, callees map[string]string, fromAST bool) []*finding.Finding {
 	t.Helper()
 	root := t.TempDir()
+	workflows := filepath.Join(root, ".github", "workflows")
+	if err := os.MkdirAll(workflows, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	cache, snapshots := newCapturedWorkflowCacheAndSnapshots(t, root, nil)
 	for name, src := range callees {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(src), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(workflows, name), []byte(src), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if fromAST {
@@ -36,7 +40,7 @@ func checkCacheModeCall(t *testing.T, caller string, callees map[string]string, 
 			if !ok {
 				t.Fatalf("%s has no workflow_call event", name)
 			}
-			path := filepath.Join(root, name)
+			path := filepath.Join(workflows, name)
 			snapshot, err := snapshots.Document(path, []byte(src), parsing.Workflow([]byte(src)))
 			if err != nil {
 				t.Fatal(err)
@@ -82,7 +86,7 @@ func TestWorkflowCallCacheModeCapabilities(t *testing.T) {
 					}
 					caller += `jobs:
   call:
-    uses: ./callee.yaml
+    uses: ./.github/workflows/callee.yaml
 `
 					callee := "on: workflow_call\ncache-mode: " + calleeMode + `
 jobs:
@@ -104,7 +108,7 @@ jobs:
 						}
 						return
 					}
-					want := fmt.Sprintf("nested job %q of %q requests cache-mode %q but the calling job allows %q", "build", "./callee.yaml", calleeMode, callerMode)
+					want := fmt.Sprintf("nested job %q of %q requests cache-mode %q but the calling job allows %q", "build", "./.github/workflows/callee.yaml", calleeMode, callerMode)
 					if len(errs) != 1 || errs[0].Message != want || errs[0].Start.Line != 5 || errs[0].Start.Column != 11 || errs[0].Rule != "workflow-call" {
 						t.Fatalf("wanted %q at 5:11, got %v", want, errs)
 					}
@@ -135,7 +139,7 @@ func TestWorkflowCallCacheModeInheritance(t *testing.T) {
 				caller := "on: push\ncache-mode: " + tt.workflowMode + `
 jobs:
   call:
-    uses: $/callee.yaml
+    uses: $/.github/workflows/callee.yaml
 `
 				if tt.jobMode != "" {
 					caller += "    cache-mode: " + tt.jobMode + "\n"
@@ -158,7 +162,7 @@ jobs:
 				if (len(errs) != 0) != tt.wantError {
 					t.Fatalf("wantError=%v, got %v", tt.wantError, errs)
 				}
-				if tt.wantError && !strings.Contains(errs[0].Message, `of "$/callee.yaml"`) {
+				if tt.wantError && !strings.Contains(errs[0].Message, `of "$/.github/workflows/callee.yaml"`) {
 					t.Fatalf("direct cache diagnostic lost source spelling: %v", errs)
 				}
 			})
@@ -190,7 +194,7 @@ func TestWorkflowCallCacheModeNested(t *testing.T) {
 				}
 				caller += `jobs:
   call:
-    uses: ./middle.yaml
+    uses: ./.github/workflows/middle.yaml
 `
 				middle := "on: workflow_call\n"
 				if tt.middleMode != "" {
@@ -198,7 +202,7 @@ func TestWorkflowCallCacheModeNested(t *testing.T) {
 				}
 				middle += `jobs:
   nested:
-    uses: $/leaf.yaml
+    uses: $/.github/workflows/leaf.yaml
 `
 				leaf := "on: workflow_call\ncache-mode: " + tt.leafMode + `
 jobs:
@@ -211,7 +215,7 @@ jobs:
 				if (len(errs) != 0) != tt.wantError {
 					t.Fatalf("wantError=%v, got %v", tt.wantError, errs)
 				}
-				if tt.wantError && (len(errs) != 1 || !strings.Contains(errs[0].Message, `of "$/leaf.yaml"`)) {
+				if tt.wantError && (len(errs) != 1 || !strings.Contains(errs[0].Message, `of "$/.github/workflows/leaf.yaml"`)) {
 					t.Fatalf("wanted one diagnostic identifying the nested callee, got %v", errs)
 				}
 			})
@@ -225,16 +229,46 @@ func TestWorkflowCallCacheModeCycleAndUnknownCallee(t *testing.T) {
 cache-mode: read
 jobs:
   call:
-    uses: ./middle.yaml
+    uses: ./.github/workflows/middle.yaml
 `
-	for _, uses := range []string{"./middle.yaml", "$/middle.yaml", "$//middle.yaml", "owner/repo/.github/workflows/remote.yaml@main"} {
+	for _, uses := range []string{"./.github/workflows/middle.yaml", "$/.github/workflows/middle.yaml", "$//.github/workflows/middle.yaml", "owner/repo/.github/workflows/remote.yaml@main"} {
 		middle := `on: workflow_call
 jobs:
   nested:
     uses: ` + uses + "\n"
-		if errs := checkCacheModeCall(t, caller, map[string]string{"middle.yaml": middle}, false); len(errs) != 0 {
-			t.Fatal(errs)
+		errs := checkCacheModeCall(t, caller, map[string]string{"middle.yaml": middle}, false)
+		if strings.HasPrefix(uses, "owner/") {
+			if len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			continue
 		}
+		if len(errs) != 1 || !strings.Contains(errs[0].Message, "is in a loop of workflow calls") {
+			t.Fatalf("%s: want the loop finding alone: %v", uses, errs)
+		}
+	}
+}
+
+func TestWorkflowCallIntoALoopBehindTheCalleeIsReportedAtTheCaller(t *testing.T) {
+	t.Parallel()
+	entry := `on: push
+jobs:
+  call:
+    uses: ./.github/workflows/first.yaml
+`
+	first := `on: workflow_call
+jobs:
+  nested:
+    uses: ./.github/workflows/second.yaml
+`
+	second := `on: workflow_call
+jobs:
+  recursive:
+    uses: ./.github/workflows/second.yaml
+`
+	errs := checkCacheModeCall(t, entry, map[string]string{"first.yaml": first, "second.yaml": second}, false)
+	if len(errs) != 1 || !strings.Contains(errs[0].Message, `reusable workflow "./.github/workflows/first.yaml" leads to "./.github/workflows/second.yaml", which is in a loop of workflow calls`) {
+		t.Fatalf("want the loop finding alone: %v", errs)
 	}
 }
 
@@ -244,19 +278,19 @@ func TestWorkflowCallCacheModeSharedCallee(t *testing.T) {
 cache-mode: write
 jobs:
   call:
-    uses: ./middle.yaml
+    uses: ./.github/workflows/middle.yaml
 `
 	middle := `on: workflow_call
 jobs:
   allowed:
     cache-mode: write
-    uses: ./leaf.yaml
+    uses: ./.github/workflows/leaf.yaml
   denied:
     cache-mode: read
-    uses: ./leaf.yaml
+    uses: ./.github/workflows/leaf.yaml
   duplicate:
     cache-mode: read
-    uses: $/leaf.yaml
+    uses: $/.github/workflows/leaf.yaml
 `
 	leaf := `on: workflow_call
 cache-mode: write

@@ -24,7 +24,7 @@ type sourceAnnotationsWrapper struct {
 // handles minted by callee during those calls.
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) SourceAnnotations {
 	w_ := &sourceAnnotationsWrapper{callerInst: caller}
-	w_.fnComments = host.WrapExportedFunc(callee.ExportedFunc("comments"))
+	w_.fnComments = host.LookupExport(callee, "comments")
 	return w_
 }
 

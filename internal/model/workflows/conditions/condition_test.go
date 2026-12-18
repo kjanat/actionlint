@@ -73,6 +73,17 @@ func TestInvocationCondition(t *testing.T) {
 		{"success()", true, true},
 		{"success() || failure()", false, false},
 		{"success() && github.event_name == 'push'", false, false},
+		{`fromJSON('{"bad"') && false`, false, false},
+		{`false && fromJSON('{"bad"')`, false, true},
+		{`fromJSON('{"bad"') || true`, false, false},
+		{`success() && false`, false, true},
+		{"0xffffffff == -1", true, true},
+		// https://github.com/kjanat/actionlint-rs/actions/runs/50149528826
+		{"NaN", false, true},
+		// https://github.com/kjanat/actionlint-rs/actions/runs/50149528650
+		{"NaN == NaN", false, true},
+		// https://github.com/kjanat/actionlint-rs/actions/runs/50149529884
+		{"NaN != NaN", true, true},
 	} {
 		t.Run(tc.condition, func(t *testing.T) {
 			t.Parallel()
@@ -102,6 +113,8 @@ func TestJobInvocationCondition(t *testing.T) {
 		{"case(true, false, true)", false, false, true},
 		{"case(true, false, true)", true, false, true},
 		{"case(false, false, true)", true, true, true},
+		{`fromJSON('{"bad"') && false`, false, false, false},
+		{`false && fromJSON('{"bad"')`, false, false, true},
 	} {
 		t.Run(tc.condition, func(t *testing.T) {
 			t.Parallel()
@@ -138,7 +151,12 @@ func TestConditionNeverRuns(t *testing.T) {
 		{"fromJSON(inputs.enabled)", false},
 		{"!0 && 'false'", false},
 		{"'' || null", true},
+		{"NaN", true},
+		{"NaN || false", true},
+		{"Infinity", false},
 		{"always()", false},
+		{`fromJSON('{"bad"') && success() && failure()`, false},
+		{`success() && failure() && fromJSON('{"bad"')`, true},
 	} {
 		t.Run(tc.expression, func(t *testing.T) {
 			t.Parallel()

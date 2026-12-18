@@ -1,7 +1,7 @@
 on: push
 jobs:
   job1:
-    uses: owner/repo/path/to/workflow.yml@v1
+    uses: owner/repo/.github/workflows/workflow.yml@v1
     # ERROR: 'runs-on' is not available on calling reusable workflow
     runs-on: ubuntu-latest
   job2:

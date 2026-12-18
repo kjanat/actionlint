@@ -151,13 +151,13 @@ func soleInputConsumer(meta *actionmeta.Metadata, name string) (*actionmeta.KeyV
 }
 
 func outputValues(meta *actionmeta.Metadata) []*actionmeta.ExprString {
-	_, outputs := mappingEntry(actionmeta.Node(meta.Root), "outputs")
+	_, outputs := actionmeta.FirstMappingEntryNamed(actionmeta.Node(meta.Root), "outputs")
 	if outputs == nil || outputs.Kind != codec.MappingNode {
 		return nil
 	}
 	var values []*actionmeta.ExprString
 	for i := 1; i < len(outputs.Content); i += 2 {
-		_, value := mappingEntry(actionmeta.Node(outputs.Content[i]), "value")
+		_, value := actionmeta.FirstMappingEntryNamed(actionmeta.Node(outputs.Content[i]), "value")
 		if value = actionmeta.Node(value); value != nil && value.Kind == codec.ScalarNode {
 			values = append(values, &actionmeta.ExprString{Value: value.Value, Position: sourcetext.Position{Line: value.Line, Column: value.Column}})
 		}
@@ -165,27 +165,15 @@ func outputValues(meta *actionmeta.Metadata) []*actionmeta.ExprString {
 	return values
 }
 
-func mappingEntry(node *codec.Node, name string) (key, value *codec.Node) {
-	if node == nil || node.Kind != codec.MappingNode {
-		return nil, nil
-	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if strings.EqualFold(actionmeta.Key(node.Content[i]), name) {
-			return node.Content[i], actionmeta.Node(node.Content[i+1])
-		}
-	}
-	return nil, nil
-}
-
 func inputDefaultLineRemoval(meta *actionmeta.Metadata, lines []string, input *actionmeta.KeyValue) (results.Edit, bool) {
-	_, inputs := mappingEntry(actionmeta.Node(meta.Root), "inputs")
-	_, definition := mappingEntry(inputs, input.Name)
-	key, value := mappingEntry(definition, "default")
+	_, inputs := actionmeta.FirstMappingEntryNamed(actionmeta.Node(meta.Root), "inputs")
+	_, definition := actionmeta.FirstMappingEntryNamed(inputs, input.Name)
+	key, value := actionmeta.FirstMappingEntryNamed(definition, "default")
 	if key == nil || definition.Style&codec.FlowStyle != 0 || key.Kind != codec.ScalarNode || key.Anchor != "" ||
 		value.Anchor != "" || value.Line != key.Line || key.Line < 2 {
 		return results.Edit{}, false
 	}
-	if _, required := mappingEntry(definition, "required"); required != nil && (required.Kind != codec.ScalarNode || !strings.EqualFold(required.Value, "false")) {
+	if _, required := actionmeta.FirstMappingEntryNamed(definition, "required"); required != nil && (required.Kind != codec.ScalarNode || !strings.EqualFold(required.Value, "false")) {
 		return results.Edit{}, false
 	}
 	if _, ok := singleLineScalarColumn(lines, input.Value); !ok {

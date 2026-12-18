@@ -58,7 +58,7 @@ func TestActionRecoveredDeclarationsDoNotEnableScriptAnalysis(t *testing.T) {
 	}
 	var found bool
 	for _, finding := range result.Diagnostics {
-		found = found || strings.Contains(finding.Message, "inputs must be mapping")
+		found = found || strings.Contains(finding.Message, `expected a mapping at "inputs"`)
 	}
 	if !found {
 		t.Fatal("analysis discarded the action parse error", result.Diagnostics)

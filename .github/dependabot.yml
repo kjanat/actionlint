@@ -26,7 +26,7 @@ updates:
     groups: { “npm modules”: { patterns: ["*"] } }
     ignore:
       - dependency-name: typescript
-      # GitHub Actions branding uses Feather 4.28.0.
+      # Renovate follows the Feather version documented by GitHub Actions.
       - dependency-name: feather-icons
   - package-ecosystem: docker
     directory: /

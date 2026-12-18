@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"strings"
 
 	upstream "github.com/kjanat/go-yaml/v4"
 )
@@ -29,7 +30,7 @@ func fromParser(root *upstream.Node, seen map[*upstream.Node]*Node) (*Node, erro
 		if err != nil {
 			return nil, err
 		}
-		r := &Node{Kind: kind, Style: style, Tag: n.Tag, Value: n.Value, Anchor: n.Anchor, HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment, Line: n.Line, Column: n.Column}
+		r := &Node{Kind: kind, Style: style, Tag: coreSchemaTagOfParsedScalar(style, n.Tag, n.Value), Value: n.Value, Anchor: n.Anchor, HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment, Line: n.Line, Column: n.Column}
 		seen[n] = r
 		r.Alias, err = convert(n.Alias)
 		if err != nil {
@@ -74,7 +75,7 @@ func toParser(root *Node) (parserGraph, error) {
 		if err != nil {
 			return nil, err
 		}
-		r := &upstream.Node{Kind: kind, Style: style, Tag: n.Tag, Value: n.Value, Anchor: n.Anchor, HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment, Line: n.Line, Column: n.Column}
+		r := &upstream.Node{Kind: kind, Style: style, Tag: parserTagOfScalar(n.Style, n.Tag, n.Value), Value: n.Value, Anchor: n.Anchor, HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment, Line: n.Line, Column: n.Column}
 		seen[n] = r
 		graph.originals[r] = n
 		r.Alias, err = convert(n.Alias)
@@ -95,6 +96,17 @@ func toParser(root *Node) (parserGraph, error) {
 	return graph, err
 }
 
+// A flow collection that stays open past its line is reported at its opening bracket.
+// The parser stops at the token after the collection.
+func loadErrorOf(e *upstream.LoadError) *LoadError {
+	mark := e.Mark
+	unclosed := strings.HasPrefix(e.Message, "did not find expected ',' or") && strings.HasPrefix(e.ContextMsg, "while parsing a flow")
+	if unclosed && e.ContextMark.Line > 0 && e.ContextMark.Line < e.Mark.Line {
+		mark = e.ContextMark
+	}
+	return &LoadError{message: e.Message, mark: Mark{mark.Index, mark.Line, mark.Column}, text: e.Error(), cause: e}
+}
+
 func translate(err error) error {
 	if err == nil {
 		return nil
@@ -102,12 +114,12 @@ func translate(err error) error {
 	if list, ok := errors.AsType[*upstream.LoadErrors](err); ok {
 		r := &DecodeError{}
 		for _, e := range list.Errors {
-			r.Errors = append(r.Errors, &LoadError{message: e.Message, mark: Mark{e.Mark.Index, e.Mark.Line, e.Mark.Column}, text: e.Error(), cause: e})
+			r.Errors = append(r.Errors, loadErrorOf(e))
 		}
 		return r
 	}
 	if e, ok := errors.AsType[*upstream.LoadError](err); ok {
-		return &LoadError{message: e.Message, mark: Mark{e.Mark.Index, e.Mark.Line, e.Mark.Column}, text: e.Error(), cause: e}
+		return loadErrorOf(e)
 	}
 	return err
 }

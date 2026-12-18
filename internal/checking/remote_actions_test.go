@@ -120,7 +120,7 @@ func TestRemoteMetadataFailuresUseSemanticRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct{ name, content, rule, code string }{
-		{"parse", "name: [", "syntax-check", "metadata-parse"},
+		{"parse", "name: [", "syntax-check", "yaml"},
 		{"field shape", "name: test\ndescription: test\nruns: {using: composite, steps: [{run: echo ok, shell: bash, continue-on-error: []}]}\n", "syntax-check", "invalid-field-type"},
 		{"expression context", "name: test\ndescription: test\ninputs: {value: {default: '${{ secrets.TOKEN }}'}}\nruns: {using: composite, steps: []}\n", "context-availability", "expression-context"},
 	} {

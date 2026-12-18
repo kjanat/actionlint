@@ -1,6 +1,7 @@
 package typecheck
 
 import (
+	"slices"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/languages/messages"
@@ -10,7 +11,28 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprtypes"
 )
 
+func (sema *Checker) readsAnUnavailableContext(reference syntax.Node) bool {
+	for {
+		switch node := reference.(type) {
+		case *syntax.VariableNode:
+			_, declared := sema.vars[node.Name]
+			return declared && !slices.Contains(sema.availableContexts, node.Name)
+		case *syntax.ObjectDerefNode:
+			reference = node.Receiver
+		case *syntax.ArrayDerefNode:
+			reference = node.Receiver
+		case *syntax.IndexAccessNode:
+			reference = node.Operand
+		default:
+			return false
+		}
+	}
+}
+
 func (sema *Checker) missingProperty(node, receiver syntax.Node, name string, object exprtypes.ObjectType) {
+	if sema.readsAnUnavailableContext(receiver) {
+		return
+	}
 	path := syntax.DisplayReference(receiver)
 	kind := unknownProperty
 	suffix := ""
@@ -28,8 +50,8 @@ func (sema *Checker) missingProperty(node, receiver syntax.Node, name string, ob
 	}
 	suggestion := messages.CloseName(name, candidates)
 	if suggestion != "" {
-		sema.errorf(kind, node, "property %q is not defined in %s; did you mean %q?", name, path, object.PropertyName(suggestion))
+		sema.dereferenceErrorf(kind, node, "property %q is not defined in %s; did you mean %q?", name, path, object.PropertyName(suggestion))
 	} else {
-		sema.errorf(kind, node, "property %q is not defined in %s%s", name, path, suffix)
+		sema.dereferenceErrorf(kind, node, "property %q is not defined in %s%s", name, path, suffix)
 	}
 }

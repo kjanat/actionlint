@@ -40,8 +40,12 @@ jobs:
 					"",
 				}, "\n")
 				workflow, errors := ParseWorkflow([]byte(content))
-				if len(errors) != 0 {
-					t.Fatalf("parse errors: %+v", errors)
+				wantErrors := "[]"
+				if inserted {
+					wantErrors = `[9:13: "${{ insert }}" in "with" section takes an expression, and GitHub rejects a mapping here [syntax-check]]`
+				}
+				if gotErrors := fmt.Sprint(errors); gotErrors != wantErrors {
+					t.Fatalf("parse errors: %s, want %s", gotErrors, wantErrors)
 				}
 				exec, ok := workflow.Jobs["build"].Steps[0].Exec.(*definition.ExecAction)
 				if !ok {

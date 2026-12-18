@@ -28,7 +28,7 @@ func TestReusableMetadataFailureKeepsOtherEntryFindingsInBothOrders(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			calleePath := filepath.Join(root, "callee.yml")
+			calleePath := filepath.Join(root, ".github", "workflows", "callee.yml")
 			calleeBytes := []byte("on:\n  workflow_call:\n    inputs: invalid\njobs:\n  test:\n    runs-on: ubuntu-latset\n    steps: [{run: echo ok}]\n")
 			if _, err := calls.ParseMetadata(calleeBytes); err == nil {
 				t.Fatal("fixture must fail reusable metadata parsing")
@@ -52,7 +52,7 @@ func TestReusableMetadataFailureKeepsOtherEntryFindingsInBothOrders(t *testing.T
 				t.Fatal("fixture did not recover the reusable event")
 			}
 			callerPath := filepath.Join(root, "caller.yml")
-			callerBytes := []byte("on: push\njobs: {call: {uses: ./callee.yml}}\n")
+			callerBytes := []byte("on: push\njobs: {call: {uses: ./.github/workflows/callee.yml}}\n")
 			caller, err := registry.Document(callerPath, callerBytes, parsing.Workflow(callerBytes))
 			if err != nil {
 				t.Fatal(err)
@@ -90,7 +90,7 @@ func TestReusableMetadataFailureKeepsOtherEntryFindingsInBothOrders(t *testing.T
 			if callerFindings != 1 || calleeFindings != 1 {
 				t.Fatalf("metadata ordering lost findings: caller=%d callee runner-label=%d", callerFindings, calleeFindings)
 			}
-			if metadata, err, cached := cache.Lookup("./callee.yml"); metadata != nil || err == nil || !cached {
+			if metadata, err, cached := cache.Lookup("./.github/workflows/callee.yml"); metadata != nil || err == nil || !cached {
 				t.Fatalf("caller-facing metadata failure was not cached: metadata=%+v error=%v cached=%v", metadata, err, cached)
 			}
 		})

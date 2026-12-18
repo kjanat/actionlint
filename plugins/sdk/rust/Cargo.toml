@@ -22,9 +22,9 @@ tool-integration    = ["source-annotations"]
 serde        = { version = "1", features = ["derive"], optional = true }
 serde_json   = { version = "1", optional = true }
 sha2         = { version = "0.11", optional = true }
-wasm-encoder = { version = "0.263", optional = true }
-wasmparser   = { version = "0.263", optional = true }
-wit-bindgen  = "0.63"
+wasm-encoder = { version = "0.264", optional = true }
+wasmparser   = { version = "0.264", optional = true }
+wit-bindgen  = "0.64"
 
 [build-dependencies]
 sha2 = "0.11"

@@ -13,7 +13,7 @@ func SyntaxCheckDiagnostic(issue *parser.SyntaxError, source []byte) results.Dia
 	snippet, _ := sourcemap.SourceLine(string(source), issue.Position.Line)
 	return results.Diagnostic{
 		Fixes: syntaxFixes(issue.Replacement),
-		Rule:  issue.Kind, Code: string(issue.Code), Message: issue.Message,
+		Rule:  issue.Kind, Code: string(issue.Code), Message: issue.Message, Severity: issue.Severity,
 		Start:   issue.Position,
 		End:     sourcetext.Position{Line: issue.Position.Line, Column: sourcetext.TokenEndColumn(snippet, issue.Position.Column)},
 		Snippet: snippet,
@@ -23,7 +23,10 @@ func SyntaxCheckDiagnostic(issue *parser.SyntaxError, source []byte) results.Dia
 func SyntaxCheckFindings(issues []*parser.SyntaxError) []*finding.Finding {
 	findings := make([]*finding.Finding, 0, len(issues))
 	for _, issue := range issues {
-		findings = append(findings, &finding.Finding{Fixes: syntaxFixes(issue.Replacement), Message: issue.Message, Start: issue.Position, Rule: issue.Kind})
+		f := &finding.Finding{Fixes: syntaxFixes(issue.Replacement), Message: issue.Message, Start: issue.Position, Rule: issue.Kind}
+		f.Code = string(issue.Code)
+		f.Severity = issue.Severity
+		findings = append(findings, f)
 	}
 	return findings
 }

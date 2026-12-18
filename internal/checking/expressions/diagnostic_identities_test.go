@@ -38,9 +38,10 @@ func TestDiagnosticIdentities(t *testing.T) {
 			} else {
 				checker := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil)
 				checker.SetContextAvailability([]string{"github"})
-				_, findings = checker.Check(evaluate.EvaluateSubexpressions(node))
+				result := checker.CheckResult(evaluate.EvaluateSubexpressions(node))
+				findings = result.Findings
 				if tc.script {
-					findings = append(findings, security.ScriptInjection(node, findings)...)
+					findings = append(findings, security.ScriptInjection(node, findings, result.Types)...)
 				}
 			}
 			if len(findings) == 0 {

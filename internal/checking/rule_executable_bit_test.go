@@ -514,9 +514,7 @@ func TestExecutableBitWorkflows(t *testing.T) {
 		{"background step", "ubuntu-latest", "", `- run: chmod +x bad.sh
   background: true
 - run: ./bad.sh`, ""},
-		{"expression false background", "ubuntu-latest", "", "- run: ./bad.sh\n  background: ${{ false }}", "bad.sh"},
-		{"expression true background", "ubuntu-latest", "", "- run: ./bad.sh\n  background: ${{ true }}", ""},
-		{"unknown background", "ubuntu-latest", "", "- run: ./bad.sh\n  background: ${{ github.event_name == 'push' }}", ""},
+		{"false background", "ubuntu-latest", "", "- run: ./bad.sh\n  background: false", "bad.sh"},
 		{"parallel group", "ubuntu-latest", "", `- parallel:
     - run: chmod +x bad.sh
     - run: ./bad.sh

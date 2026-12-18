@@ -1,3 +1,5 @@
+//go:build !js
+
 package oci_test
 
 import (

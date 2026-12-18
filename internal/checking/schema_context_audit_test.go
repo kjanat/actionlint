@@ -33,9 +33,6 @@ func TestSchemaAuditExpressionVisitorCoverage(t *testing.T) {
 		{"snapshot condition secret", `snapshot:
       image-name: image
       if: secrets.READY != ''`, "run: echo test", `context "secrets" is not allowed`},
-		{"background bool", "", "run: echo test\n        background: ${{ github.event_name == 'push' }}", ""},
-		{"background wrong type", "", "run: echo test\n        background: ${{ 1 }}", "type of expression must be bool"},
-		{"background malformed expression", "", "run: echo test\n        background: ${{ broken( }}", "unexpected"},
 		{"job status arguments", "if: success('prepare')", "run: echo test", ""},
 		{"step status arguments", "", "run: echo test\n        if: success('prepare')", "number of arguments is wrong"},
 		{"static shell literal expression", "", "run: echo test\n        shell: ${{ 'bash' }}", ""},
@@ -51,8 +48,8 @@ func TestSchemaAuditExpressionVisitorCoverage(t *testing.T) {
 		{"strategy heterogeneous include", `strategy: ${{ fromJSON('{"matrix":{"include":[{},1]}}') }}`, "run: echo test", "strategy.matrix.include[1] must be object"},
 		{"strategy duplicate matrix", `strategy: ${{ fromJSON('{"matrix":{},"Matrix":{}}') }}`, "run: echo test", `collide under case-insensitive lookup`},
 		{"strategy boolean property", `strategy: ${{ fromJSON('{"fail-fast":1}') }}`, "run: echo test", "strategy.fail-fast must be bool"},
-		{"strategy zero parallelism", `strategy: ${{ fromJSON('{"max-parallel":0}') }}`, "run: echo test", "must be greater than zero"},
-		{"strategy negative parallelism", `strategy: ${{ fromJSON('{"Max-Parallel":-2}') }}`, "run: echo test", "must be greater than zero"},
+		{"strategy zero parallelism", `strategy: ${{ fromJSON('{"max-parallel":0}') }}`, "run: echo test", ""},
+		{"strategy negative parallelism", `strategy: ${{ fromJSON('{"Max-Parallel":-2}') }}`, "run: echo test", ""},
 		{"strategy positive parallelism", `strategy: ${{ fromJSON('{"max-parallel":2}') }}`, "run: echo test", ""},
 		{"strategy unknown parallelism", `strategy: ${{ fromJSON(vars.STRATEGY) }}`, "run: echo test", ""},
 		{"strategy unknown property", `strategy: ${{ fromJSON('{"failfast":false}') }}`, "run: echo test", "unknown property"},

@@ -88,27 +88,16 @@ func expressionResult(expr syntax.Node, variables, properties func(string) (any,
 		if receiver.State != exprvalues.EvaluationKnown {
 			return receiver
 		}
+		switch receiver.Value.(type) {
+		case []any, map[string]any:
+		default:
+			return knownResult(nil)
+		}
 		index := expressionResult(n.Index, variables, properties, constants)
 		if index.State != exprvalues.EvaluationKnown {
 			return index
 		}
-		if name, ok := index.Value.(string); ok {
-			switch receiver.Value.(type) {
-			case nil, map[string]any:
-				return observedResult(constantProperty(receiver.Value, name))
-			default:
-				return unknownResult()
-			}
-		}
-		if items, ok := receiver.Value.([]any); ok {
-			if index, ok := index.Value.(float64); ok && !math.IsNaN(index) && !math.IsInf(index, 0) && math.Trunc(index) == index {
-				if index < 0 || index >= float64(len(items)) {
-					return knownResult(nil)
-				}
-				return knownResult(items[int(index)])
-			}
-		}
-		return unknownResult()
+		return indexResult(receiver.Value, index.Value)
 	case *syntax.NullNode:
 		return knownResult(nil)
 	case *syntax.BoolNode:
@@ -154,6 +143,36 @@ func expressionResult(expr syntax.Node, variables, properties func(string) (any,
 		}
 		context := &functionContext{call: n, variables: variables, properties: properties, constants: constants, results: make([]exprvalues.EvaluationResult, len(n.Args)), observed: make([]bool, len(n.Args))}
 		return function.Evaluate(context)
+	}
+	return unknownResult()
+}
+
+// The runner returns null for a receiver that is no array or object without evaluating the index.
+// It converts the index of an array to a number and floors it, and the index of an object to a
+// string. A collection index finds nothing.
+// https://github.com/actions/runner/blob/f9900d85bf95e738c59bb801af4757eac7c1cc26/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L238-L267
+func indexResult(receiver, index any) exprvalues.EvaluationResult {
+	_, indexIsArray := index.([]any)
+	_, indexIsObject := index.(map[string]any)
+	switch receiver := receiver.(type) {
+	case map[string]any:
+		if indexIsArray || indexIsObject {
+			return knownResult(nil)
+		}
+		name, known := exprvalues.PredicateString(index)
+		if !known {
+			return unknownResult()
+		}
+		return observedResult(constantProperty(receiver, name))
+	case []any:
+		position := exprvalues.ToNumber(index)
+		if math.IsNaN(position) || position < 0 || math.Floor(position) > math.MaxInt32 {
+			return knownResult(nil)
+		}
+		if position := int(math.Floor(position)); position < len(receiver) {
+			return knownResult(receiver[position])
+		}
+		return knownResult(nil)
 	}
 	return unknownResult()
 }

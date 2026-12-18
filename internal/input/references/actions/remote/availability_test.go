@@ -75,6 +75,25 @@ func TestEmptyAvailableManifestIsInvalidMetadata(t *testing.T) {
 	}
 }
 
+func TestManifestWithAnInputRequiredThatIsNoBooleanIsAvailableMetadata(t *testing.T) {
+	t.Parallel()
+	for _, required := range []string{`"true"`, "1", "{a: b}", "[a]"} {
+		t.Run(required, func(t *testing.T) {
+			t.Parallel()
+			service := remote.New(provider(func(_ context.Context, reference actions.Reference) (actions.Manifest, error) {
+				return manifest(t, "example/action", strings.Repeat("a", 40), "", reference.Ref(), "name: Probe\ndescription: Probe\ninputs:\n  token:\n    required: "+required+"\nruns:\n  using: node24\n  main: index.js\n"), nil
+			}))
+			result, err := service.Inspect(t.Context(), "example/action@v1")
+			if err != nil || result.Availability().State() != actions.MetadataAvailable || !result.Definition().Present() {
+				t.Fatalf("metadata = %v, %v", result.Availability(), err)
+			}
+			if required := result.Definition().RequiredInputNames(); len(required) != 0 {
+				t.Fatalf("required inputs: %q", required)
+			}
+		})
+	}
+}
+
 type checkedContext struct {
 	context.Context
 	checked chan struct{}
@@ -114,4 +133,45 @@ func TestWaitingMetadataLookupCanCancel(t *testing.T) {
 	}
 	close(release)
 	<-first
+}
+
+func TestCoveragePreservesURLUsesSlashes(t *testing.T) {
+	t.Parallel()
+	const spec = "https://github.com/actions/checkout@v4"
+	service := remote.New(provider(func(context.Context, actions.Reference) (actions.Manifest, error) {
+		return actions.UnavailableManifest(availability.Offline()), nil
+	}))
+	if _, err := service.Inspect(t.Context(), spec); err != nil {
+		t.Fatalf("Inspect(%q): %v", spec, err)
+	}
+	coverage := service.Coverage()
+	if len(coverage) != 1 || coverage[0].Reference != spec {
+		t.Fatalf("coverage = %+v, want reference %q", coverage, spec)
+	}
+}
+
+func TestCoverageChoosesDeterministicURLRepresentative(t *testing.T) {
+	t.Parallel()
+	const first = "https://github.com/actions/checkout@v4"
+	const second = "https://github.com/actions//checkout@v4"
+	runOrder := func(specs ...string) string {
+		service := remote.New(provider(func(context.Context, actions.Reference) (actions.Manifest, error) {
+			return actions.UnavailableManifest(availability.Offline()), nil
+		}))
+		for _, spec := range specs {
+			if _, err := service.Inspect(t.Context(), spec); err != nil {
+				t.Fatalf("Inspect(%q): %v", spec, err)
+			}
+		}
+		coverage := service.Coverage()
+		if len(coverage) != 1 {
+			t.Fatalf("coverage = %+v, want 1 entry", coverage)
+		}
+		return coverage[0].Reference
+	}
+	gotAB := runOrder(first, second)
+	gotBA := runOrder(second, first)
+	if gotAB != gotBA {
+		t.Fatalf("non-deterministic reference selection: %q vs %q", gotAB, gotBA)
+	}
 }

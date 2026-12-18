@@ -534,6 +534,9 @@ With this configuration, the rule accepts `${{ github.sha }}` and `${{ github['S
 such as `${{ format('{0}', github.sha) }}`. Each entry applies to every script that the configuration covers. List only
 values that trusted users set.
 
+The rule compares variable names after `env.` exactly. Linux and macOS runners treat those names as case-sensitive. An
+entry for `env.SAFE_VALUE` accepts `${{ env.SAFE_VALUE }}` and reports `${{ env.safe_value }}`.
+
 ### forbidden-suppression
 
 `conventions.forbidden-suppression: on` prohibits inline and configured exceptions for every rule. `options.rules`
@@ -625,22 +628,28 @@ after the rule, as in `error[script-interpolation] unknown-script-value`:
 - run: npx formatter ${{ env.cmd }} # ignore[script-interpolation/unknown-script-value] -- reviewed caller
 ```
 
-The rule part must name a rule from `actionlint rules`. `unused-suppression` reports a selector whose code matches no
-finding.
+A diagnostic code alone suppresses that code from every rule, as `--ignore` does:
 
-The bare `# ignore RULE` form reads the comment as prose when its first rule ID is unknown. Comments such as
-`# ignore unknown files` stay ordinary comments. A misspelled first rule ID in this form suppresses nothing and reports
-nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms report an unknown rule
-ID as `inline-suppression` and suggest the closest rule. Use one of these forms when you want actionlint to check the
-rule IDs.
+```yaml
+- run: echo $TARGET # ignore[SC2086] -- reviewed value
+```
+
+`unused-suppression` reports a selector that matches no finding. When a check of the file failed or was skipped, actionlint
+leaves that rule's selectors and every code selector unreported. The suppression policy of the finding's rule also applies to a code selector.
+
+The bare `# ignore RULE` form also accepts a diagnostic code first, as in `# ignore SC2086`, when a finding on its lines
+has one of the codes in the comment. It reads any other comment with an unknown first name as prose. Comments such as
+`# ignore unknown files` stay ordinary comments. A misspelled first name in this form suppresses nothing and reports
+nothing. The `actionlint:ignore`, `actionlint-ignore`, `ignore[...]` and `ignore-next-line` forms read every
+name as a selector, and `unused-suppression` reports a name that matches no finding and suggests the closest rule.
 
 ```yaml
 - run: echo ok # ignore shellchek
 - run: echo ok # actionlint:ignore shellchek
 ```
 
-The first line stays a comment. The second line reports `unknown inline suppression rule "shellchek". Did you mean
-"shellcheck"?`.
+The first line stays a comment. The second line reports `inline suppression of "shellchek" did not match any findings.
+Did you mean "shellcheck"?`.
 
 For ShellCheck findings in sourced scripts, put the directive on the `run` line or its block header. Comments inside
 sourced scripts suppress nothing.

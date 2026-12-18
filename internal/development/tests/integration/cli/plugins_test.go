@@ -17,8 +17,8 @@ func TestPluginSuppressionsUseInvocationRegistry(t *testing.T) {
 		t.Fatalf("inline: %+v", got)
 	}
 	// Registrations belong to one invocation, including back-to-back CLI calls.
-	got = testRunCommand(workflow, "check", "--no-config", "-")
-	if got.Status != 1 || !strings.Contains(got.Stdout, "unknown inline suppression rule") {
+	got = testRunCommand(strings.Replace(workflow, "ignore no-sudo ", "ignore no-sudo/ ", 1), "check", "--no-config", "-")
+	if got.Status != 0 || !strings.Contains(got.Stdout, `inline suppression of "no-sudo/" did not match any findings`) || strings.Contains(got.Stdout, "needs a diagnostic code") {
 		t.Fatalf("leaked registry: %+v", got)
 	}
 	path := filepath.Join(t.TempDir(), "actionlint.yaml")

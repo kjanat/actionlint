@@ -59,10 +59,11 @@ impl Guest for Plugin {
                 }
             }
         };
-        let dataset = format!(
-            "buildkite-queue-snapshot/v1:{:x}",
-            Sha256::digest(request.snapshot.content.as_bytes())
-        );
+        let digest: String = Sha256::digest(request.snapshot.content.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let dataset = format!("buildkite-queue-snapshot/v1:{digest}");
         let snapshot_in_scope = request.snapshot.scope == request.scope;
         let answers = request
             .selectors
@@ -262,10 +263,7 @@ mod tests {
             assert_eq!(answer.dataset_status.freshness, Freshness::Fresh);
             assert_eq!(
                 answer.dataset_status.dataset_id,
-                format!(
-                    "buildkite-queue-snapshot/v1:{:x}",
-                    Sha256::digest(QUEUES.as_bytes())
-                )
+                "buildkite-queue-snapshot/v1:a53cf8d361115c4765a5e146cb08c7bb7ecbbb4bd97fd07587b84d29165a7e1d"
             );
         }
     }

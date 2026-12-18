@@ -5,16 +5,20 @@ import (
 	"errors"
 	"fmt"
 
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/correctness/actioncheck"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/checking/workflowvisit"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/localactions"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/remote"
+	"actionlint.kjanat.dev/v2/internal/languages/yaml/codec"
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/parsing"
+	"actionlint.kjanat.dev/v2/internal/model/runners"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
@@ -30,7 +34,11 @@ var InvalidActionReferenceRule = &define.Rule{
 	Help:            "Use owner/repo[/path]@ref, ./path, $/path, or a valid docker:// reference.",
 	SupportsActions: true,
 	Walker: func(c define.RuleInputs, base workflowvisit.Base) workflowvisit.Rule {
-		return NewRuleAction(c.Context, base, c.Actions.Prepared(), c.RemoteActions).WithLifecycle(c.Lifecycle)
+		var localActionSources configuration.LocalActionSources
+		if c.Config != nil {
+			localActionSources = c.Config.LocalActions
+		}
+		return NewRuleAction(c.Context, base, c.Actions.Prepared(), c.RemoteActions).WithLifecycle(c.Lifecycle).WithRunnerWorkspaces(c.Runners, localActionSources)
 	},
 }
 
@@ -42,6 +50,23 @@ type ruleAction struct {
 	remote     *remote.ResolvedActions
 	context    context.Context
 	lifecycle  actionmeta.LifecycleContext
+
+	runnerKnowledge       *runners.Knowledge
+	localActionSources    configuration.LocalActionSources
+	usesBeforeAnyCheckout map[*definition.String]struct{}
+}
+
+func (rule *ruleAction) WithRunnerWorkspaces(runnerKnowledge *runners.Knowledge, localActionSources configuration.LocalActionSources) *ruleAction {
+	rule.runnerKnowledge, rule.localActionSources = runnerKnowledge, localActionSources
+	return rule
+}
+
+func (rule *ruleAction) VisitJobPre(job workflows.BoundJob) error {
+	rule.usesBeforeAnyCheckout = nil
+	if job.Present() && job.ID != nil {
+		rule.usesBeforeAnyCheckout = usesBeforeAnyCheckout(job, rule.runnerKnowledge.Job(job).Ephemeral, rule.localActionSources)
+	}
+	return nil
 }
 
 func (rule *ruleAction) WithLifecycle(context actionmeta.LifecycleContext) *ruleAction {
@@ -129,8 +154,14 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
+	if parseError, unparsable := errors.AsType[*localactions.ParseError](result.Err()); unparsable && err == nil {
+		err = parseError
+	}
 	if err != nil {
 		if _, unresolved := errors.AsType[localactions.UnresolvedError](err); unresolved {
+			if _, beforeAnyCheckout := rule.usesBeforeAnyCheckout[action.Uses]; beforeAnyCheckout {
+				return nil
+			}
 			rule.Report(finding.At(reporting.SourcePosition(action.Uses), "missing-local-action", err.Error()))
 		} else {
 			item := finding.At(reporting.SourcePosition(action.Uses), "action-metadata-read", err.Error())
@@ -142,6 +173,25 @@ func (rule *ruleAction) checkLocalAction(localSpec, displaySpec string, action *
 				if !item.MetadataParseSource.Valid() {
 					return fmt.Errorf("metadata parse source %q has no captured revision: %w", parseError.Path(), err)
 				}
+				item.SuppressionOrigin = suppressionOriginAtCallSite(action)
+				item.Path, item.Source.Content, item.IgnoreOrigin = parseError.Path(), source.Content(), &workflows.IgnoreOrigin{Metadata: true}
+				item.Start = sourcetext.Position{Line: 1, Column: 1}
+				if diagnostics := codec.LoadDiagnostics(parseError); len(diagnostics) != 0 && diagnostics[0].Mark().Line > 0 {
+					item.Start = sourcetext.Position{Line: diagnostics[0].Mark().Line, Column: max(diagnostics[0].Mark().Column, 1)}
+				}
+				rule.validation.visits++
+				defects := parseError.Defects()
+				for _, defect := range defects {
+					each := *item
+					each.Message, each.Code, each.Start = defect.Message, string(defect.Code), defect.Position
+					each.Fixes = syntaxFixes(defect.Replacement)
+					each.MetadataIdentity = &finding.MetadataIdentity{Key: finding.MetadataKey{Path: each.MetadataParseSource.Document(), Message: each.Message, Start: each.Start}, Visit: rule.validation.visits}
+					rule.Report(&each)
+				}
+				if len(defects) != 0 {
+					return nil
+				}
+				item.MetadataIdentity = &finding.MetadataIdentity{Key: finding.MetadataKey{Path: item.MetadataParseSource.Document(), Message: item.Message, Start: item.Start}, Visit: rule.validation.visits}
 			}
 			rule.Report(item)
 		}
@@ -173,7 +223,9 @@ func (rule *ruleAction) CheckStandaloneMetadata(meta *actionmeta.Metadata, snaps
 	}
 	rule.Report(actioncheck.StandaloneWithAdvisories(meta, files, rule.lifecycle)...)
 	rule.AnnotateSince(0, func(item *finding.Finding) {
-		item.MetadataIdentity = &finding.MetadataIdentity{Key: metadataFindingKey(meta, snapshot.Reference().Document, item), Declaration: true}
+		key := metadataFindingKey(meta, snapshot.Reference().Document, item)
+		key.Start = item.Start
+		item.MetadataIdentity = &finding.MetadataIdentity{Key: key, Declaration: true}
 	})
 	return nil
 }

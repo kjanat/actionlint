@@ -30,7 +30,7 @@ var ScriptInjectionRule = &define.Rule{
 
 // ScriptInjection skips the invalid secret selectors in semanticErrors and
 // keeps findings in other branches.
-func ScriptInjection(expr syntax.Node, semanticErrors []*typecheck.Error) []*typecheck.Error {
+func ScriptInjection(expr syntax.Node, semanticErrors []*typecheck.Error, types typecheck.InferredTypes) []*typecheck.Error {
 	findings := checkUntrustedInputs(expr)
-	return append(findings, checkSecretInterpolations(expr, semanticErrors)...)
+	return append(findings, checkSecretInterpolations(expr, semanticErrors, types)...)
 }

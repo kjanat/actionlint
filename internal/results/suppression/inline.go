@@ -37,11 +37,21 @@ func (selector Selector) String() string {
 	if selector.DiagnosticCode == "" {
 		return selector.RuleName
 	}
+	if selector.SelectsDiagnosticCodeOfAnyRule() {
+		return selector.DiagnosticCode
+	}
 	return selector.RuleName + "/" + selector.DiagnosticCode
 }
 
+func (selector Selector) SelectsDiagnosticCodeOfAnyRule() bool {
+	return selector.RuleName == "" && selector.DiagnosticCode != ""
+}
+
 func (selector Selector) MatchesDiagnostic(names rule.Names, ruleName, diagnosticCode string) bool {
-	return names.ResolveAlias(selector.RuleName) == names.ResolveAlias(ruleName) && (selector.DiagnosticCode == "" || selector.DiagnosticCode == diagnosticCode)
+	if selector.DiagnosticCode != "" && selector.String() == diagnosticCode {
+		return true
+	}
+	return !selector.SelectsDiagnosticCodeOfAnyRule() && names.ResolveAlias(selector.RuleName) == names.ResolveAlias(ruleName) && (selector.DiagnosticCode == "" || selector.DiagnosticCode == diagnosticCode)
 }
 
 // ParseSelector accepts plugin rule names that contain "/".
@@ -54,8 +64,7 @@ func ParseSelector(text string, isKnownRule func(string) bool) Selector {
 			return Selector{RuleName: text[:end], DiagnosticCode: text[end+1:]}
 		}
 	}
-	ruleName, diagnosticCode, _ := strings.Cut(text, "/")
-	return Selector{RuleName: ruleName, DiagnosticCode: diagnosticCode}
+	return Selector{DiagnosticCode: text}
 }
 
 func KnownRulePredicate(allowed []string, names rule.Names) func(string) bool {
@@ -65,8 +74,11 @@ func KnownRulePredicate(allowed []string, names rule.Names) func(string) bool {
 }
 
 func ParseInlineSuppressions(source []byte, rules []string, names rule.Names) ([]Directive, []results.Diagnostic) {
-	var directives []Directive
-	var findings []results.Diagnostic
+	directives, _, findings := ParseInlineSuppressionsAndPlainIgnoreCommentsNamingNoRule(source, rules, names)
+	return directives, findings
+}
+
+func ParseInlineSuppressionsAndPlainIgnoreCommentsNamingNoRule(source []byte, rules []string, names rule.Names) (directives, plainIgnoreCommentsNamingNoRule []Directive, findings []results.Diagnostic) {
 	isKnownRule := KnownRulePredicate(rules, names)
 	for _, comment := range collectInlineSuppressionComments(source) {
 		if words := strings.Fields(comment.text); len(words) > 0 && words[0] == "ignore" {
@@ -74,6 +86,9 @@ func ParseInlineSuppressions(source []byte, rules []string, names rule.Names) ([
 				continue
 			}
 			if firstSelector, _, _ := strings.Cut(words[1], ","); !isKnownRule(ParseSelector(firstSelector, isKnownRule).RuleName) {
+				if directive, err := parseInlineSuppression(comment, rules, names); err == nil {
+					plainIgnoreCommentsNamingNoRule = append(plainIgnoreCommentsNamingNoRule, directive)
+				}
 				continue
 			}
 		}
@@ -84,7 +99,7 @@ func ParseInlineSuppressions(source []byte, rules []string, names rule.Names) ([
 			directives = append(directives, directive)
 		}
 	}
-	return directives, findings
+	return directives, plainIgnoreCommentsNamingNoRule, findings
 }
 
 func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, index rule.Names) (Directive, *results.Diagnostic) {
@@ -141,15 +156,11 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 		}
 		for _, name := range names {
 			selector := ParseSelector(name, isKnownRule)
-			if !isKnownRule(selector.RuleName) {
-				if err := rule.SplitRuleError(name); err != nil {
-					return Directive{}, invalid(err.Error() + ".")
-				}
-				message := "unknown inline suppression rule " + strconv.Quote(selector.RuleName) + "."
-				if suggestion := messages.CloseName(selector.RuleName, allowed); suggestion != "" {
-					message += " Did you mean " + strconv.Quote(suggestion) + "?"
-				}
-				return Directive{}, invalid(message + " Run actionlint rules to list available rules.")
+			if err := rule.SplitRuleError(name); err != nil && !isKnownRule(selector.RuleName) {
+				return Directive{}, invalid(err.Error() + ".")
+			}
+			if !selector.SelectsDiagnosticCodeOfAnyRule() && !isKnownRule(selector.RuleName) {
+				return Directive{}, invalid("unknown inline suppression rule " + strconv.Quote(selector.RuleName) + ". Run actionlint rules to list available rules.")
 			}
 			if selector.String() != name {
 				return Directive{}, invalid("inline suppression selector " + strconv.Quote(name) + " needs a diagnostic code after \"/\", as in " + strconv.Quote(selector.RuleName+"/CODE"))
@@ -160,6 +171,11 @@ func parseInlineSuppression(comment inlineSuppressionComment, allowed []string, 
 		}
 	}
 	return Directive{Position: comment.pos, Lines: sourcetext.LineRange{First: target, Last: max(target, comment.endLine)}, Selectors: parsedSelectors, Reason: strings.TrimSpace(reason)}, nil
+}
+
+func RuleNameSimilarToSelector(selector Selector, ruleNames []string) string {
+	nameBeforeDiagnosticCode, _, _ := strings.Cut(selector.String(), "/")
+	return messages.CloseName(nameBeforeDiagnosticCode, ruleNames)
 }
 
 func trailingTextAfterClosingBracket(comment inlineSuppressionComment, bracketContent, trailingText, reasonAfterDelimiter string) *results.Diagnostic {
@@ -185,17 +201,32 @@ type ruleAndDiagnosticCode struct{ ruleName, diagnosticCode string }
 
 // Evaluation matches rule names, diagnostic codes and line ranges in Suppresses. Callers check that the finding comes from the directives' document and invocation.
 type Evaluation struct {
-	ranges map[ruleAndDiagnosticCode][]sourcetext.LineRange
-	names  rule.Names
+	ranges                              map[ruleAndDiagnosticCode][]sourcetext.LineRange
+	directivesByDiagnosticCodeOfAnyRule map[string][]Directive
+	policy                              func(string) Decision
+	names                               rule.Names
+}
+
+func (e Evaluation) decisionForRule(current string) Decision {
+	if e.policy == nil {
+		return Decision{Suppress: true}
+	}
+	return e.policy(current)
 }
 
 // Evaluate permits every exception when policy is nil.
 func Evaluate(directives []Directive, policy func(string) Decision, names rule.Names) (Evaluation, []results.Diagnostic) {
-	result := Evaluation{ranges: make(map[ruleAndDiagnosticCode][]sourcetext.LineRange), names: names}
+	result := Evaluation{ranges: make(map[ruleAndDiagnosticCode][]sourcetext.LineRange), directivesByDiagnosticCodeOfAnyRule: make(map[string][]Directive), policy: policy, names: names}
 	var reports []results.Diagnostic
 	for _, directive := range directives {
 		var prohibited []string
 		for _, selector := range directive.Selectors {
+			if selector.DiagnosticCode != "" {
+				result.directivesByDiagnosticCodeOfAnyRule[selector.String()] = append(result.directivesByDiagnosticCodeOfAnyRule[selector.String()], directive)
+			}
+			if selector.SelectsDiagnosticCodeOfAnyRule() {
+				continue
+			}
 			current := names.ResolveAlias(selector.RuleName)
 			decision := Decision{Suppress: true}
 			if policy != nil {
@@ -223,5 +254,28 @@ func (e Evaluation) Suppresses(ruleName string, origin sourcetext.LineRange) boo
 func (e Evaluation) SuppressesDiagnostic(ruleName, diagnosticCode string, origin sourcetext.LineRange) bool {
 	current := e.names.ResolveAlias(ruleName)
 	return slices.ContainsFunc(e.ranges[ruleAndDiagnosticCode{current, ""}], origin.Overlaps) ||
-		diagnosticCode != "" && slices.ContainsFunc(e.ranges[ruleAndDiagnosticCode{current, diagnosticCode}], origin.Overlaps)
+		diagnosticCode != "" && slices.ContainsFunc(e.ranges[ruleAndDiagnosticCode{current, diagnosticCode}], origin.Overlaps) ||
+		e.decisionForRule(current).Suppress && len(e.directivesSelectingDiagnosticCodeOfAnyRule(diagnosticCode, origin)) != 0
+}
+
+func (e Evaluation) directivesSelectingDiagnosticCodeOfAnyRule(diagnosticCode string, origin sourcetext.LineRange) []Directive {
+	var selecting []Directive
+	for _, directive := range e.directivesByDiagnosticCodeOfAnyRule[diagnosticCode] {
+		if origin.Overlaps(directive.Lines) {
+			selecting = append(selecting, directive)
+		}
+	}
+	return selecting
+}
+
+// ReportsForDiagnostic returns one report for each directive that selects the diagnostic by its code alone while the policy reports suppressions of its rule.
+func (e Evaluation) ReportsForDiagnostic(ruleName, diagnosticCode string, origin sourcetext.LineRange) []results.Diagnostic {
+	if !e.decisionForRule(e.names.ResolveAlias(ruleName)).Report {
+		return nil
+	}
+	var reports []results.Diagnostic
+	for _, directive := range e.directivesSelectingDiagnosticCodeOfAnyRule(diagnosticCode, origin) {
+		reports = append(reports, results.Diagnostic{Start: directive.Position, Rule: "forbidden-suppression", Message: "inline suppression of " + diagnosticCode + " is disallowed by policy.forbidden-suppression"})
+	}
+	return reports
 }

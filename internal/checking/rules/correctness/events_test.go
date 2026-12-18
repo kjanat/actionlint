@@ -50,7 +50,7 @@ func TestWebhookOnlyActivitiesRejected(t *testing.T) {
 			t.Parallel()
 			rule := &eventsCheck{Rule: "events"}
 			pos := &sourcetext.Position{Line: 1, Column: 1}
-			rule.checkTypes(tc.event, pos, []*definition.String{{Value: tc.activity, Pos: pos}}, events.AllWebhookTypes[tc.event])
+			rule.checkTypes(tc.event, []*definition.String{{Value: tc.activity, Pos: pos}}, events.AllWebhookTypes[tc.event])
 			if valid := len(rule.Findings) == 0; valid != tc.valid {
 				t.Fatalf("valid=%v, want %v: %v", valid, tc.valid, rule.Findings)
 			}

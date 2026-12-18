@@ -164,6 +164,12 @@
           "const": "action-input-deprecation"
         },
         {
+          "description": "Report pre-if and post-if in action metadata without the script they guard",
+          "markdownDescription": "Report pre-if and post-if in action metadata without the script they guard",
+          "type": "string",
+          "const": "action-lifecycle-condition"
+        },
+        {
           "description": "Report action metadata that could not be read",
           "markdownDescription": "Report action metadata that could not be read",
           "type": "string",
@@ -382,8 +388,8 @@
           "const": "invalid-action-reference"
         },
         {
-          "description": "Validate the filename of a Docker action's local image definition",
-          "markdownDescription": "Validate the filename of a Docker action's local image definition",
+          "description": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
+          "markdownDescription": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
           "type": "string",
           "const": "invalid-dockerfile"
         },
@@ -394,8 +400,8 @@
           "const": "invalid-output-file"
         },
         {
-          "description": "Report undefined job dependencies and dependency cycles",
-          "markdownDescription": "Report undefined job dependencies and dependency cycles",
+          "description": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
+          "markdownDescription": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
           "type": "string",
           "const": "job-needs"
         },
@@ -652,6 +658,12 @@
           "markdownDescription": "Report workflow_run references to unknown repository workflows",
           "type": "string",
           "const": "workflow-run-names"
+        },
+        {
+          "description": "Report local action references that read the workspace instead of the repository",
+          "markdownDescription": "Report local action references that read the workspace instead of the repository",
+          "type": "string",
+          "const": "workspace-relative-uses"
         }
       ]
     },
@@ -659,6 +671,7 @@
       "enum": [
         "action-branding",
         "action-input-deprecation",
+        "action-lifecycle-condition",
         "action-metadata-read",
         "action-runtime",
         "cache-call-unrestricted",
@@ -738,7 +751,8 @@
         "vendor-lock-in",
         "workflow-call",
         "workflow-command-syntax",
-        "workflow-run-names"
+        "workflow-run-names",
+        "workspace-relative-uses"
       ]
     },
     "level": {
@@ -1756,10 +1770,12 @@
                                 "deprecated-input",
                                 "container-action-override-precedence",
                                 "local-action-pre-hook",
+                                "workspace-relative-uses",
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
                                 "misspelled-action-metadata-key",
+                                "action-lifecycle-condition",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -2057,8 +2073,8 @@
                             },
                             "invalid-dockerfile": {
                               "title": "invalid-dockerfile",
-                              "description": "Validate the filename of a Docker action's local image definition",
-                              "markdownDescription": "Validate the filename of a Docker action's local image definition",
+                              "description": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
+                              "markdownDescription": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -2077,8 +2093,8 @@
                             },
                             "job-needs": {
                               "title": "job-needs",
-                              "description": "Report undefined job dependencies and dependency cycles",
-                              "markdownDescription": "Report undefined job dependencies and dependency cycles",
+                              "description": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
+                              "markdownDescription": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -2248,8 +2264,8 @@
                                               "properties": {
                                                 "allow-expressions": {
                                                   "title": "allow-expressions",
-                                                  "description": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
-                                                  "markdownDescription": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                  "description": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case, except for variable names after env., which must match exactly. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                  "markdownDescription": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case, except for variable names after env., which must match exactly. The rule still checks child properties of a listed path and larger expressions that contain it.",
                                                   "oneOf": [
                                                     {
                                                       "type": "array",
@@ -2365,6 +2381,16 @@
                                   "$ref": "#/$defs/rule-setting"
                                 }
                               ]
+                            },
+                            "workspace-relative-uses": {
+                              "title": "workspace-relative-uses",
+                              "description": "Report local action references that read the workspace instead of the repository",
+                              "markdownDescription": "Report local action references that read the workspace instead of the repository",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             }
                           },
                           "additionalProperties": {
@@ -2392,6 +2418,7 @@
                                 "disallow-suppressions",
                                 "credentials",
                                 "misspelled-action-metadata-key",
+                                "action-lifecycle-condition",
                                 "errexit-status",
                                 "workflow-command-syntax",
                                 "empty-triggers",
@@ -2728,10 +2755,12 @@
                                 "deprecated-input",
                                 "container-action-override-precedence",
                                 "local-action-pre-hook",
+                                "workspace-relative-uses",
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
                                 "misspelled-action-metadata-key",
+                                "action-lifecycle-condition",
                                 "invalid-dockerfile",
                                 "action-metadata-read",
                                 "runtime-lifecycle",
@@ -2777,6 +2806,16 @@
                         {
                           "type": "object",
                           "properties": {
+                            "action-lifecycle-condition": {
+                              "title": "action-lifecycle-condition",
+                              "description": "Report pre-if and post-if in action metadata without the script they guard",
+                              "markdownDescription": "Report pre-if and post-if in action metadata without the script they guard",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
                             "case-insensitive-conditions": {
                               "title": "case-insensitive-conditions",
                               "description": "Flag case-insensitive identity comparisons. Stable; not enabled by the recommended preset.",
@@ -3004,6 +3043,7 @@
                                 "deprecated-input",
                                 "container-action-override-precedence",
                                 "local-action-pre-hook",
+                                "workspace-relative-uses",
                                 "action-runtime",
                                 "action-branding",
                                 "action-input-deprecation",
@@ -4014,10 +4054,12 @@
                                           "deprecated-input",
                                           "container-action-override-precedence",
                                           "local-action-pre-hook",
+                                          "workspace-relative-uses",
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
                                           "misspelled-action-metadata-key",
+                                          "action-lifecycle-condition",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -4315,8 +4357,8 @@
                                       },
                                       "invalid-dockerfile": {
                                         "title": "invalid-dockerfile",
-                                        "description": "Validate the filename of a Docker action's local image definition",
-                                        "markdownDescription": "Validate the filename of a Docker action's local image definition",
+                                        "description": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
+                                        "markdownDescription": "Validate that a Docker action's image is a Dockerfile or a docker:// image",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
@@ -4335,8 +4377,8 @@
                                       },
                                       "job-needs": {
                                         "title": "job-needs",
-                                        "description": "Report undefined job dependencies and dependency cycles",
-                                        "markdownDescription": "Report undefined job dependencies and dependency cycles",
+                                        "description": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
+                                        "markdownDescription": "Report undefined job dependencies, dependency cycles, and a workflow whose jobs all have needs",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"
@@ -4506,8 +4548,8 @@
                                                         "properties": {
                                                           "allow-expressions": {
                                                             "title": "allow-expressions",
-                                                            "description": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
-                                                            "markdownDescription": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                            "description": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case, except for variable names after env., which must match exactly. The rule still checks child properties of a listed path and larger expressions that contain it.",
+                                                            "markdownDescription": "Context paths such as github.sha that the rule accepts when a template interpolates exactly that path. Matching ignores case, except for variable names after env., which must match exactly. The rule still checks child properties of a listed path and larger expressions that contain it.",
                                                             "oneOf": [
                                                               {
                                                                 "type": "array",
@@ -4623,6 +4665,16 @@
                                             "$ref": "#/$defs/rule-setting"
                                           }
                                         ]
+                                      },
+                                      "workspace-relative-uses": {
+                                        "title": "workspace-relative-uses",
+                                        "description": "Report local action references that read the workspace instead of the repository",
+                                        "markdownDescription": "Report local action references that read the workspace instead of the repository",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       }
                                     },
                                     "additionalProperties": {
@@ -4650,6 +4702,7 @@
                                           "disallow-suppressions",
                                           "credentials",
                                           "misspelled-action-metadata-key",
+                                          "action-lifecycle-condition",
                                           "errexit-status",
                                           "workflow-command-syntax",
                                           "empty-triggers",
@@ -4986,10 +5039,12 @@
                                           "deprecated-input",
                                           "container-action-override-precedence",
                                           "local-action-pre-hook",
+                                          "workspace-relative-uses",
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",
                                           "misspelled-action-metadata-key",
+                                          "action-lifecycle-condition",
                                           "invalid-dockerfile",
                                           "action-metadata-read",
                                           "runtime-lifecycle",
@@ -5035,6 +5090,16 @@
                                   {
                                     "type": "object",
                                     "properties": {
+                                      "action-lifecycle-condition": {
+                                        "title": "action-lifecycle-condition",
+                                        "description": "Report pre-if and post-if in action metadata without the script they guard",
+                                        "markdownDescription": "Report pre-if and post-if in action metadata without the script they guard",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
                                       "case-insensitive-conditions": {
                                         "title": "case-insensitive-conditions",
                                         "description": "Flag case-insensitive identity comparisons. Stable; not enabled by the recommended preset.",
@@ -5262,6 +5327,7 @@
                                           "deprecated-input",
                                           "container-action-override-precedence",
                                           "local-action-pre-hook",
+                                          "workspace-relative-uses",
                                           "action-runtime",
                                           "action-branding",
                                           "action-input-deprecation",

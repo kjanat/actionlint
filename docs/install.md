@@ -256,6 +256,12 @@ uvx --from actionlint-py-kjanat actionlint
 
 Installation downloads the binary from this repository's GitHub releases and checks its SHA-256 checksum. The wrapper may package an older actionlint release.
 
+### [Trunk][trunk-plugin]
+
+```sh
+trunk check enable actionlint
+```
+
 <a id="packages-for-upstream-actionlint"></a>
 
 ## Packages for upstream actionlint
@@ -267,7 +273,6 @@ These packages install upstream actionlint:
 | [Nixpkgs][nixpkgs]       |
 | [Chocolatey][chocolatey] |
 | [asdf][asdf-plugin]      |
-| [Trunk][trunk-plugin]    |
 
 Use the [project's flake](#nix), [mise](#mise) or a [release archive](#prebuilt-binaries) instead.
 

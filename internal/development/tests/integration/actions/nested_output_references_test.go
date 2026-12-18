@@ -107,8 +107,8 @@ func TestCompositeOutputReferencesAcrossStepFields(t *testing.T) {
 					t.Fatalf("output finding has no source range: %+v", diagnostic)
 				}
 				line := []rune(strings.Split(content, "\n")[diagnostic.Start.Line-1])
-				if got := string(line[diagnostic.Start.Column-1 : diagnostic.End.Column-1]); got != "steps.child.outputs.missing" {
-					t.Fatalf("finding points at %q instead of the output reference: %+v", got, diagnostic)
+				if got := string(line[diagnostic.Start.Column-1 : diagnostic.End.Column-1]); got != "missing" {
+					t.Fatalf("finding points at %q instead of the output name: %+v", got, diagnostic)
 				}
 			}
 			if count != 1 {

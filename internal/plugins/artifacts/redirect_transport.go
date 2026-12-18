@@ -9,7 +9,7 @@ import (
 var (
 	errRedirectAddress   = errors.New("plugin acquisition requires public destination addresses")
 	errRedirectTransport = errors.New("plugin address checks require a standard HTTP transport without a custom TLS dialer")
-	errRedirectProxy     = errors.New("plugin address checks do not support HTTPS/SOCKS proxies or plain HTTP through a forward proxy")
+	errRedirectProxy     = errors.New("plugin acquisition could not select a proxy")
 	errRedirectDNS       = errors.New("plugin acquisition DNS lookup failed")
 )
 

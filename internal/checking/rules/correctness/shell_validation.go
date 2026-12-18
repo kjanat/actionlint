@@ -10,10 +10,23 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/messages"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 	"actionlint.kjanat.dev/v2/internal/model/runners"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
 
-func checkShell(shell value.Value, platform runners.Platform, registries ...*commands.Registry) []results.Diagnostic {
+// writtenAsPlainText reports whether each character of the value takes one column of its source line.
+func writtenAsPlainText(declared *definition.String) bool {
+	return declared != nil && !declared.Quoted && !declared.ContainsExpression() && !strings.ContainsAny(declared.Value, "\n\r")
+}
+
+func declaredDefaultShell(defaults *definition.Defaults) *definition.String {
+	if defaults == nil || defaults.Run == nil {
+		return nil
+	}
+	return defaults.Run.Shell
+}
+
+func checkShell(shell value.Value, declared *definition.String, platform runners.Platform, registries ...*commands.Registry) []results.Diagnostic {
 	node, known := shell.ScalarString()
 	if !known {
 		return nil
@@ -33,8 +46,16 @@ func checkShell(shell value.Value, platform runners.Platform, registries ...*com
 	invocation := registry.AnalyzeFor(node, false, arguments)
 	if len(invocation.Issues) != 0 {
 		var findings []results.Diagnostic
+		span := shell.Origin().Span
+		plainOnOneLine := writtenAsPlainText(declared) && declared.Value == node
 		for _, issue := range invocation.Issues {
-			findings = append(findings, results.Diagnostic{Code: issue.Code, Severity: issue.Severity, Start: shell.Origin().Span.Start, End: shell.Origin().Span.End, Message: issue.Message})
+			start, end := span.Start, span.End
+			if plainOnOneLine && issue.Start >= 0 && issue.Start < issue.End && issue.End <= len(node) {
+				end = span.Start
+				end.Column += len([]rune(node[:issue.End]))
+				start.Column += len([]rune(node[:issue.Start]))
+			}
+			findings = append(findings, results.Diagnostic{Code: issue.Code, Severity: issue.Severity, Start: start, End: end, Message: issue.Message})
 		}
 		return findings
 	}

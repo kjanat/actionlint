@@ -57,7 +57,7 @@ test.beforeEach(async ({ context }) => {
 	// Serve the installed, version-matched runtime without requiring the CDN.
 	await context.route('https://cdn.jsdelivr.net/npm/@kjanat/rshellcheck-wasm@*/**', async route => {
 		const name = new URL(route.request().url()).pathname.split('/').at(-1);
-		if (!name || !['worker.mjs', 'shellcheck.mjs', 'shellcheck_wasm.wasm', 'LICENSE'].includes(name)) {
+		if (!name || !['worker.mjs', 'shellcheck.mjs', 'rshellcheck_wasm.wasm', 'LICENSE'].includes(name)) {
 			await route.abort();
 			return;
 		}
@@ -133,7 +133,7 @@ test('built editor displays information and applies a server quick fix', async (
 });
 
 test('startup failures are visible and never display a clean analysis', async ({ page }) => {
-	await page.route('**/shellcheck_wasm.wasm', route => route.fulfill({ status: 503, body: 'Unavailable' }));
+	await page.route('**/rshellcheck_wasm.wasm', route => route.fulfill({ status: 503, body: 'Unavailable' }));
 	await open(page, workflow('      - run: echo hi'));
 	await expect(page.locator('#error-msg')).toContainText('HTTP 503');
 	await expect(page.locator('#success-msg')).toBeHidden();

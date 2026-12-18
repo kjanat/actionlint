@@ -16,6 +16,8 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions/localactions"
 
+	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 )
 
@@ -38,6 +40,11 @@ func metadataFindingKey(meta *actionmeta.Metadata, document string, item *findin
 		key.Start = item.Start
 	}
 	return key
+}
+
+func suppressionOriginAtCallSite(action *definition.ExecAction) *results.SuppressionOrigin {
+	line := reporting.SourcePosition(action.Uses).Line
+	return &results.SuppressionOrigin{Lines: sourcetext.LineRange{First: line, Last: line}}
 }
 
 func newActionMetadataValidation() *actionMetadataValidation {
@@ -66,6 +73,8 @@ func (rule *ruleAction) replayMetadataFindings(meta *actionmeta.Metadata, source
 		key := metadataFindingKey(meta, document, item)
 		if item.Source.Content == nil {
 			item.Start.Line, item.Start.Column = reporting.SourcePosition(action.Uses).Line, reporting.SourcePosition(action.Uses).Column
+		} else if item.MetadataDeclarationSuppressionOrigin != nil {
+			item.SuppressionOrigin = suppressionOriginAtCallSite(action)
 		}
 		item.MetadataIdentity = &finding.MetadataIdentity{Key: key, Visit: store.visits}
 		rule.Report(item)

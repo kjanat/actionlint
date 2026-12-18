@@ -16,6 +16,11 @@ actionlint checks GitHub Actions workflows, action manifests and the scripts ins
 
 [Try the playground](https://kjanat.github.io/actionlint) · [Install](#get-actionlint) · [Browse the rules](docs/rules.md)
 
+```sh
+# Try the preview!
+npx -y --allow-remote=all https://pkg.pr.new/@kjanat/actionlint@master check
+```
+
 ## One command checks workflows, actions, and scripts
 
 ```sh
@@ -57,10 +62,10 @@ jobs:
 ```console
 error[expression-reference] unknown-property
   property "platform" is not defined in matrix
-  --> .github/workflows/ci.yml:9:18
+  --> .github/workflows/ci.yml:9:25
   |
 9 |     runs-on: ${{ matrix.platform }}
-  |                  ^^^^^^^^^^^^^^^
+  |                         ^^^^^^^^
   = config: lint.rules.correctness.expression-reference
 ```
 

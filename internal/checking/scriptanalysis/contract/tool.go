@@ -10,6 +10,7 @@ import (
 type Tool struct {
 	Name   string
 	Runner Runner
+	Failed func(string, error)
 }
 
 func (tool Tool) AnalyzeScripts(ctx context.Context, batch scriptanalysis.Batch) ([]*finding.Finding, error) {
@@ -26,6 +27,9 @@ func (tool Tool) AnalyzeScripts(ctx context.Context, batch scriptanalysis.Batch)
 		}
 	}
 	findings, err := tool.Runner.Analyze(ctx, prepared)
+	if err != nil && tool.Failed != nil {
+		tool.Failed(tool.Name, err)
+	}
 	out := make([]*finding.Finding, 0, len(findings))
 	for _, result := range findings {
 		finding := finding.FromDiagnostic(result.Diagnostic)

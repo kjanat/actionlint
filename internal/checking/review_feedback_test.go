@@ -37,6 +37,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - uses: ./broken
         id: broken
       - env: {RESULT: '${{ steps.broken.outputs.result }}'}
@@ -47,8 +48,8 @@ permissions: {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Diagnostics) != 1 || result.Diagnostics[0].Rule != "syntax-check" || result.Diagnostics[0].Start.Line != 6 {
-		t.Fatalf("metadata failure should belong to action rule at uses: %v", result.Diagnostics)
+	if len(result.Diagnostics) != 1 || result.Diagnostics[0].Rule != "syntax-check" || filepath.ToSlash(result.Diagnostics[0].Path) != "broken/action.yml" || result.Diagnostics[0].Start.Line != 2 || result.Diagnostics[0].Start.Column != 1 {
+		t.Fatalf("metadata failure should belong to action rule at the YAML error in the manifest: %v", result.Diagnostics)
 	}
 }
 

@@ -90,11 +90,8 @@ func TestMetadataIdentityUsesCapturedCanonicalDocumentAfterRetarget(t *testing.T
 func TestStandaloneMetadataRequiresMatchingCapturedSource(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "index.js"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(root, "action.yml")
-	content := []byte("name: source\nruns: {using: node24, main: index.js}\n")
+	content := []byte("name: source\nruns: {using: node24}\n")
 	_, _, registry := declarations.NewCapturedSnapshots(t, root)
 	snapshot, err := registry.Document(path, content, parsing.Action(path, content))
 	if err != nil {
@@ -147,7 +144,7 @@ func TestMetadataValidationDebugLog(t *testing.T) {
 func TestMetadataValidationTemplatesDetached(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixture(t, root, "inner/action.yml", "name: inner\nruns:\n  using: composite\n  steps:\n    - run: echo\n")
+	writeFixture(t, root, "inner/action.yml", "name: inner\noutputs:\n  probe: {description: probe}\nruns:\n  using: composite\n  steps:\n    - run: echo\n")
 	cache := actions.NewCache(t, root, nil)
 	rule := NewRuleAction(t.Context(), InvalidActionReferenceRule.Base(), cache, nil)
 	for i := 1; i <= 3; i++ {
@@ -160,20 +157,21 @@ func TestMetadataValidationTemplatesDetached(t *testing.T) {
 	if len(rule.validation.templates) != 1 || len(templates) != 2 || len(rule.Errs()) != 3*len(templates) {
 		t.Fatalf("documents=%d templates=%d findings=%d", len(rule.validation.templates), len(templates), len(rule.Errs()))
 	}
-	described, originated := 0, 0
+	required, originated := 0, 0
 	for i, finding := range rule.Errs() {
-		if strings.Contains(finding.Message, "description is required") {
-			described++
-			if finding.Start.Line != i/len(templates)+1 {
-				t.Fatalf("description finding not at its caller: %+v", finding)
+		if strings.Contains(finding.Message, `"value" is required`) {
+			required++
+			caller := i/len(templates) + 1
+			if finding.Path != filepath.Join(root, "inner", "action.yml") || finding.Start.Line != 3 || finding.Start.Column != 3 || finding.SuppressionOrigin == nil || finding.SuppressionOrigin.Lines.First != caller {
+				t.Fatalf("missing-field finding not at its output with its caller as suppression origin: %+v", finding)
 			}
 		}
 		if finding.IgnoreOrigin != nil {
 			originated++
 		}
 	}
-	if described != 3 || originated != 3 {
-		t.Fatalf("description findings=%d origin findings=%d", described, originated)
+	if required != 3 || originated != 6 {
+		t.Fatalf("missing-field findings=%d origin findings=%d", required, originated)
 	}
 	// Annotation must not reach the cached templates the next visit replays.
 	rule.AnnotateSince(0, func(finding *finding.Finding) {

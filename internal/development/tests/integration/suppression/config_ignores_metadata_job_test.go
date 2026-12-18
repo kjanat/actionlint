@@ -11,7 +11,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/workspace"
 )
 
-func TestReusableIgnoresMetadataPerJob(t *testing.T) {
+func TestReusableIgnoreOfEveryCallingJobSuppressesMetadataFinding(t *testing.T) {
 	t.Parallel()
 	for _, metadata := range []string{
 		`name: inner
@@ -44,11 +44,13 @@ jobs:
   a:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - id: outer
         uses: ./inner
   b:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - id: outer
         uses: ./inner
 permissions: {}

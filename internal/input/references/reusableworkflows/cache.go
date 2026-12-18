@@ -11,6 +11,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/base/capture"
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/model/calls"
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
@@ -26,13 +27,27 @@ type MetadataCache struct {
 	root       string
 	cache      map[string]reusableWorkflowMetadataResult
 	dbg        io.Writer
+	loadCheck  LoadCheck
 }
+
+// LoadRejection is a defect in a called workflow file that makes GitHub reject the file when it
+// loads it. GitHub then rejects every workflow that calls the file.
+type LoadRejection struct {
+	Line, Column int
+	Message      string
+}
+
+// LoadCheck returns the first defect of a parsed workflow file that GitHub rejects at load. An
+// error means that the check could not finish.
+type LoadCheck func(content []byte) (LoadRejection, bool, error)
 
 type reusableWorkflowMetadataResult struct {
 	metadata *calls.Metadata
 	revision RemoteRevision
 	failure  metadataError
 	captured capture.CapturedDocument
+	// rejection is nil when GitHub loads the file.
+	rejection *LoadRejection
 }
 
 func (r reusableWorkflowMetadataResult) outcome() (*calls.Metadata, error) {
@@ -151,6 +166,9 @@ func (c *MetadataCache) Seed(snapshot parsing.SourceSnapshot) error {
 		result.failure = parseFailure(spec, err)
 	} else {
 		result.metadata = metadata
+		if result.rejection, err = rejectionAtLoad(c.loadCheck, captured.Bytes()); err != nil {
+			return err
+		}
 	}
 	c.mu.Lock()
 	if _, exists := c.cache[spec]; !exists {
@@ -192,18 +210,38 @@ func (c *MetadataCache) LoadWorkflowMetadata(ctx context.Context, spec string) (
 	}
 
 	c.debug("New reusable workflow metadata at %s: %v", file, m)
+	rejection, err := rejectionAtLoad(c.loadCheck, captured.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	result := reusableWorkflowMetadataResult{metadata: m, captured: captured, rejection: rejection}
 	c.mu.Lock()
 	if _, exists := c.cache[spec]; !exists {
-		c.cache[spec] = reusableWorkflowMetadataResult{metadata: m, captured: captured}
+		c.cache[spec] = result
 	}
 	c.mu.Unlock()
 	m, err, _ = c.Lookup(spec)
 	return m, err
 }
 
+func rejectionAtLoad(check LoadCheck, content []byte) (*LoadRejection, error) {
+	if check == nil {
+		return nil, nil
+	}
+	rejection, rejected, err := check(content)
+	if err != nil || !rejected {
+		return nil, err
+	}
+	return &rejection, nil
+}
+
 func (c *MetadataCache) LoadForCall(ctx context.Context, sourceSpec string) (*calls.Metadata, error) {
 	localSpec, ok := callreferences.LocalWorkflow(sourceSpec)
 	if !ok {
+		return nil, nil
+	}
+	if c.root == "" && !syntax.ContainsExpression(sourceSpec) {
+		network.Warn(ctx, fmt.Sprintf("local call %q not checked: no project root", sourceSpec))
 		return nil, nil
 	}
 	m, err := c.LoadWorkflowMetadata(ctx, localSpec)

@@ -19,7 +19,7 @@ cache-mode: ${{ 'none' }}
 jobs:
   call:
     cache-mode: ${{ '` + kind.String() + `' }}
-    uses: $/callee.yaml
+    uses: $/.github/workflows/callee.yaml
 `
 				callee := `on: workflow_call
 cache-mode: ${{ 'write' }}

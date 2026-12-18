@@ -25,9 +25,10 @@ type Context struct {
 	LoadEngine              func(context.Context, string) (scriptengine.Backend, error)
 	Debug                   func(string, ...any)
 	Warn                    func(error)
-	// Providers may call Skipped and Completed concurrently.
+	// Providers may call Skipped, Completed and Failed concurrently.
 	Skipped   func(string)
 	Completed func(string)
+	Failed    func(string, error)
 	// AllowConfigProcesses authorizes repository-selected executable invocations.
 	AllowConfigProcesses bool
 	Document             checkinputs.AnalyzerInput

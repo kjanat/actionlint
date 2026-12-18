@@ -2,8 +2,8 @@ package expressions
 
 import (
 	"maps"
+	"math"
 	"slices"
-	"strconv"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
@@ -63,12 +63,10 @@ func (rule *Visitor) checkArrayTy(ty exprtypes.Type, pos *sourcetext.Position, w
 	return false
 }
 
-func (rule *Visitor) checkNumberTy(ty exprtypes.Type, pos *sourcetext.Position, what string) bool {
-	if k := ty.Kind(); k == exprtypes.KindNumber || k == exprtypes.KindAny {
-		return true
+func (rule *Visitor) checkNumberTy(ty exprtypes.Type, pos *sourcetext.Position, what string) {
+	if k := ty.Kind(); k != exprtypes.KindNumber && k != exprtypes.KindAny {
+		rule.Errorf(pos, "type of expression at %q must be number but found type %s", what, ty.String())
 	}
-	rule.Errorf(pos, "type of expression at %q must be number but found type %s", what, ty.String())
-	return false
 }
 
 func (rule *Visitor) checkObjectExpression(s *definition.String, what, workflowKey string) (ty exprtypes.Type, ok bool) {
@@ -222,7 +220,11 @@ func (rule *Visitor) checkConcurrency(c *definition.Concurrency, workflowKey str
 		cancel, _ = expressionLiteral(c.CancelInProgress.Expression.Text())
 	}
 	if queue == "max" && cancel == true {
-		rule.Error(scalarPosition(c.Queue), `"queue: max" cannot be combined with "cancel-in-progress: true" in "concurrency" section`)
+		position := scalarPosition(c.Queue)
+		if c.CancelInProgress.Expression != nil {
+			position = scalarPosition(c.CancelInProgress.Expression)
+		}
+		rule.Error(position, `"queue: max" cannot be combined with "cancel-in-progress: true" in "concurrency" section`)
 	}
 }
 
@@ -233,6 +235,39 @@ func (rule *Visitor) checkDefaults(d *definition.Defaults, workflowKey string) {
 	rule.checkWorkflowExpression(d.Run.Expression, "defaults.run", workflowKey, schema.DefaultsRun)
 	rule.checkString(d.Run.Shell, workflowKey)
 	rule.checkString(d.Run.WorkingDirectory, workflowKey)
+}
+
+// callInputTakes reports whether a reusable workflow input of the declared type takes a value.
+// A number input takes a number and a boolean input takes a boolean. A string converts to neither.
+// A string input takes a string, a number, a boolean or null.
+func callInputTakes(declared definition.WorkflowCallEventInputType, value exprtypes.Type) bool {
+	kind := value.Kind()
+	if kind == exprtypes.KindAny {
+		return true
+	}
+	switch declared {
+	case definition.WorkflowCallEventInputTypeBoolean:
+		return kind == exprtypes.KindBool
+	case definition.WorkflowCallEventInputTypeNumber:
+		return kind == exprtypes.KindNumber
+	case definition.WorkflowCallEventInputTypeString:
+		return kind == exprtypes.KindString || kind == exprtypes.KindNumber || kind == exprtypes.KindBool || kind == exprtypes.KindNull
+	case definition.WorkflowCallEventInputTypeInvalid:
+	}
+	return true
+}
+
+func plainScalarType(scalar *definition.String) exprtypes.Type {
+	switch scalar.SourceScalar.Tag {
+	case definition.YamlTagNull:
+		return exprtypes.NullType()
+	case definition.YamlTagBool:
+		return exprtypes.BoolType()
+	case definition.YamlTagInt, definition.YamlTagFloat:
+		return exprtypes.NumberType()
+	default:
+		return exprtypes.StringType()
+	}
 }
 
 func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
@@ -260,20 +295,11 @@ func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
 			continue
 		}
 
-		v := strings.TrimSpace(i.Value.Value)
-
 		ty := exprtypes.StringType()
 		switch len(ts) {
 		case 0:
-			switch v {
-			case "null":
-				ty = exprtypes.NullType()
-			case "true", "false":
-				ty = exprtypes.BoolType()
-			default:
-				if _, err := strconv.ParseFloat(v, 64); err == nil {
-					ty = exprtypes.NumberType()
-				}
+			if !i.Value.Quoted {
+				ty = plainScalarType(i.Value)
 			}
 		case 1:
 			if i.Value.IsExpressionAssigned() {
@@ -281,7 +307,7 @@ func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
 			}
 		}
 
-		if !mi.Type.ExprType().Assignable(ty) {
+		if !callInputTakes(mi.Type, ty) {
 			rule.Errorf(
 				scalarPosition(i.Value),
 				"input %q is typed as %s by reusable workflow %q. %s value cannot be assigned",
@@ -290,6 +316,19 @@ func (rule *Visitor) checkWorkflowCall(c *definition.WorkflowCall) {
 				c.Uses.Text(),
 				ty.String(),
 			)
+			continue
+		}
+
+		// https://github.com/kjanat/actionlint-rs/actions/runs/50150877100
+		if mi.Type == definition.WorkflowCallEventInputTypeNumber && len(ts) == 0 && !i.Value.Quoted && codec.IsCoreSchemaDecimal(i.Value.Value) {
+			if number, ok := codec.CoreSchemaNumber(i.Value.Value); ok && math.IsInf(number, 0) {
+				rule.Errorf(
+					scalarPosition(i.Value),
+					"input %q of reusable workflow %q gets a number beyond the float range, and the called job never runs a step",
+					mi.Name,
+					c.Uses.Text(),
+				)
+			}
 		}
 	}
 
@@ -349,6 +388,9 @@ func (rule *Visitor) checkIfCondition(str *definition.String, workflowKey string
 	if offset != 0 && str.Quoted {
 		base.Column++
 	}
+	if expr != nil || err != nil {
+		rule.checkConditionLength(str)
+	}
 	if err != nil {
 		rule.syntaxError(err, base)
 		return
@@ -359,6 +401,16 @@ func (rule *Visitor) checkIfCondition(str *definition.String, workflowKey string
 	}
 	if result := rule.checkSemanticsOfExprNode(expr, base, false, workflowKey); result.Valid && !exprtypes.BoolType().Assignable(result.Type) {
 		rule.Errorf(scalarPosition(str), "\"if\" condition should be type \"bool\" but got type %q", result.Type.String())
+	}
+}
+
+func (rule *Visitor) checkConditionLength(condition *definition.String) {
+	text := strings.TrimSpace(condition.Value)
+	if strings.HasPrefix(text, "${{") && strings.HasSuffix(text, "}}") {
+		text = text[3 : len(text)-2]
+	}
+	if length := runnerExpressionLength(text); length > maximumExpressionLength {
+		rule.lengthFinding(sourcetext.ZeroIfNil(scalarPosition(condition)), expressionTooLongMessage(length))
 	}
 }
 
@@ -403,22 +455,23 @@ func (rule *Visitor) checkScriptString(str *definition.String, workflowKey strin
 	}
 
 	previous, previousLists, previousPosition := rule.scriptScalarArgs, rule.scriptWordLists, rule.scriptInsertion
-	previousEnvironment := rule.scriptEnvironment
+	previousEnvironment, previousDoubleQuotedData := rule.scriptEnvironment, rule.scriptDoubleQuotedData
 	rule.scriptScalarArgs = nil
 	rule.scriptWordLists = nil
 	rule.scriptEnvironment = nil
+	rule.scriptDoubleQuotedData = nil
 	rule.scriptInsertion = correctness.UnknownScriptInsertion
 	if len(shell) > 0 {
 		proofs := proveScriptArguments(str.Value, shell[0])
 		rule.scriptScalarArgs, rule.scriptWordLists = proofs.scalars, proofs.wordLists
-		rule.scriptEnvironment = proofs.environment
+		rule.scriptEnvironment, rule.scriptDoubleQuotedData = proofs.environment, proofs.doubleQuotedData
 		if _, ok := scriptShellVariant(shell[0]); ok {
 			rule.scriptInsertion = correctness.ShellWordInsertion
 		}
 	}
 	defer func() {
 		rule.scriptScalarArgs, rule.scriptWordLists, rule.scriptInsertion = previous, previousLists, previousPosition
-		rule.scriptEnvironment = previousEnvironment
+		rule.scriptEnvironment, rule.scriptDoubleQuotedData = previousEnvironment, previousDoubleQuotedData
 	}()
 	ts, ok := rule.checkExprsIn(str.Value, scalarPosition(str), str.Quoted, true, workflowKey)
 	if !ok {
@@ -447,14 +500,8 @@ func (rule *Visitor) checkMaxParallel(i *definition.Int, workflowKey string) {
 	if i == nil || i.Expression == nil {
 		return
 	}
-	ty, ok := rule.checkOneExpression(i.Expression, "integer value", workflowKey)
-	if !ok || !rule.checkNumberTy(ty, scalarPosition(i.Expression), "integer value") {
-		return
-	}
-	if value, known := expressionLiteral(i.Expression.Text()); known {
-		for _, message := range schema.LiteralErrors(schema.Positive, value, "max-parallel") {
-			rule.Error(scalarPosition(i.Expression), message)
-		}
+	if ty, ok := rule.checkOneExpression(i.Expression, "integer value", workflowKey); ok {
+		rule.checkNumberTy(ty, scalarPosition(i.Expression), "integer value")
 	}
 }
 

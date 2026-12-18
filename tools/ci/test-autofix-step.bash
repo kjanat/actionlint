@@ -64,16 +64,16 @@ leftover=$(find "${TMPDIR}" -mindepth 1 -print -quit)
 [[ -z "${leftover}" ]]
 
 expect_inputs() {
-	local base=$1 head=$2 tables=$3 readme=$4 nix=${5:-false} forks=${6:-false}
+	local base=$1 head=$2 tables=$3 readme=$4 nix=${5:-false} forks=${6:-false} fixtures=${7:-false}
 	local output
 	: >"${GITHUB_OUTPUT}"
 	bash "${inputs_script}" "${base}" "${head}"
 	output=$(cat "${GITHUB_OUTPUT}")
-	[[ "${output}" == "$(printf 'tables=%s\nreadme=%s\nnix=%s\nforks=%s' "${tables}" "${readme}" "${nix}" "${forks}")" ]]
+	[[ "${output}" == "$(printf 'tables=%s\nreadme=%s\nnix=%s\nforks=%s\nfixtures=%s' "${tables}" "${readme}" "${nix}" "${forks}" "${fixtures}")" ]]
 }
 
 check_input() {
-	local path=$1 tables=$2 readme=$3 nix=${4:-false} forks=${5:-false}
+	local path=$1 tables=$2 readme=$3 nix=${4:-false} forks=${5:-false} fixtures=${6:-false}
 	local base head directory
 	base=$(git write-tree)
 	directory=$(dirname "${path}")
@@ -81,11 +81,15 @@ check_input() {
 	echo fixture >"${path}"
 	git add --all
 	head=$(git write-tree)
-	expect_inputs "${base}" "${head}" "${tables}" "${readme}" "${nix}" "${forks}"
-	expect_inputs "${head}" "${base}" "${tables}" "${readme}" "${nix}" "${forks}"
+	expect_inputs "${base}" "${head}" "${tables}" "${readme}" "${nix}" "${forks}" "${fixtures}"
+	expect_inputs "${head}" "${base}" "${tables}" "${readme}" "${nix}" "${forks}" "${fixtures}"
 }
 
 check_input docs/unrelated.md false false
+check_input Cargo.lock false false false false true
+check_input rust-toolchain.toml false false false false true
+check_input internal/plugins/pluginexecution/component/testdata/wat/example.wat false true false false true
+check_input internal/plugins/pluginexecution/component/testdata/plugins/example.wasm false true
 check_input internal/input/references/actions/remote/remote.go true true true
 check_input internal/development/generators/action-metadata/main.go true true true
 check_input internal/development/generators/event-triggers/main.go true true true
@@ -108,27 +112,27 @@ check_input internal/development/generators/action-metadata/runtimes.go true tru
 check_input internal/model/actionmeta/metadata.go true true true
 check_input cmd/actionlint/main.go false true true
 check_input internal/languages/expressions/typecheck/check.go false true true
-check_input mise.lock false true
+check_input mise.lock false true false false true
 check_input docs/screenshots/demo-workflow.yaml false false
 check_input docs/screenshots/actionlint.yaml false false
 check_input tools/docs/readme-demo.mjs false true
 check_input README.md false true
-check_input go.mod true true true true
-check_input go.sum true true true true
-check_input .github/workflows/autofix.yml true true true true
-check_input tools/ci/autofix-inputs.bash true true true true
-check_input plugins/sdk/go/go.mod false false false true
-check_input plugins/sdk/go/go.sum false false false true
-check_input plugins/examples/insecure-download/go.mod false false false true
-check_input plugins/examples/insecure-download/go.sum false false false true
+check_input go.mod true true true true true
+check_input go.sum true true true true true
+check_input .github/workflows/autofix.yml true true true true true
+check_input tools/ci/autofix-inputs.bash true true true true true
+check_input plugins/sdk/go/go.mod false false false true true
+check_input plugins/sdk/go/go.sum false false false true true
+check_input plugins/examples/insecure-download/go.mod false false false true true
+check_input plugins/examples/insecure-download/go.sum false false false true true
 check_input docs/go-forks.md false false false true
 check_input internal/development/generators/go-forks/main.go true true true true
 check_input flake.nix false false true
 check_input flake.lock false false true
 check_input distribution/nix/package.nix false false true
 check_input tools/ci/update-nix-vendor-hash.bash false false true
-check_input plugins/sdk/go/plugin.go false false false
-check_input plugins/examples/insecure-download/main.go false false false
+check_input plugins/sdk/go/plugin.go false false false false true
+check_input plugins/examples/insecure-download/main.go false false false false true
 tree=$(git write-tree)
 expect_inputs "${tree}" "${tree}" false false
 

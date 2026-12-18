@@ -23,7 +23,7 @@ type sourceFilesWrapper struct {
 // handles minted by callee during those calls.
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) SourceFiles {
 	w_ := &sourceFilesWrapper{callerInst: caller}
-	w_.fnRoots = host.WrapExportedFunc(callee.ExportedFunc("roots"))
+	w_.fnRoots = host.LookupExport(callee, "roots")
 	return w_
 }
 

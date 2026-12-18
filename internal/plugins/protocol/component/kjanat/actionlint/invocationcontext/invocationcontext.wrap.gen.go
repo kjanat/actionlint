@@ -27,11 +27,11 @@ type invocationContextWrapper struct {
 // handles minted by callee during those calls.
 func WrapInstance(caller *host.ComponentInstance, callee *wacogo.ComponentInstance) InvocationContext {
 	w_ := &invocationContextWrapper{callerInst: caller}
-	w_.fnCallByID = host.WrapExportedFunc(callee.ExportedFunc("call-by-id"))
-	w_.fnCalls = host.WrapExportedFunc(callee.ExportedFunc("calls"))
-	w_.fnDescribe = host.WrapExportedFunc(callee.ExportedFunc("describe"))
-	w_.fnScriptByID = host.WrapExportedFunc(callee.ExportedFunc("script-by-id"))
-	w_.fnScripts = host.WrapExportedFunc(callee.ExportedFunc("scripts"))
+	w_.fnCallByID = host.LookupExport(callee, "call-by-id")
+	w_.fnCalls = host.LookupExport(callee, "calls")
+	w_.fnDescribe = host.LookupExport(callee, "describe")
+	w_.fnScriptByID = host.LookupExport(callee, "script-by-id")
+	w_.fnScripts = host.LookupExport(callee, "scripts")
 	return w_
 }
 

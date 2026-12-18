@@ -7,14 +7,16 @@ members  = [
   "plugins/examples/pinned-actions",
   "plugins/examples/pipe-to-shell",
   "plugins/examples/source-annotations",
-  "plugins/sdk/rust"
+  "plugins/sdk/rust",
+  "plugins/sdk/rust/tests/script-engine-consumer",
+  "plugins/sdk/rust/tests/wit-consumer"
 ]
 
 [workspace.package]
 edition = "2024"
 
 [workspace.dependencies]
-wit-bindgen = "0.63"
+wit-bindgen = "0.64"
 
 [profile.release]
 codegen-units = 1

@@ -19,8 +19,9 @@ func TestWorkflowCallMetadataFailureSpelling(t *testing.T) {
 			t.Run(fmt.Sprintf("malformed=%v/prefix=%s", malformed, prefix), func(t *testing.T) {
 				t.Parallel()
 				root := t.TempDir()
+				workflows := createWorkflowsDirectory(t, root)
 				if malformed {
-					if err := os.WriteFile(filepath.Join(root, "broken.yaml"), []byte("on: ["), 0o600); err != nil {
+					if err := os.WriteFile(filepath.Join(workflows, "broken.yaml"), []byte("on: ["), 0o600); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -29,7 +30,7 @@ func TestWorkflowCallMetadataFailureSpelling(t *testing.T) {
 				request := analysisRequest{WorkingDir: root}
 				var err error
 
-				uses := prefix + "broken.yaml"
+				uses := prefix + ".github/workflows/broken.yaml"
 				source := []byte(`on: push
 jobs:
   call:
@@ -44,7 +45,7 @@ jobs:
 permissions: {}
 `)
 				for _, pass := range []string{"cold cache", "warm cache"} {
-					errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: "caller.yaml", Content: source, Project: proj, Config: proj.Config()}, nil, nil, cache)
+					errs, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, "caller.yaml"), Content: source, Project: proj, Config: proj.Config()}, nil, nil, cache)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -64,8 +65,8 @@ permissions: {}
 					t.Fatalf("Lint: want one failure using the source reference, got %v", errs)
 				}
 				// Rendering a caller's spelling must not alter the cached error.
-				_, err = cache.LoadWorkflowMetadata(t.Context(), "./broken.yaml")
-				if err == nil || !strings.Contains(err.Error(), `"./broken.yaml"`) {
+				_, err = cache.LoadWorkflowMetadata(t.Context(), "./.github/workflows/broken.yaml")
+				if err == nil || !strings.Contains(err.Error(), `"./.github/workflows/broken.yaml"`) {
 					t.Fatalf("cache no longer retains its lookup failure: %v", err)
 				}
 			})
@@ -80,18 +81,19 @@ func TestWorkflowCallInvalidJobKeyDiagnostics(t *testing.T) {
 	}{
 		{"cache mode", "CACHE-MODE", "write", ""},
 		{"permissions", "PERMISSIONS", "{contents: write}", ""},
-		{"missing unintended callee", "USES", "./leaf.yaml", ""},
-		{"malformed unintended callee", "USES", "./leaf.yaml", "on: ["},
+		{"missing unintended callee", "USES", "./.github/workflows/leaf.yaml", ""},
+		{"malformed unintended callee", "USES", "./.github/workflows/leaf.yaml", "on: ["},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
+			workflows := createWorkflowsDirectory(t, root)
 			caller := []byte(`on: push
 cache-mode: read
 permissions: {contents: read}
 jobs:
   call:
-    uses: ./callee.yaml
+    uses: ./.github/workflows/callee.yaml
 `)
 			callee := []byte(`on: workflow_call
 jobs:
@@ -102,12 +104,12 @@ jobs:
       - run: echo ok
 `)
 			for name, source := range map[string][]byte{"caller.yaml": caller, "callee.yaml": callee} {
-				if err := os.WriteFile(filepath.Join(root, name), source, 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(workflows, name), source, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if tc.leaf != "" {
-				if err := os.WriteFile(filepath.Join(root, "leaf.yaml"), []byte(tc.leaf), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(workflows, "leaf.yaml"), []byte(tc.leaf), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -134,21 +136,39 @@ jobs:
 						if name == "callee.yaml" {
 							source = callee
 						}
-						diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: name, Content: source, Project: project, Config: project.Config()}, nil, nil, cache)
+						diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, name), Content: source, Project: project, Config: project.Config()}, nil, nil, cache)
 						if err != nil {
 							t.Fatal(err)
 						}
 						checkDiagnostics(diagnostics, name == "callee.yaml")
 					}
 				}
-				paths := []string{filepath.Join(root, order[0]), filepath.Join(root, order[1])}
+				paths := []string{filepath.Join(workflows, order[0]), filepath.Join(workflows, order[1])}
 				request.Sources = readFixtureSources(t, paths, project, nil)
 				diagnostics, err := testFindings(runTestAnalysis(t.Context(), request))
 				if err != nil {
 					t.Fatal(err)
 				}
-				checkDiagnostics(diagnostics, true)
+				checkDiagnostics(withoutTheCallerLoadRejection(t, diagnostics, 4, 5), true)
 			}
 		})
 	}
+}
+
+// withoutTheCallerLoadRejection checks the one finding at the caller for a callee that GitHub
+// rejects at load because of its defect at line:column, and returns the other findings.
+func withoutTheCallerLoadRejection(t *testing.T, diagnostics []*finding.Finding, line, column int) []*finding.Finding {
+	t.Helper()
+	var rest, rejections []*finding.Finding
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Rule == "workflow-call" && filepath.Base(diagnostic.Path) == "caller.yaml" && strings.Contains(diagnostic.Message, "has an error that GitHub rejects at load") {
+			rejections = append(rejections, diagnostic)
+			continue
+		}
+		rest = append(rest, diagnostic)
+	}
+	if len(rejections) != 1 || !strings.Contains(rejections[0].Message, fmt.Sprintf("line:%d, column:%d:", line, column)) {
+		t.Fatalf("want one load rejection at the caller for the callee defect at %d:%d, got %v", line, column, rejections)
+	}
+	return rest
 }

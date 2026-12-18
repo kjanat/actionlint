@@ -23,13 +23,14 @@ type scriptSourceLine struct {
 
 // ScriptSource maps spans in a decoded run script back to positions in the YAML source.
 type ScriptSource struct {
-	ContentStart sourcetext.Position
-	ScalarEnd    sourcetext.Position
-	Value        string
-	Lines        []scriptSourceLine
-	Spans        []sourcemap.Span
-	Literal      bool
-	Comments     []ScalarComment
+	ContentStart         sourcetext.Position
+	ScalarEnd            sourcetext.Position
+	Value                string
+	Lines                []scriptSourceLine
+	Spans                []sourcemap.Span
+	Literal              bool
+	Comments             []ScalarComment
+	RepeatedByAnotherKey bool
 }
 
 // ScalarComment is a YAML comment on a scalar declaration.
@@ -213,6 +214,8 @@ type WebhookEvent struct {
 	Paths          *WebhookEventFilter
 	PathsIgnore    *WebhookEventFilter
 	Workflows      []*String
+	WorkflowsName  *String
+	WorkflowsPos   *sourcetext.Position
 	Pos            *sourcetext.Position
 }
 
@@ -253,12 +256,14 @@ type DispatchInput struct {
 	Default     *String
 	Type        WorkflowDispatchEventInputType
 	Options     []*String
+	OptionsPos  *sourcetext.Position
 }
 
 type WorkflowDispatchEvent struct {
 	// Inputs maps lowercase input names to their attributes.
-	Inputs map[string]*DispatchInput
-	Pos    *sourcetext.Position
+	Inputs    map[string]*DispatchInput
+	InputsPos *sourcetext.Position
+	Pos       *sourcetext.Position
 }
 
 func (e *WorkflowDispatchEvent) EventName() string {
@@ -776,11 +781,12 @@ type Matrix struct {
 }
 
 type Strategy struct {
-	Expression  *String
-	Matrix      *Matrix
-	FailFast    *Bool
-	MaxParallel *Int
-	Pos         *sourcetext.Position
+	Expression          *String
+	InsertedExpressions []*String
+	Matrix              *Matrix
+	FailFast            *Bool
+	MaxParallel         *Int
+	Pos                 *sourcetext.Position
 }
 
 type EnvVar struct {
@@ -813,6 +819,7 @@ type Credentials struct {
 	Password   *String
 	Expression *String
 	Pos        *sourcetext.Position
+	MappingPos *sourcetext.Position
 }
 
 type Container struct {
@@ -828,6 +835,7 @@ type Container struct {
 	Command           *String
 	Entrypoint        *String
 	Pos               *sourcetext.Position
+	ValuePos          *sourcetext.Position
 }
 
 type Service struct {
@@ -852,6 +860,7 @@ type Runner struct {
 	Labels     []*String
 	LabelsExpr *String
 	Group      *String
+	ValuePos   *sourcetext.Position
 }
 
 type WorkflowCallInput struct {
@@ -916,6 +925,7 @@ type Workflow struct {
 	RunName           *String
 	On                []Event
 	OnPos             *sourcetext.Position
+	OnValuePos        *sourcetext.Position
 	Permissions       *Permissions
 	// CacheMode sets default cache access. Nil leaves the trigger-dependent default in effect.
 	CacheMode   *CacheMode

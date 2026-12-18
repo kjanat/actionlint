@@ -45,6 +45,9 @@ func (s *analysisSession) buildChecks(context define.RuleInputs, toolContext con
 		adapter, err := registration.Build(detached)
 		if err != nil {
 			if registration.Required == nil || registration.Required(detached) {
+				if toolContext.Failed != nil {
+					toolContext.Failed(registration.Name, err)
+				}
 				return selected, err
 			}
 			s.log(fmt.Sprintf("Tool %q was disabled:", registration.Name), err)
@@ -53,7 +56,7 @@ func (s *analysisSession) buildChecks(context define.RuleInputs, toolContext con
 			}
 			continue
 		}
-		selected.scripts.Analyzers = append(selected.scripts.Analyzers, contract.Tool{Name: registration.Name, Runner: adapter})
+		selected.scripts.Analyzers = append(selected.scripts.Analyzers, contract.Tool{Name: registration.Name, Runner: adapter, Failed: toolContext.Failed})
 		selected.registeredTools = append(selected.registeredTools, registration)
 		selected.ScriptInfo = append(selected.ScriptInfo, registration.Descriptor)
 		selected.resolveExecution = selected.resolveExecution || registration.RequiresExecution

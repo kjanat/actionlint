@@ -22,7 +22,7 @@ func TestMetadataExpressionRangesAndOccurrences(t *testing.T) {
 		{"output", "outputs:\n  test:\n    value: " + repeated + "\n" + composite, "forbidden"},
 		{"key", "runs:\n  using: docker\n  image: docker://alpine\n  env:\n    " + repeated + ": value\n", "forbidden"},
 		{"functions", strings.Replace(composite, "echo ok", "${{ unknown() }} ${{ unknown() }}", 1), "unknown"},
-		{"json-collisions", strings.Replace(composite, "echo ok", `${{ fromJSON('{"a":1,"A":2}') }} ${{ fromJSON('{"a":1,"A":2}') }}`, 1), "fromJSON"},
+		{"json-collisions", strings.Replace(composite, "echo ok", `${{ fromJSON('{"a":1,"A":2}') }} ${{ fromJSON('{"a":1,"A":2}') }}`, 1), `'{"a":1,"A":2}'`},
 		{"escaped", strings.Replace(composite, "echo ok", `"${{ \u0066orbidden.value }} ${{ forbidden.value }}"`, 1), "forbidden"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -31,7 +31,7 @@ func TestMetadataExpressionRangesAndOccurrences(t *testing.T) {
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 			metadata := "name: inner\ndescription: test\n" + tc.body
 			fixturefiles.Write(t, root, "inner/action.yml", metadata)
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if len(result.Diagnostics) != 2 {
 				t.Fatalf("expected both occurrences: %+v", result.Diagnostics)
 			}
@@ -72,7 +72,7 @@ func TestMetadataExpressionSyntaxRanges(t *testing.T) {
 			root, _ := testutil.ExecutableFixture(t, "shellcheck")
 			fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 			fixturefiles.Write(t, root, "inner/action.yml", "name: inner\ndescription: test\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ${{ github.ref "+token+" }}\n")
-			result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+			result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 			if len(result.Diagnostics) != 1 {
 				t.Fatalf("want one syntax diagnostic: %+v", result.Diagnostics)
 			}

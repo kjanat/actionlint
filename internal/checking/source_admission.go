@@ -3,11 +3,13 @@ package checking
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 
 	"actionlint.kjanat.dev/v2/internal/base/capture"
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/checking/executor/composites"
+	"actionlint.kjanat.dev/v2/internal/model/parsing"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/facts"
 	"actionlint.kjanat.dev/v2/internal/results/finding"
 )
@@ -148,4 +150,38 @@ func sourceRejected(rejected map[string]bool, path string, captured capture.Capt
 			rejected[alias] = true
 		}
 	}
+}
+
+// admitCalledWorkflows returns sources together with the file of each finding that points into a
+// called workflow, and adds that file to references. An inline suppression in that file then
+// covers the finding.
+func (s *analysisSession) admitCalledWorkflows(all []*finding.Finding, sources map[string][]byte, references map[string]facts.SourceIndex, settings *ruleConfigurations) (map[string][]byte, error) {
+	published := sources
+	for _, item := range all {
+		revision := item.CalledWorkflowSource
+		if _, admitted := published[item.Path]; admitted || !revision.Valid() {
+			continue
+		}
+		address := item.Path
+		if !filepath.IsAbs(address) {
+			address = filepath.Join(s.workingDir, address)
+		}
+		captured, state, err := s.captures.Lookup(address)
+		if err != nil || state != capture.Captured || !captured.Revision().Equal(revision) {
+			return nil, fmt.Errorf("called workflow %q has no matching captured revision", item.Path)
+		}
+		snapshot, err := s.snapshots.Admit(captured, parsing.Workflow(captured.Bytes()).Parsed)
+		if err != nil {
+			return nil, fmt.Errorf("admit called workflow %q: %w", item.Path, err)
+		}
+		if _, err := settings.bindSource(item.Path); err != nil {
+			return nil, err
+		}
+		if len(published) == len(sources) {
+			published = maps.Clone(sources)
+		}
+		published[item.Path] = captured.Bytes()
+		references[item.Path] = snapshot.BoundDocument().SourceIndex()
+	}
+	return published, nil
 }

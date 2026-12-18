@@ -10,6 +10,8 @@ on:
       - "**/*.yaml"
       - "**/*.yml"
       - "**/*.toml"
+      - Cargo.lock
+      - mise.lock
       - "**/*.md"
       - "**/*.ts"
       - "**/*.mts"
@@ -31,6 +33,8 @@ on:
       - "tasks.toml"
       - "!testdata/**"
       - "!**/testdata/**"
+      - "internal/plugins/pluginexecution/*/testdata/sources/**"
+      - "internal/plugins/pluginexecution/*/testdata/wat/*.wat"
       - "!docs/releases/**"
       - "!man/actionlint.1.md"
       - "!.github/**"
@@ -44,10 +48,12 @@ jobs:
   autofix:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env: { MISE_ENABLE_TOOLS: "kprint,node,npm,bun" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { fetch-depth: 0 }
+        with:
+          # Autofix applies its patch to the PR head, so generate it from that commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - name: Test autofix change tracking
         run: bash tools/ci/test-autofix-step.bash
       - name: Select generators affected by this change
@@ -67,19 +73,22 @@ jobs:
           bash tools/ci/autofix-inputs.bash "${base}" "${HEAD_SHA}"
       - name: Install Nix for the Go vendor hash
         if: steps.inputs.outputs.nix == 'true'
-        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # 31.11.3
-      - name: Update the Nix Go vendor hash
-        id: nix
-        if: steps.inputs.outputs.nix == 'true'
-        run: bash tools/ci/autofix-step.bash bash tools/ci/update-nix-vendor-hash.bash
-      - { uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e, with: { go-version-file: go.mod } } # v7
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - { uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5, with: { go-version-file: go.mod } } # v7.1.0
       - name: x/tools/go/analysis modernize
         id: modernize
         run: bash tools/ci/autofix-step.bash go run golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@latest -fix ./...
+      - name: Select mise tools for the remaining steps
+        run: printf 'MISE_ENABLE_TOOLS=%s\n' "${MISE_ENABLE_TOOLS}" >> "${GITHUB_ENV}"
+        env:
+          MISE_ENABLE_TOOLS: ${{ case(
+            fromjson(steps.inputs.outputs.fixtures), 'kprint,node,npm,bun,tinygo,wasi-sdk,wasm-tools,wit-bindgen',
+            (fromjson(steps.inputs.outputs.tables) || fromjson(steps.inputs.outputs.readme)), 'kprint,node,npm,bun',
+            'kprint,bun') }}
       - name: Set up mise for formatting and affected generators
-        uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.11.10
+          version: 2026.12.10
           mise_dir: "${{ github.workspace }}-mise"
           cache: true
           cache_key: "{{default}}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.mise/locks/**') }}"
@@ -88,8 +97,20 @@ jobs:
           monorepo: false
           add_shims_to_path: false
           cache_save_post: true
-        env:
-          MISE_ENABLE_TOOLS: ${{ (steps.inputs.outputs.tables == 'true' || steps.inputs.outputs.readme == 'true') && 'kprint,node,npm,bun' || 'kprint,bun' }}
+      - name: Complete Renovate's Go toolchain pins
+        id: toolchain
+        if: >-
+          steps.inputs.outputs.nix == 'true' &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'renovate/go-toolchain' &&
+          github.event.pull_request.user.login == 'renovate[bot]'
+        env: { GH_TOKEN: "${{ github.token }}", BASE_SHA: "${{ github.event.pull_request.base.sha }}", GOTOOLCHAIN: local }
+        run: bash tools/ci/autofix-step.bash bash tools/toolchain/sync-renovate-go.bash "${BASE_SHA}"
+      - name: Update the Nix Go vendor hash
+        id: nix
+        if: steps.inputs.outputs.nix == 'true'
+        run: bash tools/ci/autofix-step.bash bash tools/ci/update-nix-vendor-hash.bash
       - name: Regenerate the configuration schema
         id: schema
         timeout-minutes: 5
@@ -119,6 +140,11 @@ jobs:
       # rust-toolchain.toml channel at once and the rustup installs collide.
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+      - name: Regenerate affected plugin fixtures
+        id: fixtures
+        if: steps.inputs.outputs.fixtures == 'true'
+        timeout-minutes: 10
+        run: bash tools/ci/autofix-step.bash mise run --force plugins
       - name: format the code
         id: format
         timeout-minutes: 10
@@ -127,21 +153,25 @@ jobs:
       - name: Describe applied fixes
         id: fixes
         env:
+          TOOLCHAIN_CHANGED: ${{ steps.toolchain.outputs.changed }}
           NIX_CHANGED: ${{ steps.nix.outputs.changed }}
           MODERNIZE_CHANGED: ${{ steps.modernize.outputs.changed }}
           SCHEMA_CHANGED: ${{ steps.schema.outputs.changed }}
           FORKS_CHANGED: ${{ steps.forks.outputs.changed }}
           TABLES_CHANGED: ${{ steps.tables.outputs.changed }}
           README_CHANGED: ${{ steps.readme.outputs.changed }}
+          FIXTURES_CHANGED: ${{ steps.fixtures.outputs.changed }}
           FORMAT_CHANGED: ${{ steps.format.outputs.changed }}
         run: |
           changes=()
+          if [[ "${TOOLCHAIN_CHANGED}" == true ]]; then changes+=('sync Go toolchain pins'); fi
           if [[ "${NIX_CHANGED}" == true ]]; then changes+=('update Nix vendor hash'); fi
           if [[ "${MODERNIZE_CHANGED}" == true ]]; then changes+=('modernize Go'); fi
           if [[ "${SCHEMA_CHANGED}" == true ]]; then changes+=('regenerate configuration schema'); fi
           if [[ "${FORKS_CHANGED}" == true ]]; then changes+=('update Go fork version labels'); fi
           if [[ "${TABLES_CHANGED}" == true ]]; then changes+=('regenerate Go tables'); fi
           if [[ "${README_CHANGED}" == true ]]; then changes+=('refresh README demo'); fi
+          if [[ "${FIXTURES_CHANGED}" == true ]]; then changes+=('regenerate plugin fixtures'); fi
           if [[ "${FORMAT_CHANGED}" == true ]]; then changes+=('format code'); fi
           if (( ${#changes[@]} )); then
             printf -v description '%s, ' "${changes[@]}"

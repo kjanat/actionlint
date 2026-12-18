@@ -41,7 +41,7 @@ func TestCompositeSuggestionPositions(t *testing.T) {
 				fixturefiles.Write(t, root, ".github/actionlint.yaml", "tools: {shellcheck: false, ruff: false}\n")
 				metadata := "name: inner\ndescription: test\ninputs:\n  custom_name:\n    description: custom\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      " + tc.declaration + "\n"
 				fixturefiles.Write(t, root, "inner/action.yml", strings.ReplaceAll(metadata, "\n", ending))
-				result := testutil.Composite(t, root, "- uses: ./inner", checking.Options{})
+				result := testutil.Composite(t, root, "- uses: actions/checkout@v6\n- uses: ./inner", checking.Options{})
 				suggestion := 0
 				if tc.name == "later-expression" {
 					if len(result.Diagnostics) != 2 || result.Diagnostics[0].Rule != "script-interpolation" || result.Diagnostics[0].Code != "unknown-script-value" || result.Diagnostics[0].Start != (sourcetext.Position{Line: 10, Column: 21}) {

@@ -1,426 +1,103 @@
 {
   "cases": {
     "languageservices/expressions/testdata/basic.json/empty_expression/0": [
-      "1:1:0: unexpected end of input while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/array/0": [
-      "1:19:18: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/array/1": [
-      "1:19:18: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/array/2": [
-      "1:18:17: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/array/3": [
-      "1:18:17: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/object/0": [
-      "1:19:18: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/object/1": [
-      "1:19:18: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/object/2": [
-      "1:18:17: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/object/3": [
-      "1:18:17: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/10": [
-      "1:12:11: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/11": [
-      "1:11:10: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/12": [
-      "1:11:10: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/13": [
-      "1:12:11: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/14": [
-      "1:12:11: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/15": [
-      "1:11:10: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/16": [
-      "1:11:10: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/7": [
-      "1:17:16: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/8": [
-      "1:19:18: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/coerce_number.json/string/9": [
-      "1:12:11: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_string.json/number/1": [
-      "1:15:14: unexpected token \".\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
-    ],
-    "languageservices/expressions/testdata/coerce_string.json/number/13": [
-      "1:15:14: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/coerce_string.json/number/20": [
-      "1:16:15: got unexpected character 'o' while lexing character following number 0, expecting ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/coerce_string.json/number/27": [
-      "1:15:14: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_string.json/number/28": [
-      "1:16:15: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/coerce_string.json/number/29": [
-      "1:15:14: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/coerce_string.json/number/5": [
-      "1:16:15: got unexpected character '.' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/format.json/format/16": [
-      "1:15:14: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/format.json/format/17": [
-      "1:16:15: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/format.json/format/18": [
-      "1:15:14: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/number.json/number/1": [
-      "1:1:0: unexpected token \".\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
-    ],
-    "languageservices/expressions/testdata/number.json/number/10": [
-      "1:15:14: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/number.json/number/11": [
-      "1:15:14: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/number.json/number/17": [
-      "1:4:3: got unexpected character '0' while lexing character following hex integer 0x0, expecting ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/number.json/number/21": [
-      "1:2:1: got unexpected character 'o' while lexing character following number 0, expecting ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/number.json/number/22": [
-      "1:2:1: got unexpected character 'o' while lexing character following number 0, expecting ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/number.json/number/23": [
-      "1:2:1: got unexpected character 'o' while lexing character following number 0, expecting ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/number.json/number/24": [
-      "1:2:1: got unexpected character 'o' while lexing character following number 0, expecting ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/number.json/number/33": [],
-    "languageservices/expressions/testdata/number.json/number/5": [
-      "1:1:0: got unexpected character '+' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/number.json/number/6": [
-      "1:2:1: got unexpected character '.' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/number.json/number/8": [
-      "1:16:15: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/number.json/number/9": [
-      "1:15:14: undefined variable \"Infinity\". available variables are "
+      "1:1:0: unexpected end of input while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 1 within the expression"
     ],
     "languageservices/expressions/testdata/op_dot.json/property-basics/9": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
-    ],
-    "languageservices/expressions/testdata/op_eq.json/coerce_bool_number/2": [
-      "1:10:9: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_eq.json/coerce_number_bool/2": [
-      "1:1:0: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_eq.json/coerce_number_string/11": [
-      "1:1:0: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_eq.json/coerce_number_string/12": [
-      "1:2:1: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_eq.json/coerce_number_string/13": [
-      "1:1:0: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_eq.json/coerce_string_number/11": [
-      "1:17:16: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_eq.json/coerce_string_number/12": [
-      "1:19:18: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_eq.json/coerce_string_number/13": [
-      "1:10:9: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_eq.json/number/5": [
-      "1:1:0: undefined variable \"NaN\". available variables are ",
-      "1:8:7: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_eq.json/number/6": [
-      "1:1:0: undefined variable \"Infinity\". available variables are ",
-      "1:13:12: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_eq.json/number/7": [
-      "1:2:1: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_eq.json/number/8": [
-      "1:6:5: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_eq.json/number/9": [
-      "1:6:5: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/4": [
-      "1:9:8: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/5": [
-      "1:8:7: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/6": [
-      "1:9:8: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/7": [
-      "1:8:7: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/8": [
-      "1:10:9: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_bool_number/9": [
-      "1:9:8: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/4": [
-      "1:1:0: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/5": [
-      "1:1:0: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/6": [
-      "1:1:0: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/7": [
-      "1:1:0: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/8": [
-      "1:2:1: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_gt.json/coerce_number_bool/9": [
-      "1:2:1: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_idx.json/array-index-out-of-range/2": [
-      "1:6:5: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_idx.json/array-index-out-of-range/3": [
-      "1:5:4: undefined variable \"Infinity\". available variables are \"foo\""
-    ],
-    "languageservices/expressions/testdata/op_idx.json/array-index-out-of-range/4": [
-      "1:5:4: undefined variable \"NaN\". available variables are \"foo\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx.json/index-star/0": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx.json/index-star/2": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
-    ],
-    "languageservices/expressions/testdata/op_idx.json/object-index-coercion/1": [
-      "1:5:4: unexpected token \".\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
-    ],
-    "languageservices/expressions/testdata/op_idx.json/object-index-coercion/2": [
-      "1:6:5: got unexpected character '.' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_idx.json/object-index-coercion/3": [
-      "1:8:7: got unexpected character 'f' while lexing character following hex integer 0x0, expecting ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '"
-    ],
-    "languageservices/expressions/testdata/op_idx.json/object-index-coercion/4": [
-      "1:5:4: undefined variable \"NaN\". available variables are \"foo\""
-    ],
-    "languageservices/expressions/testdata/op_idx.json/object-index-coercion/5": [
-      "1:5:4: undefined variable \"Infinity\". available variables are \"foo\""
-    ],
-    "languageservices/expressions/testdata/op_idx.json/object-index-coercion/6": [
-      "1:6:5: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/double-index/0": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/0": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/1": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/2": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/3": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/4": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/5": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/6": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-coercion/7": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/0": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/1": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/2": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/3": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array-index-not-found/4": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-array/0": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/0": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/1": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/2": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/3": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/4": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/5": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/6": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/7": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object-property-coercion/8": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/nested-object/1": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/not-found-always-returns-empty-array/0": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/op_idx_star.json/not-found-always-returns-empty-array/1": [
-      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/4": [
-      "1:9:8: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/5": [
-      "1:8:7: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/6": [
-      "1:9:8: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/7": [
-      "1:8:7: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/8": [
-      "1:10:9: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_bool_number/9": [
-      "1:9:8: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/4": [
-      "1:1:0: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/5": [
-      "1:1:0: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/6": [
-      "1:1:0: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/7": [
-      "1:1:0: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/8": [
-      "1:2:1: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_lt.json/coerce_number_bool/9": [
-      "1:2:1: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_ne.json/coerce_bool_number/3": [
-      "1:10:9: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/coerce_number_bool/4": [
-      "1:1:0: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/coerce_number_string/11": [
-      "1:1:0: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/coerce_number_string/12": [
-      "1:2:1: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_ne.json/coerce_number_string/13": [
-      "1:1:0: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/coerce_string_number/11": [
-      "1:17:16: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/coerce_string_number/12": [
-      "1:19:18: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_ne.json/coerce_string_number/13": [
-      "1:10:9: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/number/10": [
-      "1:6:5: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/number/11": [
-      "1:6:5: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/number/5": [
-      "1:1:0: undefined variable \"NaN\". available variables are ",
-      "1:8:7: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/number/6": [
-      "1:6:5: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/number/7": [
-      "1:6:5: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/number/8": [
-      "1:1:0: undefined variable \"Infinity\". available variables are ",
-      "1:13:12: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_ne.json/number/9": [
-      "1:2:1: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_not.json/not/10": [
-      "1:3:2: undefined variable \"Infinity\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_not.json/not/11": [
-      "1:3:2: undefined variable \"NaN\". available variables are "
-    ],
-    "languageservices/expressions/testdata/op_not.json/not/3": [
-      "1:3:2: unexpected token \".\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
-    ],
-    "languageservices/expressions/testdata/op_not.json/not/7": [
-      "1:4:3: got unexpected character '.' while lexing integer part of number, expecting '0'..'9'"
-    ],
-    "languageservices/expressions/testdata/op_not.json/not/9": [
-      "1:4:3: got unexpected character 'I' while lexing integer part of number, expecting '0'..'9'"
+      "1:5:4: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 5 within the expression"
     ],
     "languageservices/expressions/testdata/syntax-errors.json/depth-errors/9": [
-      "1:8:7: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\""
+      "1:8:7: unexpected token \"*\" while parsing variable access, function call, null, bool, int, float or string. expecting \"IDENT\", \"(\", \"INTEGER\", \"FLOAT\", \"STRING\". located at position 8 within the expression"
     ],
     "languageservices/workflow-parser/testdata/reader/bad-character.yml": [
-      "<stdin>:16:43: got unexpected character '\\u00a0' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' ' [expression-syntax]"
+      "<stdin>:16:43: got unexpected character '\\u00a0' while lexing expression, expecting 'a'..'z', 'A'..'Z', '_', '0'..'9', ''', '}', '(', ')', '[', ']', '.', '!', '<', '>', '=', '&', '|', '*', ',', ' '. located at position 18 within the expression [expression-syntax]"
     ],
     "languageservices/workflow-parser/testdata/reader/concurrency.yml": [
       "<stdin>:15:3: job \"build2\" must define at least one step or call a reusable workflow with uses [empty-job]",
@@ -471,7 +148,6 @@
     "languageservices/workflow-parser/testdata/reader/errors-reusable-workflow-permissions-not-allowed-workflow-level-from-caller-default.yml": [],
     "languageservices/workflow-parser/testdata/reader/errors-reusable-workflow-permissions-not-allowed-workflow-level-from-caller-job-level.yml": [],
     "languageservices/workflow-parser/testdata/reader/errors-reusable-workflow-permissions-not-allowed-workflow-level-from-caller-workflow-level.yml": [],
-    "languageservices/workflow-parser/testdata/reader/errors-step-run-exceeds-length.yml": [],
     "languageservices/workflow-parser/testdata/reader/escape-html-values.yml": [
       "<stdin>:6:9: if: condition \"false || ${{ true && true }}\" is always evaluated to true because extra characters are around ${{ }} [if-cond]",
       "<stdin>:7:28: label \"linux\" conflicts with label \"macos-latest\" defined at line:7,col:15. note: to run your job on each workers, use matrix [runner-label]",
@@ -496,7 +172,7 @@
       "<stdin>:234:5: both \"branches\" and \"branches-ignore\" filters cannot be used for the same event \"workflow_run\". note: use '!' to negate patterns [events]"
     ],
     "languageservices/workflow-parser/testdata/reader/insert.yml": [
-      "<stdin>:6:23: property \"set-matrix\" is not defined in steps [expression-reference]"
+      "<stdin>:6:29: property \"set-matrix\" is not defined in steps [expression-reference]"
     ],
     "languageservices/workflow-parser/testdata/reader/is-partial-rerun.yml": [
       "<stdin>:9:11: reusable workflow call \".contoso/templates/.github/workflows/deploy.yml@v1\" at \"uses\" is not following the format \"owner/repo/path/to/workflow.yml@ref\", \"./path/to/workflow.yml\", nor \"$/path/to/workflow.yml\". see https://docs.github.com/en/actions/learn-github-actions/reusing-workflows for more details [workflow-call]"
@@ -506,17 +182,17 @@
     ],
     "languageservices/workflow-parser/testdata/reader/job-defaults.yml": [
       "<stdin>:7:16: shell name \"cmd\" is invalid on macOS or Linux. available names are \"bash\", \"pwsh\", \"python\", \"sh\" [shell-name]",
-      "<stdin>:8:31: property \"test\" is not defined in github [expression-reference]"
+      "<stdin>:8:38: property \"test\" is not defined in github [expression-reference]"
     ],
     "languageservices/workflow-parser/testdata/reader/job-environment.yml": [
       "<stdin>:9:18: string should not be empty [syntax-check]",
-      "<stdin>:21:22: property \"env\" is not defined in inputs [expression-reference]",
-      "<stdin>:27:17: property \"env\" is not defined in inputs [expression-reference]"
+      "<stdin>:21:29: property \"env\" is not defined in inputs [expression-reference]",
+      "<stdin>:27:24: property \"env\" is not defined in inputs [expression-reference]"
     ],
     "languageservices/workflow-parser/testdata/reader/job-if.yml": [
       "<stdin>:6:9: constant expression \"true\" in condition is always truthy. remove the if: section [if-cond]",
-      "<stdin>:16:13: property \"foo\" is not defined in github [expression-reference]",
-      "<stdin>:29:9: property \"foo\" is not defined in github [expression-reference]",
+      "<stdin>:16:20: property \"foo\" is not defined in github [expression-reference]",
+      "<stdin>:29:16: property \"foo\" is not defined in github [expression-reference]",
       "<stdin>:44:9: constant expression \"false || (true && true)\" in condition is always truthy. remove the if: section [if-cond]"
     ],
     "languageservices/workflow-parser/testdata/reader/job-strategy.yml": [
@@ -527,36 +203,28 @@
     ],
     "languageservices/workflow-parser/testdata/reader/misc-jobs.yml": [
       "<stdin>:3:3: job \"build\" must define at least one step or call a reusable workflow with uses [empty-job]",
-      "<stdin>:4:18: property \"os\" is not defined in matrix [expression-reference]",
-      "<stdin>:5:28: property \"experimental\" is not defined in matrix [expression-reference]",
+      "<stdin>:4:25: property \"os\" is not defined in matrix [expression-reference]",
+      "<stdin>:5:35: property \"experimental\" is not defined in matrix [expression-reference]",
       "<stdin>:7:22: type of expression at \"float number value\" must be number but found type string [expression]",
-      "<stdin>:15:17: property \"step_id\" is not defined in steps [expression-reference]",
-      "<stdin>:18:20: property \"step1\" is not defined in steps [expression-reference]",
-      "<stdin>:19:20: property \"step2\" is not defined in steps [expression-reference]",
+      "<stdin>:15:23: property \"step_id\" is not defined in steps [expression-reference]",
+      "<stdin>:18:26: property \"step1\" is not defined in steps [expression-reference]",
+      "<stdin>:19:26: property \"step2\" is not defined in steps [expression-reference]",
       "<stdin>:24:3: job \"build2\" must define at least one step or call a reusable workflow with uses [empty-job]",
-      "<stdin>:36:29: property \"number\" is not defined in github.event for the configured workflow events [event-payload]"
+      "<stdin>:36:42: property \"number\" is not defined in github.event for the configured workflow events [event-payload]"
     ],
     "languageservices/workflow-parser/testdata/reader/on-workflow_dispatch-unknown-keys-ignored.yml": [
       "<stdin>:3:5: expected \"inputs\" key for \"workflow_dispatch\" section but got \"unknown-key\" [syntax-check]"
-    ],
-    "languageservices/workflow-parser/testdata/reader/round-to-infinity.yml": [
-      "<stdin>:5:22: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]",
-      "<stdin>:10:22: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]",
-      "<stdin>:15:22: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]",
-      "<stdin>:20:26: undefined variable \"NaN\". available variables are \"env\", \"github\", \"inputs\", \"job\", \"matrix\", \"needs\", \"runner\", \"secrets\", \"steps\", \"strategy\", \"vars\" [expression-reference]",
-      "<stdin>:33:26: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]",
-      "<stdin>:39:26: expecting a single ${{...}} expression or float number literal, but found plain text node [syntax-check]"
     ],
     "languageservices/workflow-parser/testdata/reader/step-if.yml": [
       "<stdin>:12:13: constant expression \"123\" in condition is always truthy. remove the if: section [if-cond]",
       "<stdin>:14:13: constant expression \"0 || 1\" in condition is always truthy. remove the if: section [if-cond]",
       "<stdin>:18:13: constant expression \"0 || 1\" in condition is always truthy. remove the if: section [if-cond]",
       "<stdin>:28:13: constant expression \"true || 'success()'\" in condition is always truthy. remove the if: section [if-cond]",
-      "<stdin>:37:18: property \"build\" is not defined in needs [expression-reference]"
+      "<stdin>:37:24: property \"build\" is not defined in needs [expression-reference]"
     ],
     "languageservices/workflow-parser/testdata/reader/step-run.yml": [
       "<stdin>:7:23: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]",
-      "<stdin>:8:23: property \"foo\" is not defined in steps [expression-reference]",
+      "<stdin>:8:29: property \"foo\" is not defined in steps [expression-reference]",
       "<stdin>:12:18: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]",
       "<stdin>:13:18: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]"
     ],
@@ -677,25 +345,25 @@
       "<stdin>:29:13: duplicate value \"foo bar\" is found in matrix \"vector-1\". the same value is at line:13,col:13 [matrix]"
     ],
     "runner/src/Test/TestData/node16action.yml": [
-      ":1:1: runtime \"node16\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
+      "<action>/action.yml:19:10: runtime \"node16\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
     ],
     "runner/src/Test/TestData/node20action.yml": [
-      ":1:1: runtime \"node20\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
+      "<action>/action.yml:19:10: runtime \"node20\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
     ],
     "runner/src/Test/TestData/nodeaction.yml": [
-      ":1:1: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
+      "<action>/action.yml:19:10: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
     ],
     "runner/src/Test/TestData/nodeaction_cleanup.yml": [
-      ":1:1: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
+      "<action>/action.yml:19:10: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
     ],
     "runner/src/Test/TestData/nodeaction_cleanup_default.yml": [
-      ":1:1: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
+      "<action>/action.yml:19:10: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
     ],
     "runner/src/Test/TestData/nodeaction_init.yml": [
-      ":1:1: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
+      "<action>/action.yml:19:10: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
     ],
     "runner/src/Test/TestData/nodeaction_init_default.yml": [
-      ":1:1: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
+      "<action>/action.yml:19:10: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Hello World\" to a current runtime [action-runtime]"
     ],
     "schemastore/src/negative_test/github-action/javascript-output-with-value.json": [],
     "schemastore/src/negative_test/github-workflow/reusable-workflow-uses-has-wrong-filetype.yaml": [],
@@ -705,8 +373,7 @@
       "<action>/action.yml:38:15: \"runs.steps[3]\" in metadata of \"Test composite run steps\" action has duplicate ID \"pleasantries\"; step IDs are case insensitive [id]"
     ],
     "schemastore/src/test/github-action/javascript.json": [
-      ":1:1: description is required in metadata of \"Test JavaScript action\" action at \"<action>/action.yml\" [syntax-check]",
-      ":1:1: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Test JavaScript action\" to a current runtime [action-runtime]",
+      "<action>/action.yml:21:14: runtime \"node12\" is deprecated; current GitHub Actions runners use \"node24\" instead. update runs.using in local action \"Test JavaScript action\" to a current runtime [action-runtime]",
       "<action>/action.yml:20:29: uses context \"linux\" which is not available. available contexts are \"env\", \"github\", \"inputs\", \"job\", \"matrix\", \"needs\", \"runner\", \"secrets\", \"steps\", \"strategy\", \"vars\" at \"runs.pre-if\" in action metadata [context-availability]",
       "<action>/action.yml:18:30: uses context \"linux\" which is not available. available contexts are \"env\", \"github\", \"inputs\", \"job\", \"matrix\", \"needs\", \"runner\", \"secrets\", \"steps\", \"strategy\", \"vars\" at \"runs.post-if\" in action metadata [context-availability]"
     ],
@@ -724,7 +391,7 @@
     "schemastore/src/test/github-workflow/concurrency.yaml": [
       "<stdin>:7:3: job \"build\" must define at least one step or call a reusable workflow with uses [empty-job]",
       "<stdin>:10:3: job \"test\" must define at least one step or call a reusable workflow with uses [empty-job]",
-      "<stdin>:21:9: step runs an empty script, so it does nothing [empty-run]"
+      "<stdin>:21:14: step runs an empty script, so it does nothing [empty-run]"
     ],
     "schemastore/src/test/github-workflow/conditions.yaml": [
       "<stdin>:8:9: constant expression \"false\" in condition is always falsy. this step or job will be skipped [if-cond]",
@@ -739,7 +406,7 @@
       "<stdin>:27:3: job \"test\" must define at least one step or call a reusable workflow with uses [empty-job]"
     ],
     "schemastore/src/test/github-workflow/defaults.yaml": [
-      "<stdin>:16:20: property \"shell\" is not defined in matrix [expression-reference]",
+      "<stdin>:16:27: property \"shell\" is not defined in matrix [expression-reference]",
       "<stdin>:18:35: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]"
     ],
     "schemastore/src/test/github-workflow/env-with-simple-expression.yaml": [
@@ -799,20 +466,20 @@
       "<stdin>:31:24: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]"
     ],
     "schemastore/src/test/github-workflow/matrix_from_json.yaml": [
-      "<stdin>:11:27: property \"job1\" is not defined in needs [expression-reference]"
+      "<stdin>:11:33: property \"job1\" is not defined in needs [expression-reference]"
     ],
     "schemastore/src/test/github-workflow/matrix_include.yaml": [
-      "<stdin>:28:29: property \"node-version\" is not defined in matrix [expression-reference]"
+      "<stdin>:28:36: property \"node-version\" is not defined in matrix [expression-reference]"
     ],
     "schemastore/src/test/github-workflow/matrix_include_expression.yaml": [
-      "<stdin>:12:32: property \"job1\" is not defined in needs [expression-reference]"
+      "<stdin>:12:38: property \"job1\" is not defined in needs [expression-reference]"
     ],
     "schemastore/src/test/github-workflow/on-event_name-null.yaml": [
       "<stdin>:18:3: unknown Webhook event \"project\". see https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#webhook-events for list of all Webhook event names [events]",
       "<stdin>:19:3: unknown Webhook event \"project_card\". see https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#webhook-events for list of all Webhook event names [events]",
       "<stdin>:20:3: unknown Webhook event \"project_column\". see https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#webhook-events for list of all Webhook event names [events]",
       "<stdin>:33:3: no workflow is configured for \"workflow_run\" event [events]",
-      "<stdin>:39:9: step runs an empty script, so it does nothing [empty-run]"
+      "<stdin>:39:14: step runs an empty script, so it does nothing [empty-run]"
     ],
     "schemastore/src/test/github-workflow/reusable-workflow.yaml": [
       "<stdin>:29:36: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]"
@@ -836,7 +503,7 @@
       "<stdin>:124:47: interpolated value may contain characters that change script syntax; pass it through an environment variable and read that variable as data instead. surrounding quotes do not prevent template substitution [script-interpolation]"
     ],
     "schemastore/src/test/github-workflow/workflow_call_input_issue_2501.yaml": [
-      "<stdin>:36:35: property \"config-path\" is not defined in inputs [expression-reference]"
+      "<stdin>:36:42: property \"config-path\" is not defined in inputs [expression-reference]"
     ],
     "yaml-test-suite/27NA/in.yaml": [
       "go-yaml load error in parser at L1.C1: found incompatible YAML document"

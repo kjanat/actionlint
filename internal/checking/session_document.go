@@ -155,7 +155,7 @@ func (s *analysisSession) analyzeDocument(path, sourcePath string, captured capt
 	if err != nil {
 		return all, outline, nil, err
 	}
-	if !document.CanAnalyze() || len(document.SyntaxErrors) != 0 || document.ParseError != nil {
+	if !document.CanAnalyze() || document.HasPartialSyntaxErrors() || document.ParseError != nil {
 		s.checkCompletion.markIncomplete(snapshot.Reference())
 	}
 	// The requested path must resolve before the captures are sealed.
@@ -198,6 +198,10 @@ func (s *analysisSession) analyzeDocument(path, sourcePath string, captured capt
 		if _, err := settings.bindSource(document.Metadata.Path()); err != nil {
 			return all, outline, nil, errors.Join(analysisErr, err)
 		}
+	}
+	publishedSources, err := s.admitCalledWorkflows(all, composed.Sources, references, settings)
+	if err != nil {
+		return all, outline, nil, errors.Join(analysisErr, err)
 	}
 	for _, check := range composed.IncompleteChecks {
 		s.checkCompletion.markUnavailableInvocation(check.Source, check.Invocation, check.Rule, check.Reason)
@@ -253,7 +257,7 @@ func (s *analysisSession) analyzeDocument(path, sourcePath string, captured capt
 			}
 		}
 	}
-	publication = &policy.Batch{Processor: policy.Processor{RuleSet: settings.rules, CanonicalPaths: canonicalPaths}, Policy: resultPolicy, Sources: composed.Sources, References: reported, EntryAliases: entryAliases}
+	publication = &policy.Batch{Processor: policy.Processor{RuleSet: settings.rules, CanonicalPaths: canonicalPaths}, Policy: resultPolicy, Sources: publishedSources, References: reported, EntryAliases: entryAliases}
 	s.log("Collected", len(all), "findings in", time.Since(start).Milliseconds(), "ms for", path)
 	return all, outline, publication, analysisErr
 }
@@ -323,6 +327,8 @@ func (s *analysisSession) composeDocument(path, sourcePath, root string, content
 		skippedMu.Unlock()
 	}, Completed: func(name string) {
 		s.checkCompletion.markCompleted(snapshot.Reference(), name)
+	}, Failed: func(name string, err error) {
+		s.checkCompletion.markUnavailable(snapshot.Reference(), name, err.Error())
 	}, Warn: func(err error) {
 		if s.logOut != nil {
 			_, _ = fmt.Fprintln(s.logOut, "warning:", err)

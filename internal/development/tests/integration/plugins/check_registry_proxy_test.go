@@ -42,9 +42,11 @@ func TestCheckDefaultRegistryThroughProxy(t *testing.T) {
 		wantStatuses bool
 	}{
 		{name: "explicit trust", flags: []string{trustFlag}, wantConnect: true, wantStatuses: true},
-		{name: "proxy alone", wantCode: 3, wantError: "actionlint check " + trustFlag},
+		{name: "proxy alone", wantConnect: true, wantStatuses: true},
 		{name: "NO_PROXY", flags: []string{trustFlag}, noProxy: hostname, wantCode: 3, wantError: "fixture cannot resolve destination"},
-		{name: "repository declaration", flags: []string{trustFlag}, declare: true, wantCode: 3, wantError: "HTTP acquisition DNS lookup failed"},
+		{name: "NO_PROXY without trust", noProxy: hostname, wantCode: 3, wantError: "set HTTPS_PROXY to its address and keep the hostname outside NO_PROXY"},
+		{name: "repository declaration through proxy", declare: true, wantConnect: true, wantStatuses: true},
+		{name: "repository declaration outside proxy", flags: []string{trustFlag}, noProxy: hostname, declare: true, wantCode: 3, wantError: "HTTP acquisition DNS lookup failed"},
 		{name: "wrong TLS hostname", flags: []string{trustFlag}, wrongTLSName: true, wantConnect: true, wantCode: 3, wantError: "x509: certificate is valid for"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -61,7 +63,7 @@ func TestCheckDefaultRegistryThroughProxy(t *testing.T) {
 			}
 			for name, body := range map[string]string{
 				".github/actionlint.yaml":     config,
-				".github/workflows/check.yml": "on: push\npermissions: {}\njobs: {check: {runs-on: ubuntu-latest, steps: [{uses: ./local}]}}\n",
+				".github/workflows/check.yml": "on: push\npermissions: {}\njobs: {check: {runs-on: ubuntu-latest, steps: [{uses: $/local}]}}\n",
 				"local/action.yml":            "name: Local\ndescription: Local action\nruns: {using: docker, image: 'docker://alpine:3.22'}\n",
 			} {
 				if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {

@@ -46,25 +46,26 @@ permissions: {}
 			t.Run(field.key+"/"+leaf.name, func(t *testing.T) {
 				t.Parallel()
 				root := t.TempDir()
+				workflows := createWorkflowsDirectory(t, root)
 				caller := []byte(`on: push
 cache-mode: read
 jobs:
   call:
-    uses: $/callee.yaml
+    uses: $/.github/workflows/callee.yaml
 permissions: {}
 `)
 				callee := []byte(`on: workflow_call
 jobs:
   mixed:
-    uses: $/leaf.yaml
+    uses: $/.github/workflows/leaf.yaml
     ` + field.key + ": " + field.value + "\n")
 				for name, source := range map[string][]byte{"caller.yaml": caller, "callee.yaml": callee} {
-					if err := os.WriteFile(filepath.Join(root, name), source, 0o600); err != nil {
+					if err := os.WriteFile(filepath.Join(workflows, name), source, 0o600); err != nil {
 						t.Fatal(err)
 					}
 				}
 				if leaf.source != "" {
-					if err := os.WriteFile(filepath.Join(root, "leaf.yaml"), []byte(leaf.source), 0o600); err != nil {
+					if err := os.WriteFile(filepath.Join(workflows, "leaf.yaml"), []byte(leaf.source), 0o600); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -92,26 +93,26 @@ jobs:
 							if name == "callee.yaml" {
 								source = callee
 							}
-							diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: name, Content: source, Project: project, Config: project.Config()}, nil, nil, cache)
+							diagnostics, err := checkWithCaches(t, t.Context(), request, workspace.InputFile{Path: filepath.Join(workflowsDirectory, name), Content: source, Project: project, Config: project.Config()}, nil, nil, cache)
 							if err != nil {
 								t.Fatal(err)
 							}
 							check(diagnostics, name == "callee.yaml")
 						}
 					}
-					if _, _, found := cache.Lookup("./leaf.yaml"); found {
+					if _, _, found := cache.Lookup("./.github/workflows/leaf.yaml"); found {
 						t.Fatal("invalid job populated leaf cache")
 					}
-					request.Sources = readFixtureSources(t, []string{filepath.Join(root, order[0]), filepath.Join(root, order[1])}, project, nil)
+					request.Sources = readFixtureSources(t, []string{filepath.Join(workflows, order[0]), filepath.Join(workflows, order[1])}, project, nil)
 					diagnostics, err := testFindings(runTestAnalysis(t.Context(), request))
 					if err != nil {
 						t.Fatal(err)
 					}
-					check(diagnostics, true)
+					check(withoutTheCallerLoadRejection(t, diagnostics, 5, 5), true)
 				}
 				cache := newCapturedWorkflowCache(t, project.RootDir(), root, nil)
-				seedCapturedWorkflow(t, cache, "callee.yaml", callee)
-				fromAST, _, _ := cache.Lookup("./callee.yaml")
+				seedCapturedWorkflow(t, cache, filepath.Join(workflowsDirectory, "callee.yaml"), callee)
+				fromAST, _, _ := cache.Lookup("./.github/workflows/callee.yaml")
 				fromFile, err := calls.ParseMetadata(callee)
 				if err != nil {
 					t.Fatal(err)
