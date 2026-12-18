@@ -38,12 +38,13 @@ const (
 
 // Options never lets a token reach the cache or a returned failure.
 type Options struct {
-	Mode      Mode
-	CacheDir  string
-	Token     string
-	Resolver  func() references.Resolver
-	Transport http.RoundTripper
-	Mirrors   references.MirrorAccess
+	Mode                     Mode
+	CacheDir                 string
+	Token                    string
+	Resolver                 func() references.Resolver
+	Transport                http.RoundTripper
+	Mirrors                  references.MirrorAccess
+	ReferenceCollisionPolicy ReferenceCollisionPolicy
 }
 
 type GitHub struct {
@@ -56,6 +57,7 @@ type GitHub struct {
 	immutable                  *immutableGitObjects
 	requests                   *semaphore.Weighted
 	mirrors                    references.MirrorAccess
+	referenceCollisionPolicy   ReferenceCollisionPolicy
 	excludedMirrorRepositories []string
 
 	pauseBeforeRetryingTransientFailure time.Duration
@@ -69,6 +71,9 @@ const (
 )
 
 func New(options Options) (*GitHub, error) {
+	if options.ReferenceCollisionPolicy > ReferenceCollisionWarnAll {
+		return nil, errors.New("invalid GitHub reference collision policy")
+	}
 	if options.Mirrors > references.NoMirrors {
 		return nil, errors.New("invalid metadata mirror access")
 	}
@@ -84,7 +89,7 @@ func New(options Options) (*GitHub, error) {
 	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: &http.Client{
 		Transport: accounting.TrackHTTPRequests(options.Transport), Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
+	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
 func fullObjectID(value string) bool {

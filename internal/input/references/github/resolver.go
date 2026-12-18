@@ -5,7 +5,9 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 )
 
-func (g *GitHub) DefaultResolver() references.Resolver { return nativeResolver{} }
+func (g *GitHub) DefaultResolver() references.Resolver {
+	return nativeResolver{collisionPolicy: g.referenceCollisionPolicy}
+}
 
 func (g *GitHub) ResolverEnabled() bool { return g.mode == Online }
 
