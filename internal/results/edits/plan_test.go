@@ -121,7 +121,7 @@ func TestSharedWorkflowSkipsEntireCandidate(t *testing.T) {
 	t.Parallel()
 	shared := filepath.Join(t.TempDir(), "shared.yml")
 	candidate := results.Fix{Applicability: applicability.Safe, Edits: []results.Edit{{Path: "local.yml"}, {Path: shared}}}
-	plan, err := BuildWithReadOnly(t.Context(), []results.Diagnostic{{Fixes: []results.Fix{candidate}}}, files.New(t.Context(), nil, nil), true, func(path string) bool { return path == shared })
+	plan, err := BuildWithTargets(t.Context(), []results.Diagnostic{{Fixes: []results.Fix{candidate}}}, files.New(t.Context(), nil, nil), true, func(path string) Target { return Target{Path: path, ReadOnly: path == shared} })
 	if err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || plan.Skipped[0].Reason != SkipSharedWorkflow || len(plan.Skipped[0].Edits) != 2 {
 		t.Fatalf("plan %+v, %v", plan, err)
 	}

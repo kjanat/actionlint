@@ -225,6 +225,7 @@ func walkDocuments(ctx context.Context, root, physical string, reader *files.Rea
 				return err
 			}
 			if options.LinkedWorkflows != nil {
+				link.LogicalRoot = filepath.Dir(filepath.Dir(root))
 				options.LinkedWorkflows[address] = link
 			}
 		}

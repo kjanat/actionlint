@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/input/discovery"
 	"actionlint.kjanat.dev/v2/internal/results/edits"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
@@ -117,8 +118,8 @@ func TestFixRejectsRetargetedWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(physical, "original", "workflows", "ci.yml")
-	targets := linkedFixTargets([]report.LintedFile{{Path: path, Repository: physical, LinkedTarget: target}})
-	if got, err := targets.resolve(path); err != nil || got != target || targets.readOnly(path) {
+	targets := linkedFixTargets([]report.LintedFile{{Path: path, LinkedWorkflow: discovery.LinkedWorkflow{Repository: physical, Target: target}}})
+	if got, err := targets.resolve(path); err != nil || got != target || targets.target(path).ReadOnly {
 		t.Fatalf("original target: %q, %v", got, err)
 	}
 	if err := os.Remove(link); err != nil {
@@ -129,5 +130,36 @@ func TestFixRejectsRetargetedWorkflow(t *testing.T) {
 	}
 	if _, err := targets.resolve(path); err == nil || !strings.Contains(err.Error(), "changed since discovery") {
 		t.Fatalf("retargeted workflow: %v", err)
+	}
+}
+
+func TestExplicitFixKeepsNestedCheckout(t *testing.T) {
+	t.Parallel()
+	outer := t.TempDir()
+	inner := filepath.Join(outer, ".github", "tools", "inner")
+	for _, root := range []string{outer, inner} {
+		if err := os.MkdirAll(filepath.Join(root, ".git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "target.yml"), []byte("name: action\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(inner, "action.yml")
+	if err := os.Symlink(filepath.Join(outer, "target.yml"), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	targets := fixTargets{}
+	if _, err := targets.resolve(link); err == nil || !strings.Contains(err.Error(), "outside the repository") {
+		t.Fatalf("target in outer checkout: %v", err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target.yml", link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := targets.resolve(link); err != nil {
+		t.Fatalf("target in nested checkout: %v", err)
 	}
 }

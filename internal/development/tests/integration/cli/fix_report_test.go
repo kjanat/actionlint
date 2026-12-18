@@ -267,3 +267,51 @@ func TestFixSkipsSharedWorkflows(t *testing.T) {
 		t.Fatalf("shared workflow: %s, %v", data, err)
 	}
 }
+
+func TestFixCombinesLinkedWorkflowAliases(t *testing.T) {
+	root := t.TempDir()
+	gitRepository(t, root)
+	t.Chdir(root)
+	dir := filepath.Join(root, "ci", "workflows")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("ci", filepath.Join(root, ".github")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	file := filepath.Join(dir, "one.yml")
+	if err := os.WriteFile(file, []byte(fixWorkflow), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("one.yml", filepath.Join(dir, "two.yml")); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"fix", "--no-config", "--no-tools", "--offline"}
+	preview := testRunCommand("", append(args, "--diff", "--json")...)
+	var plan edits.Plan
+	if err := json.Unmarshal([]byte(preview.Stdout), &plan); err != nil || preview.Status != 1 || len(plan.Changes) != 1 || plan.Changes[0].After != fixedWorkflow {
+		t.Fatalf("preview: %+v, %v", preview, err)
+	}
+	applied := testRunCommand("", args...)
+	if applied.Status != 1 || strings.Count(applied.Stderr, "Fixed ") != 1 {
+		t.Fatalf("apply: %+v", applied)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != fixedWorkflow {
+		t.Fatalf("target: %q, %v", data, err)
+	}
+}
+
+func TestFixReportsWritesOnSubsequentFailure(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "workflow.yml")
+	if err := os.WriteFile(file, []byte(fixWorkflow), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := testRunCommand("", "fix", "--no-config", "--no-tools", "--offline", "--template", "{{ index . 999 }}", file)
+	if got.Status != 3 || !strings.Contains(got.Stderr, "Fixed ") || !strings.Contains(got.Stderr, "workflow.yml") {
+		t.Fatalf("outcome: %+v", got)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != fixedWorkflow {
+		t.Fatalf("target: %q, %v", data, err)
+	}
+}

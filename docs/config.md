@@ -68,7 +68,8 @@ resolve against the directory that contains the link.
 
 During automatic plugin selection, `.github`, the selected file and local files named by `extends` may link to
 targets in the same repository or outside all repositories. A link into another repository stops the check with
-exit status 3. A broken or circular `.github` link also stops the check.
+exit status 3. A broken or circular `.github` link also stops the check. An explicit `--config` path
+bypasses automatic repository discovery for configuration. The plugin restrictions below still apply.
 
 If the merged `plugins` list contains any declarations after command-line overrides, actionlint refuses links
 below the checkout root in configuration paths with `symlink refused`. An alias for the checkout itself is allowed.

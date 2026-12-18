@@ -182,3 +182,45 @@ func TestLinkedWorkflowKeepsSelectingRepository(t *testing.T) {
 		t.Fatal("read replacement file")
 	}
 }
+
+func TestLinkedWorkflowUsesLogicalPathForFiltersAndOverlays(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeShellcheckFixture(t, root, ".git", "gitdir: elsewhere\n")
+	writeShellcheckFixture(t, root, "ci/actionlint.yaml", "files: {includes: ['.github/workflows/**']}\n")
+	writeShellcheckFixture(t, root, "ci/workflows/ci.yml", "on: push\n")
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.Symlink("ci", filepath.Join(root, ".github")); err != nil {
+		t.Fatal(err)
+	}
+	found, err := FindRepositoryFiles(t.Context(), alias, true)
+	if err != nil || len(found.Files) != 1 {
+		t.Fatalf("selection: %+v, %v", found.Files, err)
+	}
+	logical := filepath.Join(alias, ".github", "workflows", "ci.yml")
+	const overlay = "on: pull_request\n"
+	session, err := New(t.Context(), Options{WorkingDir: alias, ReadFile: func(path string) ([]byte, error) {
+		if path == logical {
+			return []byte(overlay), nil
+		}
+		return os.ReadFile(path)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := session.SelectedFiles(found, nil)
+	if err != nil || len(selected.Sources) != 1 || string(selected.Sources[0].Content) != overlay {
+		t.Fatalf("overlay: %+v, %v", selected, err)
+	}
+	original := filepath.Join(root, "ci", "workflows", "ci.yml")
+	if err := os.Rename(original, original+".old"); err != nil {
+		t.Fatal(err)
+	}
+	writeShellcheckFixture(t, root, "ci/workflows/ci.yml", "on: workflow_dispatch\n")
+	if _, err := session.SelectedFiles(found, nil); err == nil {
+		t.Fatal("accepted a replacement through a custom reader")
+	}
+}

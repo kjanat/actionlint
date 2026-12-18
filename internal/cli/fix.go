@@ -25,21 +25,37 @@ type fixTargets map[string]report.LintedFile
 func linkedFixTargets(files []report.LintedFile) fixTargets {
 	targets := make(fixTargets)
 	for _, file := range files {
-		if file.LinkedTarget != "" {
+		if file.LinkedWorkflow.Target != "" {
 			targets[absPath(file.Path)] = file
-			targets[file.LinkedTarget] = file
+			if first, ok := targets[file.LinkedWorkflow.Target]; !ok || file.Path < first.Path {
+				targets[file.LinkedWorkflow.Target] = file
+			}
 		}
 	}
 	return targets
 }
 
-func (targets fixTargets) readOnly(path string) bool {
+func (targets fixTargets) target(path string) edits.Target {
 	file, ok := targets[absPath(path)]
 	if !ok {
-		return false
+		return edits.Target{Path: path}
 	}
-	relative, err := filepath.Rel(file.Repository, file.LinkedTarget)
-	return err != nil || !filepath.IsLocal(relative)
+	relative, err := filepath.Rel(file.LinkedWorkflow.Repository, file.LinkedWorkflow.Target)
+	// One logical name per physical workflow lets the edit planner combine
+	// identical edits and reject overlapping alternatives before preview.
+	return edits.Target{Path: targets[file.LinkedWorkflow.Target].Path, ReadOnly: err != nil || !filepath.IsLocal(relative)}
+}
+
+func (targets fixTargets) destination(path string) (output.Destination, error) {
+	target, err := targets.resolve(path)
+	if err != nil {
+		return output.Destination{}, err
+	}
+	dest := output.Destination{Path: target}
+	if file, ok := targets[path]; ok {
+		dest.Verify = file.LinkedWorkflow.VerifyDestination
+	}
+	return dest, nil
 }
 
 // Resolve once for both the boundary check and the write. A replacement
@@ -51,10 +67,10 @@ func (targets fixTargets) resolve(path string) (string, error) {
 	}
 	var root string
 	if file, ok := targets[path]; ok {
-		if file.LinkedTarget != target {
+		if file.LinkedWorkflow.Target != target {
 			return "", fmt.Errorf("fix target %s changed since discovery", path)
 		}
-		root = file.Repository
+		root = file.LinkedWorkflow.Repository
 	} else {
 		if repository := discovery.SelectingRepository(path); repository != "" {
 			root, err = filepath.EvalSymlinks(repository)

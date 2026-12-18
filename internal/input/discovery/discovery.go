@@ -22,6 +22,10 @@ func SelectingRepository(path string) string {
 	start := filepath.Dir(path)
 	for dir := start; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		if filepath.Base(dir) == ".github" {
+			info, err := os.Lstat(dir)
+			if err != nil || info.Mode()&os.ModeSymlink == 0 {
+				continue
+			}
 			if root := RepositoryRoot(filepath.Dir(dir)); root != "" {
 				return root
 			}

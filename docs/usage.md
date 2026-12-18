@@ -949,7 +949,10 @@ the commands that preview and apply it. A fix that edits a remote action has no 
 
 When a repository scan finds a workflow outside the checkout through a linked `.github` directory,
 `fix` and `fix --diff` list any fix that touches it as skipped (`shared-workflow`). Independent local
-fixes still apply. Explicitly selected files still have to pass the repository checks below.
+fixes still apply. When several linked names refer to one local workflow, preview and apply combine
+their edits under one name. Explicitly selected files still have to pass the repository checks below.
+If a later write or the follow-up check fails, stderr still lists completed writes unless you use
+`--quiet`.
 
 | Option                | Effect                                                                          |
 | --------------------- | ------------------------------------------------------------------------------- |

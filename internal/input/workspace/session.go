@@ -306,6 +306,9 @@ func (a *InputPreparer) readFiles(paths []string, project *Project, explicit map
 		if proj != nil {
 			root = absPath(proj.RootDir())
 		}
+		if link.LogicalRoot != "" {
+			root = link.LogicalRoot
+		}
 		fullPath := absPath(path)
 		if !cfg.IncludesSelectedFile(fullPath, root, a.noIgnore || explicit[fullPath]) {
 			continue
@@ -315,7 +318,7 @@ func (a *InputPreparer) readFiles(paths []string, project *Project, explicit map
 		case link.Target == "":
 			content, err = a.readFile(path)
 		case a.customRead:
-			content, err = a.readFile(link.Target)
+			content, err = link.ReadWith(path, a.readFile)
 		default:
 			content, err = link.Read(a.ctx)
 		}

@@ -87,3 +87,62 @@ func TestRepositoryLinkedGitHubWorkflows(t *testing.T) {
 		t.Fatalf("want only the local action: %v, %v", paths, err)
 	}
 }
+
+func TestLinkedWorkflowVerifiesOpenDirectory(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	writeFixture(t, repo, ".git", "gitdir: elsewhere\n")
+	writeFixture(t, repo, "ci/workflows/ci.yml", "on: push\n")
+	if err := os.Symlink("ci", filepath.Join(repo, ".github")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	links := make(map[string]LinkedWorkflow)
+	paths, err := Documents(t.Context(), repo, files.New(t.Context(), nil, nil), Discovery{NoIgnore: true, LinkedWorkflows: links})
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("selection: %v, %v", paths, err)
+	}
+	link := links[paths[0]]
+	other := t.TempDir()
+	// Keep the file identity identical. The handle still has to refer to the
+	// selected parent, even if the original path has already been restored.
+	if err := os.Link(link.Target, filepath.Join(other, "ci.yml")); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	dir, err := os.OpenRoot(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := link.VerifyDestination(dir); err == nil {
+		t.Fatal("accepted a different directory containing the same file")
+	}
+}
+
+type foreignWorkflowProbe struct {
+	files.DiskFilesystem
+	probed bool
+}
+
+func (f *foreignWorkflowProbe) Lstat(path string) (os.FileInfo, error) {
+	if filepath.Base(path) == "workflows" {
+		f.probed = true
+		return nil, os.ErrPermission
+	}
+	return f.DiskFilesystem.Lstat(path)
+}
+
+func TestForeignGitHubSkippedBeforeProbingChildren(t *testing.T) {
+	t.Parallel()
+	root, other := t.TempDir(), t.TempDir()
+	writeFixture(t, root, ".git", "gitdir: elsewhere\n")
+	writeFixture(t, other, ".git", "gitdir: elsewhere\n")
+	writeFixture(t, root, "action.yml", "name: local\n")
+	if err := os.Symlink(other, filepath.Join(root, ".github")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	disk := &foreignWorkflowProbe{}
+	paths, err := Documents(t.Context(), root, files.NewFilesystem(t.Context(), disk, nil), Discovery{NoIgnore: true})
+	if err != nil || disk.probed || !slices.Equal(paths, []string{filepath.Join(root, "action.yml")}) {
+		t.Fatalf("foreign child probed=%v, paths=%v, error=%v", disk.probed, paths, err)
+	}
+}
