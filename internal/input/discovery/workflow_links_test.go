@@ -51,6 +51,7 @@ func TestWorkflowDiscoverySkipsIgnoredFileLinks(t *testing.T) {
 }
 
 func TestRepositoryLinkedGitHubWorkflows(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	root, shared := t.TempDir(), t.TempDir()
 	gitFixture(t, root)
 	writeFixture(t, shared, "workflows/ci.yml", "on: push\n")
