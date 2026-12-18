@@ -19,7 +19,7 @@ Online mode pins each named ref to one selected revision per repository and reso
 
 When a caller supplies a repository ID, actionlint verifies it through the GitHub REST API before accepting the session. A legacy Git server can list a tag without identifying its target as a commit or tree. In that case actionlint checks the target through the REST API. If a required listing fails with a transient server or connection error, actionlint retries it once. A named ref remains unavailable if discovery fails.
 
-Online mode fetches `action.yml`, or `action.yaml` after a `404`, from `raw.githubusercontent.com` at the selected commit. A cached full SHA-1 or SHA-256 reference makes no request. If both raw filenames return 404 for a full SHA-1 or SHA-256 object ID, actionlint checks the exact commit. With a resolver configured, it also checks whether the SHA names an annotated tag in parallel. On protocol v2 it requests that object directly without listing refs. If the raw host fails, actionlint tries jsDelivr for public repositories and then the GitHub REST API. `--network-stats` lists the requests by host and kind.
+Online mode fetches `action.yml`, or `action.yaml` after a `404`, from `raw.githubusercontent.com` at the selected commit. A cached full SHA-1 reference makes no request. Before accepting a 64-digit hexadecimal reference as an object ID, actionlint reads the repository's advertised object format. On a SHA-1 repository it resolves that value as a ref name. If both raw filenames return 404 for a full SHA-1 or SHA-256 object ID, actionlint checks the exact commit. With a resolver configured, it also checks whether the SHA names an annotated tag in parallel. On protocol v2 it requests that object directly without listing refs. If the raw host fails, actionlint tries jsDelivr for public repositories and then the GitHub REST API. `--network-stats` lists the requests by host and kind.
 
 actionlint refuses redirects. It limits each manifest to 1 MiB, each reference list to 16 MiB, each HTTP request to 15 seconds and each lookup to 30 seconds.
 
@@ -45,7 +45,9 @@ Before rolling back to a binary that predates Dockerfile-only evidence, stop eve
 
 ## Reference resolution
 
-The native GitHub resolver uses the remote repository’s advertised object format (SHA-1 or SHA-256). It follows Commitish’s GitHub action and workflow selection profiles: actions try literal qualified refs and the `refs/` prefix before tags and branches, while workflows try tags before branches without the action-specific prefixes. The resolver accepts both object formats, rejects unsupported workflow spellings and warns when matching refs resolve to different targets. By default, refs pointing to the same commit or tree do not trigger a warning, including annotated tags. The Go provider option `github.Options.ReferenceCollisionPolicy` lets callers disable warnings or opt in to reporting all matching refs. It does not change which ref wins. Git ref and object acquisition is handled by git-remote-refs.
+The GitHub resolver reads the repository's object format (SHA-1 or SHA-256) from git-remote-refs. For actions, it tries literal qualified refs, the `refs/` prefix, tags, then branches. For workflows, it tries tags followed by branches and rejects qualified refs.
+
+By default, the resolver warns when matching refs resolve to different commits or trees. Set `github.Options.ReferenceCollisionPolicy` in Go to disable warnings or report all matching refs. The selection order is the same in each mode.
 
 To replace the default resolver, load a component that implements `kjanat:actionlint-resolver/reference-resolver@0.1.0` with `--plugin` or a config plugin declaration. actionlint accepts one resolver per analysis. The plugin reads repository data through `repository-objects@0.1.0`, limited to the repository it resolves.
 

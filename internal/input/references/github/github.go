@@ -177,6 +177,21 @@ func (g *GitHub) lookupCommitFile(ctx context.Context, ref actions.Reference, ki
 	if pinned, ok := g.selections.lookup(ref, kind); ok {
 		return g.fetchResolvedFile(ctx, ref, kind, filenames, pinned)
 	}
+	if len(ref.Ref()) == 64 {
+		listing, missing, err := g.listings.getForRef(ctx, g, ref.Repository(), requiredRefListing, ref.Ref())
+		if errors.Is(err, errEnvironment) {
+			err = restFallbackAfterListingError{cause: err}
+		}
+		if err != nil || missing != nil {
+			return unavailable(missing, err)
+		}
+		if !objectIDMatchesFormat(ref.Ref(), listing.objectFormat) {
+			if g.resolver == nil {
+				return unavailableFile(availability.ResolverNotConfigured()), nil
+			}
+			return g.resolveListedFile(ctx, ref, kind, filenames, listing, repository.ID{})
+		}
+	}
 	if kind == "workflow" && ref.Ref() != strings.ToLower(ref.Ref()) {
 		return unavailableFile(availability.Failed()), nil
 	}

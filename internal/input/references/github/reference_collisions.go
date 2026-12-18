@@ -7,7 +7,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 )
 
-// ReferenceCollisionPolicy controls reporting, not GitHub ref precedence.
+// ReferenceCollisionPolicy controls warnings about matching GitHub refs.
 type ReferenceCollisionPolicy uint8
 
 const (
@@ -22,8 +22,7 @@ const (
 
 type refCandidate struct{ name, id string }
 
-// referenceCollision records terminal object IDs rather than tag object IDs.
-// Keep the observation separate from diagnostic formatting.
+// referenceCollision records the terminal object IDs of two matching refs.
 type referenceCollision struct {
 	selected, alternate refCandidate
 }

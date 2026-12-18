@@ -19,17 +19,18 @@ func (f commitishParityTransport) RoundTrip(r *http.Request) (*http.Response, er
 
 func TestNativeGitHubResolverMatchesCommitish(t *testing.T) {
 	t.Parallel()
-	plugin, err := component.LoadArtifact(t.Context(), component.BuiltinCommitishArtifact(), component.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := plugin.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
 	for _, format := range []string{"sha1", "sha256"} {
 		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+			plugin, err := component.LoadArtifact(t.Context(), component.BuiltinCommitishArtifact(), component.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := plugin.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
 			width := 40
 			if format == "sha256" {
 				width = 64
@@ -93,13 +94,13 @@ func TestNativeGitHubResolverMatchesCommitish(t *testing.T) {
 				{"action", "shared~1", "", "", "", true},
 			} {
 				t.Run(tc.kind+"/"+tc.ref, func(t *testing.T) {
+					// The bundled plugin session is shared within each format.
 					request := references.Request{Version: 1, Repository: "example/action", Kind: tc.kind, Ref: tc.ref}
 					got, err := native.Resolve(t.Context(), request)
 					if (err != nil) != tc.fail || !tc.fail && (got.Commit != tc.commit || got.Tree != tc.tree || got.SelectedRef != tc.selected) {
 						t.Fatalf("native = %+v, %v; expected %+v", got, err, tc)
 					}
-					// Commitish intentionally does not cover SHA-256. The native
-					// resolver applies the same consumer profile to that format.
+					// Compare SHA-1 against the bundled plugin.
 					if format == "sha1" {
 						old, oldErr := bundled.Resolve(t.Context(), request)
 						if (oldErr != nil) != (err != nil) || err == nil && (old.Commit != got.Commit || old.Tree != got.Tree || old.SelectedObject != got.SelectedObject || old.SelectedRef != got.SelectedRef) {

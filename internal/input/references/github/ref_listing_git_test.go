@@ -56,12 +56,14 @@ func TestV2ScopedListingFiltersBeforePeeling(t *testing.T) {
 	t.Parallel()
 	for _, format := range []string{"sha1", "sha256"} {
 		t.Run(format, func(t *testing.T) {
+			t.Parallel()
 			testV2ScopedListingFiltersBeforePeeling(t, format)
 		})
 	}
 }
 
 func testV2ScopedListingFiltersBeforePeeling(t *testing.T, format string) {
+	t.Helper()
 	directory := t.TempDir()
 	git := func(input string, args ...string) string {
 		t.Helper()

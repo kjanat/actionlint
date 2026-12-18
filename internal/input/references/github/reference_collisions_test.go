@@ -35,8 +35,7 @@ func TestReferenceCollisionPolicy(t *testing.T) {
 					sha: references.RepositoryCommit{}, branchTip: references.RepositoryCommit{}, tagObject: references.RepositoryPeeledTag{Commit: sha},
 				},
 			}
-			// Exercise the same factory and session path used by assembly,
-			// rather than constructing the resolver with its zero value.
+			// Use the resolver factory and session path used by assembly.
 			resolver := references.BindRepositoryAccess(provider.DefaultResolver(), provider)
 			resolver = resolver.(references.SessionFactory).NewSession()
 			for _, ref := range []struct {
