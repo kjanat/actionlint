@@ -136,10 +136,10 @@ func TestV2ExactRecheckValidatesEntireResponse(t *testing.T) {
 		name, extra string
 		wantError   bool
 	}{
-		{"unrequested branch", packet(sha+" refs/heads/other\n"), false},
+		{"unrequested branch", packet(sha + " refs/heads/other\n"), false},
 		{"duplicate unrequested branch", packet(sha+" refs/heads/other\n") + packet(branchTip+" refs/heads/other\n"), true},
 		{"invalid unrequested object", packet("invalid refs/heads/other\n"), true},
-		{"empty ref name", packet(sha+" \n"), true},
+		{"empty ref name", packet(sha + " \n"), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
