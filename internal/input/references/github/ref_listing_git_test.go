@@ -1,9 +1,14 @@
 package github
 
 import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 )
@@ -42,5 +47,144 @@ func TestGitAdvertisementDoesNotIdentifyTagTargetTypes(t *testing.T) {
 		if object, exists := parsed.objects[id]; exists {
 			t.Errorf("Git tag %s points to %s, but the advertisement was interpreted as %T: %+v", name, strings.TrimSpace(git("", "cat-file", "-t", id)), object, object)
 		}
+	}
+}
+
+func TestV2ScopedListingFiltersBeforePeeling(t *testing.T) {
+	t.Parallel()
+	directory := t.TempDir()
+	git := func(input string, args ...string) string {
+		t.Helper()
+		command := gitcommand.Command(t.Context(), "git", directory, append([]string{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "tag.gpgsign=false"}, args...)...)
+		command.Stdin = strings.NewReader(input)
+		output, err := command.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return string(output)
+	}
+	git("", "init", "--initial-branch=main", "--object-format=sha1")
+	tree := strings.TrimSpace(git("", "mktree"))
+	commit := strings.TrimSpace(git("initial\n", "commit-tree", tree))
+	git("", "update-ref", "refs/heads/main", commit)
+	git("", "tag", "-a", "v1", commit, "-m", "v1")
+	tag := strings.TrimSpace(git("", "rev-parse", "refs/tags/v1"))
+	pack := git(tag+"\n"+commit+"\n", "pack-objects", "--stdout")
+	packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
+	discovery := packet("version 2\n") + packet("ls-refs\n") + packet("fetch=shallow\n") + "0000"
+	listings, fetches := 0, 0
+	client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet && r.URL.Host+r.URL.RequestURI() == gitDiscoveryRequest {
+			return respond(r, http.StatusOK, gitwire.ContentType, discovery), nil
+		}
+		if r.Method != http.MethodPost || r.URL.Host+r.URL.Path != "github.com/example/action.git/git-upload-pack" {
+			return nil, fmt.Errorf("unexpected Git request %s %s", r.Method, r.URL)
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case strings.Contains(string(body), "command=ls-refs"):
+			listings++
+			if !strings.Contains(string(body), "ref-prefix refs/tags/v1\n") || !strings.Contains(string(body), "ref-prefix refs/heads/v1\n") {
+				t.Errorf("unexpected lookup prefixes: %q", body)
+			}
+			// A server may return extra refs. main must be filtered, and
+			// the prefix match v10 must not become an object fetch candidate.
+			return respond(r, http.StatusOK, "application/x-git-upload-pack-result", packet(commit+" refs/heads/main\n")+packet(tag+" refs/tags/v1 peeled:"+commit+"\n")+packet(branchTip+" refs/tags/v10\n")+"0000"), nil
+		case strings.Contains(string(body), "command=fetch"):
+			fetches++
+			if !strings.Contains(string(body), "want "+tag+"\n") || strings.Contains(string(body), "want "+branchTip+"\n") || strings.Count(string(body), "want ") != 1 {
+				t.Errorf("unexpected object wants: %q", body)
+			}
+			return respond(r, http.StatusOK, "application/x-git-upload-pack-result", packet("packfile\n")+packet("\x01"+pack)+"0000"), nil
+		default:
+			return nil, fmt.Errorf("unexpected Git command %q", body)
+		}
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, missing, err := client.listings.getForRef(t.Context(), client, "example/action", requiredRefListing, "v1")
+	if err != nil || missing != nil || listed == nil {
+		t.Fatalf("listing = %v, %v, %v", listed, missing, err)
+	}
+	if _, found := listed.refs["refs/heads/main"]; found {
+		t.Error("unrequested branch survived filtering")
+	}
+	if listed.refs["refs/tags/v1"] != tag || listed.refs["refs/tags/v10"] != branchTip || listed.covered["v10"] || listed.exact["refs/tags/v10"] {
+		t.Errorf("incorrect scoped coverage: %+v", listed)
+	}
+	if listed.objects[tag] != (references.RepositoryPeeledTag{Commit: commit}) || listed.objects[commit] != (references.RepositoryCommit{}) {
+		t.Errorf("tag and commit not classified from verified pack: %v", listed.objects)
+	}
+	if _, found := listed.objects[branchTip]; found {
+		t.Error("prefix-only match was fetched")
+	}
+	cached, missing, err := client.listings.getForRef(t.Context(), client, "example/action", requiredRefListing, "v1")
+	if err != nil || missing != nil || cached != listed || listings != 1 || fetches != 1 {
+		t.Fatalf("cached listing = %v, %v, %v; listings = %d, fetches = %d", cached, missing, err, listings, fetches)
+	}
+}
+
+func TestV2ExactRecheckValidatesEntireResponse(t *testing.T) {
+	t.Parallel()
+	packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
+	discovery := packet("version 2\n") + packet("ls-refs\n") + "0000"
+	for _, tc := range []struct {
+		name, extra string
+		wantError   bool
+	}{
+		{"unrequested branch", packet(sha+" refs/heads/other\n"), false},
+		{"duplicate unrequested branch", packet(sha+" refs/heads/other\n") + packet(branchTip+" refs/heads/other\n"), true},
+		{"invalid unrequested object", packet("invalid refs/heads/other\n"), true},
+		{"empty ref name", packet(sha+" \n"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			listings := 0
+			client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				if r.Method == http.MethodGet && r.URL.Host+r.URL.RequestURI() == gitDiscoveryRequest {
+					return respond(r, http.StatusOK, gitwire.ContentType, discovery), nil
+				}
+				if r.Method != http.MethodPost || r.URL.Host+r.URL.Path != "github.com/example/action.git/git-upload-pack" {
+					return nil, fmt.Errorf("unexpected Git request %s %s", r.Method, r.URL)
+				}
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					return nil, err
+				}
+				listings++
+				if !strings.Contains(string(body), "ref-prefix refs/heads/main\n") {
+					t.Errorf("missing branch prefix: %q", body)
+				}
+				if listings == 1 {
+					if !strings.Contains(string(body), "ref-prefix refs/tags/main\n") {
+						t.Errorf("initial short-name resolution lost tag candidate: %q", body)
+					}
+					return respond(r, http.StatusOK, "application/x-git-upload-pack-result", packet(branchTip+" refs/heads/main\n")+"0000"), nil
+				}
+				if strings.Count(string(body), "ref-prefix ") != 1 {
+					t.Errorf("exact recheck expanded literal name: %q", body)
+				}
+				return respond(r, http.StatusOK, "application/x-git-upload-pack-result", packet(branchTip+" refs/heads/main\n")+tc.extra+"0000"), nil
+			})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			session, err := client.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "main"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if id, found, err := session.Reference(ctx, "refs/heads/main"); err != nil || !found || id != branchTip {
+				t.Fatalf("reference = %q, %t, %v", id, found, err)
+			}
+			_, err = session.Finish(ctx)
+			if tc.wantError != (err != nil) || tc.wantError && !errors.Is(err, errEnvironment) || listings != 2 {
+				t.Fatalf("Finish error = %v; listings = %d", err, listings)
+			}
+		})
 	}
 }

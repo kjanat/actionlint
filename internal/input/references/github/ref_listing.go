@@ -76,7 +76,7 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 		defer g.requests.Release(1)
 		return client.WithSession(ctx, gitSmartHTTPRepositoryURL(owner, repo), func(session *gitremoterefs.Session) error {
 			var readErr error
-			listing, readErr = readSessionRefs(session, g.listings.snapshot(entry))
+			listing, readErr = readSessionRefs(session, g.listings.snapshot(entry), entry != nil && entry.refsOnly)
 			if readErr == nil && entry != nil && !entry.refsOnly {
 				listing.fetchCandidates(session)
 			}
@@ -140,7 +140,7 @@ func (l *refListings) snapshot(entry *refListingEntry) map[string]bool {
 	return entry.wanted
 }
 
-func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool) (*refListing, error) {
+func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exactOnly bool) (*refListing, error) {
 	listed, err := session.Advertisement()
 	if err != nil {
 		return nil, err
@@ -151,6 +151,11 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool) (*r
 		if wanted != nil {
 			exact = make(map[string]bool)
 			for name := range wanted {
+				// Rechecks use literal names observed by the resolver. Do not expand them.
+				if exactOnly {
+					exact[name] = true
+					continue
+				}
 				if fullSHA1(name) {
 					continue
 				}
