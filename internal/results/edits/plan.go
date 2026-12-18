@@ -29,6 +29,7 @@ type SkipReason string
 const (
 	SkipReviewRequired SkipReason = "review-required"
 	SkipRemoteSource   SkipReason = "remote-source"
+	SkipSharedWorkflow SkipReason = "shared-workflow"
 )
 
 type Skipped struct {
@@ -54,6 +55,12 @@ type edit struct {
 // Build requires explicit inclusion for review-required fixes. Missing or
 // inconsistent revisions are errors.
 func Build(ctx context.Context, findings []results.Diagnostic, reader *files.Reader, includeSuggested bool) (Plan, error) {
+	return BuildWithReadOnly(ctx, findings, reader, includeSuggested, nil)
+}
+
+// BuildWithReadOnly skips a whole fix if it edits a shared workflow. A later
+// alternative for the same finding may still be applicable.
+func BuildWithReadOnly(ctx context.Context, findings []results.Diagnostic, reader *files.Reader, includeSuggested bool, readOnly func(string) bool) (Plan, error) {
 	p := Plan{Changes: []Change{}, Skipped: []Skipped{}}
 	edits := map[string][]edit{}
 	sources := map[string][]byte{}
@@ -75,6 +82,10 @@ func Build(ctx context.Context, findings []results.Diagnostic, reader *files.Rea
 			}
 			if slices.ContainsFunc(candidate.Edits, func(e results.Edit) bool { return sourcetext.RemoteAddress(e.Path) }) {
 				skip(candidate, SkipRemoteSource)
+				continue
+			}
+			if readOnly != nil && slices.ContainsFunc(candidate.Edits, func(e results.Edit) bool { return readOnly(e.Path) }) {
+				skip(candidate, SkipSharedWorkflow)
 				continue
 			}
 			if !candidate.Applicability.Automatic() && !includeSuggested {

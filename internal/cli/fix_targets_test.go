@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/results/edits"
+	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
 func TestFixInputThroughAnotherSpelling(t *testing.T) {
@@ -82,7 +83,7 @@ func TestFixTargetReaderRejectsOtherFiles(t *testing.T) {
 	if err := os.Symlink(other, alias); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	reader := fixTargetReader(t.Context(), []string{input, root})
+	reader := fixTargets{}.reader(t.Context(), []string{input, root})
 	if _, err := reader.ReadFile(input); err != nil {
 		t.Fatalf("analysis input rejected: %v", err)
 	}
@@ -90,5 +91,43 @@ func TestFixTargetReaderRejectsOtherFiles(t *testing.T) {
 		if _, err := reader.ReadFile(path); err == nil || !strings.Contains(err.Error(), "was not an analysis input") {
 			t.Fatalf("%s: error=%v", path, err)
 		}
+	}
+}
+
+func TestFixRejectsRetargetedWorkflow(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	original := filepath.Join(root, "original", "workflows", "ci.yml")
+	replacement := filepath.Join(root, "other", "workflows", "ci.yml")
+	for _, path := range []string{original, replacement} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("on: push\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(root, ".github")
+	if err := os.Symlink("original", link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	path := filepath.Join(link, "workflows", "ci.yml")
+	physical, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(physical, "original", "workflows", "ci.yml")
+	targets := linkedFixTargets([]report.LintedFile{{Path: path, Repository: physical, LinkedTarget: target}})
+	if got, err := targets.resolve(path); err != nil || got != target || targets.readOnly(path) {
+		t.Fatalf("original target: %q, %v", got, err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("other", link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := targets.resolve(path); err == nil || !strings.Contains(err.Error(), "changed since discovery") {
+		t.Fatalf("retargeted workflow: %v", err)
 	}
 }

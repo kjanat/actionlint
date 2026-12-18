@@ -2,6 +2,7 @@ package output
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,11 +16,11 @@ import (
 // ApplyEdits prepares all replacement files and verifies every revision before the
 // first rename. Each rename is atomic for its own file. Renames across files share no transaction.
 // The returned paths identify completed writes even when a later write fails.
-func ApplyEdits(ctx context.Context, p edits.Plan, reader *files.Reader) (written []string, err error) {
+func ApplyEdits(ctx context.Context, p edits.Plan, reader *files.Reader, resolve func(string) (string, error)) (written []string, err error) {
 	p.Changes = slices.Clone(p.Changes)
 	seen := map[string]bool{}
 	for i := range p.Changes {
-		path, err := filepath.EvalSymlinks(p.Changes[i].Path)
+		path, err := resolve(p.Changes[i].Path)
 		if err != nil {
 			return nil, err
 		}
@@ -29,17 +30,30 @@ func ApplyEdits(ctx context.Context, p edits.Plan, reader *files.Reader) (writte
 		seen[path] = true
 		p.Changes[i].Path = path
 	}
+	// Keep the checked directory open through rename. A later change to an
+	// intermediate directory link must not redirect a write or its cleanup.
+	dirs := make(map[string]*os.Root)
 	temps := make([]string, len(p.Changes))
 	defer func() {
-		for _, path := range temps {
+		for i, path := range temps {
 			if path != "" {
-				_ = os.Remove(path)
+				_ = dirs[filepath.Dir(p.Changes[i].Path)].Remove(path)
 			}
+		}
+		for _, dir := range dirs {
+			_ = dir.Close()
 		}
 	}()
 	validate := func(c edits.Change) error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		current, err := filepath.EvalSymlinks(c.Path)
+		if err != nil {
+			return err
+		}
+		if current != c.Path {
+			return fmt.Errorf("fix destination changed since preview: %s", c.Path)
 		}
 		info, err := os.Lstat(c.Path)
 		if err != nil {
@@ -65,11 +79,28 @@ func ApplyEdits(ctx context.Context, p edits.Plan, reader *files.Reader) (writte
 		if err != nil {
 			return nil, err
 		}
-		file, err := os.CreateTemp(filepath.Dir(c.Path), ".actionlint-fix-*")
+		parent := filepath.Dir(c.Path)
+		dir := dirs[parent]
+		if dir == nil {
+			dir, err = os.OpenRoot(parent)
+			if err != nil {
+				return nil, err
+			}
+			dirs[parent] = dir
+		}
+		opened, err := dir.Lstat(filepath.Base(c.Path))
 		if err != nil {
 			return nil, err
 		}
-		temps[i] = file.Name()
+		if !os.SameFile(info, opened) {
+			return nil, fmt.Errorf("fix destination changed since preview: %s", c.Path)
+		}
+		name := ".actionlint-fix-" + rand.Text()
+		file, err := dir.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		temps[i] = name
 		if err = file.Chmod(info.Mode().Perm()); err == nil {
 			_, err = file.WriteString(c.After)
 		}
@@ -93,7 +124,7 @@ func ApplyEdits(ctx context.Context, p edits.Plan, reader *files.Reader) (writte
 		if err := validate(c); err != nil {
 			return written, err
 		}
-		if err := os.Rename(temps[i], c.Path); err != nil {
+		if err := dirs[filepath.Dir(c.Path)].Rename(temps[i], filepath.Base(c.Path)); err != nil {
 			return written, err
 		}
 		temps[i] = ""

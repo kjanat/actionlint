@@ -52,10 +52,19 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 	if err != nil {
 		return nil, err
 	}
+	var checkout, physical string
 	if configsource.IsRemoteAddress(absolute) {
 		absolute = path
 	} else {
-		absolute, err = physicalPluginManifestPath(absolute)
+		checkout = discovery.SelectingRepository(absolute)
+		if checkout != "" {
+			physical, err = filepath.EvalSymlinks(checkout)
+			if err == nil {
+				absolute, err = pluginSourcePath(absolute, checkout, physical)
+			}
+		} else {
+			absolute, err = physicalPluginManifestPath(absolute)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +84,7 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 		if name == absolute {
 			return bytes.Clone(data), nil
 		}
-		name, err := pluginSourcePath(name)
+		name, err := pluginSourcePath(name, checkout, physical)
 		if err != nil {
 			return nil, err
 		}
@@ -109,7 +118,7 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 		if name == absolute {
 			continue
 		}
-		name, err := pluginSourcePath(name)
+		name, err := pluginSourcePath(name, checkout, physical)
 		if err != nil {
 			return nil, err
 		}
@@ -132,11 +141,20 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 	return manifest, nil
 }
 
-func pluginSourcePath(name string) (string, error) {
+func pluginSourcePath(name, checkout, physical string) (string, error) {
 	if configsource.IsRemoteAddress(name) {
 		return name, nil
 	}
-	return filepath.Abs(name)
+	absolute, err := filepath.Abs(name)
+	if err != nil || checkout == "" {
+		return absolute, err
+	}
+	// Only normalize the checkout prefix used by the selected manifest.
+	// Keep inherited links below it visible to ValidateLocalPath.
+	if relative, err := filepath.Rel(checkout, absolute); err == nil && filepath.IsLocal(relative) {
+		return filepath.Join(physical, relative), nil
+	}
+	return absolute, nil
 }
 
 func pluginDependencyNode(value any) (any, error) {
@@ -233,15 +251,6 @@ func selectFields(source map[string]any, keys ...string) map[string]any {
 
 func physicalPluginManifestPath(absolute string) (string, error) {
 	base := filepath.Dir(absolute)
-	// Resolve checkout aliases, but keep links below the checkout visible to
-	// source validation and resolve relative extends from the logical directory.
-	start := base
-	if filepath.Base(start) == ".github" {
-		start = filepath.Dir(start)
-	}
-	if root := discovery.RepositoryRoot(start); root != "" {
-		base = root
-	}
 	for {
 		_, err := os.Lstat(base)
 		if err == nil {
@@ -292,8 +301,10 @@ func ReadSource(ctx context.Context, path string, connections acquisitionhttp.Co
 	if configsource.IsRemoteAddress(path) {
 		return configsource.New(ctx, nil, connections).ReadConfig(path)
 	}
-	reader := files.New(ctx, nil, nil)
-	file, err := reader.Open(path)
+	file, err := files.OpenRegular(ctx, path)
+	if errors.Is(err, files.ErrNotRegular) {
+		return nil, errors.New("configuration must be a regular file")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -301,9 +312,6 @@ func ReadSource(ctx context.Context, path string, connections acquisitionhttp.Co
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("configuration must be a regular file")
 	}
 	if info.Size() > MaxFileBytes {
 		return nil, errors.New("configuration file exceeds 4 MiB")

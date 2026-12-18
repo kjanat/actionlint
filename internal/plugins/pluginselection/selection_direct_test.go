@@ -132,6 +132,12 @@ func TestPluginSelectionCheckoutAlias(t *testing.T) {
 	if err != nil || len(selected.Paths) != 1 || selected.Paths[0] != source {
 		t.Fatalf("checkout alias: %+v, %v", selected, err)
 	}
+	fixturefiles.WriteText(t, filepath.Join(root, "base.yaml"), "plugins: ['"+source+"']\n")
+	fixturefiles.WriteText(t, filepath.Join(dir, "actionlint.yaml"), "extends: ['"+filepath.ToSlash(filepath.Join(alias, "base.yaml"))+"']\n")
+	selected, err = s.Select(t.Context(), root, input)
+	if err != nil || len(selected.Paths) != 1 || selected.Paths[0] != source {
+		t.Fatalf("inherited plugin through checkout alias: %+v, %v", selected, err)
+	}
 	if err := os.Rename(dir, filepath.Join(root, "shared")); err != nil {
 		t.Fatal(err)
 	}

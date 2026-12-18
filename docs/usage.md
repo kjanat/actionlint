@@ -313,9 +313,10 @@ symbolic links and file name case. `--no-config` skips project configuration but
 [shared network policies](config.md#shared-defaults-and-restrictions).
 
 When checking the current repository, actionlint looks for workflows under a linked `.github` directory. The link
-may point inside the checkout or outside all repositories. [Symbolic links](config.md#symbolic-links) explains
-when plugin declarations or edits prevent actionlint from using a linked configuration. Default plugins can
-still run when the configuration omits `plugins`.
+may point inside the checkout or outside all repositories. Discovery skips the linked workflows directory or
+individual files within it if they point into another checkout. Other local files remain eligible. Automatic
+plugin selection separately [checks configuration links](config.md#symbolic-links) and stops the check if
+`.github` points into another checkout. Use `--no-config` to skip project configuration.
 
 `config show --origin` adds the source of each value. `config validate` runs the same validation as
 analysis and skips the stricter JSON Schema checks. `config schema` includes tool providers from
@@ -945,6 +946,10 @@ action adds a suppression comment or extends an existing one. Rules under a
 findings. Without files, it fixes the current repository. stderr names each written file and lists
 each skipped fix with its location, its edits and the reason. A fix that needs review also shows
 the commands that preview and apply it. A fix that edits a remote action has no command.
+
+When a repository scan finds a workflow outside the checkout through a linked `.github` directory,
+`fix` and `fix --diff` list any fix that touches it as skipped (`shared-workflow`). Independent local
+fixes still apply. Explicitly selected files still have to pass the repository checks below.
 
 | Option                | Effect                                                                          |
 | --------------------- | ------------------------------------------------------------------------------- |

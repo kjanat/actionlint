@@ -18,6 +18,8 @@ type Discovery struct {
 	// Repositories enters nested repositories, applying their own Git rules.
 	Repositories  bool
 	SkipDirectory func(string) bool
+	// LinkedWorkflows records the targets admitted by repository discovery.
+	LinkedWorkflows map[string]LinkedWorkflow
 }
 
 func IsWorkflow(path string) bool {
@@ -103,6 +105,12 @@ func Documents(ctx context.Context, root string, reader *files.Reader, options D
 	if err != nil {
 		return nil, err
 	}
+	return walkDocuments(ctx, root, physical, reader, options, "")
+}
+
+// The walk uses the same physical path that passed the repository check.
+// The logical root supplies the names for diagnostics and configuration.
+func walkDocuments(ctx context.Context, root, physical string, reader *files.Reader, options Discovery, linkedFrom string) ([]string, error) {
 	type scope struct {
 		root   string
 		filter *gitFilter
@@ -179,7 +187,7 @@ func Documents(ctx context.Context, root string, reader *files.Reader, options D
 			}
 			return nil
 		}
-		if !options.Repositories && relative == ".github" && entry.Type()&os.ModeSymlink != 0 {
+		if linkedFrom == "" && !options.Repositories && relative == ".github" && entry.Type()&os.ModeSymlink != 0 {
 			if current.filter != nil && current.filter.ignored[key] {
 				return nil
 			}
@@ -211,6 +219,15 @@ func Documents(ctx context.Context, root string, reader *files.Reader, options D
 				return nil
 			}
 		}
+		if linkedFrom != "" {
+			link, err := linkedWorkflow(reader.Filesystem(), linkedFrom, path)
+			if err != nil || link.Target == "" {
+				return err
+			}
+			if options.LinkedWorkflows != nil {
+				options.LinkedWorkflows[address] = link
+			}
+		}
 		paths = append(paths, address)
 		return nil
 	})
@@ -220,32 +237,4 @@ func Documents(ctx context.Context, root string, reader *files.Reader, options D
 func within(root, path string) bool {
 	relative, err := filepath.Rel(root, path)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
-}
-
-// Git lists the .github link itself, never the workflows below it. Walk only
-// the real workflows directory and keep the checkout spelling for diagnostics.
-func linkedWorkflows(ctx context.Context, root, physical string, reader *files.Reader, options Discovery) ([]string, error) {
-	filesystem := reader.Filesystem()
-	if repositoryRoot(physical, filesystem) != physical {
-		return nil, nil
-	}
-	workflows := filepath.Join(root, ".github", "workflows")
-	info, err := filesystem.Lstat(workflows)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, nil
-	}
-	target, err := filesystem.EvalSymlinks(workflows)
-	if err != nil {
-		return nil, err
-	}
-	if other := repositoryRoot(target, filesystem); other != "" && other != physical {
-		return nil, fmt.Errorf("workflow directory symlink refused: %s points into another repository", workflows)
-	}
-	return Documents(ctx, workflows, reader, options)
 }

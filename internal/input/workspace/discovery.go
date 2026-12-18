@@ -48,11 +48,12 @@ func FindRepositoryFiles(ctx context.Context, directory string, noIgnore bool) (
 		return FileSelection{}, nil
 	}
 	observed := &InputFiles{}
-	paths, err := discovery.Documents(ctx, root, files.New(ctx, nil, observed.Add), discovery.Discovery{NoIgnore: noIgnore})
+	linked := make(map[string]discovery.LinkedWorkflow)
+	paths, err := discovery.Documents(ctx, root, files.New(ctx, nil, observed.Add), discovery.Discovery{NoIgnore: noIgnore, LinkedWorkflows: linked})
 	if err != nil {
 		return FileSelection{}, err
 	}
-	selected := FileSelection{Files: make([]File, 0, len(paths))}
+	selected := FileSelection{Files: make([]File, 0, len(paths)), linkedWorkflows: linked}
 	for _, path := range paths {
 		selected.Files = append(selected.Files, File{Path: path})
 		observed.Add(path)

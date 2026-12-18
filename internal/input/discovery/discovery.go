@@ -16,6 +16,21 @@ func RepositoryRoot(start string) string {
 	return repositoryRoot(start, files.DiskFilesystem{})
 }
 
+// SelectingRepository finds the checkout containing a logical path. A linked
+// .github can expose another .git marker, which cannot confer ownership.
+func SelectingRepository(path string) string {
+	start := filepath.Dir(path)
+	for dir := start; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == ".github" {
+			if root := RepositoryRoot(filepath.Dir(dir)); root != "" {
+				return root
+			}
+			break
+		}
+	}
+	return RepositoryRoot(start)
+}
+
 func repositoryRoot(start string, filesystem files.Filesystem) string {
 	dir, err := filepath.Abs(start)
 	if err != nil {

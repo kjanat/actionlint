@@ -136,3 +136,49 @@ func TestOptionsConfigReplacesRepositoryConfiguration(t *testing.T) {
 		t.Fatal("Config together with ConfigFile was accepted")
 	}
 }
+
+func TestLinkedWorkflowKeepsSelectingRepository(t *testing.T) {
+	t.Parallel()
+	root, shared, foreign := t.TempDir(), t.TempDir(), t.TempDir()
+	writeShellcheckFixture(t, root, ".git", "gitdir: elsewhere\n")
+	writeShellcheckFixture(t, foreign, ".git", "gitdir: elsewhere\n")
+	writeShellcheckFixture(t, shared, "workflows/ci.yml", "on: push\n")
+	writeShellcheckFixture(t, foreign, "workflows/ci.yml", "on: pull_request\n")
+	link := filepath.Join(root, ".github")
+	if err := os.Symlink(shared, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	found, err := FindRepositoryFiles(t.Context(), root, true)
+	if err != nil || len(found.Files) != 1 {
+		t.Fatalf("selection: %+v, %v", found.Files, err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(foreign, link); err != nil {
+		t.Fatal(err)
+	}
+	session, err := New(t.Context(), Options{WorkingDir: root, SkipProjectConfig: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := session.SelectedFiles(found, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected.Sources) != 1 || string(selected.Sources[0].Content) != "on: push\n" || selected.Sources[0].Project.RootDir() != physical {
+		t.Fatalf("workflow or repository changed: %+v", selected.Sources)
+	}
+	original := filepath.Join(shared, "workflows", "ci.yml")
+	if err := os.Rename(original, original+".old"); err != nil {
+		t.Fatal(err)
+	}
+	writeShellcheckFixture(t, shared, "workflows/ci.yml", "on: pull_request\n")
+	if _, err := session.SelectedFiles(found, nil); err == nil {
+		t.Fatal("read replacement file")
+	}
+}

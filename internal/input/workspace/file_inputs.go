@@ -23,6 +23,7 @@ type FileSelection struct {
 	Files                []File
 	Inputs               []string
 	CompleteRepositories []string
+	linkedWorkflows      map[string]discovery.LinkedWorkflow
 }
 
 // IncludesCompleteRepository reports whether selection discovered the whole repository.

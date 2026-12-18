@@ -30,7 +30,7 @@ func TestApplyRejectsTwoAliasesForOneFile(t *testing.T) {
 		{Path: path, Before: before, After: "first", Revision: sha256hex.Digest([]byte(before))},
 		{Path: alias, Before: before, After: "second", Revision: sha256hex.Digest([]byte(before))},
 	}}
-	written, err := ApplyEdits(t.Context(), plan, files.New(t.Context(), nil, nil))
+	written, err := ApplyEdits(t.Context(), plan, files.New(t.Context(), nil, nil), filepath.EvalSymlinks)
 	if err == nil || !strings.Contains(err.Error(), "multiple fix plans") || len(written) != 0 {
 		t.Fatalf("conflicting alias edits: written=%v error=%v", written, err)
 	}
@@ -60,7 +60,7 @@ func TestPlanAndApply(t *testing.T) {
 	if len(plan.Changes) != 1 || plan.Changes[0].After != "αz\nvalue\n" {
 		t.Fatalf("plan=%+v", plan)
 	}
-	paths, err := ApplyEdits(t.Context(), plan, reader)
+	paths, err := ApplyEdits(t.Context(), plan, reader, filepath.EvalSymlinks)
 	if err != nil || len(paths) != 1 {
 		t.Fatalf("apply=%v %v", paths, err)
 	}
@@ -75,7 +75,7 @@ func TestPlanAndApply(t *testing.T) {
 	if info.Mode().Perm() != original.Mode().Perm() {
 		t.Fatal(info.Mode())
 	}
-	if _, err := ApplyEdits(t.Context(), plan, reader); err == nil {
+	if _, err := ApplyEdits(t.Context(), plan, reader, filepath.EvalSymlinks); err == nil {
 		t.Fatal("accepted stale plan")
 	}
 }
@@ -93,7 +93,7 @@ func TestApplyPreflightsAllFiles(t *testing.T) {
 		{Path: a, Before: "before", After: "after", Revision: sha256hex.Digest([]byte("before"))},
 		{Path: b, Before: "stale", After: "after", Revision: sha256hex.Digest([]byte("stale"))},
 	}}
-	if _, err := ApplyEdits(t.Context(), plan, files.New(t.Context(), nil, nil)); err == nil {
+	if _, err := ApplyEdits(t.Context(), plan, files.New(t.Context(), nil, nil), filepath.EvalSymlinks); err == nil {
 		t.Fatal("accepted stale second file")
 	}
 	got, _ := os.ReadFile(a)
@@ -102,7 +102,7 @@ func TestApplyPreflightsAllFiles(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := ApplyEdits(ctx, plan, files.New(ctx, nil, nil)); err == nil {
+	if _, err := ApplyEdits(ctx, plan, files.New(ctx, nil, nil), filepath.EvalSymlinks); err == nil {
 		t.Fatal("ignored cancellation")
 	}
 }

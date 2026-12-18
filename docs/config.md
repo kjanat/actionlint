@@ -70,9 +70,10 @@ During automatic plugin selection, `.github`, the selected file and local files 
 targets in the same repository or outside all repositories. A link into another repository stops the check with
 exit status 3. A broken or circular `.github` link also stops the check.
 
-If the merged configuration and command-line overrides select any plugins, actionlint refuses links in the
-configuration paths with `symlink refused`. An alias for the checkout itself is allowed. Omitting `plugins` allows
-the default plugins to run. Use `plugins: []` or `plugins: null` to disable them. Commands that edit plugin
+If the merged `plugins` list contains any declarations after command-line overrides, actionlint refuses links
+below the checkout root in configuration paths with `symlink refused`. An alias for the checkout itself is allowed.
+This restriction excludes built-in defaults. Omitting `plugins` allows the default plugins to run, even with a
+linked configuration. Use `plugins: []` or `plugins: null` to disable them. Commands that edit plugin
 declarations refuse linked configuration paths even when the plugin list is empty.
 
 ### File name case

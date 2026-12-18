@@ -676,7 +676,10 @@ func (r *analysisResult) publishDiagnostics() error {
 			collected[item.Rule]++
 		}
 		if revision := file.captured.Revision(); revision.Valid() {
-			r.LintedFiles = append(r.LintedFiles, report.LintedFile{Path: file.source.InputPath, Digest: revision.Digest()})
+			r.LintedFiles = append(r.LintedFiles, report.LintedFile{
+				Path: file.source.InputPath, Digest: revision.Digest(),
+				Repository: file.source.LinkedWorkflow.Repository, LinkedTarget: file.source.LinkedWorkflow.Target,
+			})
 		}
 	}
 	for i, file := range r.files {

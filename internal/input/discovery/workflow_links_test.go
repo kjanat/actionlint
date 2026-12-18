@@ -59,6 +59,12 @@ func TestRepositoryLinkedGitHubWorkflows(t *testing.T) {
 	if err := os.Symlink(shared, filepath.Join(root, ".github")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
+	foreign := t.TempDir()
+	gitFixture(t, foreign)
+	writeFixture(t, foreign, "foreign.yml", "on: pull_request\n")
+	if err := os.Symlink(filepath.Join(foreign, "foreign.yml"), filepath.Join(shared, "workflows", "foreign.yml")); err != nil {
+		t.Fatal(err)
+	}
 	reader := files.New(t.Context(), nil, nil)
 	want := []string{filepath.Join(root, ".github", "workflows", "ci.yml")}
 	paths, err := Documents(t.Context(), root, reader, Discovery{})
@@ -75,7 +81,9 @@ func TestRepositoryLinkedGitHubWorkflows(t *testing.T) {
 		t.Fatalf("no ignore: %v, %v; want %v", paths, err, want)
 	}
 	gitFixture(t, shared)
-	if _, err := Documents(t.Context(), root, reader, Discovery{NoIgnore: true}); err == nil {
-		t.Fatal("followed .github into another checkout")
+	writeFixture(t, root, "action.yml", "name: local\n")
+	paths, err = Documents(t.Context(), root, reader, Discovery{NoIgnore: true})
+	if err != nil || !slices.Equal(paths, []string{filepath.Join(root, "action.yml")}) {
+		t.Fatalf("want only the local action: %v, %v", paths, err)
 	}
 }

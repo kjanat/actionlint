@@ -46,6 +46,9 @@ type Analysis struct {
 type LintedFile struct {
 	Path   string
 	Digest string
+	// Fixes use the selecting checkout and the original linked workflow target.
+	Repository   string `json:"-"`
+	LinkedTarget string `json:"-"`
 }
 
 type RuleCollection struct {
