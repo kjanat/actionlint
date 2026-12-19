@@ -59,23 +59,23 @@ func (p *Project) SyncDirect(ctx context.Context) error {
 	return nil
 }
 
-func projectConfigPath(directory, selected string) (string, error) {
+func projectConfigPath(directory, selected string, checkDirectory func(string) error) (string, error) {
 	if selected != "" {
 		return selected, nil
 	}
-	repository := discovery.RepositoryRoot(directory)
+	repository := discovery.PhysicalRepositoryRoot(directory)
 	if repository == "" {
 		return "", errors.New("no repository found; select configuration with --config")
 	}
 	directory = filepath.Join(repository, ".github")
-	if err := plugins.ValidateLocalPath(filepath.Join(discovery.PhysicalRepositoryRoot(repository), ".github")); err != nil {
+	if err := checkDirectory(directory); err != nil {
 		return "", err
 	}
 	return plugins.FindOrDefaultPath(directory)
 }
 
 func OpenProject(ctx context.Context, rules configuration.RuleSet, acquisition dependencycache.Acquisition, directory, configPath string) (*Project, error) {
-	path, err := projectConfigPath(directory, configPath)
+	path, err := projectConfigPath(directory, configPath, plugins.ValidateLocalPath)
 	if err != nil {
 		return nil, err
 	}

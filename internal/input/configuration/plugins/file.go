@@ -14,6 +14,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configsource"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/document"
+	"actionlint.kjanat.dev/v2/internal/input/discovery"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp"
 	"actionlint.kjanat.dev/v2/internal/model/bundledproviders"
 	"actionlint.kjanat.dev/v2/internal/model/pluginreference"
@@ -51,10 +52,19 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 	if err != nil {
 		return nil, err
 	}
+	var checkout, physical string
 	if configsource.IsRemoteAddress(absolute) {
 		absolute = path
 	} else {
-		absolute, err = physicalPluginManifestPath(absolute)
+		checkout = discovery.SelectingRepository(absolute)
+		if checkout != "" {
+			physical, err = filepath.EvalSymlinks(checkout)
+			if err == nil {
+				absolute, err = pluginSourcePath(absolute, checkout, physical)
+			}
+		} else {
+			absolute, err = physicalPluginManifestPath(absolute)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -74,7 +84,7 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 		if name == absolute {
 			return bytes.Clone(data), nil
 		}
-		name, err := pluginSourcePath(name)
+		name, err := pluginSourcePath(name, checkout, physical)
 		if err != nil {
 			return nil, err
 		}
@@ -108,7 +118,7 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 		if name == absolute {
 			continue
 		}
-		name, err := pluginSourcePath(name)
+		name, err := pluginSourcePath(name, checkout, physical)
 		if err != nil {
 			return nil, err
 		}
@@ -131,11 +141,20 @@ func Read(ctx context.Context, rules configuration.RuleSet, path string, read fu
 	return manifest, nil
 }
 
-func pluginSourcePath(name string) (string, error) {
+func pluginSourcePath(name, checkout, physical string) (string, error) {
 	if configsource.IsRemoteAddress(name) {
 		return name, nil
 	}
-	return filepath.Abs(name)
+	absolute, err := filepath.Abs(name)
+	if err != nil || checkout == "" {
+		return absolute, err
+	}
+	// Only normalize the checkout prefix used by the selected manifest.
+	// Keep inherited links below it visible to ValidateLocalPath.
+	if relative, err := filepath.Rel(checkout, absolute); err == nil && filepath.IsLocal(relative) {
+		return filepath.Join(physical, relative), nil
+	}
+	return absolute, nil
 }
 
 func pluginDependencyNode(value any) (any, error) {
@@ -282,8 +301,10 @@ func ReadSource(ctx context.Context, path string, connections acquisitionhttp.Co
 	if configsource.IsRemoteAddress(path) {
 		return configsource.New(ctx, nil, connections).ReadConfig(path)
 	}
-	reader := files.New(ctx, nil, nil)
-	file, err := reader.Open(path)
+	file, err := files.OpenRegular(ctx, path)
+	if errors.Is(err, files.ErrNotRegular) {
+		return nil, errors.New("configuration must be a regular file")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -292,12 +313,12 @@ func ReadSource(ctx context.Context, path string, connections acquisitionhttp.Co
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > MaxFileBytes {
-		return nil, errors.New("plugin config must be a regular file of at most 4 MiB")
+	if info.Size() > MaxFileBytes {
+		return nil, errors.New("configuration file exceeds 4 MiB")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
 	if len(data) > MaxFileBytes {
-		return nil, errors.New("plugin config exceeds 4 MiB")
+		return nil, errors.New("configuration file exceeds 4 MiB")
 	}
 	if err != nil {
 		return nil, err
@@ -418,6 +439,18 @@ func (m *File) Save(ctx context.Context, refs []pluginreference.Reference) (err 
 }
 
 func (m *File) MergedDocument() *document.Node { return m.merged }
+
+// ValidateLocalSources checks the selected file and all local bases, including cached ones.
+func (m *File) ValidateLocalSources(check func(string) error) error {
+	for path := range m.snapshots {
+		if !configsource.IsRemoteAddress(path) {
+			if err := check(path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 func (m *File) SourceContents() map[string][]byte {
 	sources := make(map[string][]byte, len(m.snapshots))

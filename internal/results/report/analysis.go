@@ -6,6 +6,7 @@ package report
 import (
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configreport"
+	"actionlint.kjanat.dev/v2/internal/input/discovery"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/model/calls/invocation"
 	"actionlint.kjanat.dev/v2/internal/model/rule"
@@ -46,6 +47,8 @@ type Analysis struct {
 type LintedFile struct {
 	Path   string
 	Digest string
+	// Fixes use the selecting checkout and the original linked workflow target.
+	LinkedWorkflow discovery.LinkedWorkflow `json:"-"`
 }
 
 type RuleCollection struct {

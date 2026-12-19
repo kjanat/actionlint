@@ -15,7 +15,7 @@ import (
 // InitializeConfiguration verifies default plugin artifacts before creating configuration.
 // A failed resolution leaves the project unchanged.
 func InitializeConfiguration(ctx context.Context, rules configuration.RuleSet, acquisition dependencycache.Acquisition, root, version string, format configuration.FileFormat) (string, error) {
-	path, err := projectConfigPath(root, "")
+	path, err := projectConfigPath(root, "", plugins.ValidateLocalPath)
 	if err != nil {
 		return "", err
 	}
