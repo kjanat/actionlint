@@ -240,6 +240,9 @@ func liftMemCall(ctx context.Context, caller, callee *host.CallContext, h *host.
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 84); !ok_ {
 		return Call{}, fmt.Errorf("wacogo/witgen: liftMemCall: field Condition: bad memory read")
 	} else {
+		if uint64(tmp_) >= 3 {
+			return Call{}, fmt.Errorf("invalid condition discriminant %d", uint64(tmp_))
+		}
 		v_.Condition = Condition(tmp_)
 	}
 	if tmp_, err_ := liftMemOutcome(ctx, caller, callee, h, w_, recT_.Fields[8].Type, ptr+88); err_ != nil {
@@ -318,6 +321,9 @@ func liftMemEntry(ctx context.Context, caller, callee *host.CallContext, h *host
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 8); !ok_ {
 		return Entry{}, fmt.Errorf("wacogo/witgen: liftMemEntry: field Kind: bad memory read")
 	} else {
+		if uint64(tmp_) >= 2 {
+			return Entry{}, fmt.Errorf("invalid entry-kind discriminant %d", uint64(tmp_))
+		}
 		v_.Kind = EntryKind(tmp_)
 	}
 	if tmp_, err_ := liftMemSourceReference(ctx, caller, callee, h, w_, recT_.Fields[2].Type, ptr+12); err_ != nil {
@@ -372,6 +378,9 @@ func liftMemInterruption(ctx context.Context, caller, callee *host.CallContext, 
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
 		return Interruption{}, fmt.Errorf("wacogo/witgen: liftMemInterruption: field Reason: bad memory read")
 	} else {
+		if uint64(tmp_) >= 2 {
+			return Interruption{}, fmt.Errorf("invalid interruption-reason discriminant %d", uint64(tmp_))
+		}
 		v_.Reason = InterruptionReason(tmp_)
 	}
 	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[1].Type, ptr+4); err_ != nil {
@@ -555,6 +564,9 @@ func liftMemOpaque(ctx context.Context, caller, callee *host.CallContext, h *hos
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
 		return Opaque{}, fmt.Errorf("wacogo/witgen: liftMemOpaque: field Reason: bad memory read")
 	} else {
+		if uint64(tmp_) >= 2 {
+			return Opaque{}, fmt.Errorf("invalid opaque-reason discriminant %d", uint64(tmp_))
+		}
 		v_.Reason = OpaqueReason(tmp_)
 	}
 	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[1].Type, ptr+4); err_ != nil {
@@ -1451,6 +1463,9 @@ func liftMemScriptOccurrence(ctx context.Context, caller, callee *host.CallConte
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 60); !ok_ {
 		return ScriptOccurrence{}, fmt.Errorf("wacogo/witgen: liftMemScriptOccurrence: field Kind: bad memory read")
 	} else {
+		if uint64(tmp_) >= 2 {
+			return ScriptOccurrence{}, fmt.Errorf("invalid script-kind discriminant %d", uint64(tmp_))
+		}
 		v_.Kind = ScriptKind(tmp_)
 	}
 	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[6].Type, ptr+64); err_ != nil {
@@ -1537,6 +1552,9 @@ func liftMemStop(ctx context.Context, caller, callee *host.CallContext, h *host.
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 40); !ok_ {
 		return Stop{}, fmt.Errorf("wacogo/witgen: liftMemStop: field Limit: bad memory read")
 	} else {
+		if uint64(tmp_) >= 2 {
+			return Stop{}, fmt.Errorf("invalid stop-limit discriminant %d", uint64(tmp_))
+		}
 		v_.Limit = StopLimit(tmp_)
 	}
 	if tmp_, ok_ := callee.Memory().ReadUint32Le(ptr + 44); !ok_ {
@@ -1652,6 +1670,9 @@ func liftMemUnavailable(ctx context.Context, caller, callee *host.CallContext, h
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
 		return Unavailable{}, fmt.Errorf("wacogo/witgen: liftMemUnavailable: field Reason: bad memory read")
 	} else {
+		if uint64(tmp_) >= 4 {
+			return Unavailable{}, fmt.Errorf("invalid unavailable-reason discriminant %d", uint64(tmp_))
+		}
 		v_.Reason = UnavailableReason(tmp_)
 	}
 	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[1].Type, ptr+4); err_ != nil {
@@ -1679,6 +1700,9 @@ func liftMemUnresolved(ctx context.Context, caller, callee *host.CallContext, h 
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
 		return Unresolved{}, fmt.Errorf("wacogo/witgen: liftMemUnresolved: field Reason: bad memory read")
 	} else {
+		if uint64(tmp_) >= 5 {
+			return Unresolved{}, fmt.Errorf("invalid unresolved-reason discriminant %d", uint64(tmp_))
+		}
 		v_.Reason = UnresolvedReason(tmp_)
 	}
 	if tmp_, err_ := liftMemString(ctx, caller, callee, h, w_, recT_.Fields[1].Type, ptr+4); err_ != nil {
@@ -1710,6 +1734,32 @@ func wrapCallByID(f *Factory) host.Func {
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: call-by-id: impl returned error: %w", implErr_)
 		}
+		switch enumValue0_ := normalizeResultOptionCallString(result_).(type) {
+		case ResultOptionCallStringOk:
+			if enumValue0_.Value.IsSome {
+				if uint64(enumValue0_.Value.Value.Condition) >= 3 {
+					return fmt.Errorf("invalid condition discriminant %d", uint64(enumValue0_.Value.Value.Condition))
+				}
+				switch enumValue3_ := normalizeOutcome(enumValue0_.Value.Value.Outcome).(type) {
+				case OutcomeOpaque:
+					if uint64(enumValue3_.Value.Reason) >= 2 {
+						return fmt.Errorf("invalid opaque-reason discriminant %d", uint64(enumValue3_.Value.Reason))
+					}
+				case OutcomeUnavailable:
+					if uint64(enumValue3_.Value.Reason) >= 4 {
+						return fmt.Errorf("invalid unavailable-reason discriminant %d", uint64(enumValue3_.Value.Reason))
+					}
+				case OutcomeUnresolved:
+					if uint64(enumValue3_.Value.Reason) >= 5 {
+						return fmt.Errorf("invalid unresolved-reason discriminant %d", uint64(enumValue3_.Value.Reason))
+					}
+				case OutcomeInterrupted:
+					if uint64(enumValue3_.Value.Interruption.Reason) >= 2 {
+						return fmt.Errorf("invalid interruption-reason discriminant %d", uint64(enumValue3_.Value.Interruption.Reason))
+					}
+				}
+			}
+		}
 		if err_ := fromGoMemResultOptionCallString(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
@@ -1733,6 +1783,32 @@ func wrapCalls(f *Factory) host.Func {
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: calls: impl returned error: %w", implErr_)
 		}
+		switch enumValue0_ := normalizeResultListCallString(result_).(type) {
+		case ResultListCallStringOk:
+			for _, enumValue1_ := range enumValue0_.Value {
+				if uint64(enumValue1_.Condition) >= 3 {
+					return fmt.Errorf("invalid condition discriminant %d", uint64(enumValue1_.Condition))
+				}
+				switch enumValue3_ := normalizeOutcome(enumValue1_.Outcome).(type) {
+				case OutcomeOpaque:
+					if uint64(enumValue3_.Value.Reason) >= 2 {
+						return fmt.Errorf("invalid opaque-reason discriminant %d", uint64(enumValue3_.Value.Reason))
+					}
+				case OutcomeUnavailable:
+					if uint64(enumValue3_.Value.Reason) >= 4 {
+						return fmt.Errorf("invalid unavailable-reason discriminant %d", uint64(enumValue3_.Value.Reason))
+					}
+				case OutcomeUnresolved:
+					if uint64(enumValue3_.Value.Reason) >= 5 {
+						return fmt.Errorf("invalid unresolved-reason discriminant %d", uint64(enumValue3_.Value.Reason))
+					}
+				case OutcomeInterrupted:
+					if uint64(enumValue3_.Value.Interruption.Reason) >= 2 {
+						return fmt.Errorf("invalid interruption-reason discriminant %d", uint64(enumValue3_.Value.Interruption.Reason))
+					}
+				}
+			}
+		}
 		if err_ := fromGoMemResultListCallString(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
@@ -1753,6 +1829,22 @@ func wrapDescribe(f *Factory) host.Func {
 		result_, implErr_ := state_.impl.Describe(ctx)
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: describe: impl returned error: %w", implErr_)
+		}
+		switch enumValue0_ := normalizeResultSummaryString(result_).(type) {
+		case ResultSummaryStringOk:
+			if uint64(enumValue0_.Value.Entry.Kind) >= 2 {
+				return fmt.Errorf("invalid entry-kind discriminant %d", uint64(enumValue0_.Value.Entry.Kind))
+			}
+			if enumValue0_.Value.Stop.IsSome {
+				if uint64(enumValue0_.Value.Stop.Value.Limit) >= 2 {
+					return fmt.Errorf("invalid stop-limit discriminant %d", uint64(enumValue0_.Value.Stop.Value.Limit))
+				}
+			}
+			if enumValue0_.Value.EntryInterruption.IsSome {
+				if uint64(enumValue0_.Value.EntryInterruption.Value.Reason) >= 2 {
+					return fmt.Errorf("invalid interruption-reason discriminant %d", uint64(enumValue0_.Value.EntryInterruption.Value.Reason))
+				}
+			}
 		}
 		if err_ := fromGoMemResultSummaryString(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
@@ -1783,6 +1875,14 @@ func wrapScriptByID(f *Factory) host.Func {
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: script-by-id: impl returned error: %w", implErr_)
 		}
+		switch enumValue0_ := normalizeResultOptionScriptOccurrenceString(result_).(type) {
+		case ResultOptionScriptOccurrenceStringOk:
+			if enumValue0_.Value.IsSome {
+				if uint64(enumValue0_.Value.Value.Kind) >= 2 {
+					return fmt.Errorf("invalid script-kind discriminant %d", uint64(enumValue0_.Value.Value.Kind))
+				}
+			}
+		}
 		if err_ := fromGoMemResultOptionScriptOccurrenceString(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
 		}
@@ -1805,6 +1905,14 @@ func wrapScripts(f *Factory) host.Func {
 		result_, implErr_ := state_.impl.Scripts(ctx, offset, limit)
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: scripts: impl returned error: %w", implErr_)
+		}
+		switch enumValue0_ := normalizeResultListScriptOccurrenceString(result_).(type) {
+		case ResultListScriptOccurrenceStringOk:
+			for _, enumValue1_ := range enumValue0_.Value {
+				if uint64(enumValue1_.Kind) >= 2 {
+					return fmt.Errorf("invalid script-kind discriminant %d", uint64(enumValue1_.Kind))
+				}
+			}
 		}
 		if err_ := fromGoMemResultListScriptOccurrenceString(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_

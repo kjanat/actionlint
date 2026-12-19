@@ -37,7 +37,7 @@ func (g *GitHub) Open(ctx context.Context, request references.Request) (referenc
 	// A listing cached by name cannot establish which repository ID it describes.
 	if !session.id.IsZero() || listing == nil || !strings.EqualFold(listing.repository, request.Repository) {
 		var err error
-		listing, err = session.openRefListing(ctx, request.Ref)
+		listing, err = session.openRefListing(ctx, request.Ref, false)
 		if err != nil {
 			return nil, err
 		}
@@ -69,7 +69,7 @@ func (s *listingSession) verifyRepository(ctx context.Context) error {
 	return nil
 }
 
-func (s *listingSession) openRefListing(ctx context.Context, ref string) (*refListing, error) {
+func (s *listingSession) openRefListing(ctx context.Context, ref string, exactOnly bool) (*refListing, error) {
 	fallback, _ := ctx.Value(refListingOfRESTFallbackKey{}).(*refListingOfRESTFallback)
 	if fallback != nil && fallback.knownUnavailable {
 		fallback.unavailableToResolver.Store(true)
@@ -79,13 +79,13 @@ func (s *listingSession) openRefListing(ctx context.Context, ref string) (*refLi
 	var listing *refListing
 	var missing *availability.Unavailability
 	var err error
-	if s.id.IsZero() {
+	if s.id.IsZero() && !exactOnly {
 		listing, missing, err = g.listings.getForRef(ctx, g, s.name, requiredRefListing, ref)
 	} else {
 		if err := s.verifyRepository(ctx); err != nil {
 			return nil, err
 		}
-		entry := &refListingEntry{purpose: requiredRefListing}
+		entry := &refListingEntry{purpose: requiredRefListing, refsOnly: exactOnly}
 		if ref != "" {
 			entry.wanted = map[string]bool{ref: true}
 		}
@@ -117,18 +117,6 @@ func validRef(name string) bool {
 	}
 	for p := range strings.SplitSeq(name, "/") {
 		if p == "" || strings.HasPrefix(p, ".") || strings.HasSuffix(p, ".") || strings.HasSuffix(p, ".lock") {
-			return false
-		}
-	}
-	return true
-}
-
-func validSHA(id string) bool {
-	if len(id) != 40 {
-		return false
-	}
-	for _, c := range id {
-		if !strings.ContainsRune("0123456789abcdefABCDEF", c) {
 			return false
 		}
 	}
@@ -231,7 +219,7 @@ func (s *listingSession) readLegacyTag(ctx context.Context, ref actions.Referenc
 		SHA    string
 		Object struct{ SHA, Type string }
 	}
-	if json.Unmarshal(data, &tag) != nil || !strings.EqualFold(tag.SHA, id) || !validSHA(tag.Object.SHA) {
+	if json.Unmarshal(data, &tag) != nil || !strings.EqualFold(tag.SHA, id) || !sameObjectFormat(tag.Object.SHA, id) {
 		return nil, false, errors.New("invalid GitHub tag response")
 	}
 	switch tag.Object.Type {

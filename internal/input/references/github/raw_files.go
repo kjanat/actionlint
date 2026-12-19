@@ -159,7 +159,7 @@ func (g *GitHub) fetchRawFile(ctx context.Context, ref actions.Reference, commit
 	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: kind + "-metadata", Priority: accounting.Enrichment, RequestKind: accounting.HTTP})
 	raw, err := g.fetchRawHostFile(ctx, ref, commit, filenames)
 	priorNotFound, _ := ctx.Value(rawNotFoundKey{}).(bool)
-	if !errors.Is(err, errEnvironment) || raw.notFound || priorNotFound || !fullSHA1(commit) || !g.mirrorAllowed(ref.Repository()) {
+	if !errors.Is(err, errEnvironment) || raw.notFound || priorNotFound || !fullObjectID(commit) || !g.mirrorAllowed(ref.Repository()) {
 		return raw.filename, raw.content, raw.missing, err
 	}
 	filename, content, found, cdnErr := g.fetchJSDelivrFile(ctx, ref, commit, filenames)

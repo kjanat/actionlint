@@ -3,10 +3,12 @@ package github
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
@@ -41,8 +43,27 @@ func ref(t *testing.T, spec string) actions.Reference {
 
 func TestDefaultOnlineImmutableMetadataAndWarmOffline(t *testing.T) {
 	t.Parallel()
+	for _, width := range []int{40, 64} {
+		t.Run(strings.Repeat("a", width), func(t *testing.T) {
+			t.Parallel()
+			testDefaultOnlineImmutableMetadataAndWarmOffline(t, width)
+		})
+	}
+}
+
+func testDefaultOnlineImmutableMetadataAndWarmOffline(t *testing.T, width int) {
+	t.Helper()
+	sha := strings.Repeat("a", width)
 	cache := t.TempDir()
+	firstRequests, warmRequests := 1, 1
+	if width == 64 {
+		firstRequests, warmRequests = 2, 3
+	}
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		if width == 64 && r.URL.Host+r.URL.RequestURI() == gitDiscoveryRequest {
+			packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
+			return respond(r, http.StatusOK, gitwire.ContentType, packet("# service=git-upload-pack\n")+"0000"+packet(sha+" HEAD\x00object-format=sha256\n")+"0000"), nil
+		}
 		if r.URL.Host != "raw.githubusercontent.com" || r.URL.Path != "/example/action/"+sha+"/sub/action.yml" {
 			t.Fatalf("unexpected request %s", r.URL)
 		}
@@ -54,14 +75,14 @@ func TestDefaultOnlineImmutableMetadataAndWarmOffline(t *testing.T) {
 	}
 	request := ref(t, "example/action/sub@"+sha)
 	manifest, err := client.Lookup(t.Context(), request)
-	if err != nil || !manifest.Available() || manifest.Content() != actionSource || !manifest.Identity().RepositoryID().IsZero() || len(hosts.recorded()) != 1 {
+	if err != nil || !manifest.Available() || manifest.Content() != actionSource || !manifest.Identity().RepositoryID().IsZero() || len(hosts.recorded()) != firstRequests {
 		t.Fatalf("manifest=%v error=%v requests=%v", manifest, err, hosts.recorded())
 	}
 	again, err := New(Options{CacheDir: cache, Transport: hosts})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hit, err := again.Lookup(t.Context(), request); err != nil || !hit.Available() || hit.Content() != actionSource || len(hosts.recorded()) != 1 {
+	if hit, err := again.Lookup(t.Context(), request); err != nil || !hit.Available() || hit.Content() != actionSource || len(hosts.recorded()) != warmRequests {
 		t.Fatalf("warm online=%v error=%v requests=%v", hit, err, hosts.recorded())
 	}
 	offline, err := New(Options{Mode: Offline, CacheDir: cache, Transport: transport(func(*http.Request) (*http.Response, error) {
@@ -81,7 +102,7 @@ func TestDefaultOnlineImmutableMetadataAndWarmOffline(t *testing.T) {
 	}
 }
 
-func TestNativeHostDoesNotResolveNamesOrSHA256(t *testing.T) {
+func TestNativeHostWithoutResolverDoesNotResolveNames(t *testing.T) {
 	t.Parallel()
 	client, err := New(Options{Mode: Online, Transport: transport(func(*http.Request) (*http.Response, error) {
 		t.Fatal("unsupported request used network")
@@ -95,7 +116,6 @@ func TestNativeHostDoesNotResolveNamesOrSHA256(t *testing.T) {
 		want availability.Reason
 	}{
 		{"example/action@v4", availability.ResolverNotConfiguredReason},
-		{"example/action@" + strings.Repeat("a", 64), availability.UnsupportedObjectFormatReason},
 	} {
 		m, err := client.Lookup(t.Context(), ref(t, tc.spec))
 		if err != nil || m.Reason() != tc.want {
@@ -169,5 +189,40 @@ func TestTransportFailuresNeverLeakCredentials(t *testing.T) {
 	}
 	if _, err := client.Lookup(ctx, ref(t, "example/action@"+sha)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel=%v", err)
+	}
+}
+
+func TestHexReferenceUsesRepositoryFormat(t *testing.T) {
+	t.Parallel()
+	name := strings.Repeat("a", 64)
+	cache := t.TempDir()
+	request := ref(t, "example/action@"+name)
+	for _, commit := range []string{sha, branchTip} {
+		packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
+		advertisement := packet("# service=git-upload-pack\n") + "0000" +
+			packet(commit+" HEAD\x00object-format=sha1\n") +
+			packet(commit+" refs/heads/"+name+"\n") + "0000"
+		client := newListingClient(t, Options{CacheDir: cache, Transport: transport(func(r *http.Request) (*http.Response, error) {
+			switch {
+			case r.URL.Host+r.URL.RequestURI() == gitDiscoveryRequest:
+				return respond(r, http.StatusOK, gitwire.ContentType, advertisement), nil
+			case r.URL.Host == "raw.githubusercontent.com" && r.URL.Path == "/example/action/"+commit+"/action.yml":
+				return respond(r, http.StatusOK, rawText, actionSource), nil
+			default:
+				return nil, fmt.Errorf("unexpected request %s", r.URL)
+			}
+		})}, nativeResolver{})
+		manifest, err := client.Lookup(t.Context(), request)
+		if err != nil || !manifest.Available() || manifest.Identity().Commit() != commit || manifest.Selection().Route().Reference() != "refs/heads/"+name {
+			t.Fatalf("manifest = %v, %v; want commit %s", manifest, err, commit)
+		}
+		offline, err := New(Options{Mode: Offline, CacheDir: cache})
+		if err != nil {
+			t.Fatal(err)
+		}
+		warm, err := offline.Lookup(t.Context(), request)
+		if err != nil || !warm.Available() || warm.Identity().Commit() != commit || warm.Selection().Route().Reference() != "refs/heads/"+name {
+			t.Fatalf("offline manifest = %v, %v; want commit %s", warm, err, commit)
+		}
 	}
 }

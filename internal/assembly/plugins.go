@@ -101,11 +101,15 @@ func ConfigurePlugins(l *pluginexecution.Loaded, ctx context.Context, options ch
 	}
 	if len(resolvers) == 0 && options.Resolver == nil {
 		if provider, ok := options.RemoteActions.(interface{ ResolverEnabled() bool }); ok && provider.ResolverEnabled() {
-			resolver, err := l.LoadDefaultResolver(ctx)
-			if err != nil {
-				return options, &pluginexecution.LoadError{Err: err}
+			if native, ok := provider.(interface{ DefaultResolver() references.Resolver }); ok {
+				options.Resolver = native.DefaultResolver()
+			} else {
+				resolver, err := l.LoadDefaultResolver(ctx)
+				if err != nil {
+					return options, &pluginexecution.LoadError{Err: err}
+				}
+				options.Resolver = resolver
 			}
-			options.Resolver = resolver
 		}
 	} else if len(resolvers) == 1 {
 		options.Resolver = resolvers[0]
