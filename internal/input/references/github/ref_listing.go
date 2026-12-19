@@ -156,7 +156,7 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 		if wanted != nil {
 			exact = make(map[string]bool)
 			for name := range wanted {
-				// Rechecks use literal names observed by the resolver. Do not expand them.
+				// The resolver requested a literal name.
 				if exactOnly {
 					exact[name] = true
 					continue
@@ -522,15 +522,16 @@ func refListingFromContext(ctx context.Context) *refListing {
 }
 
 type listingSession struct {
-	id       repository.ID
-	kind     string
-	listing  *refListing
-	name     string
-	log      []string
-	finished bool
-	github   *GitHub
-	fetched  map[string]references.RepositoryObject
-	observed map[string]string
+	id        repository.ID
+	kind      string
+	listing   *refListing
+	name      string
+	log       []string
+	finished  bool
+	github    *GitHub
+	fetched   map[string]references.RepositoryObject
+	observed  map[string]string
+	extraRefs map[string]string
 }
 
 func (s *listingSession) Repository() references.RepositoryIdentity {
@@ -547,19 +548,15 @@ func (s *listingSession) Reference(ctx context.Context, name string) (string, bo
 	if name != "HEAD" && !validRef(name) {
 		return "", false, errors.New("invalid exact Git reference")
 	}
-	listing := s.listing
-	if listing.exact != nil && !listing.exact[name] {
-		extra, err := s.openRefListing(ctx, name)
+	id, found := s.listing.refs[name]
+	if s.listing.exact != nil && !s.listing.exact[name] {
+		var err error
+		id, err = s.extraReference(ctx, name)
 		if err != nil {
 			return "", false, err
 		}
-		if extra.objectFormat != listing.objectFormat {
-			return "", false, errors.New("repository object format changed during Git resolution")
-		}
-		listing = extra
-		s.log = append(s.log, "listing sha256:"+extra.digest)
+		found = id != ""
 	}
-	id, found := listing.refs[name]
 	if s.observed != nil {
 		if prior, ok := s.observed[name]; ok && prior != id {
 			return "", false, errors.New("reference changed during Git resolution")
@@ -568,6 +565,30 @@ func (s *listingSession) Reference(ctx context.Context, name string) (string, bo
 	}
 	s.log = append(s.log, "reference "+name)
 	return id, found, nil
+}
+
+// Keep literal lookups in this session so they cannot replace a shared
+// listing that covers all candidates for a short name.
+func (s *listingSession) extraReference(ctx context.Context, name string) (string, error) {
+	if id, ok := s.extraRefs[name]; ok {
+		return id, s.verifyRepository(ctx)
+	}
+	extra, err := s.openRefListing(ctx, name, true)
+	if err != nil {
+		return "", err
+	}
+	if extra.objectFormat != s.listing.objectFormat {
+		return "", errors.New("repository object format changed during Git resolution")
+	}
+	s.log = append(s.log, "listing sha256:"+extra.digest)
+	id := extra.refs[name]
+	if s.id.IsZero() {
+		if s.extraRefs == nil {
+			s.extraRefs = make(map[string]string)
+		}
+		s.extraRefs[name] = id
+	}
+	return id, nil
 }
 
 func (s *listingSession) Object(ctx context.Context, id string) (references.RepositoryObject, bool, error) {

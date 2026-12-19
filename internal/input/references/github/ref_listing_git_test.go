@@ -310,3 +310,56 @@ func TestNativeResolverDoesNotWarnForSameTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestV2SupplementalReferenceIsLiteral(t *testing.T) {
+	t.Parallel()
+	packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
+	discovery := packet("version 2\n") + packet("ls-refs\n") + packet("fetch=shallow\n") + "0000"
+	const name = "refs/tags/other"
+	listings := 0
+	client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet && r.URL.Host+r.URL.RequestURI() == gitDiscoveryRequest {
+			return respond(r, http.StatusOK, gitwire.ContentType, discovery), nil
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.Contains(string(body), "command=ls-refs") {
+			t.Errorf("unexpected object request: %q", body)
+			return nil, errors.New("unexpected object request")
+		}
+		listings++
+		const result = "application/x-git-upload-pack-result"
+		if listings == 1 {
+			return respond(r, http.StatusOK, result, packet(branchTip+" refs/heads/main\n")+"0000"), nil
+		}
+		if strings.Count(string(body), "ref-prefix ") != 1 || !strings.Contains(string(body), "ref-prefix "+name+"\n") {
+			t.Errorf("expected only %s, got %q", name, body)
+		}
+		return respond(r, http.StatusOK, result, packet(tagObject+" "+name+"\n")+"0000"), nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	request := references.Request{Version: 1, Repository: "example/action", Ref: "main"}
+	session, err := client.Open(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if id, found, err := session.Reference(ctx, name); err != nil || !found || id != tagObject {
+			t.Fatalf("reference = %q, %t, %v", id, found, err)
+		}
+	}
+	if _, err := session.Finish(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Open(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if listings != 3 {
+		t.Fatalf("got %d listings, want initial lookup, literal lookup and recheck", listings)
+	}
+}

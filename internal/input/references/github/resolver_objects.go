@@ -37,7 +37,7 @@ func (g *GitHub) Open(ctx context.Context, request references.Request) (referenc
 	// A listing cached by name cannot establish which repository ID it describes.
 	if !session.id.IsZero() || listing == nil || !strings.EqualFold(listing.repository, request.Repository) {
 		var err error
-		listing, err = session.openRefListing(ctx, request.Ref)
+		listing, err = session.openRefListing(ctx, request.Ref, false)
 		if err != nil {
 			return nil, err
 		}
@@ -69,7 +69,7 @@ func (s *listingSession) verifyRepository(ctx context.Context) error {
 	return nil
 }
 
-func (s *listingSession) openRefListing(ctx context.Context, ref string) (*refListing, error) {
+func (s *listingSession) openRefListing(ctx context.Context, ref string, exactOnly bool) (*refListing, error) {
 	fallback, _ := ctx.Value(refListingOfRESTFallbackKey{}).(*refListingOfRESTFallback)
 	if fallback != nil && fallback.knownUnavailable {
 		fallback.unavailableToResolver.Store(true)
@@ -79,13 +79,13 @@ func (s *listingSession) openRefListing(ctx context.Context, ref string) (*refLi
 	var listing *refListing
 	var missing *availability.Unavailability
 	var err error
-	if s.id.IsZero() {
+	if s.id.IsZero() && !exactOnly {
 		listing, missing, err = g.listings.getForRef(ctx, g, s.name, requiredRefListing, ref)
 	} else {
 		if err := s.verifyRepository(ctx); err != nil {
 			return nil, err
 		}
-		entry := &refListingEntry{purpose: requiredRefListing}
+		entry := &refListingEntry{purpose: requiredRefListing, refsOnly: exactOnly}
 		if ref != "" {
 			entry.wanted = map[string]bool{ref: true}
 		}
