@@ -47,14 +47,14 @@
     "@types/node": "^26",
     "@typescript/native": "npm:typescript@^7",
     "biome": "npm:@biomejs/biome@2.6.11",
-    "pkg-pr-new": "0.0.95",
+    "pkg-pr-new": "0.0.96",
     "runner-run": "^0.28",
     "tsrs": "catalog:",
     "typescript": "npm:@typescript/typescript6@^6",
     "vscode-languageserver-textdocument": "^1",
     "yaml-language-server": "https://pkg.pr.new/kjanat/yaml-language-server/yaml-language-server@a438106"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "devEngines": {
     "packageManager": [
       {

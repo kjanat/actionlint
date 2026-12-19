@@ -6,11 +6,11 @@
     "test": "node test.mjs"
   },
   "overrides": {
-    "minimatch": "11.0.15",
+    "minimatch": ">=11.0.15",
     "tar": "8.1.9"
   },
   "devDependencies": {
     "@bytecodealliance/jco": "1.43.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

@@ -217,3 +217,101 @@ func TestFixRefusesTargetsOutsideTheRepository(t *testing.T) {
 		})
 	}
 }
+
+func TestFixSkipsSharedWorkflows(t *testing.T) {
+	root, shared := t.TempDir(), t.TempDir()
+	gitRepository(t, root)
+	t.Chdir(root)
+	local := filepath.Join(root, "action.yml")
+	const action = "name: example\ndescription: example\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo \"${{ github.head_ref }}\"\n"
+	if err := os.WriteFile(local, []byte(action), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workflow := filepath.Join(shared, "workflows", "ci.yml")
+	if err := os.MkdirAll(filepath.Dir(workflow), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(workflow, []byte(fixWorkflow), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(root, ".github")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	args := []string{"fix", "--no-config", "--no-tools", "--offline", "--include-suggested"}
+	preview := testRunCommand("", append(args, "--diff", "--json")...)
+	var plan edits.Plan
+	if err := json.Unmarshal([]byte(preview.Stdout), &plan); err != nil || preview.Status != 1 || len(plan.Changes) != 1 || filepath.Base(plan.Changes[0].Path) != "action.yml" || len(plan.Skipped) == 0 {
+		t.Fatalf("preview: %+v, %v", preview, err)
+	}
+	for _, skip := range plan.Skipped {
+		if skip.Reason != edits.SkipSharedWorkflow {
+			t.Fatalf("skipped: %+v", skip)
+		}
+	}
+	applied := testRunCommand("", args...)
+	if applied.Status != 1 || !strings.Contains(applied.Stderr, "shared workflow outside the repository") {
+		t.Fatalf("apply: %+v", applied)
+	}
+	if data, err := os.ReadFile(local); err != nil || !strings.Contains(string(data), "${GITHUB_HEAD_REF}") {
+		t.Fatalf("local action: %s, %v", data, err)
+	}
+	gitRepository(t, shared)
+	if checked := testRunCommand("", "check", "--no-config", "--no-tools", "--offline"); checked.Status != 0 {
+		t.Fatalf("local check: %+v", checked)
+	}
+	explicit := testRunCommand("", append(args, ".github/workflows/ci.yml")...)
+	if explicit.Status != 3 || !strings.Contains(explicit.Stderr, "outside the repository") {
+		t.Fatalf("explicit: %+v", explicit)
+	}
+	if data, err := os.ReadFile(workflow); err != nil || string(data) != fixWorkflow {
+		t.Fatalf("shared workflow: %s, %v", data, err)
+	}
+}
+
+func TestFixCombinesLinkedWorkflowAliases(t *testing.T) {
+	root := t.TempDir()
+	gitRepository(t, root)
+	t.Chdir(root)
+	dir := filepath.Join(root, "ci", "workflows")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("ci", filepath.Join(root, ".github")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	file := filepath.Join(dir, "one.yml")
+	if err := os.WriteFile(file, []byte(fixWorkflow), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("one.yml", filepath.Join(dir, "two.yml")); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"fix", "--no-config", "--no-tools", "--offline"}
+	preview := testRunCommand("", append(args, "--diff", "--json")...)
+	var plan edits.Plan
+	if err := json.Unmarshal([]byte(preview.Stdout), &plan); err != nil || preview.Status != 1 || len(plan.Changes) != 1 || plan.Changes[0].After != fixedWorkflow {
+		t.Fatalf("preview: %+v, %v", preview, err)
+	}
+	applied := testRunCommand("", args...)
+	if applied.Status != 1 || strings.Count(applied.Stderr, "Fixed ") != 1 {
+		t.Fatalf("apply: %+v", applied)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != fixedWorkflow {
+		t.Fatalf("target: %q, %v", data, err)
+	}
+}
+
+func TestFixReportsWritesOnSubsequentFailure(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "workflow.yml")
+	if err := os.WriteFile(file, []byte(fixWorkflow), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := testRunCommand("", "fix", "--no-config", "--no-tools", "--offline", "--template", "{{ index . 999 }}", file)
+	if got.Status != 3 || !strings.Contains(got.Stderr, "Fixed ") || !strings.Contains(got.Stderr, "workflow.yml") {
+		t.Fatalf("outcome: %+v", got)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != fixedWorkflow {
+		t.Fatalf("target: %q, %v", data, err)
+	}
+}

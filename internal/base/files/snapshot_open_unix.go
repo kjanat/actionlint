@@ -8,7 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const readRegular = os.O_RDONLY | unix.O_NONBLOCK
+
 func openSnapshotFile(root *os.Root, name string) (*os.File, error) {
 	// A file replaced with a FIFO must not block the host in open.
-	return root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	return root.OpenFile(name, readRegular, 0)
 }

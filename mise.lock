@@ -47,6 +47,71 @@ url_api = "https://api.github.com/repos/biomejs/biome/releases/assets/870454257"
 provenance = "github-attestations"
 
 [[tools.bun]]
+version = "1.5.0"
+backend = "core:bun"
+specifiers = ["1.5.0"]
+
+[tools.bun."platforms.linux-arm64"]
+checksum = "sha256:24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958539"
+
+[tools.bun."platforms.linux-arm64-musl"]
+checksum = "sha256:b5f0ded586b0df8b01e6ed6747c7e34fe3deed2f3e2a5600c5c43172b2af2d43"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64-musl.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900959080"
+
+[tools.bun."platforms.linux-x64"]
+checksum = "sha256:a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958804"
+
+[tools.bun."platforms.linux-x64-baseline"]
+checksum = "sha256:95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961103"
+
+[tools.bun."platforms.linux-x64-musl"]
+checksum = "sha256:f8fbc2b0bdb495733e70306a627e4ea86d82ae6d4193b7f0a1c941a7c33f7d71"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900959252"
+
+[tools.bun."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:a68553da0160d45be95d8eca6d4a34320877edf6e5b81286d69080cd956bfa74"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-musl-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961582"
+
+[tools.bun."platforms.macos-arm64"]
+checksum = "sha256:f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958532"
+
+[tools.bun."platforms.macos-x64"]
+checksum = "sha256:02fc11bf84ae4fc0ff8b63e744f4e25599a277109e144f65b0e2f491bc9e29d5"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900958534"
+
+[tools.bun."platforms.macos-x64-baseline"]
+checksum = "sha256:4a680c67c2534ead464546ef32f541a74de6559790ff9876e029e937d0dfc4ec"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900961075"
+
+[tools.bun."platforms.windows-arm64"]
+checksum = "sha256:57487677cf4310a3770b6eab8758611cb267a40b50df5f13eefd0bcdff2e42c5"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-aarch64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900960601"
+
+[tools.bun."platforms.windows-x64"]
+checksum = "sha256:a0d14cdac6a3b97cb232fa0786fd371f2634241067e3e6b7f0ed73dcb3054511"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-x64.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900960334"
+
+[tools.bun."platforms.windows-x64-baseline"]
+checksum = "sha256:b6f2774ac46a886adfc51882b1246fb2bc7ea54eda23de045877c09c65990238"
+url = "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-x64-baseline.zip"
+url_api = "https://api.github.com/repos/oven-sh/bun/releases/assets/900962348"
+
+[[tools.bun]]
 version = "1.4.5"
 backend = "core:bun"
 specifiers = ["1.4.5"]
@@ -100,36 +165,36 @@ checksum = "sha256:3c081c73865e7a3453a9d514cc2ba3d699880621bcf67bb17241ff5194cb1
 url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64-baseline.zip"
 
 [[tools."github:kjanat/wacogo"]]
-version = "0.7.0"
+version = "0.7.1"
 backend = "github:kjanat/wacogo"
-specifiers = ["0.7.0"]
+specifiers = ["v0.7.1"]
 unsupported_platforms = [
     "macos-x64",
     "windows-arm64",
 ]
 
 [tools."github:kjanat/wacogo"."platforms.linux-arm64"]
-checksum = "sha256:d7c8c4be4ebffb044b94e22ed90e8bb2ef06b3448f82dfd6e80d6f21f55e3fb8"
-url = "https://github.com/kjanat/wacogo/releases/download/v0.7.0/wacogo-witgen-linux-arm64"
-url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/881724160"
+checksum = "sha256:be88e295bcb630e55816a8d05353aaf51de8bdb749f85946fd1f393f213b5f06"
+url = "https://github.com/kjanat/wacogo/releases/download/v0.7.1/wacogo-witgen-linux-arm64"
+url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/903273994"
 provenance = "github-attestations"
 
 [tools."github:kjanat/wacogo"."platforms.linux-x64"]
-checksum = "sha256:110ad64c0d101a8eac7c263c3904f30c186a4a0f13c46c1ce48ee2a00bea76b3"
-url = "https://github.com/kjanat/wacogo/releases/download/v0.7.0/wacogo-witgen-linux-amd64"
-url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/881724163"
+checksum = "sha256:abb472aca3f74c22200169383d78ebc8cf3daf5418c55c5af14f2519483e5384"
+url = "https://github.com/kjanat/wacogo/releases/download/v0.7.1/wacogo-witgen-linux-amd64"
+url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/903273995"
 provenance = "github-attestations"
 
 [tools."github:kjanat/wacogo"."platforms.macos-arm64"]
-checksum = "sha256:626c2cccd99b764f61f458d65b79eea8785361a6ded5c6fd0690124c65a50dd7"
-url = "https://github.com/kjanat/wacogo/releases/download/v0.7.0/wacogo-witgen-darwin-arm64"
-url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/881724173"
+checksum = "sha256:15159e4d3eb47d5d2e227b53432eef8ff9a8399736e50c9a60862cd04a97431a"
+url = "https://github.com/kjanat/wacogo/releases/download/v0.7.1/wacogo-witgen-darwin-arm64"
+url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/903273998"
 provenance = "github-attestations"
 
 [tools."github:kjanat/wacogo"."platforms.windows-x64"]
-checksum = "sha256:041ac85ab4992dd4f470375d84eead7917c5f1e868748817f37ae79cb4e75e19"
-url = "https://github.com/kjanat/wacogo/releases/download/v0.7.0/wacogo-witgen-windows-amd64.exe"
-url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/881724165"
+checksum = "sha256:6e5030fb51d9dc6abb9fc56605326429bdfafc1d15331178cabd7ad6884669dc"
+url = "https://github.com/kjanat/wacogo/releases/download/v0.7.1/wacogo-witgen-windows-amd64.exe"
+url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/903273999"
 provenance = "github-attestations"
 
 [[tools."github:rhysd/actionlint"]]
@@ -812,44 +877,44 @@ url = "https://github.com/microsoft/TypeScript/releases/download/v7.0.2/typescri
 url_api = "https://api.github.com/repos/microsoft/TypeScript/releases/assets/522603566"
 
 [[tools.uv]]
-version = "0.13.17"
+version = "0.14.0"
 backend = "aqua:astral-sh/uv"
-specifiers = ["0.13.17"]
+specifiers = ["0.14.0"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583295"
+checksum = "sha256:8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257719"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583713"
+checksum = "sha256:5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258101"
 provenance = "github-attestations"
 
 [tools.uv."platforms.macos-arm64"]
-checksum = "sha256:12d7e5283a4107716389940d8b7b9eff3e5e8152edf3cf51b26d3a7b6736b4ab"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583241"
+checksum = "sha256:9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898257654"
 provenance = "github-attestations"
 
 [tools.uv."platforms.macos-x64"]
-checksum = "sha256:eb37547e938896bcaa35fb0d7e52b41cb5f62cf4e41f5ea5cc676216e8ef25ff"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583652"
+checksum = "sha256:07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258066"
 provenance = "github-attestations"
 
 [tools.uv."platforms.windows-arm64"]
-checksum = "sha256:36f0b1614657755db8782842a627bc56f293a6275cfc5d14fa2d62b215646a55"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-pc-windows-msvc.zip"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583674"
+checksum = "sha256:4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258082"
 provenance = "github-attestations"
 
 [tools.uv."platforms.windows-x64"]
-checksum = "sha256:36f0b1614657755db8782842a627bc56f293a6275cfc5d14fa2d62b215646a55"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-pc-windows-msvc.zip"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/892583674"
+checksum = "sha256:4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f"
+url = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/898258082"
 provenance = "github-attestations"
 
 [[tools.wasi-sdk]]

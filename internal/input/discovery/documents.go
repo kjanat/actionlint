@@ -18,6 +18,8 @@ type Discovery struct {
 	// Repositories enters nested repositories, applying their own Git rules.
 	Repositories  bool
 	SkipDirectory func(string) bool
+	// LinkedWorkflows records the targets admitted by repository discovery.
+	LinkedWorkflows map[string]LinkedWorkflow
 }
 
 func IsWorkflow(path string) bool {
@@ -96,12 +98,19 @@ func insideGitWorkTree(ctx context.Context, path string, reader *files.Reader, q
 	return true, nil
 }
 
-// Documents skips Git metadata and directory symlinks.
+// Documents skips Git metadata and directory symlinks. A repository scan
+// also checks the workflows directory under a linked .github at its root.
 func Documents(ctx context.Context, root string, reader *files.Reader, options Discovery) ([]string, error) {
 	physical, err := reader.Filesystem().EvalSymlinks(root)
 	if err != nil {
 		return nil, err
 	}
+	return walkDocuments(ctx, root, physical, reader, options, "")
+}
+
+// The walk uses the same physical path that passed the repository check.
+// The logical root supplies the names for diagnostics and configuration.
+func walkDocuments(ctx context.Context, root, physical string, reader *files.Reader, options Discovery, linkedFrom string) ([]string, error) {
 	type scope struct {
 		root   string
 		filter *gitFilter
@@ -178,6 +187,14 @@ func Documents(ctx context.Context, root string, reader *files.Reader, options D
 			}
 			return nil
 		}
+		if linkedFrom == "" && !options.Repositories && relative == ".github" && entry.Type()&os.ModeSymlink != 0 {
+			if current.filter != nil && current.filter.ignored[key] {
+				return nil
+			}
+			linked, err := linkedWorkflows(ctx, root, physical, reader, options)
+			paths = append(paths, linked...)
+			return err
+		}
 		if entry.Name() == ".gitignore" && current.filter != nil {
 			logical.Record(path)
 		}
@@ -200,6 +217,16 @@ func Documents(ctx context.Context, root string, reader *files.Reader, options D
 			}
 			if !target.Mode().IsRegular() {
 				return nil
+			}
+		}
+		if linkedFrom != "" {
+			link, err := linkedWorkflow(reader.Filesystem(), linkedFrom, path)
+			if err != nil || link.Target == "" {
+				return err
+			}
+			if options.LinkedWorkflows != nil {
+				link.LogicalRoot = filepath.Dir(filepath.Dir(root))
+				options.LinkedWorkflows[address] = link
 			}
 		}
 		paths = append(paths, address)

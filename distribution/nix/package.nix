@@ -16,7 +16,7 @@ in
 buildGoModule {
   pname = "actionlint";
   inherit src version;
-  vendorHash = "sha256-3xfseur3pwExfI1gjjAKTGRwzPRihAdhg7jkl6KuIec=";
+  vendorHash = "sha256-T4Ex59eg3h0nWAoArtdmybQGWsc5HT9ujTIBEA1UeiU=";
   subPackages = [ "cmd/actionlint" ];
 
   env.CGO_ENABLED = 0;

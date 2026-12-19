@@ -12,6 +12,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/discovery"
 	"actionlint.kjanat.dev/v2/internal/output"
 	"actionlint.kjanat.dev/v2/internal/results/edits"
+	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
 type fixOutcome struct {
@@ -19,28 +20,76 @@ type fixOutcome struct {
 	Skipped []edits.Skipped `json:"skipped"`
 }
 
-func checkFixTargets(plan edits.Plan) error {
-	for _, change := range plan.Changes {
-		target, err := filepath.EvalSymlinks(change.Path)
-		if err != nil {
-			return err
-		}
-		inside := target
-		if root := discovery.RepositoryRoot(filepath.Dir(change.Path)); root != "" {
-			physicalRoot, err := filepath.EvalSymlinks(root)
-			if err != nil {
-				return err
+type fixTargets map[string]report.LintedFile
+
+func linkedFixTargets(files []report.LintedFile) fixTargets {
+	targets := make(fixTargets)
+	for _, file := range files {
+		if file.LinkedWorkflow.Target != "" {
+			targets[absPath(file.Path)] = file
+			if first, ok := targets[file.LinkedWorkflow.Target]; !ok || file.Path < first.Path {
+				targets[file.LinkedWorkflow.Target] = file
 			}
-			inside, err = filepath.Rel(physicalRoot, target)
-			if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
-				return fmt.Errorf("fix target %s resolves to %s outside the repository %s", change.Path, target, root)
-			}
-		}
-		if slices.ContainsFunc(strings.Split(filepath.ToSlash(inside), "/"), func(element string) bool { return strings.EqualFold(element, ".git") }) {
-			return fmt.Errorf("fix target %s resolves to %s inside Git metadata", change.Path, target)
 		}
 	}
-	return nil
+	return targets
+}
+
+func (targets fixTargets) target(path string) edits.Target {
+	file, ok := targets[absPath(path)]
+	if !ok {
+		return edits.Target{Path: path}
+	}
+	relative, err := filepath.Rel(file.LinkedWorkflow.Repository, file.LinkedWorkflow.Target)
+	// One logical name per physical workflow lets the edit planner combine
+	// identical edits and reject overlapping alternatives before preview.
+	return edits.Target{Path: targets[file.LinkedWorkflow.Target].Path, ReadOnly: err != nil || !filepath.IsLocal(relative)}
+}
+
+func (targets fixTargets) destination(path string) (output.Destination, error) {
+	target, err := targets.resolve(path)
+	if err != nil {
+		return output.Destination{}, err
+	}
+	dest := output.Destination{Path: target}
+	if file, ok := targets[path]; ok {
+		dest.Verify = file.LinkedWorkflow.VerifyDestination
+	}
+	return dest, nil
+}
+
+// Resolve once for both the boundary check and the write. A replacement
+// checkout beneath .github must never become the owner of the fix.
+func (targets fixTargets) resolve(path string) (string, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	var root string
+	if file, ok := targets[path]; ok {
+		if file.LinkedWorkflow.Target != target {
+			return "", fmt.Errorf("fix target %s changed since discovery", path)
+		}
+		root = file.LinkedWorkflow.Repository
+	} else {
+		if repository := discovery.SelectingRepository(path); repository != "" {
+			root, err = filepath.EvalSymlinks(repository)
+			if err != nil {
+				return "", err
+			}
+		}
+	}
+	inside := target
+	if root != "" {
+		inside, err = filepath.Rel(root, target)
+		if err != nil || !filepath.IsLocal(inside) {
+			return "", fmt.Errorf("fix target %s resolves to %s outside the repository %s", path, target, root)
+		}
+	}
+	if slices.ContainsFunc(strings.Split(filepath.ToSlash(inside), "/"), func(element string) bool { return strings.EqualFold(element, ".git") }) {
+		return "", fmt.Errorf("fix target %s resolves to %s inside Git metadata", path, target)
+	}
+	return target, nil
 }
 
 func previewFixes(out, log io.Writer, workingDir string, plan edits.Plan, jsonOutput, quiet bool) error {
@@ -112,6 +161,8 @@ func writeSkippedFixes(b *strings.Builder, workingDir string, skipped []edits.Sk
 			fmt.Fprintf(b, "    replace %s%d:%d-%d:%d with %s\n", location, edit.Start.Line, edit.Start.Column, edit.End.Line, edit.End.Column, strconv.Quote(edit.Replacement))
 		}
 		switch fix.Reason {
+		case edits.SkipSharedWorkflow:
+			b.WriteString("    reason: the fix edits a shared workflow outside the repository\n")
 		case edits.SkipRemoteSource:
 			b.WriteString("    reason: the fix edits a remote source\n")
 		case edits.SkipReviewRequired:

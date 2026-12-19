@@ -28,6 +28,7 @@ type InputFile struct {
 	Project          *Project
 	InputPath        string
 	ExplicitFile     bool
+	LinkedWorkflow   discovery.LinkedWorkflow
 }
 
 type PreparedBatch struct {
@@ -71,6 +72,7 @@ type InputPreparer struct {
 	cwd, stdin              string
 	onFilesSelected         func([]string)
 	readFile                func(string) ([]byte, error)
+	customRead              bool
 	log                     func(...any)
 	logOut                  io.Writer
 	ruleNames               []string
@@ -95,6 +97,7 @@ func New(ctx context.Context, opts Options) (*InputPreparer, error) {
 	if a.logOut == nil {
 		a.logOut = io.Discard
 	}
+	a.customRead = opts.ReadFile != nil
 	a.projects.ctx = ctx
 	a.projects.readFile = a.readFile
 	a.projects.ruleNames = a.ruleNames
@@ -165,7 +168,8 @@ func (a *InputPreparer) Repository(dir string) (*PreparedBatch, error) {
 		}
 	}
 	metadata := &InputFiles{}
-	paths, err := discovery.Documents(a.ctx, project.RootDir(), files.New(a.ctx, nil, metadata.Add), discovery.Discovery{NoIgnore: a.noIgnore})
+	linked := make(map[string]discovery.LinkedWorkflow)
+	paths, err := discovery.Documents(a.ctx, project.RootDir(), files.New(a.ctx, nil, metadata.Add), discovery.Discovery{NoIgnore: a.noIgnore, LinkedWorkflows: linked})
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +180,7 @@ func (a *InputPreparer) Repository(dir string) (*PreparedBatch, error) {
 		}
 		return nil, fmt.Errorf("no workflow or action files were found in %q", project.RootDir())
 	}
-	return a.discoveredFiles(paths, metadata.List(), project)
+	return a.discoveredFiles(paths, metadata.List(), project, linked)
 }
 
 func (a *InputPreparer) Directory(dir string, project *Project) (*PreparedBatch, error) {
@@ -189,13 +193,13 @@ func (a *InputPreparer) Directory(dir string, project *Project) (*PreparedBatch,
 		a.filesSelected(paths)
 		return nil, fmt.Errorf("no YAML file was found in %q", dir)
 	}
-	return a.discoveredFiles(paths, listed.List(), project)
+	return a.discoveredFiles(paths, listed.List(), project, nil)
 }
 
-func (a *InputPreparer) discoveredFiles(paths, metadata []string, project *Project) (*PreparedBatch, error) {
+func (a *InputPreparer) discoveredFiles(paths, metadata []string, project *Project, linked map[string]discovery.LinkedWorkflow) (*PreparedBatch, error) {
 	a.selectionLog("Collected", len(paths), "YAML files")
 	a.filesSelected(paths)
-	result, err := a.readFiles(paths, project, nil)
+	result, err := a.readFiles(paths, project, nil, linked)
 	if result != nil {
 		inputs := &InputFiles{}
 		for _, path := range result.Inputs {
@@ -239,7 +243,7 @@ func (a *InputPreparer) SelectedFiles(selection FileSelection, project *Project)
 	if len(paths) == 0 {
 		return &PreparedBatch{Sources: []InputFile{}, Inputs: selection.Inputs}, nil
 	}
-	result, err := a.readFiles(paths, project, explicit)
+	result, err := a.readFiles(paths, project, explicit, selection.linkedWorkflows)
 	if result != nil {
 		result.Inputs = slices.Compact(slices.Sorted(slices.Values(append(result.Inputs, selection.Inputs...))))
 	}
@@ -271,20 +275,24 @@ func (a *InputPreparer) Empty() (*PreparedBatch, error) {
 }
 
 func (a *InputPreparer) ReadFiles(paths []string, project *Project) (*PreparedBatch, error) {
-	return a.readFiles(paths, project, nil)
+	return a.readFiles(paths, project, nil, nil)
 }
 
-func (a *InputPreparer) readFiles(paths []string, project *Project, explicit map[string]bool) (*PreparedBatch, error) {
+func (a *InputPreparer) readFiles(paths []string, project *Project, explicit map[string]bool, linked map[string]discovery.LinkedWorkflow) (*PreparedBatch, error) {
 	sources := make([]InputFile, 0, len(paths))
 	configProjects := make([]*Project, 0, len(paths))
 	var failedSourceConfigs []*configuration.Config
 	var readErrors []error
 	for _, path := range paths {
-		inputPath := path
+		link := linked[path]
 		proj := project
 		if proj == nil {
 			var err error
-			proj, err = a.projects.At(inputPath)
+			start := path
+			if link.Repository != "" {
+				start = link.Repository
+			}
+			proj, err = a.projects.At(start)
 			if err != nil {
 				return nil, err
 			}
@@ -298,11 +306,22 @@ func (a *InputPreparer) readFiles(paths []string, project *Project, explicit map
 		if proj != nil {
 			root = absPath(proj.RootDir())
 		}
-		fullPath := absPath(inputPath)
+		if link.LogicalRoot != "" {
+			root = link.LogicalRoot
+		}
+		fullPath := absPath(path)
 		if !cfg.IncludesSelectedFile(fullPath, root, a.noIgnore || explicit[fullPath]) {
 			continue
 		}
-		content, err := a.readFile(inputPath)
+		var content []byte
+		switch {
+		case link.Target == "":
+			content, err = a.readFile(path)
+		case a.customRead:
+			content, err = link.ReadWith(path, a.readFile)
+		default:
+			content, err = link.Read(a.ctx)
+		}
 		if err != nil {
 			failedSourceConfigs = append(failedSourceConfigs, cfg)
 			readErrors = append(readErrors, fmt.Errorf("could not read %q: %w", path, err))
@@ -314,6 +333,7 @@ func (a *InputPreparer) readFiles(paths []string, project *Project, explicit map
 		}
 		source := a.source(displayPath, content, proj)
 		source.InputPath = fullPath
+		source.LinkedWorkflow = link
 		source.ExplicitFile = explicit[fullPath]
 		sources = append(sources, source)
 	}

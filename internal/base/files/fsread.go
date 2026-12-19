@@ -198,3 +198,32 @@ func (r *Reader) walk(path string, entry fs.DirEntry, fn fs.WalkDirFunc) error {
 	}
 	return nil
 }
+
+// OpenRegular rejects devices and pipes before opening them. The nonblocking
+// open on Unix also covers replacement by a pipe between stat and open.
+func OpenRegular(ctx context.Context, path string) (*os.File, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, &os.PathError{Op: "open", Path: path, Err: ErrNotRegular}
+	}
+	file, err := os.OpenFile(path, readRegular, 0)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := file.Stat()
+	if err == nil && (!opened.Mode().IsRegular() || !os.SameFile(info, opened)) {
+		err = &os.PathError{Op: "open", Path: path, Err: ErrNotRegular}
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
+}
+
+var ErrNotRegular = errors.New("expected a regular file")

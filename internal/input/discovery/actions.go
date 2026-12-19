@@ -118,7 +118,7 @@ func gitFilterWithQuery(ctx context.Context, root string, reader *files.Reader, 
 		}
 	}
 	for name := range bytes.SplitSeq(ignored, []byte{0}) {
-		if directory, ok := bytes.CutSuffix(name, []byte{'/'}); ok {
+		if directory, ok := bytes.CutSuffix(name, []byte{'/'}); ok || string(name) == ".github" {
 			filter.ignored[filter.key(string(directory))] = true
 		}
 	}

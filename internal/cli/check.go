@@ -157,34 +157,43 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		return 0, err
 	}
 	var fixes fixOutcome
+	fixesReported := false
 	if c.Fix {
 		if input.Kind == checkrequest.Stdin {
 			return 0, exitcode.UsageError{Cause: errors.New("fix requires files; stdin is read-only")}
 		}
-		reader := fixTargetReader(ctx, result.Inputs)
-		plan, planErr := edits.Build(ctx, results.Diagnostics(result.Diagnostics), reader, c.IncludeSuggestedFixes)
+		targets := linkedFixTargets(result.LintedFiles)
+		reader := targets.reader(ctx, result.Inputs)
+		plan, planErr := edits.BuildWithTargets(ctx, results.Diagnostics(result.Diagnostics), reader, c.IncludeSuggestedFixes, targets.target)
 		if planErr != nil {
 			return 0, planErr
 		}
 		if c.PreviewFixes {
 			return exitcode.AnalysisResult(*result, c.Strict).ExitCode, previewFixes(out, streams.Stderr, workingDir, plan, inv.JSON, r.Quiet)
 		}
-		if err := checkFixTargets(plan); err != nil {
-			return 0, err
-		}
-		written, applyErr := output.ApplyEdits(ctx, plan, reader)
-		if applyErr != nil {
-			return 0, fmt.Errorf("fix stopped after writing %d files: %w", len(written), applyErr)
-		}
+		written, applyErr := output.ApplyEdits(ctx, plan, reader, targets.destination)
 		for _, change := range plan.Changes[:len(written)] {
 			fixes.Written = append(fixes.Written, change.Path)
+		}
+		// Once a rename succeeds the operator needs the list of written files,
+		// even if a later rename, fresh discovery or rendering fails.
+		if len(written) > 0 && !r.Quiet {
+			defer func() {
+				if err != nil && !fixesReported {
+					err = errors.Join(err, writeFixOutcome(streams.Stderr, workingDir, fixes, inv.JSON))
+				}
+			}()
+		}
+		if applyErr != nil {
+			return 0, fmt.Errorf("fix stopped after writing %d files: %w", len(written), applyErr)
 		}
 		if len(written) > 0 {
 			result, err = assembly.CheckProjects(ctx, options, input, c.pluginSelection(streams.Acquisition))
 			if err != nil {
 				return 0, err
 			}
-			plan, planErr = edits.Build(ctx, results.Diagnostics(result.Diagnostics), fixTargetReader(ctx, result.Inputs), c.IncludeSuggestedFixes)
+			targets = linkedFixTargets(result.LintedFiles)
+			plan, planErr = edits.BuildWithTargets(ctx, results.Diagnostics(result.Diagnostics), targets.reader(ctx, result.Inputs), c.IncludeSuggestedFixes, targets.target)
 			if planErr != nil {
 				return 0, planErr
 			}
@@ -217,6 +226,7 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 	}
 	status = presentation.ExitCode
 	if c.Fix && !r.Quiet {
+		fixesReported = true
 		if err := writeFixOutcome(streams.Stderr, workingDir, fixes, inv.JSON); err != nil {
 			return status, err
 		}
@@ -232,12 +242,15 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 	return status, err
 }
 
-func fixTargetReader(ctx context.Context, inputs []string) *files.Reader {
+func (targets fixTargets) reader(ctx context.Context, inputs []string) *files.Reader {
 	allowed := newCommandFiles(inputs)
 	disk := files.New(ctx, nil, nil)
 	return files.New(ctx, func(path string) ([]byte, error) {
 		if !allowed.contains(path) {
 			return nil, fmt.Errorf("fix target %s was not an analysis input", path)
+		}
+		if file, ok := targets[absPath(path)]; ok {
+			return file.LinkedWorkflow.Read(ctx)
 		}
 		return disk.ReadFile(path)
 	}, nil)

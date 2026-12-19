@@ -66,9 +66,16 @@ These errors in the first existing candidate stop the run with exit status 3:
 actionlint follows a symbolic link at a candidate name. Messages show the path of the link. Relative `extends` entries
 resolve against the directory that contains the link.
 
-A linked configuration file that lists at least one plugin under `plugins` stops the run with exit status 3. A linked
-file with `plugins: []` or `plugins: null` runs normally. A `.github` directory that is a symbolic link also stops the
-run with exit status 3. The message contains `symlink refused`.
+During automatic plugin selection, `.github`, the selected file and local files named by `extends` may link to
+targets in the same repository or outside all repositories. A link into another repository stops the check with
+exit status 3. A broken or circular `.github` link also stops the check. An explicit `--config` path
+bypasses automatic repository discovery for configuration. The plugin restrictions below still apply.
+
+If the merged `plugins` list contains any declarations after command-line overrides, actionlint refuses links
+below the checkout root in configuration paths with `symlink refused`. An alias for the checkout itself is allowed.
+This restriction excludes built-in defaults. Omitting `plugins` allows the default plugins to run, even with a
+linked configuration. Use `plugins: []` or `plugins: null` to disable them. Commands that edit plugin
+declarations refuse linked configuration paths even when the plugin list is empty.
 
 ### File name case
 

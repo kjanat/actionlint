@@ -29,6 +29,7 @@ type SkipReason string
 const (
 	SkipReviewRequired SkipReason = "review-required"
 	SkipRemoteSource   SkipReason = "remote-source"
+	SkipSharedWorkflow SkipReason = "shared-workflow"
 )
 
 type Skipped struct {
@@ -54,6 +55,18 @@ type edit struct {
 // Build requires explicit inclusion for review-required fixes. Missing or
 // inconsistent revisions are errors.
 func Build(ctx context.Context, findings []results.Diagnostic, reader *files.Reader, includeSuggested bool) (Plan, error) {
+	return BuildWithTargets(ctx, findings, reader, includeSuggested, nil)
+}
+
+// Target identifies the shared plan entry for aliases of one file.
+type Target struct {
+	Path     string
+	ReadOnly bool
+}
+
+// BuildWithTargets skips a whole fix if it edits a shared workflow. A later
+// alternative for the same finding may still be applicable.
+func BuildWithTargets(ctx context.Context, findings []results.Diagnostic, reader *files.Reader, includeSuggested bool, target func(string) Target) (Plan, error) {
 	p := Plan{Changes: []Change{}, Skipped: []Skipped{}}
 	edits := map[string][]edit{}
 	sources := map[string][]byte{}
@@ -77,6 +90,10 @@ func Build(ctx context.Context, findings []results.Diagnostic, reader *files.Rea
 				skip(candidate, SkipRemoteSource)
 				continue
 			}
+			if target != nil && slices.ContainsFunc(candidate.Edits, func(e results.Edit) bool { return target(e.Path).ReadOnly }) {
+				skip(candidate, SkipSharedWorkflow)
+				continue
+			}
 			if !candidate.Applicability.Automatic() && !includeSuggested {
 				skip(candidate, SkipReviewRequired)
 				continue
@@ -88,7 +105,11 @@ func Build(ctx context.Context, findings []results.Diagnostic, reader *files.Rea
 				if e.Path == "" || e.Path == "<stdin>" {
 					return Plan{}, errors.New("fix has no writable source path")
 				}
-				path, err := filepath.Abs(e.Path)
+				name := e.Path
+				if target != nil {
+					name = target(name).Path
+				}
+				path, err := filepath.Abs(name)
 				if err != nil {
 					return Plan{}, err
 				}
