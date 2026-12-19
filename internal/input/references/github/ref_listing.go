@@ -567,8 +567,7 @@ func (s *listingSession) Reference(ctx context.Context, name string) (string, bo
 	return id, found, nil
 }
 
-// Keep literal lookups in this session so they cannot replace a shared
-// listing that covers all candidates for a short name.
+// extraReference keeps literal lookups separate from the shared candidate listing.
 func (s *listingSession) extraReference(ctx context.Context, name string) (string, error) {
 	if id, ok := s.extraRefs[name]; ok {
 		return id, s.verifyRepository(ctx)
