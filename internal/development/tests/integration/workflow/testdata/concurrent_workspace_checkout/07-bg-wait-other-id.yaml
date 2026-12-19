@@ -1,0 +1,16 @@
+on: push
+permissions: {}
+jobs:
+  build:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        id: co
+        background: true
+      - uses: actions/setup-node@v6
+        id: node
+        background: true
+      - wait: node
+      - uses: actions/checkout@v6
+        with: { repository: o/w, path: wiki }
