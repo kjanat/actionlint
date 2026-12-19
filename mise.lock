@@ -100,36 +100,36 @@ checksum = "sha256:3c081c73865e7a3453a9d514cc2ba3d699880621bcf67bb17241ff5194cb1
 url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64-baseline.zip"
 
 [[tools."github:kjanat/wacogo"]]
-version = "0.7.0"
+version = "0.7.1"
 backend = "github:kjanat/wacogo"
-specifiers = ["0.7.0"]
+specifiers = ["v0.7.1"]
 unsupported_platforms = [
     "macos-x64",
     "windows-arm64",
 ]
 
 [tools."github:kjanat/wacogo"."platforms.linux-arm64"]
-checksum = "sha256:d7c8c4be4ebffb044b94e22ed90e8bb2ef06b3448f82dfd6e80d6f21f55e3fb8"
-url = "https://github.com/kjanat/wacogo/releases/download/v0.7.0/wacogo-witgen-linux-arm64"
-url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/881724160"
+checksum = "sha256:be88e295bcb630e55816a8d05353aaf51de8bdb749f85946fd1f393f213b5f06"
+url = "https://github.com/kjanat/wacogo/releases/download/v0.7.1/wacogo-witgen-linux-arm64"
+url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/903273994"
 provenance = "github-attestations"
 
 [tools."github:kjanat/wacogo"."platforms.linux-x64"]
-checksum = "sha256:110ad64c0d101a8eac7c263c3904f30c186a4a0f13c46c1ce48ee2a00bea76b3"
-url = "https://github.com/kjanat/wacogo/releases/download/v0.7.0/wacogo-witgen-linux-amd64"
-url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/881724163"
+checksum = "sha256:abb472aca3f74c22200169383d78ebc8cf3daf5418c55c5af14f2519483e5384"
+url = "https://github.com/kjanat/wacogo/releases/download/v0.7.1/wacogo-witgen-linux-amd64"
+url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/903273995"
 provenance = "github-attestations"
 
 [tools."github:kjanat/wacogo"."platforms.macos-arm64"]
-checksum = "sha256:626c2cccd99b764f61f458d65b79eea8785361a6ded5c6fd0690124c65a50dd7"
-url = "https://github.com/kjanat/wacogo/releases/download/v0.7.0/wacogo-witgen-darwin-arm64"
-url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/881724173"
+checksum = "sha256:15159e4d3eb47d5d2e227b53432eef8ff9a8399736e50c9a60862cd04a97431a"
+url = "https://github.com/kjanat/wacogo/releases/download/v0.7.1/wacogo-witgen-darwin-arm64"
+url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/903273998"
 provenance = "github-attestations"
 
 [tools."github:kjanat/wacogo"."platforms.windows-x64"]
-checksum = "sha256:041ac85ab4992dd4f470375d84eead7917c5f1e868748817f37ae79cb4e75e19"
-url = "https://github.com/kjanat/wacogo/releases/download/v0.7.0/wacogo-witgen-windows-amd64.exe"
-url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/881724165"
+checksum = "sha256:6e5030fb51d9dc6abb9fc56605326429bdfafc1d15331178cabd7ad6884669dc"
+url = "https://github.com/kjanat/wacogo/releases/download/v0.7.1/wacogo-witgen-windows-amd64.exe"
+url_api = "https://api.github.com/repos/kjanat/wacogo/releases/assets/903273999"
 provenance = "github-attestations"
 
 [[tools."github:rhysd/actionlint"]]
