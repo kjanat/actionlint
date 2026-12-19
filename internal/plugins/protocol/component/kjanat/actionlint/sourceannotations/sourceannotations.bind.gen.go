@@ -116,6 +116,9 @@ func liftMemComment(ctx context.Context, caller, callee *host.CallContext, h *ho
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 16); !ok_ {
 		return Comment{}, fmt.Errorf("wacogo/witgen: liftMemComment: field Placement: bad memory read")
 	} else {
+		if uint64(tmp_) >= 2 {
+			return Comment{}, fmt.Errorf("invalid placement discriminant %d", uint64(tmp_))
+		}
 		v_.Placement = Placement(tmp_)
 	}
 	return v_, nil
@@ -281,6 +284,11 @@ func wrapComments(f *Factory) host.Func {
 		result_, implErr_ := state_.impl.Comments(ctx, reference)
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: comments: impl returned error: %w", implErr_)
+		}
+		for _, enumValue0_ := range result_ {
+			if uint64(enumValue0_.Placement) >= 2 {
+				return fmt.Errorf("invalid placement discriminant %d", uint64(enumValue0_.Placement))
+			}
 		}
 		if err_ := fromGoMemListComment(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
