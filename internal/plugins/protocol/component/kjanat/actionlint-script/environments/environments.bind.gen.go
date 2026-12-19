@@ -110,16 +110,25 @@ func liftMemEnvironment(ctx context.Context, caller, callee *host.CallContext, h
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr); !ok_ {
 		return Environment{}, fmt.Errorf("wacogo/witgen: liftMemEnvironment: field OperatingSystem: bad memory read")
 	} else {
+		if uint64(tmp_) >= 3 {
+			return Environment{}, fmt.Errorf("invalid operating-system discriminant %d", uint64(tmp_))
+		}
 		v_.OperatingSystem = OperatingSystem(tmp_)
 	}
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 1); !ok_ {
 		return Environment{}, fmt.Errorf("wacogo/witgen: liftMemEnvironment: field MergeComparison: bad memory read")
 	} else {
+		if uint64(tmp_) >= 3 {
+			return Environment{}, fmt.Errorf("invalid name-comparison discriminant %d", uint64(tmp_))
+		}
 		v_.MergeComparison = NameComparison(tmp_)
 	}
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 2); !ok_ {
 		return Environment{}, fmt.Errorf("wacogo/witgen: liftMemEnvironment: field LookupComparison: bad memory read")
 	} else {
+		if uint64(tmp_) >= 3 {
+			return Environment{}, fmt.Errorf("invalid name-comparison discriminant %d", uint64(tmp_))
+		}
 		v_.LookupComparison = NameComparison(tmp_)
 	}
 	if tmp_, err_ := liftMemListVariableName(ctx, caller, callee, h, w_, recT_.Fields[3].Type, ptr+4); err_ != nil {
@@ -353,6 +362,9 @@ func liftMemVariableName(ctx context.Context, caller, callee *host.CallContext, 
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 8); !ok_ {
 		return VariableName{}, fmt.Errorf("wacogo/witgen: liftMemVariableName: field Scope: bad memory read")
 	} else {
+		if uint64(tmp_) >= 5 {
+			return VariableName{}, fmt.Errorf("invalid environment-scope discriminant %d", uint64(tmp_))
+		}
 		v_.Scope = EnvironmentScope(tmp_)
 	}
 	if tmp_, ok_ := callee.Memory().ReadByte(ptr + 9); !ok_ {
@@ -375,6 +387,25 @@ func wrapCurrent(f *Factory) host.Func {
 		result_, implErr_ := state_.impl.Current(ctx)
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: current: impl returned error: %w", implErr_)
+		}
+		switch enumValue0_ := normalizeResultListEnvironmentString(result_).(type) {
+		case ResultListEnvironmentStringOk:
+			for _, enumValue1_ := range enumValue0_.Value {
+				if uint64(enumValue1_.OperatingSystem) >= 3 {
+					return fmt.Errorf("invalid operating-system discriminant %d", uint64(enumValue1_.OperatingSystem))
+				}
+				if uint64(enumValue1_.MergeComparison) >= 3 {
+					return fmt.Errorf("invalid name-comparison discriminant %d", uint64(enumValue1_.MergeComparison))
+				}
+				if uint64(enumValue1_.LookupComparison) >= 3 {
+					return fmt.Errorf("invalid name-comparison discriminant %d", uint64(enumValue1_.LookupComparison))
+				}
+				for _, enumValue3_ := range enumValue1_.Names {
+					if uint64(enumValue3_.Scope) >= 5 {
+						return fmt.Errorf("invalid environment-scope discriminant %d", uint64(enumValue3_.Scope))
+					}
+				}
+			}
 		}
 		if err_ := fromGoMemResultListEnvironmentString(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
@@ -404,6 +435,25 @@ func wrapForScript(f *Factory) host.Func {
 		result_, implErr_ := state_.impl.ForScript(ctx, occurrence)
 		if implErr_ != nil {
 			return fmt.Errorf("wacogo/witgen: for-script: impl returned error: %w", implErr_)
+		}
+		switch enumValue0_ := normalizeResultListEnvironmentString(result_).(type) {
+		case ResultListEnvironmentStringOk:
+			for _, enumValue1_ := range enumValue0_.Value {
+				if uint64(enumValue1_.OperatingSystem) >= 3 {
+					return fmt.Errorf("invalid operating-system discriminant %d", uint64(enumValue1_.OperatingSystem))
+				}
+				if uint64(enumValue1_.MergeComparison) >= 3 {
+					return fmt.Errorf("invalid name-comparison discriminant %d", uint64(enumValue1_.MergeComparison))
+				}
+				if uint64(enumValue1_.LookupComparison) >= 3 {
+					return fmt.Errorf("invalid name-comparison discriminant %d", uint64(enumValue1_.LookupComparison))
+				}
+				for _, enumValue3_ := range enumValue1_.Names {
+					if uint64(enumValue3_.Scope) >= 5 {
+						return fmt.Errorf("invalid environment-scope discriminant %d", uint64(enumValue3_.Scope))
+					}
+				}
+			}
 		}
 		if err_ := fromGoMemResultListEnvironmentString(ctx, cc, h, outPtr_, result_); err_ != nil {
 			return err_
