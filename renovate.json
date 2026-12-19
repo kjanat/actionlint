@@ -103,6 +103,22 @@
       ]
     },
     {
+      "description": "Keep the minimatch security floor for the TypeScript component contract tests.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "plugins/protocol/typescript/package.json"
+      ],
+      "matchDepTypes": [
+        "overrides"
+      ],
+      "matchPackageNames": [
+        "minimatch"
+      ],
+      "enabled": false
+    },
+    {
       "groupName": "GitHub Actions updates",
       "matchManagers": [
         "github-actions"
