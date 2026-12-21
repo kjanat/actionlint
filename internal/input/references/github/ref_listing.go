@@ -161,6 +161,9 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 					continue
 				}
 				candidates, err := session.Candidates(name)
+				if failure, invalid := errors.AsType[*gitremoterefs.Error](err); invalid && failure.Code == gitremoterefs.CodeInvalidRefName {
+					continue
+				}
 				if err != nil {
 					return nil, err
 				}
