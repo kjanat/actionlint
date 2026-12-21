@@ -77,6 +77,7 @@ func TestSkippedMetadataLookupsDoNotProduceFindings(t *testing.T) {
 }
 
 func TestStrictDoesNotRequireMetadataOrJobTimeoutWithoutConfiguration(t *testing.T) {
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
 	for _, tc := range []struct {
@@ -90,7 +91,7 @@ func TestStrictDoesNotRequireMetadataOrJobTimeoutWithoutConfiguration(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: testutil.ExternalHTTPTransportForLiveTests()}}
+			acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: liveGitHub.Transport}}
 			config := filepath.Join(t.TempDir(), "actionlint.yaml")
 			if err := os.WriteFile(config, []byte("plugins: []\n"+tc.settings), 0o600); err != nil {
 				t.Fatal(err)

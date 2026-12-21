@@ -3,6 +3,7 @@ package github
 import (
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
@@ -22,6 +23,7 @@ const (
 
 func TestDockerfileOnlyDetectionReadsGitTreesOfReferenceFixture(t *testing.T) {
 	t.Parallel()
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
 	for _, tc := range []struct {
 		directory, object string
 		dockerfileOnlyAt  string
@@ -47,7 +49,7 @@ func TestDockerfileOnlyDetectionReadsGitTreesOfReferenceFixture(t *testing.T) {
 		t.Run(tc.directory+"@"+tc.object, func(t *testing.T) {
 			t.Parallel()
 			var client *GitHub
-			client, err := New(Options{Mode: Online, CacheDir: t.TempDir(), Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
+			client, err := New(Options{Mode: Online, CacheDir: t.TempDir(), Transport: liveGitHub.Transport, Token: liveGitHub.Token, Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
 				return references.BindRepositoryAccess(client.DefaultResolver(), client)
 			}})
 			if err != nil {

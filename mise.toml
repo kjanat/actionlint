@@ -120,6 +120,7 @@ shell    = "{% if os() == 'windows' %}powershell.exe -NoProfile -ExecutionPolicy
 
 [task_templates."go-test"]
 vars        = { test_flags = "" }
+env         = { ACTIONLINT_TEST_GITHUB = "1" }
 run         = '''
 race="${RACE--race}"
 if [ "${NORACE:-}" = 1 ] || [ "${CLAUDECODE:-}" = 1 ]; then race=; fi

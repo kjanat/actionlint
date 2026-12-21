@@ -122,9 +122,10 @@ func assertMetadataRequests(t *testing.T, requests []string, want map[string]int
 }
 
 func TestActionMetadataCLIBundledResolverHandlesNamedRef(t *testing.T) {
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: testutil.ExternalHTTPTransportForLiveTests()}}
+	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: liveGitHub.Transport}}
 	var out, log bytes.Buffer
 	command := Command{Stdin: strings.NewReader("on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: kjanat/actionlint@" + immutableReleaseTag + ", with: {unknown: value}}]}}\n"), Stdout: &out, Stderr: &log, Acquisition: acquisition}
 	code := command.MainContext(t.Context(), []string{"actionlint", "check", "--no-tool=shellcheck", "--no-tool=ruff", "--no-config", "--output=json", "--summary=false", "--network-stats", "-"})

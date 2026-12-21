@@ -96,6 +96,8 @@ jobs:
           go test -trimpath "${packages[@]}"
         env:
           ACTIONLINT_TEST_BIN_DIR: ${{ runner.temp }}/actionlint-test-bin
+          ACTIONLINT_TEST_GITHUB: "1"
+          ACTIONLINT_TEST_GITHUB_TOKEN: ${{ github.token }}
   race:
     needs: [changes, checks]
     if: ${{ !cancelled() && needs.checks.result == 'success' && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['race']) }}
@@ -112,6 +114,7 @@ jobs:
       - { name: Install the YAML language server for editor completion tests, run: bun install --frozen-lockfile --ignore-scripts }
 
       - run: go test -v -race -coverpkg=./... -coverprofile coverage.txt -covermode=atomic ./...
+        env: { ACTIONLINT_TEST_GITHUB: "1", ACTIONLINT_TEST_GITHUB_TOKEN: "${{ github.token }}" }
       - run: go tool cover -func ./coverage.txt
 
       # Detect data races when actionlint checks its own workflows (#333).

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
+	"testing"
 )
 
 var unblockedDefaultTransport = http.DefaultTransport
@@ -20,4 +22,15 @@ func (t localHTTPTransport) RoundTrip(request *http.Request) (*http.Response, er
 
 func BlockExternalHTTP() { http.DefaultTransport = localHTTPTransport{base: unblockedDefaultTransport} }
 
-func ExternalHTTPTransportForLiveTests() http.RoundTripper { return unblockedDefaultTransport }
+type LiveGitHubAccessForTests struct {
+	Transport http.RoundTripper
+	Token     string
+}
+
+func RequireLiveGitHubAccessOrSkip(tb testing.TB) LiveGitHubAccessForTests {
+	tb.Helper()
+	if os.Getenv("ACTIONLINT_TEST_GITHUB") != "1" {
+		tb.Skip("set ACTIONLINT_TEST_GITHUB=1 to read immutable releases and fixtures on github.com, and ACTIONLINT_TEST_GITHUB_TOKEN to authenticate those reads")
+	}
+	return LiveGitHubAccessForTests{Transport: unblockedDefaultTransport, Token: os.Getenv("ACTIONLINT_TEST_GITHUB_TOKEN")}
+}

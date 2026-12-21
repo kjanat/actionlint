@@ -100,12 +100,13 @@ func TestOfflineColdCacheWarnsWithoutRequests(t *testing.T) {
 }
 
 func TestCacheWarmThenOfflineNamedAction(t *testing.T) {
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
 	var requests atomic.Int64
 	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: actionMetadataTransport(func(r *http.Request) (*http.Response, error) {
 		requests.Add(1)
-		return testutil.ExternalHTTPTransportForLiveTests().RoundTrip(r)
+		return liveGitHub.Transport.RoundTrip(r)
 	})}}
 	input := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: kjanat/actionlint@" + immutableReleaseTag + ", with: {unknown: value}}]}}\n"
 	status, out, log := runOfflineCommand(t, acquisition, input, "cache", "warm", "--no-tool=shellcheck", "--no-tool=ruff", "--no-config", "--json", "-")
@@ -132,13 +133,14 @@ func TestCacheWarmThenOfflineNamedAction(t *testing.T) {
 
 // Commit 2395d0efbd7ba19d2915ec68e938242ce9cab7ee of the archived beepboop-by-kjanat/git-ref-fixtures holds dockerfile-only/Dockerfile and no action manifest there.
 func TestCacheWarmThenOfflineDockerfileOnlyAction(t *testing.T) {
-	t.Setenv("GH_TOKEN", "")
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
+	t.Setenv("GH_TOKEN", liveGitHub.Token)
 	t.Setenv("GITHUB_TOKEN", "")
 	const commit = "2395d0efbd7ba19d2915ec68e938242ce9cab7ee"
 	var requests atomic.Int64
 	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: actionMetadataTransport(func(r *http.Request) (*http.Response, error) {
 		requests.Add(1)
-		return testutil.ExternalHTTPTransportForLiveTests().RoundTrip(r)
+		return liveGitHub.Transport.RoundTrip(r)
 	})}}
 	input := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: beepboop-by-kjanat/git-ref-fixtures/dockerfile-only@" + commit + "}]}}\n"
 	status, out, log := runOfflineCommand(t, acquisition, input, "cache", "warm", "--no-tool=shellcheck", "--no-tool=ruff", "--no-config", "--json", "-")
