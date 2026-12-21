@@ -26,9 +26,8 @@ const (
 )
 
 var (
-	errEnvironment          = errors.New("GitHub Git or raw file host is unavailable")
-	errUnsupportedObjectIDs = errors.New("repository uses an unsupported Git object format")
-	errInvalidRefListing    = errors.New("invalid Git reference listing")
+	errEnvironment       = errors.New("GitHub Git or raw file host is unavailable")
+	errInvalidRefListing = errors.New("invalid Git reference listing")
 )
 
 type refListing struct {
@@ -87,10 +86,6 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 		}
 		err = discover(nil)
 	}
-	if errors.Is(err, errUnsupportedObjectIDs) {
-		reason := availability.UnsupportedObjectFormat()
-		return nil, &reason, nil
-	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
@@ -119,7 +114,7 @@ func transientListingFailure(ctx context.Context, err error) bool {
 	if failure, ok := errors.AsType[*gitremoterefs.Error](err); ok {
 		return failure.Status != 0 && transientRequestFailure(ctx, exchanged{status: failure.Status}, nil)
 	}
-	if errors.Is(err, errInvalidRefListing) || errors.Is(err, errUnsupportedObjectIDs) {
+	if errors.Is(err, errInvalidRefListing) {
 		return false
 	}
 	return transientRequestFailure(ctx, exchanged{}, err)
@@ -257,17 +252,11 @@ func objectIDMatchesFormat(id string, format gitremoterefs.ObjectFormat) bool {
 }
 
 func newRefListing(listed *gitremoterefs.RefList) (*refListing, error) {
-	if listed.ObjectFormat != gitremoterefs.SHA1 && listed.ObjectFormat != gitremoterefs.SHA256 {
-		return nil, errUnsupportedObjectIDs
-	}
 	refs := make(map[string]string)
 	peeled := make(map[string]string)
 	var canonical strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(listed.Refs)) {
 		ref := listed.Refs[name]
-		if !objectIDMatchesFormat(ref.OID, listed.ObjectFormat) || ref.Peeled != "" && !objectIDMatchesFormat(ref.Peeled, listed.ObjectFormat) {
-			return nil, fmt.Errorf("%w: object ID does not match repository format", errInvalidRefListing)
-		}
 		canonical.WriteString(ref.OID)
 		canonical.WriteByte(' ')
 		canonical.WriteString(name)
