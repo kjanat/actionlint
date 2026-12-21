@@ -1,6 +1,13 @@
 package github
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
@@ -70,9 +77,111 @@ func TestDockerfileOnlyDetectionReadsGitTreesOfReferenceFixture(t *testing.T) {
 					rest += group.Attempts
 				}
 			}
-			if dockerfileOnly && rest != 1 || !dockerfileOnly && rest != 0 {
+			if dockerfileOnly && rest != 2 || !dockerfileOnly && rest != 0 {
 				t.Fatalf("REST requests = %d, groups = %+v", rest, tracker.Statistics().Requests)
 			}
 		})
+	}
+}
+
+const fixtureRepositoryID = 1505927433
+
+func fixtureRepositoryResponse(r *http.Request, id uint64) *http.Response {
+	return respond(r, http.StatusOK, "", fmt.Sprintf(`{"id":%d,"full_name":%q}`, id, fixtureRepository))
+}
+
+func TestDockerfileEvidenceRequiresTheRepositoryIdentityObservedBeforeItsGitReads(t *testing.T) {
+	t.Parallel()
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
+	for _, tc := range []struct {
+		name                      string
+		restQuota                 int
+		identityAfterGitReads     uint64
+		gitAfterIdentityRead      string
+		cancelOnFirstIdentityRead bool
+		reason                    availability.Reason
+		err                       error
+		identityReads             int64
+	}{
+		{name: "identity changes", restQuota: 60, identityAfterGitReads: fixtureRepositoryID + 1, reason: availability.FailedReason, identityReads: 2},
+		{name: "repository replaced over Git", restQuota: 60, identityAfterGitReads: fixtureRepositoryID, gitAfterIdentityRead: "kjanat/actionlint", reason: availability.FailedReason, identityReads: 1},
+		{name: "Git fails after the identity read", restQuota: 60, identityAfterGitReads: fixtureRepositoryID, gitAfterIdentityRead: "unavailable", reason: availability.InaccessibleReason, identityReads: 2},
+		{name: "no REST quota for the identity read", restQuota: 0, reason: availability.LimitReason},
+		{name: "no REST quota for the identity recheck", restQuota: 1, reason: availability.LimitReason, identityReads: 1},
+		{name: "lookup cancelled during the identity read", restQuota: 60, cancelOnFirstIdentityRead: true, err: context.Canceled, identityReads: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lookupCtx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var identityReads atomic.Int64
+			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+				switch {
+				case r.URL.Host == "api.github.com" && r.URL.Path == "/rate_limit":
+					return respond(r, http.StatusOK, "", fmt.Sprintf(`{"resources":{"core":{"remaining":%d,"reset":4102444800}}}`, tc.restQuota)), nil
+				case r.URL.Host == "api.github.com" && r.URL.Path == "/repos/"+fixtureRepository:
+					if identityReads.Add(1) == 1 {
+						if tc.cancelOnFirstIdentityRead {
+							cancel()
+						}
+						return fixtureRepositoryResponse(r, fixtureRepositoryID), nil
+					}
+					return fixtureRepositoryResponse(r, tc.identityAfterGitReads), nil
+				case r.URL.Host == "github.com" && tc.gitAfterIdentityRead == "unavailable" && identityReads.Load() != 0:
+					return respond(r, http.StatusServiceUnavailable, "", ""), nil
+				case r.URL.Host == "api.github.com" && r.URL.Path == "/repos/"+fixtureRepository+"/git/commits/"+fixtureMasterCommit:
+					return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q}`, fixtureMasterCommit)), nil
+				case r.URL.Host == "api.github.com" && strings.HasPrefix(r.URL.Path, "/repos/"+fixtureRepository+"/contents/dockerfile-only/"):
+					return respond(r, http.StatusNotFound, "", ""), nil
+				case r.URL.Host == "github.com" && tc.gitAfterIdentityRead != "" && identityReads.Load() != 0:
+					replaced := r.Clone(r.Context())
+					replaced.URL.Path = strings.Replace(replaced.URL.Path, "/"+fixtureRepository+".git/", "/"+tc.gitAfterIdentityRead+".git/", 1)
+					return liveGitHub.Transport.RoundTrip(replaced)
+				case r.URL.Host == "github.com" || r.URL.Host == "raw.githubusercontent.com":
+					return liveGitHub.Transport.RoundTrip(r)
+				}
+				t.Errorf("unexpected request %s", r.URL)
+				return nil, errors.New("unexpected request")
+			}}
+			client, err := New(Options{Mode: Online, CacheDir: t.TempDir(), Transport: hosts, Mirrors: references.NoMirrors})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, _ := accounting.TrackRequests(lookupCtx)
+			manifest, err := client.Lookup(ctx, ref(t, fixtureRepository+"/dockerfile-only@"+fixtureMasterCommit))
+			failedAsExpected := tc.err != nil && errors.Is(err, tc.err) || tc.err == nil && err == nil && !manifest.IsDockerfileOnly() && !manifest.Available() && manifest.Reason() == tc.reason
+			if !failedAsExpected || identityReads.Load() != tc.identityReads {
+				t.Fatalf("manifest = %+v, %v; identity reads = %d; requests = %v", manifest, err, identityReads.Load(), hosts.recorded())
+			}
+		})
+	}
+}
+
+func TestDockerfileEvidenceOfAKnownRepositoryCostsOneIdentityRead(t *testing.T) {
+	t.Parallel()
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
+	repositoryID := knownRepositoryID(t, fixtureRepositoryID)
+	var client *GitHub
+	client, err := New(Options{Mode: Online, CacheDir: t.TempDir(), Transport: liveGitHub.Transport, Token: liveGitHub.Token, Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
+		return resolveFunc(func(context.Context, references.Request) (references.ResolutionRecord, error) {
+			return references.ResolutionRecord{Version: 1, Repository: fixtureRepository, RepositoryID: repositoryID, Commit: fixtureMasterCommit, SelectedObject: fixtureMasterCommit, SelectedRef: "refs/tags/v1", ObservedAt: "2026-12-21T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
+		})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, tracker := accounting.TrackRequests(t.Context())
+	manifest, err := client.Lookup(ctx, ref(t, fixtureRepository+"/dockerfile-only@v1"))
+	if err != nil || !manifest.IsDockerfileOnly() || manifest.Identity().Commit() != fixtureMasterCommit || manifest.Identity().RepositoryID() != repositoryID {
+		t.Fatalf("manifest = %+v, %v", manifest, err)
+	}
+	rest := uint64(0)
+	for _, group := range tracker.Statistics().Requests {
+		if group.Host == "api.github.com" && group.Purpose != "quota-preflight" {
+			rest += group.Attempts
+		}
+	}
+	if rest != 1 {
+		t.Fatalf("REST requests = %d, groups = %+v", rest, tracker.Statistics().Requests)
 	}
 }

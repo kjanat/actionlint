@@ -66,6 +66,9 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 	if err != nil || missing != nil {
 		return "", expectedID, nil, missing, err
 	}
+	if expectedID.IsZero() {
+		return g.bindDockerfileEvidenceToObservedRepository(ctx, ref, commit, filename)
+	}
 	verified, missing, err := g.admittedRESTRepositoryIdentity(withRESTMetadataRequestOptions(ctx, "action"), ref)
 	if err != nil || missing != nil {
 		return "", expectedID, nil, missing, err
@@ -74,6 +77,34 @@ func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, re
 		return "", verified.id, nil, &failed, nil
 	}
 	return filename, verified.id, nil, nil, nil
+}
+
+func (g *GitHub) bindDockerfileEvidenceToObservedRepository(ctx context.Context, ref actions.Reference, commit, filename string) (string, repository.ID, *refListing, *availability.Unavailability, error) {
+	ctx = withRESTMetadataRequestOptions(ctx, "action")
+	observed, missing, err := g.admittedRESTRepositoryIdentity(ctx, ref)
+	if err != nil || missing != nil {
+		return "", repository.ID{}, nil, missing, err
+	}
+	if missing, err := g.admitMetadataReads(ctx, ref, 1); missing != nil || err != nil {
+		missing, err = restReadUnavailability(ctx, missing, err)
+		return "", observed.id, nil, missing, err
+	}
+	failed := availability.Failed()
+	_, found, err := g.peelRepositoryObject(ctx, ref.Repository(), commit)
+	switch {
+	case ctx.Err() != nil:
+		return "", observed.id, nil, nil, ctx.Err()
+	case err != nil:
+		missing, err := gitObjectReadUnavailability(err)
+		return "", observed.id, nil, missing, err
+	}
+	if !found {
+		return "", observed.id, nil, &failed, nil
+	}
+	if missing, err := g.recheckRepository(ctx, ref, observed); missing != nil || err != nil {
+		return "", observed.id, nil, missing, err
+	}
+	return filename, observed.id, nil, nil, nil
 }
 
 func (g *GitHub) dockerfileOfActionDirectory(ctx context.Context, ref actions.Reference, rootTree string) (string, *availability.Unavailability, error) {
