@@ -15,6 +15,7 @@ func (g *GitHub) WithResolver(resolver references.Resolver) actions.Provider {
 	configured := *g
 	configured.listings = newRefListings()
 	configured.selections = &namedSelections{}
+	configured.verifiedCommits = &verifiedCommitsOfRepositories{}
 	if resolver != nil {
 		resolver = references.BindRepositoryAccess(resolver, &configured)
 		configured.resolver = func() references.Resolver { return resolver }

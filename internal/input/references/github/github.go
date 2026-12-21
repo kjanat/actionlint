@@ -55,6 +55,7 @@ type GitHub struct {
 	gitRemoteRefs              *gitremoterefs.Client
 	listings                   *refListings
 	selections                 *namedSelections
+	verifiedCommits            *verifiedCommitsOfRepositories
 	requests                   *semaphore.Weighted
 	mirrors                    references.MirrorAccess
 	referenceCollisionPolicy   ReferenceCollisionPolicy
@@ -95,7 +96,7 @@ func New(options Options) (*GitHub, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: newHTTPClientRefusingRedirects(accounting.TrackHTTPRequests(options.Transport), requestTimeout), gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), selections: &namedSelections{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
+	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: newHTTPClientRefusingRedirects(accounting.TrackHTTPRequests(options.Transport), requestTimeout), gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), selections: &namedSelections{}, verifiedCommits: &verifiedCommitsOfRepositories{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
 func fullObjectID(value string) bool {
@@ -434,13 +435,24 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		file.filename, file.content = cached.Filename, cached.Content
 		return g.publishFile(ctx, file, true)
 	}
-	if missing, err := g.admitMetadataReads(ctx, ref, uint64(2+len(filenames))); missing != nil || err != nil {
+	verification := commitOfRepository{repository: repoID, commit: commit}
+	commitRemembered := g.verifiedCommits.rememberedAsVerified(verification)
+	reads := uint64(2 + len(filenames))
+	if commitRemembered {
+		reads--
+	}
+	if missing, err := g.admitMetadataReads(ctx, ref, reads); missing != nil || err != nil {
 		missing, err = restReadUnavailability(ctx, missing, err)
 		return unavailable(missing, err)
 	}
-	_, missing, err = g.verifiedCommit(ctx, ref, commit)
-	if missing, err := restReadUnavailability(ctx, missing, err); err != nil || missing != nil {
-		return unavailable(missing, err)
+	if !commitRemembered {
+		missing, err = g.verifiedCommits.verifyOnceForConcurrentLookups(ctx, verification, func(ctx context.Context) (*availability.Unavailability, error) {
+			_, missing, err := g.verifiedCommit(ctx, ref, commit)
+			return missing, err
+		})
+		if missing, err := restReadUnavailability(ctx, missing, err); err != nil || missing != nil {
+			return unavailable(missing, err)
+		}
 	}
 	filename := filenames[0]
 	content, missing, err := g.get(ctx, manifestURL(ref, commit, filename), true)
@@ -457,6 +469,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
 		return unavailable(missing, err)
 	}
+	g.verifiedCommits.rememberAsVerified(verification)
 	g.selections.bindRESTConfirmedRepositoryToSelectedCommit(ref, kind, commit, repoID)
 	file.filename, file.content = filename, string(content)
 	return g.publishFile(ctx, file, false)
