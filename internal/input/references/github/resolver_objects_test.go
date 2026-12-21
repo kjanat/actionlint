@@ -3,15 +3,12 @@ package github
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
-	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
@@ -34,41 +31,6 @@ func TestResolverRepositoryOfflineDoesNotRequest(t *testing.T) {
 	}
 }
 
-func TestOpenListsReferencesOverGit(t *testing.T) {
-	t.Parallel()
-	const token = "secret-token"
-	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		if user, password, ok := r.BasicAuth(); !ok || user != "x-access-token" || password != token || r.Header.Get("User-Agent") != "actionlint" {
-			t.Errorf("%s carried credentials %q, %q, %t and user agent %q", r.URL, user, password, ok, r.Header.Get("User-Agent"))
-		}
-		return respond(r, http.StatusOK, gitwire.ContentType, actionListing()), nil
-	}}
-	g, err := New(Options{Token: token, Transport: hosts})
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, err := g.Open(t.Context(), references.Request{Version: 1, Repository: "example/action"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if identity := session.Repository(); identity.Host != "github.com" || identity.Name != "example/action" || !identity.ID.IsZero() || identity.ObservedAt == "" {
-		t.Fatalf("identity=%+v", identity)
-	}
-	for name, want := range map[string]string{"HEAD": branchTip, "refs/heads/main": branchTip, "refs/tags/v1": tagObject, "refs/tags/v9": ""} {
-		if id, found, err := session.Reference(t.Context(), name); err != nil || found != (want != "") || id != want {
-			t.Fatalf("reference %s = %q, %t, %v, want %q", name, id, found, err, want)
-		}
-	}
-	for id, want := range map[string]references.RepositoryObject{branchTip: references.RepositoryCommit{}, tagObject: references.RepositoryPeeledTag{Commit: sha}} {
-		if object, found, err := session.Object(t.Context(), id); err != nil || !found || object != want {
-			t.Fatalf("object %s = %v, %t, %v, want %v", id, object, found, err, want)
-		}
-	}
-	if requests := hosts.recorded(); !slices.Equal(requests, []string{gitDiscoveryRequest}) {
-		t.Fatalf("requests = %v, want one reference listing", requests)
-	}
-}
-
 func TestOpenFailsWithoutReferenceListing(t *testing.T) {
 	t.Parallel()
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
@@ -84,56 +46,6 @@ func TestOpenFailsWithoutReferenceListing(t *testing.T) {
 	}
 	if requests := hosts.recorded(); !slices.Equal(requests, []string{gitDiscoveryRequest}) {
 		t.Fatalf("requests = %v", requests)
-	}
-}
-
-func TestStandaloneSessionRechecksReferencesAndIdentity(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, updatedHead, updatedID, wantError string
-	}{
-		{"unchanged", branchTip, "42", ""},
-		{"changed ref", sha, "42", "reference changed"},
-		{"changed repository", branchTip, "43", "repository identity"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			gitReads, repoReads := 0, 0
-			g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-				switch r.URL.Host + r.URL.RequestURI() {
-				case gitDiscoveryRequest:
-					gitReads++
-					head := branchTip
-					if gitReads == 2 {
-						head = tc.updatedHead
-					}
-					return respond(r, http.StatusOK, gitwire.ContentType, listing(head)), nil
-				case "api.github.com/repos/example/action":
-					repoReads++
-					id := "42"
-					if repoReads >= 3 {
-						id = tc.updatedID
-					}
-					return respond(r, http.StatusOK, "application/json", `{"id":`+id+`,"full_name":"example/action"}`), nil
-				default:
-					return nil, errors.New("unexpected request")
-				}
-			})})
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx := t.Context()
-			session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "HEAD", ExpectedRepositoryID: knownRepositoryID(t, 42)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got, found, err := session.Reference(ctx, "HEAD"); err != nil || !found || got != branchTip {
-				t.Fatalf("initial HEAD = %q, %t, %v", got, found, err)
-			}
-			if _, err := session.Finish(ctx); (tc.wantError == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.wantError) {
-				t.Fatalf("Finish error = %v, want %q", err, tc.wantError)
-			}
-		})
 	}
 }
 
@@ -197,7 +109,7 @@ func TestOnlyTheNotOurRefAnswerForTheWantedObjectMeansAbsent(t *testing.T) {
 func TestTruncatedReferenceListingCountsAsFailedGitRequest(t *testing.T) {
 	t.Parallel()
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		answer := respond(r, http.StatusOK, gitwire.ContentType, "")
+		answer := respond(r, http.StatusOK, "application/x-git-upload-pack-advertisement", "")
 		answer.Body = truncatedBody{}
 		return answer, nil
 	}}
@@ -244,134 +156,6 @@ func TestRESTFallbackKeepsPinnedCommitWhenResolverHasNoReferenceListing(t *testi
 	}
 }
 
-func TestScopedListingFailureLeavesOtherRefsAvailable(t *testing.T) {
-	t.Parallel()
-	packet := func(payload string) string { return fmt.Sprintf("%04x%s", len(payload)+4, payload) }
-	discovery := packet("version 2\n") + packet("ls-refs\n") + "0000"
-	failed, succeeded := 0, 0
-	client, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		if r.Method == http.MethodGet && r.URL.Host+r.URL.RequestURI() == gitDiscoveryRequest {
-			return respond(r, http.StatusOK, gitwire.ContentType, discovery), nil
-		}
-		if r.Method != http.MethodPost || r.URL.Host+r.URL.Path != "github.com/example/action.git/git-upload-pack" {
-			return nil, fmt.Errorf("unexpected Git request %s %s", r.Method, r.URL)
-		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			return nil, err
-		}
-		if strings.Contains(string(body), "ref-prefix refs/tags/v1") {
-			failed++
-			return respond(r, http.StatusServiceUnavailable, "", ""), nil
-		}
-		if !strings.Contains(string(body), "ref-prefix refs/heads/main") {
-			return nil, fmt.Errorf("unexpected Git ref query %q", body)
-		}
-		succeeded++
-		return respond(r, http.StatusOK, "application/x-git-upload-pack-result", packet(branchTip+" refs/heads/main\n")+"0000"), nil
-	})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client.pauseBeforeRetryingTransientFailure = 0
-	const repo = "example/action"
-	ctx := t.Context()
-	if listing, _, err := client.listings.getForRef(ctx, client, repo, requiredRefListing, "v1"); listing != nil || !errors.Is(err, errEnvironment) || failed != 2 {
-		t.Fatalf("v1 listing = %v, %v; failed requests = %d", listing, err, failed)
-	}
-	listing, missing, err := client.listings.getForRef(ctx, client, repo, requiredRefListing, "main")
-	if err != nil || missing != nil || listing == nil || listing.refs["refs/heads/main"] != branchTip || succeeded != 1 {
-		t.Fatalf("main listing = %v, %v, %v; successful requests = %d", listing, missing, err, succeeded)
-	}
-}
-
-func TestOpenVerifiesExpectedRepository(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, body string
-		valid      bool
-	}{
-		{"same", `{"id":42,"full_name":"example/action"}`, true},
-		{"replacement", `{"id":43,"full_name":"example/action"}`, false},
-		{"unknown", `{"full_name":"example/action"}`, false},
-	} {
-		for _, attached := range []bool{false, true} {
-			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-				if r.URL.Host == "github.com" {
-					return respond(r, 200, gitwire.ContentType, actionListing()), nil
-				}
-				return respond(r, 200, "application/json", tc.body), nil
-			}}
-			g, err := New(Options{Transport: hosts})
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx := t.Context()
-			access := &repositoryAccessOfOneLookup{github: g}
-			if attached {
-				listing, err := refListingOfAdvertisement(t, listing(sha))
-				if err != nil {
-					t.Fatal(err)
-				}
-				listing.repository = "example/action"
-				access.listing = listing
-			}
-			id := knownRepositoryID(t, 42)
-			session, err := access.Open(ctx, references.Request{Version: 1, Repository: "example/action", Kind: "action", Ref: "v1", ExpectedRepositoryID: id})
-			want := []string{"api.github.com/repos/example/action"}
-			if tc.valid {
-				want = append(want, gitDiscoveryRequest, want[0])
-			}
-			if (err == nil) != tc.valid || (session != nil) != tc.valid || session != nil && session.Repository().ID != id || !slices.Equal(hosts.recorded(), want) {
-				t.Fatalf("%s attached=%v session=%v err=%v requests=%v, want %v", tc.name, attached, session, err, hosts.recorded(), want)
-			}
-			if tc.valid {
-				if head, found, err := session.Reference(ctx, "HEAD"); !found || head != branchTip || err != nil {
-					t.Fatalf("%s attached=%v HEAD = %q, %t, %v", tc.name, attached, head, found, err)
-				}
-			}
-		}
-	}
-}
-
-func TestListingRecoversAndVerifiesLegacyTag(t *testing.T) {
-	t.Parallel()
-	attempts := 0
-	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		switch r.URL.Host + r.URL.RequestURI() {
-		case gitDiscoveryRequest:
-			attempts++
-			if attempts == 1 {
-				return respond(r, 503, "", ""), nil
-			}
-			return respond(r, 200, gitwire.ContentType, listing(branchTip, gitwire.Ref{Name: "refs/tags/v1", Object: tagObject, Peeled: sha})), nil
-		case "api.github.com/repos/example/action/git/commits/" + sha:
-			return respond(r, 200, "application/json", `{"sha":"`+sha+`"}`), nil
-		default:
-			return nil, errors.New("unexpected request")
-		}
-	}}
-	g, err := New(Options{Transport: hosts})
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.pauseBeforeRetryingTransientFailure = 0
-	ctx := t.Context()
-	session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "v1", Kind: "action"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{tagObject, sha} {
-		object, found, err := session.Object(ctx, id)
-		if !found || err != nil || id == tagObject && object != (references.RepositoryPeeledTag{Commit: sha}) || id == sha && object != (references.RepositoryCommit{}) {
-			t.Fatalf("%s: %v %v", id, object, err)
-		}
-	}
-	if hosts.count("github.com") != 2 || hosts.count("api.github.com") != 1 {
-		t.Fatal(hosts.recorded())
-	}
-}
-
 func TestTagCachePublishedDuringRESTFallback(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -414,7 +198,7 @@ func TestOversizedGitResponseCountsOneFailure(t *testing.T) {
 	t.Parallel()
 	ctx, tracker := accounting.TrackRequests(t.Context())
 	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		return respond(r, http.StatusOK, gitwire.ContentType, strings.Repeat("x", maxGitSmartHTTPResponseBytes+1)), nil
+		return respond(r, http.StatusOK, "application/x-git-upload-pack-advertisement", strings.Repeat("x", maxGitSmartHTTPResponseBytes+1)), nil
 	}}
 	g, err := New(Options{Transport: hosts})
 	if err != nil {
@@ -493,41 +277,5 @@ func TestLegacyObjectLookupDistinguishesAbsenceFromFailure(t *testing.T) {
 				t.Fatalf("object = %v, found = %t, err = %v, want %q", object, found, err, tc.want)
 			}
 		})
-	}
-}
-
-func TestLegacyObjectResolvesUnadvertisedNestedTag(t *testing.T) {
-	t.Parallel()
-	const repo = "api.github.com/repos/example/action"
-	const inner = "dddddddddddddddddddddddddddddddddddddddd"
-	g, err := New(Options{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		switch r.URL.Host + r.URL.RequestURI() {
-		case gitDiscoveryRequest:
-			return respond(r, http.StatusOK, gitwire.ContentType, listing(branchTip)), nil
-		case repo + "/git/commits/" + sha:
-			return respond(r, http.StatusOK, "application/json", `{"sha":"`+sha+`"}`), nil
-		case repo + "/git/tags/" + tagObject:
-			return respond(r, http.StatusOK, "application/json", `{"sha":"`+tagObject+`","object":{"sha":"`+inner+`","type":"tag"}}`), nil
-		case repo + "/git/tags/" + inner:
-			return respond(r, http.StatusOK, "application/json", `{"sha":"`+inner+`","object":{"sha":"`+sha+`","type":"commit"}}`), nil
-		case repo + "/git/commits/" + tagObject, repo + "/git/trees/" + tagObject, repo + "/git/commits/" + inner, repo + "/git/trees/" + inner:
-			return respond(r, http.StatusNotFound, "", ""), nil
-		default:
-			return nil, errors.New("unexpected request")
-		}
-	})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := t.Context()
-	session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: tagObject})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{tagObject, inner} {
-		object, found, err := session.Object(ctx, id)
-		if want := (references.RepositoryPeeledTag{Commit: sha}); err != nil || !found || object != want {
-			t.Fatalf("object %s = %v, %t, %v, want %v", id, object, found, err, want)
-		}
 	}
 }

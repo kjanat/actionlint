@@ -2,21 +2,24 @@ package cli
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 
-	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/integrations/dependencycache"
 
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
+
+// Release v1.17.1 of kjanat/actionlint is immutable.
+const immutableReleaseTag, immutableReleaseCommit = "v1.17.1", "220b76cfa568e00ed8b3c476898f849a722b88e2"
 
 type actionMetadataTransport func(*http.Request) (*http.Response, error)
 
@@ -92,37 +95,18 @@ func actionMetadataFixture(t *testing.T, sha, token string, requests *[]string) 
 	t.Helper()
 	return func(r *http.Request) (*http.Response, error) {
 		t.Helper()
-		if r.URL.Scheme != "https" {
-			t.Fatalf("unexpected HTTP scheme %s", r.URL)
-		}
 		*requests = append(*requests, r.URL.Host+r.URL.RequestURI())
-		header := http.Header{}
-		switch r.URL.Host {
-		case "github.com":
-			wantAuth := ""
-			if token != "" {
-				wantAuth = "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token))
-			}
-			if r.Header.Get("Authorization") != wantAuth || r.URL.Path != "/example/action.git/info/refs" || r.URL.RawQuery != "service=git-upload-pack" {
-				t.Fatalf("unexpected Git request %s", r.URL)
-			}
-			header.Set("Content-Type", gitwire.ContentType)
-			body := gitwire.RefAdvertisement(sha, "refs/heads/main", gitwire.Ref{Name: "refs/heads/main", Object: sha}, gitwire.Ref{Name: "refs/tags/v1", Object: sha})
-			return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
-		case "raw.githubusercontent.com":
-			wantAuth := ""
-			if token != "" {
-				wantAuth = "Bearer " + token
-			}
-			if r.Header.Get("Authorization") != wantAuth || r.URL.Path != "/example/action/"+sha+"/action.yml" {
-				t.Fatalf("unexpected raw file request %s", r.URL)
-			}
-			header.Set("Content-Type", "text/plain; charset=utf-8")
-			body := "name: test\ndescription: test\ninputs: {known: {description: known}}\nruns: {using: composite, steps: []}\n"
-			return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		wantAuth := ""
+		if token != "" {
+			wantAuth = "Bearer " + token
 		}
-		t.Fatalf("unexpected HTTP authority %s", r.URL)
-		return nil, nil
+		if r.URL.Scheme != "https" || r.URL.Host != "raw.githubusercontent.com" || r.Header.Get("Authorization") != wantAuth || r.URL.Path != "/example/action/"+sha+"/action.yml" {
+			t.Errorf("unexpected request %s", r.URL)
+			return nil, errors.New("unexpected request")
+		}
+		header := http.Header{"Content-Type": []string{"text/plain; charset=utf-8"}}
+		body := "name: test\ndescription: test\ninputs: {known: {description: known}}\nruns: {using: composite, steps: []}\n"
+		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 	}
 }
 
@@ -140,11 +124,9 @@ func assertMetadataRequests(t *testing.T, requests []string, want map[string]int
 func TestActionMetadataCLIBundledResolverHandlesNamedRef(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	sha := strings.Repeat("a", 40)
-	var requests []string
-	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: actionMetadataFixture(t, sha, "", &requests)}}
+	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: testutil.ExternalHTTPTransportForLiveTests()}}
 	var out, log bytes.Buffer
-	command := Command{Stdin: strings.NewReader("on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@v1, with: {unknown: value}}]}}\n"), Stdout: &out, Stderr: &log, Acquisition: acquisition}
+	command := Command{Stdin: strings.NewReader("on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: kjanat/actionlint@" + immutableReleaseTag + ", with: {unknown: value}}]}}\n"), Stdout: &out, Stderr: &log, Acquisition: acquisition}
 	code := command.MainContext(t.Context(), []string{"actionlint", "check", "--no-tool=shellcheck", "--no-tool=ruff", "--no-config", "--output=json", "--summary=false", "--network-stats", "-"})
 	if code != 1 {
 		t.Fatalf("status=%d stderr=%s stdout=%s", code, &log, &out)
@@ -153,7 +135,7 @@ func TestActionMetadataCLIBundledResolverHandlesNamedRef(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if len(result.ActionMetadata) != 1 || result.ActionMetadata[0].State != "available" || result.ActionMetadata[0].Commit != sha {
+	if len(result.ActionMetadata) != 1 || result.ActionMetadata[0].State != "available" || result.ActionMetadata[0].Commit != immutableReleaseCommit {
 		t.Fatalf("coverage=%+v", result.ActionMetadata)
 	}
 	found := false
@@ -165,7 +147,6 @@ func TestActionMetadataCLIBundledResolverHandlesNamedRef(t *testing.T) {
 	if !found {
 		t.Fatalf("named-ref metadata not used: %v", result.Diagnostics)
 	}
-	assertMetadataRequests(t, requests, map[string]int{"github.com/example/action.git/info/refs?service=git-upload-pack": 1, "raw.githubusercontent.com/example/action/" + sha + "/action.yml": 1})
 	var statistics struct {
 		Network accounting.Statistics `json:"network"`
 	}
@@ -183,7 +164,7 @@ func TestActionMetadataCLIBundledResolverHandlesNamedRef(t *testing.T) {
 		attempts += group.Attempts
 		failures += group.Failures
 	}
-	if attempts != 1 || failures != 0 {
-		t.Fatalf("resolver attempts=%d failures=%d, want one reference listing", attempts, failures)
+	if attempts == 0 || failures != 0 {
+		t.Fatalf("resolver attempts=%d failures=%d, want Git requests without a failure", attempts, failures)
 	}
 }

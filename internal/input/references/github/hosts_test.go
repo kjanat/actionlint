@@ -10,7 +10,6 @@ import (
 	"sync"
 	"testing"
 
-	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 )
 
@@ -25,10 +24,6 @@ func respond(r *http.Request, status int, contentType, body string) *http.Respon
 		header.Set("Content-Type", contentType)
 	}
 	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: r}
-}
-
-func listing(head string, refs ...gitwire.Ref) string {
-	return string(gitwire.RefAdvertisement(head, "refs/heads/main", refs...))
 }
 
 type recorder struct {
@@ -163,17 +158,4 @@ func refListingGivenToResolver(ctx context.Context) *refListing {
 		return nil
 	}
 	return access.listing
-}
-
-func refListingOfAdvertisement(t *testing.T, advertisement string) (*refListing, error) {
-	t.Helper()
-	provider, err := New(Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	listed, err := provider.gitRemoteRefs.ParseAdvertisement(t.Context(), []byte(advertisement))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return newRefListing(listed)
 }

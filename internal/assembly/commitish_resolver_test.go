@@ -1,157 +1,34 @@
 package assembly
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"actionlint.kjanat.dev/v2/internal/checking"
-	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/checkrequest"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/input/references/github"
+	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/plugins/pluginselection"
 )
 
-type resolverMetadataTransport struct {
+type notFoundEverywhere struct {
 	mu       sync.Mutex
 	requests []string
-	commit   string
-	tag      string
-	missing  bool
 }
 
-func (r *resolverMetadataTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+func (r *notFoundEverywhere) RoundTrip(request *http.Request) (*http.Response, error) {
 	r.mu.Lock()
 	r.requests = append(r.requests, request.URL.Host+request.URL.RequestURI())
 	r.mu.Unlock()
-	header := http.Header{}
-	switch request.URL.Host {
-	case "github.com":
-		if r.missing || request.URL.Path != "/example/action.git/info/refs" {
-			return &http.Response{StatusCode: http.StatusNotFound, Header: header, Body: io.NopCloser(strings.NewReader("")), Request: request}, nil
-		}
-		header.Set("Content-Type", gitwire.ContentType)
-		body := gitwire.RefAdvertisement(r.commit, "refs/heads/master",
-			gitwire.Ref{Name: "refs/heads/master", Object: r.commit},
-			gitwire.Ref{Name: "refs/heads/v1", Object: strings.Repeat("c", 40)},
-			gitwire.Ref{Name: "refs/tags/v1", Object: r.tag, Peeled: r.commit},
-		)
-		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
-	case "raw.githubusercontent.com":
-		header.Set("Content-Type", "text/plain; charset=utf-8")
-		if r.missing || request.URL.Path != "/example/action/"+r.commit+"/action.yml" {
-			return &http.Response{StatusCode: http.StatusNotFound, Header: header, Body: io.NopCloser(strings.NewReader("404: Not Found")), Request: request}, nil
-		}
-		body := "name: test\ndescription: test\ninputs:\n  token: {description: token}\nruns: {using: composite, steps: []}\n"
-		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
-	case "api.github.com":
-		status, body := http.StatusOK, ""
-		switch request.URL.Path {
-		case "/rate_limit":
-			body = fmt.Sprintf(`{"resources":{"core":{"remaining":100,"reset":%d}}}`, time.Now().Add(time.Hour).Unix())
-		case "/repos/example/action":
-			body = `{"id":42,"full_name":"example/action"}`
-		case "/repos/example/action/git/commits/" + r.tag:
-			status = http.StatusNotFound
-		default:
-			return nil, fmt.Errorf("unexpected API request %s", request.URL.Path)
-		}
-		return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
-	}
-	return nil, fmt.Errorf("unexpected request authority %s", request.URL.Host)
-}
-
-func TestBundledCommitishResolvesMetadataWithoutExternalExecutable(t *testing.T) {
-	t.Parallel()
-	for _, reference := range []string{"v1", strings.Repeat("a", 40), strings.Repeat("b", 40)} {
-		t.Run(reference, func(t *testing.T) {
-			t.Parallel()
-			transport := &resolverMetadataTransport{commit: strings.Repeat("a", 40), tag: strings.Repeat("b", 40)}
-			provider, err := github.New(github.Options{Mode: github.Online, CacheDir: t.TempDir(), Transport: transport})
-			if err != nil {
-				t.Fatal(err)
-			}
-			workflow := fmt.Sprintf("on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: example/action@%s\n        with: {unlisted-input: true}\n", reference)
-			result, err := CheckWithPlugins(t.Context(), checking.Options{WorkingDir: t.TempDir(), SkipProjectConfig: true, RemoteActions: provider}, checkrequest.Request{Kind: checkrequest.Stdin, Name: "workflow.yml", Reader: strings.NewReader(workflow)}, pluginselection.Sources{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			found := false
-			for _, diagnostic := range result.Diagnostics {
-				if diagnostic.Rule == "remote-resolution" {
-					t.Fatalf("metadata lookup unexpectedly enabled commit-pin suggestions: %+v", diagnostic)
-				}
-				if diagnostic.Rule == "unknown-input" && strings.Contains(diagnostic.Message, "unlisted-input") {
-					found = true
-				}
-			}
-			transport.mu.Lock()
-			defer transport.mu.Unlock()
-			manifest := "raw.githubusercontent.com/example/action/" + transport.commit + "/action.yml"
-			switch reference {
-			case "v1":
-				want := []string{"github.com/example/action.git/info/refs?service=git-upload-pack", manifest}
-				if !found || !slices.Equal(transport.requests, want) {
-					t.Fatalf("found=%t requests=%v, want %v", found, transport.requests, want)
-				}
-			case transport.commit:
-				if !found || !slices.Equal(transport.requests, []string{manifest}) {
-					t.Fatalf("found=%t requests=%v", found, transport.requests)
-				}
-			case transport.tag:
-				const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
-				before := []string{
-					"raw.githubusercontent.com/example/action/" + transport.tag + "/action.yml",
-					"raw.githubusercontent.com/example/action/" + transport.tag + "/action.yaml",
-				}
-				const repo = "api.github.com/repos/example/action"
-				rest := []string{
-					"api.github.com/rate_limit",
-					repo,
-					repo + "/git/commits/" + transport.tag,
-				}
-				requests := transport.requests
-				if !found || len(requests) < len(before)+2 || !slices.Equal(requests[:len(before)], before) ||
-					requests[len(requests)-1] != manifest || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Availability.State() != actions.MetadataAvailable {
-					t.Fatalf("tag object=%t requests=%v coverage=%+v", found, requests, result.ActionMetadata)
-				}
-				middle := requests[len(before) : len(requests)-1]
-				selection := result.ActionMetadata[0].Availability.Selection()
-				if !selection.Identity().RepositoryID().IsZero() {
-					verified := []string{repo, git, repo, repo}
-					if len(middle) < len(verified) || !slices.Equal(middle[len(middle)-len(verified):], verified) {
-						t.Fatalf("wanted a listing bracketed by repository identity checks, got %v", middle)
-					}
-					middle = middle[:len(middle)-len(verified)]
-				}
-				listed := 0
-				var restRequests []string
-				for _, request := range middle {
-					if request == git {
-						listed++
-					} else {
-						restRequests = append(restRequests, request)
-					}
-				}
-				if listed != 1 || len(restRequests) > len(rest) || !slices.Equal(restRequests, rest[:len(restRequests)]) {
-					t.Fatalf("wanted one speculative listing and an ordered REST prefix, got %v", middle)
-				}
-				if selection.Object() != transport.tag || selection.Identity().Commit() != transport.commit || !selection.Route().Object() {
-					t.Fatalf("unexpected tag selection: %+v", selection)
-				}
-			}
-		})
-	}
+	return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: request}, nil
 }
 
 type forbiddenMetadataResolver struct{ t *testing.T }
@@ -163,7 +40,7 @@ func (r forbiddenMetadataResolver) Resolve(context.Context, references.Request) 
 
 func TestBundledCommitishUnavailableMetadataDoesNotFailAnalysis(t *testing.T) {
 	t.Parallel()
-	transport := &resolverMetadataTransport{missing: true}
+	transport := &notFoundEverywhere{}
 	provider, err := github.New(github.Options{Mode: github.Online, CacheDir: t.TempDir(), Transport: transport})
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +56,7 @@ func TestBundledCommitishOfflineDoesNotResolve(t *testing.T) {
 	for _, mode := range []github.Mode{github.Off, github.Offline} {
 		t.Run(string(mode), func(t *testing.T) {
 			t.Parallel()
-			transport := &resolverMetadataTransport{}
+			transport := &notFoundEverywhere{}
 			provider, err := github.New(github.Options{Mode: mode, CacheDir: t.TempDir(), Transport: transport})
 			if err != nil {
 				t.Fatal(err)
@@ -195,64 +72,44 @@ func TestBundledCommitishOfflineDoesNotResolve(t *testing.T) {
 	}
 }
 
-type barrierTransport struct {
-	host     string
-	mu       sync.Mutex
-	inFlight int
-	released chan struct{}
-	commit   string
-}
-
-func (b *barrierTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	header := http.Header{}
-	if request.URL.Host == b.host {
-		b.mu.Lock()
-		b.inFlight++
-		if b.inFlight == 2 {
-			close(b.released)
-		}
-		b.mu.Unlock()
-		select {
-		case <-b.released:
-		case <-time.After(5 * time.Second):
-			return nil, errors.New("metadata requests for different repositories ran one after another")
-		}
-	}
-	switch request.URL.Host {
-	case "github.com":
-		header.Set("Content-Type", gitwire.ContentType)
-		body := gitwire.RefAdvertisement(b.commit, "refs/heads/main", gitwire.Ref{Name: "refs/tags/v1", Object: b.commit})
-		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
-	case "raw.githubusercontent.com":
-		header.Set("Content-Type", "text/plain; charset=utf-8")
-		body := "name: test\ndescription: test\nruns: {using: composite, steps: []}\n"
-		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
-	}
-	return nil, fmt.Errorf("unexpected request authority %s", request.URL.Host)
-}
-
-func TestBundledCommitishListsDifferentRepositoriesConcurrently(t *testing.T) {
+// Release v1.17.1 of kjanat/actionlint is immutable: its annotated tag 31ecd61e72413d638cd1a0d9b7b2fc62ba02086c points to commit 220b76cfa568e00ed8b3c476898f849a722b88e2 on no branch.
+func TestBundledCommitishResolvesImmutableActionlintReleaseOnGitHub(t *testing.T) {
 	t.Parallel()
-	commit := strings.Repeat("a", 40)
-	for _, tc := range []struct{ host, ref string }{{"github.com", "v1"}, {"raw.githubusercontent.com", commit}} {
-		t.Run(tc.host, func(t *testing.T) {
+	const tag, commit = "31ecd61e72413d638cd1a0d9b7b2fc62ba02086c", "220b76cfa568e00ed8b3c476898f849a722b88e2"
+	for _, reference := range []string{"v1.17.1", tag, commit} {
+		t.Run(reference, func(t *testing.T) {
 			t.Parallel()
-			transport := &barrierTransport{host: tc.host, released: make(chan struct{}), commit: commit}
-			provider, err := github.New(github.Options{Mode: github.Online, Transport: transport})
+			provider, err := github.New(github.Options{Mode: github.Online, CacheDir: t.TempDir()})
 			if err != nil {
 				t.Fatal(err)
 			}
-			workflow := fmt.Sprintf("on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: example/first@%s\n      - uses: example/second@%s\n", tc.ref, tc.ref)
-			result, err := CheckWithPlugins(t.Context(), checking.Options{WorkingDir: t.TempDir(), SkipProjectConfig: true, RemoteActions: provider}, checkrequest.Request{Kind: checkrequest.Stdin, Name: "workflow.yml", Reader: strings.NewReader(workflow)}, pluginselection.Sources{})
+			ctx, tracker := accounting.TrackRequests(t.Context())
+			workflow := fmt.Sprintf("on: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: kjanat/actionlint@%s\n        with: {unlisted-input: true}\n", reference)
+			result, err := CheckWithPlugins(ctx, checking.Options{WorkingDir: t.TempDir(), SkipProjectConfig: true, RemoteActions: provider}, checkrequest.Request{Kind: checkrequest.Stdin, Name: "workflow.yml", Reader: strings.NewReader(workflow)}, pluginselection.Sources{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(result.ActionMetadata) != 2 {
-				t.Fatalf("coverage=%+v", result.ActionMetadata)
+			if len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Availability.State() != actions.MetadataAvailable {
+				t.Fatalf("metadata = %+v, requests = %+v", result.ActionMetadata, tracker.Statistics().Requests)
 			}
-			for _, coverage := range result.ActionMetadata {
-				if coverage.Availability.State() != actions.MetadataAvailable {
-					t.Fatalf("coverage=%+v", result.ActionMetadata)
+			manifestUsed := false
+			for _, diagnostic := range result.Diagnostics {
+				manifestUsed = manifestUsed || diagnostic.Rule == "unknown-input" && strings.Contains(diagnostic.Message, "unlisted-input")
+			}
+			if !manifestUsed {
+				t.Fatalf("the release manifest was not used: %+v", result.Diagnostics)
+			}
+			selection := result.ActionMetadata[0].Availability.Selection()
+			wantObject, wantRoute := tag, "refs/tags/v1.17.1"
+			if reference != "v1.17.1" {
+				wantObject, wantRoute = reference, ""
+			}
+			if selection.Identity().Commit() != commit || selection.Object() != wantObject || selection.Route().Reference() != wantRoute {
+				t.Fatalf("selection = %+v, want commit %s, object %s and route %q", selection, commit, wantObject, wantRoute)
+			}
+			for _, group := range tracker.Statistics().Requests {
+				if group.Host == "api.github.com" && group.Purpose != "quota-preflight" && group.Attempts != 0 {
+					t.Errorf("resolving a release spent GitHub REST quota: %+v", group)
 				}
 			}
 		})

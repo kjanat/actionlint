@@ -346,10 +346,6 @@ func newRefListings() *refListings {
 	}
 }
 
-func (l *refListings) get(ctx context.Context, g *GitHub, name string, purpose refListingPurpose) (*refListing, *availability.Unavailability, error) {
-	return l.getForRef(ctx, g, name, purpose, "")
-}
-
 func (l *refListings) getForRef(ctx context.Context, g *GitHub, name string, purpose refListingPurpose, ref string) (*refListing, *availability.Unavailability, error) {
 	for {
 		entry, err := l.wait(ctx, g, name, purpose, true, ref)

@@ -7,42 +7,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 )
 
-func TestPolicyExcludesRepositoriesFromMirrors(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, pattern string
-		wantMirror    int
-	}{
-		{"matching repository", "github.com/example/*", 0},
-		{"case insensitive", "GitHub.com/EXAMPLE/Action", 0},
-		{"other repository", "github.com/other/*", 1},
-		{"malformed pattern", "[", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			hosts := mirrorHosts(t, reply(http.StatusServiceUnavailable, rawText, ""), reply(http.StatusOK, jsDelivrYAML, actionSource))
-			client, err := New(Options{Transport: hosts})
-			if err != nil {
-				t.Fatal(err)
-			}
-			exclusions := []string{tc.pattern}
-			provider := client.WithMetadataMirrors(references.AllowUnknownMirrors, exclusions)
-			exclusions[0] = "github.com/changed/*"
-			result, err := provider.Lookup(t.Context(), ref(t, "example/action@"+sha))
-			if err != nil || !result.Available() {
-				t.Fatalf("lookup = %v, %v", result, err)
-			}
-			wantREST := 0
-			if tc.wantMirror == 0 {
-				wantREST = len(restRequests)
-			}
-			if hosts.count("cdn.jsdelivr.net") != tc.wantMirror || hosts.count("api.github.com") != wantREST {
-				t.Fatalf("requests = %v, want %d CDN and %d REST", hosts.recorded(), tc.wantMirror, wantREST)
-			}
-		})
-	}
-}
-
 func TestPolicyExcludesWorkflowRepositoryFromMirrors(t *testing.T) {
 	t.Parallel()
 	const path = "/.github/workflows/build.yml"

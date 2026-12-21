@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/fixtureregistry"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp"
 	"actionlint.kjanat.dev/v2/internal/integrations/dependencycache"
@@ -101,29 +104,31 @@ func TestOfflineColdCacheWarnsWithoutRequests(t *testing.T) {
 func TestCacheWarmThenOfflineNamedAction(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	sha := strings.Repeat("a", 40)
-	var requests []string
-	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: actionMetadataFixture(t, sha, "", &requests)}}
-	input := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@v1, with: {unknown: value}}]}}\n"
+	var requests atomic.Int64
+	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: actionMetadataTransport(func(r *http.Request) (*http.Response, error) {
+		requests.Add(1)
+		return testutil.ExternalHTTPTransportForLiveTests().RoundTrip(r)
+	})}}
+	input := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: kjanat/actionlint@" + immutableReleaseTag + ", with: {unknown: value}}]}}\n"
 	status, out, log := runOfflineCommand(t, acquisition, input, "cache", "warm", "--no-tool=shellcheck", "--no-tool=ruff", "--no-config", "--json", "-")
 	if status != 0 {
 		t.Fatalf("warm status=%d stdout=%s stderr=%s", status, out, log)
 	}
-	before := len(requests)
+	before := requests.Load()
 	if before == 0 {
 		t.Fatalf("warm made no requests: stdout=%s stderr=%s", out, log)
 	}
 	refs, err := filepath.Glob(filepath.Join(acquisition.UserCacheDir, "actionlint", "action-metadata", "v2", "refs", "*.json"))
 	if err != nil || len(refs) != 1 {
-		t.Fatalf("warm saved references=%v err=%v stdout=%s stderr=%s requests=%v", refs, err, out, log, requests)
+		t.Fatalf("warm saved references=%v err=%v stdout=%s stderr=%s requests=%v", refs, err, out, log, requests.Load())
 	}
 	status, out, log = runOfflineCommand(t, acquisition, input, "check", "--offline", "--no-tool=shellcheck", "--no-tool=ruff", "--no-config", "--json", "--summary=false", "-")
 	var result report.CheckResult
 	if err := json.Unmarshal([]byte(out), &result); err != nil {
 		t.Fatalf("status=%d stdout=%s stderr=%s: %v", status, out, log, err)
 	}
-	if status != 1 || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Commit != sha || !strings.Contains(out, "unknown") || before != len(requests) {
-		t.Fatalf("offline status=%d stdout=%s stderr=%s requests=%v", status, out, log, requests[before:])
+	if status != 1 || len(result.ActionMetadata) != 1 || result.ActionMetadata[0].Commit != immutableReleaseCommit || !strings.Contains(out, "unknown") || before != requests.Load() {
+		t.Fatalf("offline status=%d stdout=%s stderr=%s requests=%v", status, out, log, requests.Load()-before)
 	}
 }
 
@@ -131,18 +136,17 @@ func TestCacheWarmThenOfflineDockerfileOnlyAction(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
 	commit, tree := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	var gitRequests []string
-	git := actionMetadataFixture(t, commit, "", &gitRequests)
 	offline := false
 	transport := actionMetadataTransport(func(r *http.Request) (*http.Response, error) {
 		if offline {
-			t.Fatalf("offline request to %s", r.URL)
+			t.Errorf("offline request to %s", r.URL)
+			return nil, errors.New("offline request")
 		}
 		code, body := 200, ""
 		switch r.URL.Host + r.URL.Path {
 		case "github.com/example/action.git/info/refs":
-			return git(r)
-		case "raw.githubusercontent.com/example/action/" + commit + "/action.yml", "raw.githubusercontent.com/example/action/" + commit + "/action.yaml":
+			code = 503
+		case "raw.githubusercontent.com/example/action/" + commit + "/action.yml", "raw.githubusercontent.com/example/action/" + commit + "/action.yaml", "api.github.com/repos/example/action/contents/action.yml", "api.github.com/repos/example/action/contents/action.yaml":
 			code = 404
 		case "api.github.com/rate_limit":
 			body = "{}"
@@ -153,12 +157,13 @@ func TestCacheWarmThenOfflineDockerfileOnlyAction(t *testing.T) {
 		case "api.github.com/repos/example/action/git/trees/" + tree:
 			body = fmt.Sprintf(`{"sha":%q,"truncated":false,"tree":[{"path":"Dockerfile","type":"blob","mode":"100644"}]}`, tree)
 		default:
-			t.Fatalf("unexpected request to %s", r.URL)
+			t.Errorf("unexpected request to %s", r.URL)
+			return nil, errors.New("unexpected request")
 		}
 		return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 	})
 	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: transport}}
-	const input = "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@v1}]}}\n"
+	input := "on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@" + commit + "}]}}\n"
 	status, out, log := runOfflineCommand(t, acquisition, input, "cache", "warm", "--no-tool=shellcheck", "--no-tool=ruff", "--no-config", "--json", "-")
 	if status != 0 {
 		t.Fatalf("warm status=%d stdout=%s stderr=%s", status, out, log)
