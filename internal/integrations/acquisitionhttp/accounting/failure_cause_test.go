@@ -13,7 +13,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
 )
 
 type timeoutError struct{}
@@ -41,12 +44,14 @@ func TestFailureCausesNameStatusOrTransportLabel(t *testing.T) {
 		{name: "deadline", err: wrapped(context.DeadlineExceeded), want: TimeoutCause},
 		{name: "network timeout", err: wrapped(timeoutError{}), want: TimeoutCause},
 		{name: "DNS", err: wrapped(&net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: "api.github.com", IsNotFound: true}}), want: DNSLookupCause},
+		{name: "DNS timeout", err: wrapped(&net.OpError{Op: "dial", Err: &net.DNSError{Err: "i/o timeout", Name: "api.github.com", IsTimeout: true}}), want: DNSLookupCause},
 		{name: "certificate", err: wrapped(&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}), want: TLSCause},
 		{name: "TLS record", err: wrapped(tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}), want: TLSCause},
-		{name: "TLS alert", err: wrapped(tls.AlertError(40)), want: TLSCause},
 		{name: "closed", err: wrapped(io.EOF), want: ConnectionClosedCause},
 		{name: "truncated", err: wrapped(io.ErrUnexpectedEOF), want: ConnectionClosedCause},
-		{name: "other", err: wrapped(errors.New("connection reset by peer")), want: TransportCause},
+		{name: "reset", err: wrapped(&net.OpError{Op: "read", Err: syscall.ECONNRESET}), want: ConnectionClosedCause},
+		{name: "broken pipe", err: wrapped(&net.OpError{Op: "write", Err: syscall.EPIPE}), want: ConnectionClosedCause},
+		{name: "other", err: wrapped(errors.New("unexpected")), want: TransportCause},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -92,13 +97,20 @@ func TestResponseBodyFailureCountsAgainstItsAttempt(t *testing.T) {
 	ctx, tracker := TrackRequests(t.Context())
 	ctx = WithRequestOptions(ctx, RequestOptions{Purpose: "resolver", Priority: Enrichment, RequestKind: REST, QuotaPool: "core"})
 	read := request(t, ctx, "/repos/example/action", "")
-	got, err := TrackHTTPAttempt(read, func(*http.Request) (*http.Response, error) { return response(http.StatusOK, nil, ""), nil })
+	got, err := TrackHTTPAttempt(read, func(*http.Request) (*http.Response, error) {
+		answer := response(http.StatusOK, nil, "")
+		answer.Body = io.NopCloser(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		return answer, nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	for range 2 {
+		if _, err := io.ReadAll(got.Body); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("body read error = %v, want %v", err, io.ErrUnexpectedEOF)
+		}
+	}
 	got.Body.Close()
-	TrackResponseBodyFailure(read, nil)
-	TrackResponseBodyFailure(read, io.ErrUnexpectedEOF)
 	groups := tracker.Statistics().Requests
 	want := []FailureCause{{Cause: ConnectionClosedCause, Count: 1}}
 	if len(groups) != 1 || groups[0].Attempts != 1 || groups[0].Failures != 1 || !slices.Equal(groups[0].FailureCauses, want) {

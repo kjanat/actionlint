@@ -70,7 +70,12 @@ const (
 	maxCache            = 8 << 20
 	concurrentTransfers = 16
 	lookupBudget        = 30 * time.Second
+	requestTimeout      = 15 * time.Second
 )
+
+func newHTTPClientRefusingRedirects(transport http.RoundTripper, timeout time.Duration) *http.Client {
+	return &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
 
 func New(options Options) (*GitHub, error) {
 	if options.ReferenceCollisionPolicy > ReferenceCollisionWarnAll {
@@ -88,15 +93,11 @@ func New(options Options) (*GitHub, error) {
 	if strings.ContainsAny(options.Token, "\r\n\x00") {
 		return nil, errors.New("invalid GitHub credential header")
 	}
-	client := &http.Client{
-		Transport: accounting.TrackHTTPRequests(options.Transport), Timeout: 15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	gitRemoteRefs, err := newGitRemoteRefsClientWithCredentials(client, options.Token)
+	gitRemoteRefs, err := newGitRemoteRefsClient(options.Transport, options.Token, requestTimeout)
 	if err != nil {
 		return nil, err
 	}
-	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: client, gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
+	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: newHTTPClientRefusingRedirects(accounting.TrackHTTPRequests(options.Transport), requestTimeout), gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
 func fullObjectID(value string) bool {
