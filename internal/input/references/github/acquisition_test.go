@@ -6,10 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -48,98 +45,56 @@ func verifyTagIsNotCommit(t *testing.T, r *http.Request) (*http.Response, error)
 	return restFallback(t, r)
 }
 
-func TestMissingCommitForTagWithUnavailableListingFallsBackToAPI(t *testing.T) {
+func TestTagObjectFallsBackToAPIWhenGitIsUnavailable(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name                   string
-		quota, remaining       int
-		observedRepo, triedTag bool
-	}{
-		{name: "five requests and no repository observation", quota: 5},
-		{name: "four requests left after repository observation", quota: 66, observedRepo: true},
-		{name: "speculative commit returned 404", quota: 66, remaining: 60, observedRepo: true, triedTag: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				const repo = "api.github.com/repos/example/action"
-				const rateLimit = "api.github.com/rate_limit"
-				const listingURL = "github.com/example/action.git/info/refs?service=git-upload-pack"
-				raw := "raw.githubusercontent.com/example/action/" + tagObject + "/"
-				commit := repo + "/git/commits/" + sha
-				tagCommit := repo + "/git/commits/" + tagObject
-				yml, yaml := repo+"/contents/action.yml?ref="+sha, repo+"/contents/action.yaml?ref="+sha
-				start := time.Now()
-				reset := start.Add(time.Hour).Unix()
-				repoReads := 0
-				hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-					switch r.URL.Host + r.URL.RequestURI() {
-					case raw + "action.yml", raw + "action.yaml":
-						return respond(r, http.StatusNotFound, rawText, ""), nil
-					case listingURL:
-						time.Sleep(time.Second)
-						return respond(r, http.StatusServiceUnavailable, "", ""), nil
-					case rateLimit:
-						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"resources":{"core":{"remaining":%d,"reset":%d}}}`, tc.quota, reset)), nil
-					case repo:
-						repoReads++
-						response := respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`)
-						if repoReads == 1 {
-							if speculative := time.Since(start) < time.Second; speculative != tc.observedRepo {
-								t.Errorf("initial repository request was speculative = %t", speculative)
-							}
-							if tc.observedRepo && !tc.triedTag {
-								response.Header.Set("X-RateLimit-Remaining", "4")
-								response.Header.Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
-							}
-						}
-						return response, nil
-					case tagCommit, yml:
-						return respond(r, http.StatusNotFound, "", ""), nil
-					case commit:
-						return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q}`, sha)), nil
-					case yaml:
-						return respond(r, http.StatusOK, "", actionSource), nil
-					default:
-						t.Errorf("unexpected request %s", r.URL)
-						return nil, errors.New("unexpected request")
-					}
-				}}
-				repoID := knownRepositoryID(t, 42)
-				resolutions := 0
-				client, err := New(Options{Transport: hosts, Resolver: func() references.Resolver {
-					return resolveFunc(func(ctx context.Context, r references.Request) (references.ResolutionRecord, error) {
-						resolutions++
-						if refListingGivenToResolver(ctx) != nil || r.ExpectedRepositoryID != repoID || r.Ref != tagObject {
-							t.Errorf("REST resolver request = %+v", r)
-						}
-						return references.ResolutionRecord{Version: 1, Repository: "example/action", RepositoryID: repoID, Commit: sha, SelectedObject: tagObject, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
-					})
-				}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				ctx, tracker := accounting.TrackRequests(t.Context())
-				manifest, err := client.Lookup(ctx, ref(t, "example/action@"+tagObject))
-				if err != nil || !manifest.Available() || manifest.Filename() != "action.yaml" || manifest.Content() != actionSource ||
-					manifest.Identity().RepositoryID() != repoID || manifest.Identity().Commit() != sha || manifest.Selection().Object() != tagObject ||
-					!manifest.Selection().Route().Object() || resolutions != 1 {
-					t.Errorf("manifest=%v,%v, resolver calls=%d", manifest, err, resolutions)
-				}
-				before := []string{raw + "action.yml", raw + "action.yaml"}
-				rest := []string{rateLimit, repo}
-				if tc.triedTag {
-					rest = append(rest, tagCommit)
-				}
-				if repoReads != 2 || !matchesPinnedProbeRequests(hosts.recorded(), before, rest, []string{commit, yml, yaml, repo}, true, false) {
-					t.Errorf("unexpected requests: %v", hosts.recorded())
-				}
-				quotas := tracker.Statistics().Quotas
-				if len(quotas) != 1 || quotas[0].Remaining == nil || *quotas[0].Remaining != uint64(tc.remaining) {
-					t.Errorf("quota = %+v, want %d remaining", quotas, tc.remaining)
-				}
-			})
+	const repo = "api.github.com/repos/example/action"
+	const rateLimit = "api.github.com/rate_limit"
+	const discovery = "github.com/example/action.git/info/refs?service=git-upload-pack"
+	raw := "raw.githubusercontent.com/example/action/" + tagObject + "/"
+	commit := repo + "/git/commits/" + sha
+	yml, yaml := repo+"/contents/action.yml?ref="+sha, repo+"/contents/action.yaml?ref="+sha
+	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host + r.URL.RequestURI() {
+		case raw + "action.yml", raw + "action.yaml", yml:
+			return respond(r, http.StatusNotFound, rawText, ""), nil
+		case discovery:
+			return respond(r, http.StatusServiceUnavailable, "", ""), nil
+		case rateLimit:
+			return respond(r, http.StatusOK, "", `{"resources":{"core":{"remaining":60,"reset":4102444800}}}`), nil
+		case repo:
+			return respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`), nil
+		case commit:
+			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q}`, sha)), nil
+		case yaml:
+			return respond(r, http.StatusOK, "", actionSource), nil
+		}
+		t.Errorf("unexpected request %s", r.URL)
+		return nil, errors.New("unexpected request")
+	}}
+	repoID := knownRepositoryID(t, 42)
+	resolutions := 0
+	client, err := New(Options{Transport: hosts, Resolver: func() references.Resolver {
+		return resolveFunc(func(ctx context.Context, r references.Request) (references.ResolutionRecord, error) {
+			resolutions++
+			if refListingGivenToResolver(ctx) != nil || r.ExpectedRepositoryID != repoID || r.Ref != tagObject {
+				t.Errorf("REST resolver request = %+v", r)
+			}
+			return references.ResolutionRecord{Version: 1, Repository: "example/action", RepositoryID: repoID, Commit: sha, SelectedObject: tagObject, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
 		})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, _ := accounting.TrackRequests(t.Context())
+	manifest, err := client.Lookup(ctx, ref(t, "example/action@"+tagObject))
+	if err != nil || !manifest.Available() || manifest.Filename() != "action.yaml" || manifest.Content() != actionSource ||
+		manifest.Identity().RepositoryID() != repoID || manifest.Identity().Commit() != sha || manifest.Selection().Object() != tagObject ||
+		!manifest.Selection().Route().Object() || resolutions != 1 {
+		t.Errorf("manifest=%v,%v, resolver calls=%d", manifest, err, resolutions)
+	}
+	want := []string{raw + "action.yml", raw + "action.yaml", discovery, rateLimit, repo, commit, yml, yaml, repo}
+	if got := hosts.recorded(); !slices.Equal(got, want) {
+		t.Errorf("requests = %v, want %v", got, want)
 	}
 }
 
@@ -198,63 +153,6 @@ func TestRESTTagObjectCacheSupportsBothObjectAndCommit(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestRESTFallbackRechecksReusedIdentityBeforePublishingCachedTag(t *testing.T) {
-	t.Parallel()
-	cache := t.TempDir()
-	const repo = "api.github.com/repos/example/action"
-	const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
-	raw := "raw.githubusercontent.com/example/action/" + tagObject + "/"
-	tagCommit := repo + "/git/commits/" + tagObject
-	replaced := false
-	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		switch r.URL.Host + r.URL.RequestURI() {
-		case raw + "action.yml", raw + "action.yaml":
-			return respond(r, http.StatusNotFound, rawText, ""), nil
-		case git:
-			return respond(r, http.StatusServiceUnavailable, "", ""), nil
-		case tagCommit:
-			replaced = true
-			return respond(r, http.StatusNotFound, "", ""), nil
-		case repo:
-			id := 42
-			if replaced {
-				id = 43
-			}
-			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"id":%d,"full_name":"example/action"}`, id)), nil
-		}
-		return restFallback(t, r)
-	}}
-	repoID := knownRepositoryID(t, 42)
-	client, err := New(Options{CacheDir: cache, Transport: hosts, Resolver: func() references.Resolver {
-		return resolveFunc(func(_ context.Context, request references.Request) (references.ResolutionRecord, error) {
-			if request.ExpectedRepositoryID != repoID {
-				t.Errorf("resolver expected repository ID = %v, want %v", request.ExpectedRepositoryID, repoID)
-			}
-			return references.ResolutionRecord{Version: 1, Repository: request.Repository, Commit: sha, SelectedObject: request.Ref, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
-		})
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if warm, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha)); err != nil || !warm.Available() || warm.Identity().RepositoryID() != repoID {
-		t.Fatalf("warm commit = %+v, %v", warm, err)
-	}
-
-	before := len(hosts.recorded())
-	tag := ref(t, "example/action@"+tagObject)
-	manifest, err := client.Lookup(t.Context(), tag)
-	if err != nil || manifest.Available() || manifest.Reason() != availability.FailedReason {
-		t.Errorf("cached fallback after replacement = %+v, %v", manifest, err)
-	}
-	requests := hosts.recorded()[before:]
-	if !matchesPinnedProbeRequests(requests, []string{raw + "action.yml", raw + "action.yaml"}, []string{repo, tagCommit}, []string{repo}, true, false) {
-		t.Errorf("unexpected fallback requests: %v", requests)
-	}
-	if _, err := os.Stat(filepath.Join(client.bucket(tag, tagObject), cacheFilename)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("tag selection cache stat = %v, want absence", err)
 	}
 }
 

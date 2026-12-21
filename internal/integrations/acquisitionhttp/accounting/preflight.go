@@ -134,8 +134,7 @@ func (s *RequestTracker) CheckBatchQuota(request *http.Request, cost uint64) err
 	if reservation, _ := request.Context().Value(quotaReservationKey{}).(*QuotaReservation); reservation != nil && reservation.session == s && reservation.key == key && !reservation.closed {
 		protected -= reservation.remaining
 	}
-	headroom, _ := request.Context().Value(quotaHeadroomKey{}).(uint64)
-	err := s.checkBudget(group, key, b, cost, protected, headroom, s.now())
+	err := s.checkBudget(group, key, b, cost, protected, s.now())
 	if err != nil {
 		stats := s.groups[group]
 		stats.QuotaRejections++

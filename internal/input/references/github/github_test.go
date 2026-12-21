@@ -94,13 +94,14 @@ func TestTransportFailuresNeverLeakCredentials(t *testing.T) {
 	} {
 		hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
 			switch r.URL.Host {
-			case "raw.githubusercontent.com", "api.github.com":
+			case "raw.githubusercontent.com", "api.github.com", "github.com":
 			case "cdn.jsdelivr.net":
 				if r.Header.Get("Authorization") != "" || strings.Contains(r.URL.String(), "secret-token") {
-					t.Fatalf("credentials sent to jsDelivr: %s", r.URL)
+					t.Errorf("credentials sent to jsDelivr: %s", r.URL)
 				}
 			default:
-				t.Fatalf("foreign authority %s", r.URL)
+				t.Errorf("foreign authority %s", r.URL)
+				return nil, errors.New("foreign authority")
 			}
 			response := respond(r, tc.status, "text/html", "secret-token")
 			response.Header.Set("Location", "https://foreign.test/?token=secret-token")
@@ -111,7 +112,7 @@ func TestTransportFailuresNeverLeakCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 		m, err := client.Lookup(t.Context(), ref(t, "example/action@"+sha))
-		if err != nil || m.Available() || m.Reason() != tc.want || strings.Contains(string(m.Reason()), "secret-token") || (hosts.count("api.github.com") != 0) != (tc.api || tc.status == http.StatusNotFound) || (hosts.count("cdn.jsdelivr.net") != 0) != tc.api {
+		if err != nil || m.Available() || m.Reason() != tc.want || strings.Contains(string(m.Reason()), "secret-token") || (hosts.count("api.github.com") != 0) != tc.api || (hosts.count("github.com") != 0) != (tc.status == http.StatusNotFound) || (hosts.count("cdn.jsdelivr.net") != 0) != tc.api {
 			t.Fatalf("status %d: unsafe failure %v, %v requests=%v", tc.status, m, err, hosts.recorded())
 		}
 	}

@@ -15,7 +15,6 @@ func (g *GitHub) WithResolver(resolver references.Resolver) actions.Provider {
 	configured := *g
 	configured.listings = newRefListings()
 	configured.selections = &namedSelections{}
-	configured.immutable = &immutableGitObjects{}
 	if resolver != nil {
 		resolver = references.BindRepositoryAccess(resolver, &configured)
 		configured.resolver = func() references.Resolver { return resolver }

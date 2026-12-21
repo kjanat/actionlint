@@ -55,7 +55,6 @@ type GitHub struct {
 	gitRemoteRefs              *gitremoterefs.Client
 	listings                   *refListings
 	selections                 *namedSelections
-	immutable                  *immutableGitObjects
 	requests                   *semaphore.Weighted
 	mirrors                    references.MirrorAccess
 	referenceCollisionPolicy   ReferenceCollisionPolicy
@@ -96,7 +95,7 @@ func New(options Options) (*GitHub, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: newHTTPClientRefusingRedirects(accounting.TrackHTTPRequests(options.Transport), requestTimeout), gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
+	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: newHTTPClientRefusingRedirects(accounting.TrackHTTPRequests(options.Transport), requestTimeout), gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), selections: &namedSelections{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
 func fullObjectID(value string) bool {
@@ -340,7 +339,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 			if listingErr != nil || unavailableListing != nil {
 				return unavailable(unavailableListing, listingErr)
 			}
-			if (tagListingResult{listing: listing}).matches(commit) {
+			if listingIdentifiesTagObject(listing, commit) {
 				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
 			}
 		}
@@ -369,7 +368,7 @@ func (g *GitHub) admittedRESTRepositoryIdentity(ctx context.Context, ref actions
 		if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
 			return verifiedActionRepository{}, nil, err
 		}
-		if missing, err := admitBatch(ctx, session, request, 1); err != nil || missing != nil {
+		if missing, err := admitBatch(ctx, session, request); err != nil || missing != nil {
 			return verifiedActionRepository{}, missing, err
 		}
 	}
@@ -382,17 +381,12 @@ func (g *GitHub) admittedRESTRepositoryIdentity(ctx context.Context, ref actions
 
 func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind string, filenames []string, fallback restFallbackAfterListingError) (repositoryFile, error) {
 	ctx = withRESTMetadataRequestOptions(ctx, kind)
-	observedRepo := fallback.repository
-	if observedRepo.id.IsZero() {
-		var missing *availability.Unavailability
-		var err error
-		observedRepo, missing, err = g.admittedRESTRepositoryIdentity(ctx, ref)
-		if err != nil || missing != nil {
-			return unavailable(missing, err)
-		}
+	observedRepo, missing, err := g.admittedRESTRepositoryIdentity(ctx, ref)
+	if err != nil || missing != nil {
+		return unavailable(missing, err)
 	}
 	repoID, repoName := observedRepo.id, observedRepo.name
-	if fallback.expectedID.Conflicts(repoID) || !g.selections.repository(ref.Repository()).compatible(repoID) {
+	if !g.selections.repository(ref.Repository()).compatible(repoID) {
 		return unavailableFile(availability.Failed()), nil
 	}
 	selection, pinned := g.selections.lookup(ref, kind)
@@ -433,21 +427,19 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		return unavailableFile(availability.Failed()), nil
 	}
 	if cacheErr == nil && exists {
-		if !fallback.repository.id.IsZero() {
-			if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
-				return unavailable(missing, err)
-			}
-		} else if !g.selections.repository(ref.Repository()).compatible(repoID) {
+		if !g.selections.repository(ref.Repository()).compatible(repoID) {
 			return unavailableFile(availability.Failed()), nil
 		}
 		g.selections.bindRESTConfirmedRepositoryToSelectedCommit(ref, kind, commit, repoID)
 		file.filename, file.content = cached.Filename, cached.Content
 		return g.publishFile(ctx, file, true)
 	}
-	var objects verifiedGitObjects
-	defer objects.release()
-	treeSHA, _, missing, err := g.readCommitTree(ctx, ref, repoID, commit, uint64(1+len(filenames)), &objects)
-	if err != nil || missing != nil {
+	if missing, err := g.admitMetadataReads(ctx, ref, uint64(2+len(filenames))); missing != nil || err != nil {
+		missing, err = restReadUnavailability(ctx, missing, err)
+		return unavailable(missing, err)
+	}
+	_, missing, err = g.verifiedCommit(ctx, ref, commit)
+	if missing, err := restReadUnavailability(ctx, missing, err); err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
 	filename := filenames[0]
@@ -459,10 +451,6 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		filename = filenames[1]
 		content, missing, err = g.get(ctx, manifestURL(ref, commit, filename), true)
 	}
-	if err == nil && kind == "action" && missing != nil && missing.Reason() == availability.InaccessibleReason {
-		filename, missing, err = g.confirmDockerfileOnly(ctx, ref, repoID, treeSHA, &objects)
-		content = nil
-	}
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
@@ -470,13 +458,12 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		return unavailable(missing, err)
 	}
 	g.selections.bindRESTConfirmedRepositoryToSelectedCommit(ref, kind, commit, repoID)
-	objects.remember()
 	file.filename, file.content = filename, string(content)
 	return g.publishFile(ctx, file, false)
 }
 
-func admitBatch(ctx context.Context, session *accounting.RequestTracker, request *http.Request, units uint64) (*availability.Unavailability, error) {
-	return unavailableBatch(ctx, session.CheckBatchQuota(request, units))
+func admitBatch(ctx context.Context, session *accounting.RequestTracker, request *http.Request) (*availability.Unavailability, error) {
+	return unavailableBatch(ctx, session.CheckBatchQuota(request, 1))
 }
 
 func isQuotaRejection(err error) bool {
@@ -497,26 +484,24 @@ func unavailableBatch(ctx context.Context, err error) (*availability.Unavailabil
 	return &reason, nil
 }
 
-// A manifest lookup needs the commit identity. Dockerfile-only confirmation
-// also needs its root tree to verify file modes and manifest absence.
-func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, commit string, transferReady chan<- struct{}) (treeSHA string, outcome commitProbeOutcome, missing *availability.Unavailability, err error) {
-	content, missing, err := g.getWithTransferReady(ctx, repositoryURL(ref)+"/git/commits/"+commit, false, transferReady)
+func (g *GitHub) verifiedCommit(ctx context.Context, ref actions.Reference, commit string) (commitProbeOutcome, *availability.Unavailability, error) {
+	content, missing, err := g.getWithTransferReady(ctx, repositoryURL(ref)+"/git/commits/"+commit, false, nil)
 	if err != nil || missing != nil {
 		outcome := commitUnverified
 		if missing != nil && missing.Reason() == availability.InaccessibleReason {
 			outcome = commitObjectNotFound
 		}
-		return "", outcome, missing, err
+		return outcome, missing, err
 	}
 	var object struct {
 		SHA  string
 		Tree struct{ SHA string }
 	}
 	if json.Unmarshal(content, &object) == nil && strings.EqualFold(object.SHA, commit) && (object.Tree.SHA == "" || sameObjectFormat(object.Tree.SHA, commit)) {
-		return object.Tree.SHA, commitVerified, nil, nil
+		return commitVerified, nil, nil
 	}
 	reason := availability.Failed()
-	return "", commitEvidenceInvalid, &reason, nil
+	return commitEvidenceInvalid, &reason, nil
 }
 
 func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (repository.ID, string, *availability.Unavailability, error) {
@@ -601,8 +586,24 @@ func (g *GitHub) get(ctx context.Context, address string, raw bool) ([]byte, *av
 	return data, missing, err
 }
 
+func (g *GitHub) admitMetadataReads(ctx context.Context, ref actions.Reference, count uint64) (*availability.Unavailability, error) {
+	session := accounting.RequestTrackerFromContext(ctx)
+	if session == nil {
+		return nil, nil
+	}
+	request, err := g.request(ctx, repositoryURL(ref), false)
+	if err != nil {
+		return nil, err
+	}
+	err = session.CheckBatchQuota(request, count)
+	if isQuotaRejection(err) {
+		return nil, err
+	}
+	return unavailableBatch(ctx, err)
+}
+
 func restReadUnavailability(ctx context.Context, missing *availability.Unavailability, err error) (*availability.Unavailability, error) {
-	if isQuotaRejection(err) && !errors.Is(err, accounting.ErrQuotaHeadroom) {
+	if isQuotaRejection(err) {
 		return unavailableBatch(ctx, err)
 	}
 	return missing, err
