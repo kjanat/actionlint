@@ -380,6 +380,11 @@ func TestSpeculativeListingCancellationPreservesNamedConsumer(t *testing.T) {
 				expires := name == "waiting named lookup spends its budget"
 				if expires {
 					client.client.Timeout = 2 * lookupBudget
+					gitRemoteRefs, err := newGitRemoteRefsClientWithCredentials(client.client, "")
+					if err != nil {
+						t.Fatal(err)
+					}
+					client.gitRemoteRefs = gitRemoteRefs
 				}
 				pinned := ref(t, "example/action@"+sha)
 				named := ref(t, "example/action@v1")

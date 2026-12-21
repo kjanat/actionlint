@@ -17,7 +17,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
-	gitremoterefs "github.com/kjanat/git-remote-refs/go"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 )
 
 const (
@@ -63,10 +63,6 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 		reason := availability.Failed()
 		return nil, &reason, nil
 	}
-	client, err := g.gitClient()
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", errEnvironment, err)
-	}
 	ctx = g.withGitSmartHTTPRequestOptions(ctx)
 	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	var listing *refListing
@@ -75,7 +71,7 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 			return err
 		}
 		defer g.requests.Release(1)
-		return client.WithSession(ctx, gitSmartHTTPRepositoryURL(owner, repo), func(session *gitremoterefs.Session) error {
+		return g.gitRemoteRefs.WithSession(ctx, gitSmartHTTPRepositoryURL(owner, repo), func(session *gitremoterefs.Session) error {
 			var readErr error
 			listing, readErr = readSessionRefs(session, g.listings.snapshot(entry), entry != nil && entry.refsOnly)
 			if readErr == nil && entry != nil && !entry.refsOnly {
@@ -84,7 +80,7 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 			return readErr
 		})
 	}
-	err = discover(transferReady)
+	err := discover(transferReady)
 	if err != nil && entry != nil && entry.purpose == requiredRefListing && transientListingFailure(ctx, err) {
 		if err := g.waitBeforeRetry(ctx); err != nil {
 			return nil, nil, err

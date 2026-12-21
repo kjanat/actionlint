@@ -163,11 +163,7 @@ func refListingOfAdvertisement(t *testing.T, advertisement string) (*refListing,
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := provider.gitClient()
-	if err != nil {
-		t.Fatal(err)
-	}
-	listed, err := client.ParseAdvertisement(t.Context(), []byte(advertisement))
+	listed, err := provider.gitRemoteRefs.ParseAdvertisement(t.Context(), []byte(advertisement))
 	if err != nil {
 		t.Fatal(err)
 	}

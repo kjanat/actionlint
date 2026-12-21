@@ -12,7 +12,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
-	gitremoterefs "github.com/kjanat/git-remote-refs/go"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 )
 
 func TestGitAdvertisementDoesNotIdentifyTagTargetTypes(t *testing.T) {

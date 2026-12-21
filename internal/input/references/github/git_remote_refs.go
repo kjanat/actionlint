@@ -7,28 +7,18 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sync"
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
-	gitremoterefs "github.com/kjanat/git-remote-refs/go"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 )
 
 const maxGitSmartHTTPResponseBytes = 16 << 20
 
-// Compilation is process-wide. The HTTP client and credentials belong to one provider.
-var sharedGitRuntime = sync.OnceValues(func() (*gitremoterefs.Runtime, error) {
-	return gitremoterefs.NewRuntime(context.Background())
-})
-
-func (g *GitHub) gitClient() (*gitremoterefs.Client, error) {
-	runtime, err := sharedGitRuntime()
-	if err != nil {
-		return nil, err
-	}
-	sender := *g.client
-	sender.Transport = gitSmartHTTPTransport{base: sender.Transport, token: g.token}
-	return runtime.NewClient(&sender, gitremoterefs.ClientOptions{MaxResponseBytes: maxGitSmartHTTPResponseBytes})
+func newGitRemoteRefsClientWithCredentials(httpClient *http.Client, token string) (*gitremoterefs.Client, error) {
+	sender := *httpClient
+	sender.Transport = gitSmartHTTPTransport{base: sender.Transport, token: token}
+	return gitremoterefs.NewWithOptions(&sender, gitremoterefs.ClientOptions{MaxResponseBytes: maxGitSmartHTTPResponseBytes})
 }
 
 type gitSmartHTTPTransport struct {
@@ -95,16 +85,12 @@ func (g *GitHub) peelRepositoryObject(ctx context.Context, repositoryName, id st
 	if !ok {
 		return nil, false, errors.New("invalid GitHub repository request")
 	}
-	client, err := g.gitClient()
-	if err != nil {
-		return nil, false, err
-	}
 	ctx = g.withGitSmartHTTPRequestOptions(ctx)
 	if err := g.acquireTransfer(ctx, nil); err != nil {
 		return nil, false, err
 	}
 	defer g.requests.Release(1)
-	peeled, err := client.Peel(ctx, gitSmartHTTPRepositoryURL(owner, repository), id)
+	peeled, err := g.gitRemoteRefs.Peel(ctx, gitSmartHTTPRepositoryURL(owner, repository), id)
 	switch {
 	case err == nil:
 		return peeled, true, nil

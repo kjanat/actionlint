@@ -25,6 +25,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -52,6 +53,7 @@ type GitHub struct {
 	cacheDir, token            string
 	resolver                   func() references.Resolver
 	client                     *http.Client
+	gitRemoteRefs              *gitremoterefs.Client
 	listings                   *refListings
 	selections                 *namedSelections
 	immutable                  *immutableGitObjects
@@ -86,10 +88,15 @@ func New(options Options) (*GitHub, error) {
 	if strings.ContainsAny(options.Token, "\r\n\x00") {
 		return nil, errors.New("invalid GitHub credential header")
 	}
-	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: &http.Client{
+	client := &http.Client{
 		Transport: accounting.TrackHTTPRequests(options.Transport), Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
+	}
+	gitRemoteRefs, err := newGitRemoteRefsClientWithCredentials(client, options.Token)
+	if err != nil {
+		return nil, err
+	}
+	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: client, gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
 func fullObjectID(value string) bool {
