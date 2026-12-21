@@ -8,8 +8,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
+	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 )
 
@@ -60,7 +62,7 @@ func TestConcurrentLookupsShareOneCommitVerification(t *testing.T) {
 		key := commitOfRepository{repository: knownRepositoryID(t, 42), commit: sha}
 		release := make(chan struct{})
 		var reads atomic.Int64
-		read := func(context.Context) (*availability.Unavailability, error) {
+		read := func(context.Context, chan<- struct{}) (*availability.Unavailability, error) {
 			reads.Add(1)
 			<-release
 			return nil, nil
@@ -94,7 +96,7 @@ func TestTheLastCancelledLookupCancelsTheSharedCommitVerification(t *testing.T) 
 		verified := &verifiedCommitsOfRepositories{}
 		key := commitOfRepository{repository: knownRepositoryID(t, 42), commit: sha}
 		var reads, cancelledReads atomic.Int64
-		read := func(ctx context.Context) (*availability.Unavailability, error) {
+		read := func(ctx context.Context, _ chan<- struct{}) (*availability.Unavailability, error) {
 			reads.Add(1)
 			<-ctx.Done()
 			cancelledReads.Add(1)
@@ -118,7 +120,7 @@ func TestAWaitingLookupKeepsTheSharedCommitVerificationAfterAnotherCancels(t *te
 		key := commitOfRepository{repository: knownRepositoryID(t, 42), commit: sha}
 		release := make(chan struct{})
 		var cancelledReads atomic.Int64
-		read := func(ctx context.Context) (*availability.Unavailability, error) {
+		read := func(ctx context.Context, _ chan<- struct{}) (*availability.Unavailability, error) {
 			select {
 			case <-release:
 				return nil, nil
@@ -165,4 +167,43 @@ func TestRememberedVerifiedCommitsStayWithinTheirLimit(t *testing.T) {
 	if verified.rememberedAsVerified(commitOfRepository{repository: knownRepositoryID(t, 43), commit: latest.commit}) {
 		t.Fatal("a commit verified for repository 42 counts for repository 43")
 	}
+}
+
+func TestEveryLookupWaitingForASharedCommitVerificationExcludesTheTransferQueueFromItsBudget(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		client, err := New(Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := client.requests.Acquire(t.Context(), concurrentTransfers); err != nil {
+			t.Fatal(err)
+		}
+		verified := &verifiedCommitsOfRepositories{}
+		key := commitOfRepository{repository: knownRepositoryID(t, 42), commit: sha}
+		read := func(ctx context.Context, transferReady chan<- struct{}) (*availability.Unavailability, error) {
+			if err := client.acquireTransfer(ctx, transferReady); err != nil {
+				return nil, err
+			}
+			client.requests.Release(1)
+			return nil, nil
+		}
+		results := make(chan error, 2)
+		for range 2 {
+			go func() {
+				ctx, stop := network.StartLookupBudget(t.Context(), time.Second)
+				defer stop()
+				_, err := verified.verifyOnceForConcurrentLookups(ctx, key, read)
+				results <- err
+			}()
+		}
+		synctest.Wait()
+		time.Sleep(10 * time.Second)
+		client.requests.Release(concurrentTransfers)
+		for range 2 {
+			if err := <-results; err != nil {
+				t.Fatalf("lookup waiting in the transfer queue failed: %v", err)
+			}
+		}
+	})
 }

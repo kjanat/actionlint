@@ -176,7 +176,7 @@ func (s *listingSession) readLegacyObject(ctx context.Context, ref actions.Refer
 	} else if missing != nil {
 		return nil, false, fmt.Errorf("GitHub commit lookup unavailable: %s", missing.Reason())
 	}
-	outcome, commitMissing, err := g.verifiedCommit(ctx, ref, target)
+	outcome, commitMissing, err := g.verifiedCommit(ctx, ref, target, nil)
 	if err != nil {
 		return nil, false, err
 	}

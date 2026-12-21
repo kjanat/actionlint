@@ -17,6 +17,7 @@ type commitOfRepository struct {
 
 type pendingCommitVerification struct {
 	done           chan struct{}
+	transferReady  chan struct{}
 	cancel         context.CancelFunc
 	waitingLookups int
 	missing        *availability.Unavailability
@@ -51,7 +52,7 @@ func (v *verifiedCommitsOfRepositories) rememberAsVerified(key commitOfRepositor
 	v.remembered[key] = struct{}{}
 }
 
-func (v *verifiedCommitsOfRepositories) verifyOnceForConcurrentLookups(ctx context.Context, key commitOfRepository, read func(context.Context) (*availability.Unavailability, error)) (*availability.Unavailability, error) {
+func (v *verifiedCommitsOfRepositories) verifyOnceForConcurrentLookups(ctx context.Context, key commitOfRepository, read func(context.Context, chan<- struct{}) (*availability.Unavailability, error)) (*availability.Unavailability, error) {
 	v.mu.Lock()
 	call, joined := v.pending[key]
 	if !joined {
@@ -59,11 +60,11 @@ func (v *verifiedCommitsOfRepositories) verifyOnceForConcurrentLookups(ctx conte
 			v.pending = make(map[commitOfRepository]*pendingCommitVerification)
 		}
 		shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		call = &pendingCommitVerification{done: make(chan struct{}), cancel: cancel}
+		call = &pendingCommitVerification{done: make(chan struct{}), transferReady: make(chan struct{}), cancel: cancel}
 		v.pending[key] = call
 		go func() {
 			defer cancel()
-			missing, err := read(shared)
+			missing, err := read(shared, call.transferReady)
 			v.mu.Lock()
 			call.missing, call.err = missing, err
 			if v.pending[key] == call {
@@ -75,10 +76,8 @@ func (v *verifiedCommitsOfRepositories) verifyOnceForConcurrentLookups(ctx conte
 	}
 	call.waitingLookups++
 	v.mu.Unlock()
-	select {
-	case <-call.done:
+	if waitForTransferResult(ctx, call.transferReady, call.done) == nil {
 		return call.missing, call.err
-	case <-ctx.Done():
 	}
 	v.mu.Lock()
 	call.waitingLookups--

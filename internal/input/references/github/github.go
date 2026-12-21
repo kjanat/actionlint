@@ -446,8 +446,8 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		return unavailable(missing, err)
 	}
 	if !commitRemembered {
-		missing, err = g.verifiedCommits.verifyOnceForConcurrentLookups(ctx, verification, func(ctx context.Context) (*availability.Unavailability, error) {
-			_, missing, err := g.verifiedCommit(ctx, ref, commit)
+		missing, err = g.verifiedCommits.verifyOnceForConcurrentLookups(ctx, verification, func(ctx context.Context, transferReady chan<- struct{}) (*availability.Unavailability, error) {
+			_, missing, err := g.verifiedCommit(ctx, ref, commit, transferReady)
 			return missing, err
 		})
 		if missing, err := restReadUnavailability(ctx, missing, err); err != nil || missing != nil {
@@ -497,8 +497,8 @@ func unavailableBatch(ctx context.Context, err error) (*availability.Unavailabil
 	return &reason, nil
 }
 
-func (g *GitHub) verifiedCommit(ctx context.Context, ref actions.Reference, commit string) (commitProbeOutcome, *availability.Unavailability, error) {
-	content, missing, err := g.getWithTransferReady(ctx, repositoryURL(ref)+"/git/commits/"+commit, false, nil)
+func (g *GitHub) verifiedCommit(ctx context.Context, ref actions.Reference, commit string, transferReady chan<- struct{}) (commitProbeOutcome, *availability.Unavailability, error) {
+	content, missing, err := g.getWithTransferReady(ctx, repositoryURL(ref)+"/git/commits/"+commit, false, transferReady)
 	if err != nil || missing != nil {
 		outcome := commitUnverified
 		if missing != nil && missing.Reason() == availability.InaccessibleReason {
