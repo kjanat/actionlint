@@ -337,11 +337,12 @@ func TestListingSessionFinishMakesNoRequests(t *testing.T) {
 	if err != nil || missing != nil {
 		t.Fatalf("listing=%v,%v", missing, err)
 	}
-	ctx := withRefListing(t.Context(), listed)
-	if _, err := client.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "v1", Kind: "action"}); err != nil {
+	ctx := t.Context()
+	access := &repositoryAccessOfOneLookup{github: client, listing: listed}
+	if _, err := access.Open(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "v1", Kind: "action"}); err != nil {
 		t.Fatal(err)
 	}
-	session, err := client.Open(ctx, references.Request{Version: 1, Repository: "Example/Action", Ref: "v1", Kind: "action"})
+	session, err := access.Open(ctx, references.Request{Version: 1, Repository: "Example/Action", Ref: "v1", Kind: "action"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,7 +656,7 @@ func TestMissingCommitForTagWithUnavailableListingFallsBackToAPI(t *testing.T) {
 				client, err := New(Options{Transport: hosts, Resolver: func() references.Resolver {
 					return resolveFunc(func(ctx context.Context, r references.Request) (references.ResolutionRecord, error) {
 						resolutions++
-						if refListingFromContext(ctx) != nil || r.ExpectedRepositoryID != repoID || r.Ref != tagObject {
+						if refListingGivenToResolver(ctx) != nil || r.ExpectedRepositoryID != repoID || r.Ref != tagObject {
 							t.Errorf("REST resolver request = %+v", r)
 						}
 						return references.ResolutionRecord{Version: 1, Repository: "example/action", RepositoryID: repoID, Commit: sha, SelectedObject: tagObject, ObservedAt: "2026-11-12T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil

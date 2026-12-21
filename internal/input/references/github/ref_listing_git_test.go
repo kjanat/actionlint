@@ -147,8 +147,8 @@ func testV2ScopedListingFiltersBeforePeeling(t *testing.T, format string) {
 	}
 
 	ctx, netSession := network.WithSession(t.Context(), network.Options{})
-	resolver := references.BindRepositoryAccess(nativeResolver{}, client)
-	result, err := resolver.Resolve(withRefListing(ctx, listed), references.Request{Version: 1, Repository: "example/action", Ref: "v1", Kind: "action"})
+	resolver := references.BindRepositoryAccess(nativeResolver{}, &repositoryAccessOfOneLookup{github: client, listing: listed})
+	result, err := resolver.Resolve(ctx, references.Request{Version: 1, Repository: "example/action", Ref: "v1", Kind: "action"})
 	if err != nil || result.Commit != commit || result.SelectedObject != tag || result.SelectedRef != "refs/tags/v1" {
 		t.Fatalf("native resolution = %+v, %v", result, err)
 	}

@@ -506,17 +506,6 @@ func (l *refListings) release(flight refListingFlight, entry *refListingEntry) {
 	}
 }
 
-type refListingKey struct{}
-
-func withRefListing(ctx context.Context, listing *refListing) context.Context {
-	return context.WithValue(ctx, refListingKey{}, listing)
-}
-
-func refListingFromContext(ctx context.Context) *refListing {
-	listing, _ := ctx.Value(refListingKey{}).(*refListing)
-	return listing
-}
-
 type listingSession struct {
 	id        repository.ID
 	kind      string
@@ -525,6 +514,7 @@ type listingSession struct {
 	log       []string
 	finished  bool
 	github    *GitHub
+	access    *repositoryAccessOfOneLookup
 	fetched   map[string]references.RepositoryObject
 	observed  map[string]string
 	extraRefs map[string]string

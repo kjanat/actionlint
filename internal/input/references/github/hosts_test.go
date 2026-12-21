@@ -157,6 +157,14 @@ func matchesPinnedProbeRequests(requests, before, rest, after []string, requireL
 	return listingCalls <= 1 && (!requireListing || listingCalls == 1) && (mayCancelREST || restCalls == len(rest))
 }
 
+func refListingGivenToResolver(ctx context.Context) *refListing {
+	access, _ := references.RepositoryAccessFromContext(ctx).(*repositoryAccessOfOneLookup)
+	if access == nil {
+		return nil
+	}
+	return access.listing
+}
+
 func refListingOfAdvertisement(t *testing.T, advertisement string) (*refListing, error) {
 	t.Helper()
 	provider, err := New(Options{})

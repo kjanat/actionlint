@@ -159,7 +159,7 @@ func testGitListedSelectionAfterObservedRepositoryID(t *testing.T, later laterRe
 	}}
 	client, err := New(Options{Transport: hosts, CacheDir: t.TempDir(), Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
 		return resolveFunc(func(ctx context.Context, req references.Request) (references.ResolutionRecord, error) {
-			listed := refListingFromContext(ctx)
+			listed := refListingGivenToResolver(ctx)
 			if listed == nil {
 				t.Errorf("resolver request without a Git listing: %+v", req)
 				return references.ResolutionRecord{}, errors.New("missing listing")
@@ -385,7 +385,7 @@ func TestNamedSelectionSurvivesListingEvictionAndMovedTag(t *testing.T) {
 					}
 					observedAt := "2026-11-12T00:00:00Z"
 					selectedObject, selectedCommit := object, commit
-					if listed := refListingFromContext(ctx); listed != nil {
+					if listed := refListingGivenToResolver(ctx); listed != nil {
 						selectedObject = listed.refs["refs/tags/v1"]
 						selectedCommit, observedAt = listed.peeled[selectedObject], listed.observedAt
 					} else if req.ExpectedRepositoryID != knownRepositoryID(t, id) {

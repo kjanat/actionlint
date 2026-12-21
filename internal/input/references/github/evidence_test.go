@@ -28,7 +28,7 @@ func TestNamedMetadataRequiresActionSelectionEvidence(t *testing.T) {
 	for _, selectedRef := range []string{"", "refs/heads/v1"} {
 		client, err := New(Options{Mode: Online, Resolver: func() references.Resolver {
 			return resolveFunc(func(ctx context.Context, r references.Request) (references.ResolutionRecord, error) {
-				if r.Kind != "action" || !r.ExpectedRepositoryID.IsZero() || refListingFromContext(ctx) == nil {
+				if r.Kind != "action" || !r.ExpectedRepositoryID.IsZero() || refListingGivenToResolver(ctx) == nil {
 					t.Fatalf("wrong profile, guard or listing: %+v", r)
 				}
 				return references.ResolutionRecord{Version: 1, Repository: "example/action", Commit: sha, SelectedObject: sha, SelectedRef: selectedRef, ObservedAt: "2026-10-31T00:00:00Z", FetchLog: json.RawMessage(`{"profile":"GithubAction"}`)}, nil
@@ -354,7 +354,7 @@ func TestResolverWithoutRepositoryIDUsesLearnedID(t *testing.T) {
 	t.Parallel()
 	client, err := New(Options{Mode: Online, Resolver: func() references.Resolver {
 		return resolveFunc(func(ctx context.Context, r references.Request) (references.ResolutionRecord, error) {
-			if r.ExpectedRepositoryID != knownRepositoryID(t, 42) || refListingFromContext(ctx) != nil {
+			if r.ExpectedRepositoryID != knownRepositoryID(t, 42) || refListingGivenToResolver(ctx) != nil {
 				t.Fatalf("fallback resolution without the learned ID: %+v", r)
 			}
 			return references.ResolutionRecord{Version: 1, Repository: "example/action", Commit: sha, SelectedObject: sha, SelectedRef: "refs/tags/v1", ObservedAt: "2026-10-31T00:00:00Z", FetchLog: json.RawMessage(`{"profile":"GithubAction"}`)}, nil

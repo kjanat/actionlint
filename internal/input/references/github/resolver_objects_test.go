@@ -307,16 +307,17 @@ func TestOpenVerifiesExpectedRepository(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx := t.Context()
+			access := &repositoryAccessOfOneLookup{github: g}
 			if attached {
 				listing, err := refListingOfAdvertisement(t, listing(sha))
 				if err != nil {
 					t.Fatal(err)
 				}
 				listing.repository = "example/action"
-				ctx = withRefListing(ctx, listing)
+				access.listing = listing
 			}
 			id := knownRepositoryID(t, 42)
-			session, err := g.Open(ctx, references.Request{Version: 1, Repository: "example/action", Kind: "action", Ref: "v1", ExpectedRepositoryID: id})
+			session, err := access.Open(ctx, references.Request{Version: 1, Repository: "example/action", Kind: "action", Ref: "v1", ExpectedRepositoryID: id})
 			want := []string{"api.github.com/repos/example/action"}
 			if tc.valid {
 				want = append(want, gitDiscoveryRequest, want[0])
@@ -396,8 +397,7 @@ func TestTagCachePublishedDuringRESTFallback(t *testing.T) {
 		if err := writer.store(ctx, file); err != nil {
 			t.Fatal(err)
 		}
-		fallback := ctx.Value(refListingOfRESTFallbackKey{}).(*refListingOfRESTFallback)
-		fallback.unavailableToResolver.Store(true)
+		references.RepositoryAccessFromContext(ctx).(*repositoryAccessOfOneLookup).listingUnavailableToResolver.Store(true)
 		return references.ResolutionRecord{}, errors.New("listing unavailable")
 	})
 	g, err := New(Options{CacheDir: cache, Transport: hosts, Resolver: func() references.Resolver { return resolver }})

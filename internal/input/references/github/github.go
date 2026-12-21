@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
@@ -231,7 +230,7 @@ func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kin
 }
 
 func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, listing *refListing, expectedID repository.ID) (repositoryFile, error) {
-	resolved, err := g.resolver().Resolve(withRefListing(ctx, listing), references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: expectedID})
+	resolved, err := g.resolveWithRepositoryAccess(ctx, &repositoryAccessOfOneLookup{github: g, listing: listing}, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: expectedID})
 	if err != nil {
 		return unavailableError(err)
 	}
@@ -401,8 +400,8 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		commit := strings.ToLower(ref.Ref())
 		selection = namedSelection{commit: commit, object: commit, route: actions.ObjectRoute(), observedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 		if g.resolver != nil {
-			listingForFallback := &refListingOfRESTFallback{knownUnavailable: fallback.cause != nil}
-			resolved, resolveErr := g.resolver().Resolve(context.WithValue(ctx, refListingOfRESTFallbackKey{}, listingForFallback), references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
+			access := &repositoryAccessOfOneLookup{github: g, listingKnownUnavailable: fallback.cause != nil}
+			resolved, resolveErr := g.resolveWithRepositoryAccess(ctx, access, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
 			switch {
 			case resolveErr == nil:
 				var invalid *availability.Unavailability
@@ -411,7 +410,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 					return unavailableFile(*invalid), nil
 				}
 				selection.observedAt = resolved.ObservedAt
-			case !fullObjectID(ref.Ref()) || !listingForFallback.unavailableToResolver.Load() || ctx.Err() != nil:
+			case !fullObjectID(ref.Ref()) || !access.listingUnavailableToResolver.Load() || ctx.Err() != nil:
 				return unavailableError(resolveErr)
 			}
 		}
@@ -475,14 +474,6 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 	file.filename, file.content = filename, string(content)
 	return g.publishFile(ctx, file, false)
 }
-
-// When the resolver gets no reference listing, the REST fallback keeps a full object ID selected and its commit read proves that the ID names a commit.
-type refListingOfRESTFallback struct {
-	knownUnavailable      bool
-	unavailableToResolver atomic.Bool
-}
-
-type refListingOfRESTFallbackKey struct{}
 
 func admitBatch(ctx context.Context, session *accounting.RequestTracker, request *http.Request, units uint64) (*availability.Unavailability, error) {
 	return unavailableBatch(ctx, session.CheckBatchQuota(request, units))
