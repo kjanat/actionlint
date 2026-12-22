@@ -93,33 +93,56 @@ func TestFailedCandidateBatchReusesDiscovery(t *testing.T) {
 	t.Parallel()
 	pack := directoryPack(t)
 	missing := strings.Repeat("f", 40)
-	listing := sessionFixtureListing()
-	listing.exact = map[string]bool{"refs/v1": true, "refs/tags/v1": true}
-	listing.refs["refs/tags/v1"] = missing
-	listing.peeled = map[string]string{}
-	hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		if r.Method == http.MethodGet {
-			return respond(r, 200, advertisementType, discoveryBody), nil
-		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			return nil, err
-		}
-		if strings.Contains(string(body), "want "+missing) {
-			message := "ERR upload-pack: not our ref " + missing
-			return respond(r, 200, resultType, fmt.Sprintf("%04x%s", len(message)+4, message)), nil
-		}
-		return respond(r, 200, resultType, pack), nil
-	}}
-	g, err := New(Options{Transport: hosts})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g.withGitObjectSession(t.Context(), listing.repository, func(s *gitremoterefs.Session) error { listing.fetchCandidates(s); return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := listing.objects[directoryCommit].(references.RepositoryCommit); !ok || listing.objects[missing] != nil || hosts.count("github.com") != 3 {
-		t.Fatalf("objects=%v requests=%v", listing.objects, hosts.recorded())
+	first := strings.Repeat("1", 40)
+	for _, tc := range []struct {
+		name                     string
+		shared, forbidden, found bool
+		requests                 int
+	}{
+		{"missing sibling", false, false, true, 4},
+		{"authorization failure", false, true, false, 3},
+		{"shared listing", true, false, false, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listing := sessionFixtureListing()
+			listing.exact = map[string]bool{"refs/v1": true, "refs/tags/v1": true}
+			listing.refs["refs/tags/v1"] = missing
+			listing.covered = map[string]bool{"v1": true}
+			if tc.shared {
+				listing.covered["v2"] = true
+			}
+			listing.exact["refs/heads/v1"] = true
+			listing.refs["refs/heads/v1"] = first
+			listing.peeled = map[string]string{}
+			hosts := &recorder{handle: func(r *http.Request) (*http.Response, error) {
+				if r.Method == http.MethodGet {
+					return respond(r, 200, advertisementType, discoveryBody), nil
+				}
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					return nil, err
+				}
+				if strings.Contains(string(body), "want "+missing) {
+					message := "ERR upload-pack: not our ref " + missing
+					return respond(r, 200, resultType, fmt.Sprintf("%04x%s", len(message)+4, message)), nil
+				}
+				if strings.Contains(string(body), "want "+first) && tc.forbidden {
+					return respond(r, 403, "text/plain", "forbidden"), nil
+				}
+				// This pack omits first, so that individual retry fails with MissingObject.
+				return respond(r, 200, resultType, pack), nil
+			}}
+			g, err := New(Options{Transport: hosts})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := g.withGitObjectSession(t.Context(), listing.repository, func(s *gitremoterefs.Session) error { listing.fetchCandidates(s); return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := listing.objects[directoryCommit].(references.RepositoryCommit); ok != tc.found || listing.objects[first] != nil || listing.objects[missing] != nil || hosts.count("github.com") != tc.requests {
+				t.Fatalf("objects=%v requests=%v", listing.objects, hosts.recorded())
+			}
+		})
 	}
 }
 

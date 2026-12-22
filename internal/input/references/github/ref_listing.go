@@ -211,7 +211,9 @@ func (l *refListing) fetchCandidates(session *gitremoterefs.Session) {
 	if err != nil {
 		// A failed multi-object fetch need not hide its accessible siblings.
 		// Retry only object-specific failures, while discovery is still alive.
-		if len(wanted) > 1 && retryObjectsSeparately(err, wanted) {
+		// Shared listings must be published before optional recovery.
+		// Each resolver can still fetch its own missing objects.
+		if len(l.covered) <= 1 && len(wanted) > 1 && retryObjectsSeparately(err, wanted) {
 			for _, id := range wanted {
 				if notOurRef(err, id) {
 					continue
@@ -219,6 +221,8 @@ func (l *refListing) fetchCandidates(session *gitremoterefs.Session) {
 				chain, err := session.Peel(id)
 				if err == nil {
 					l.rememberChain(chain)
+				} else if !retryObjectsSeparately(err, []string{id}) {
+					break
 				}
 			}
 		}
