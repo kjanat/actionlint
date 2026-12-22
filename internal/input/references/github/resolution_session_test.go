@@ -104,6 +104,7 @@ func TestFailedCandidateBatchReusesDiscovery(t *testing.T) {
 		{"shared listing", true, false, false, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			listing := sessionFixtureListing()
 			listing.exact = map[string]bool{"refs/v1": true, "refs/tags/v1": true}
 			listing.refs["refs/tags/v1"] = missing
