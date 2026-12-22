@@ -54,6 +54,7 @@ type GitHub struct {
 	client                     *http.Client
 	gitRemoteRefs              *gitremoterefs.Client
 	listings                   *refListings
+	directories                *directoryBatches
 	selections                 *namedSelections
 	verifiedCommits            *verifiedCommitsOfRepositories
 	requests                   *semaphore.Weighted
@@ -96,7 +97,7 @@ func New(options Options) (*GitHub, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: newHTTPClientRefusingRedirects(accounting.TrackHTTPRequests(options.Transport), requestTimeout), gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), selections: &namedSelections{}, verifiedCommits: &verifiedCommitsOfRepositories{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
+	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: newHTTPClientRefusingRedirects(accounting.TrackHTTPRequests(options.Transport), requestTimeout), gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), directories: &directoryBatches{pending: make(map[directoryRevision]*directoryBatch)}, selections: &namedSelections{}, verifiedCommits: &verifiedCommitsOfRepositories{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
 func fullObjectID(value string) bool {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
@@ -41,30 +40,27 @@ type verifiedActionRepository struct {
 // commit can prove that neither manifest exists and the Dockerfile is regular.
 func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (string, repository.ID, *refListing, *availability.Unavailability, error) {
 	failed, unresolved := availability.Failed(), availability.Inaccessible()
-	peeled, found, err := g.peelRepositoryObject(ctx, ref.Repository(), commit)
+	path, err := g.lookupDirectory(ctx, ref, commit, expectedID)
 	switch {
 	case ctx.Err() != nil:
 		return "", expectedID, nil, nil, ctx.Err()
 	case err != nil:
 		missing, err := gitObjectReadUnavailability(err)
 		return "", expectedID, nil, missing, err
-	case !found:
-		return "", expectedID, nil, &unresolved, nil
 	}
-	if _, tagObject := peeled.Chain[0].(*gitremoterefs.Tag); tagObject {
+	if path.tag {
 		if !tagEligible {
 			return "", expectedID, nil, &unresolved, nil
 		}
 		listing, missing, err := g.listings.getForRef(ctx, g, ref.Repository(), requiredRefListing, commit)
 		return "", expectedID, listing, missing, err
 	}
-	root, isCommit := peeled.Target.(*gitremoterefs.Commit)
-	if !isCommit {
-		return "", expectedID, nil, &unresolved, nil
+	if path.failed {
+		return "", expectedID, nil, &failed, nil
 	}
-	filename, missing, err := g.dockerfileOfActionDirectory(ctx, ref, root.Tree)
-	if err != nil || missing != nil {
-		return "", expectedID, nil, missing, err
+	filename := path.filename
+	if filename == "" {
+		return "", expectedID, nil, &unresolved, nil
 	}
 	if expectedID.IsZero() {
 		return g.bindDockerfileEvidenceToObservedRepository(ctx, ref, commit, filename)
@@ -105,52 +101,6 @@ func (g *GitHub) bindDockerfileEvidenceToObservedRepository(ctx context.Context,
 		return "", observed.id, nil, missing, err
 	}
 	return filename, observed.id, nil, nil, nil
-}
-
-func (g *GitHub) dockerfileOfActionDirectory(ctx context.Context, ref actions.Reference, rootTree string) (string, *availability.Unavailability, error) {
-	owner, name, ok := splitRepository(ref.Repository())
-	failed, unresolved := availability.Failed(), availability.Inaccessible()
-	if !ok {
-		return "", &failed, nil
-	}
-	ctx = g.withGitSmartHTTPRequestOptions(ctx)
-	if err := g.acquireTransfer(ctx, nil); err != nil {
-		return "", nil, err
-	}
-	defer g.requests.Release(1)
-	filename := ""
-	err := g.gitRemoteRefs.WithSession(ctx, gitSmartHTTPRepositoryURL(owner, name), func(session *gitremoterefs.Session) error {
-		tree, directory := rootTree, ref.Directory()
-		for {
-			object, err := session.GetObject(tree)
-			if err != nil {
-				return err
-			}
-			entries, isTree := object.(*gitremoterefs.Tree)
-			if !isTree {
-				return nil
-			}
-			if directory == "" {
-				filename = dockerfileWithoutManifest(entries.Entries)
-				return nil
-			}
-			next, rest, _ := strings.Cut(directory, "/")
-			entry, exists := treeEntryNamed(entries.Entries, next)
-			if !exists || entry.Mode != gitTreeMode {
-				return nil
-			}
-			tree, directory = entry.OID, rest
-		}
-	})
-	switch {
-	case ctx.Err() != nil:
-		return "", nil, ctx.Err()
-	case err != nil:
-		return "", &failed, nil
-	case filename == "":
-		return "", &unresolved, nil
-	}
-	return filename, nil, nil
 }
 
 func gitObjectReadUnavailability(err error) (*availability.Unavailability, error) {
