@@ -19,17 +19,17 @@
     "nixpkgs-go": {
       "flake": false,
       "locked": {
-        "lastModified": 1794960901,
-        "narHash": "sha256-T8caRFhPzx97MTta1txHNmUx/14NL1qt0zvVwipLWR4=",
+        "lastModified": 1797898397,
+        "narHash": "sha256-/ma3ebGHGqqAOkKMqP4ApIHk1tz/l7gibYxgKVQZTUU=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "294345d17e2f91dcfaa12cd7025dbd459a2eaea2",
+        "rev": "9a9c1826b1c4ead3c6f4eeb98809ece4260e1013",
         "type": "github"
       },
       "original": {
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "294345d17e2f91dcfaa12cd7025dbd459a2eaea2",
+        "rev": "9a9c1826b1c4ead3c6f4eeb98809ece4260e1013",
         "type": "github"
       }
     },

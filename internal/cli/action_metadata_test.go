@@ -12,6 +12,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp"
 	"actionlint.kjanat.dev/v2/internal/integrations/dependencycache"
 	"actionlint.kjanat.dev/v2/internal/results/report"
@@ -76,9 +77,9 @@ func TestSkippedMetadataLookupsDoNotProduceFindings(t *testing.T) {
 }
 
 func TestStrictDoesNotRequireMetadataOrJobTimeoutWithoutConfiguration(t *testing.T) {
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	sha := strings.Repeat("a", 40)
 	for _, tc := range []struct {
 		name, settings string
 		timeouts       int
@@ -90,14 +91,13 @@ func TestStrictDoesNotRequireMetadataOrJobTimeoutWithoutConfiguration(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var requests []string
-			acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: actionMetadataFixture(t, sha, "", &requests)}}
+			acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: liveGitHub.Transport}}
 			config := filepath.Join(t.TempDir(), "actionlint.yaml")
 			if err := os.WriteFile(config, []byte("plugins: []\n"+tc.settings), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			var out, log bytes.Buffer
-			command := Command{Stdin: strings.NewReader("on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: example/action@v1}]}}\n"), Stdout: &out, Stderr: &log, Acquisition: acquisition}
+			command := Command{Stdin: strings.NewReader("on: push\npermissions: {}\njobs: {test: {runs-on: ubuntu-latest, steps: [{uses: kjanat/actionlint@" + immutableReleaseTag + "}]}}\n"), Stdout: &out, Stderr: &log, Acquisition: acquisition}
 			code := command.MainContext(t.Context(), []string{"actionlint", "check", "--strict", "--config", config, "--online", "--output=json", "--summary=false", "-"})
 			if code != 1 {
 				t.Fatalf("status=%d stderr=%s output=%s", code, &log, &out)
@@ -106,7 +106,7 @@ func TestStrictDoesNotRequireMetadataOrJobTimeoutWithoutConfiguration(t *testing
 			if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
-			if len(result.ActionMetadata) != 1 || result.ActionMetadata[0].State != "available" || result.ActionMetadata[0].Commit != sha {
+			if len(result.ActionMetadata) != 1 || result.ActionMetadata[0].State != "available" || result.ActionMetadata[0].Commit != immutableReleaseCommit {
 				t.Fatalf("coverage=%v", result.ActionMetadata)
 			}
 			timeouts, pins := 0, 0

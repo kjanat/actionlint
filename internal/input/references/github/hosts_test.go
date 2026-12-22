@@ -5,12 +5,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/gitwire"
 	"actionlint.kjanat.dev/v2/internal/input/references"
 )
 
@@ -25,10 +23,6 @@ func respond(r *http.Request, status int, contentType, body string) *http.Respon
 		header.Set("Content-Type", contentType)
 	}
 	return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: r}
-}
-
-func listing(head string, refs ...gitwire.Ref) string {
-	return string(gitwire.RefAdvertisement(head, "refs/heads/main", refs...))
 }
 
 type recorder struct {
@@ -134,42 +128,10 @@ func newListingClient(t *testing.T, options Options, resolver references.Resolve
 	return client
 }
 
-// matchesPinnedProbeRequests checks the ordered requests in each branch. The
-// listing can interleave with REST, and a winning tag can cancel the REST tail.
-func matchesPinnedProbeRequests(requests, before, rest, after []string, requireListing, mayCancelREST bool) bool {
-	const git = "github.com/example/action.git/info/refs?service=git-upload-pack"
-	if len(requests) < len(before)+len(after) || !slices.Equal(requests[:len(before)], before) ||
-		!slices.Equal(requests[len(requests)-len(after):], after) {
-		return false
+func refListingGivenToResolver(ctx context.Context) *refListing {
+	access, _ := references.RepositoryAccessFromContext(ctx).(*repositoryAccessOfOneLookup)
+	if access == nil {
+		return nil
 	}
-	middle := requests[len(before) : len(requests)-len(after)]
-	restCalls, listingCalls := 0, 0
-	for _, request := range middle {
-		if request == git {
-			listingCalls++
-			continue
-		}
-		if restCalls >= len(rest) || request != rest[restCalls] {
-			return false
-		}
-		restCalls++
-	}
-	return listingCalls <= 1 && (!requireListing || listingCalls == 1) && (mayCancelREST || restCalls == len(rest))
-}
-
-func refListingOfAdvertisement(t *testing.T, advertisement string) (*refListing, error) {
-	t.Helper()
-	provider, err := New(Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, err := provider.gitClient()
-	if err != nil {
-		t.Fatal(err)
-	}
-	listed, err := client.ParseAdvertisement(t.Context(), []byte(advertisement))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return newRefListing(listed)
+	return access.listing
 }

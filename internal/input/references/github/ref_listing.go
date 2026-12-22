@@ -17,7 +17,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
-	gitremoterefs "github.com/kjanat/git-remote-refs/go"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 )
 
 const (
@@ -26,9 +26,8 @@ const (
 )
 
 var (
-	errEnvironment          = errors.New("GitHub Git or raw file host is unavailable")
-	errUnsupportedObjectIDs = errors.New("repository uses an unsupported Git object format")
-	errInvalidRefListing    = errors.New("invalid Git reference listing")
+	errEnvironment       = errors.New("GitHub Git or raw file host is unavailable")
+	errInvalidRefListing = errors.New("invalid Git reference listing")
 )
 
 type refListing struct {
@@ -63,10 +62,6 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 		reason := availability.Failed()
 		return nil, &reason, nil
 	}
-	client, err := g.gitClient()
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", errEnvironment, err)
-	}
 	ctx = g.withGitSmartHTTPRequestOptions(ctx)
 	observedAt := time.Now().UTC().Format(time.RFC3339Nano)
 	var listing *refListing
@@ -75,7 +70,7 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 			return err
 		}
 		defer g.requests.Release(1)
-		return client.WithSession(ctx, gitSmartHTTPRepositoryURL(owner, repo), func(session *gitremoterefs.Session) error {
+		return g.gitRemoteRefs.WithSession(ctx, gitSmartHTTPRepositoryURL(owner, repo), func(session *gitremoterefs.Session) error {
 			var readErr error
 			listing, readErr = readSessionRefs(session, g.listings.snapshot(entry), entry != nil && entry.refsOnly)
 			if readErr == nil && entry != nil && !entry.refsOnly {
@@ -84,16 +79,12 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 			return readErr
 		})
 	}
-	err = discover(transferReady)
+	err := discover(transferReady)
 	if err != nil && entry != nil && entry.purpose == requiredRefListing && transientListingFailure(ctx, err) {
 		if err := g.waitBeforeRetry(ctx); err != nil {
 			return nil, nil, err
 		}
 		err = discover(nil)
-	}
-	if errors.Is(err, errUnsupportedObjectIDs) {
-		reason := availability.UnsupportedObjectFormat()
-		return nil, &reason, nil
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -123,7 +114,7 @@ func transientListingFailure(ctx context.Context, err error) bool {
 	if failure, ok := errors.AsType[*gitremoterefs.Error](err); ok {
 		return failure.Status != 0 && transientRequestFailure(ctx, exchanged{status: failure.Status}, nil)
 	}
-	if errors.Is(err, errInvalidRefListing) || errors.Is(err, errUnsupportedObjectIDs) {
+	if errors.Is(err, errInvalidRefListing) {
 		return false
 	}
 	return transientRequestFailure(ctx, exchanged{}, err)
@@ -165,6 +156,9 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 					continue
 				}
 				candidates, err := session.Candidates(name)
+				if failure, invalid := errors.AsType[*gitremoterefs.Error](err); invalid && failure.Code == gitremoterefs.CodeInvalidRefName {
+					continue
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -258,17 +252,11 @@ func objectIDMatchesFormat(id string, format gitremoterefs.ObjectFormat) bool {
 }
 
 func newRefListing(listed *gitremoterefs.RefList) (*refListing, error) {
-	if listed.ObjectFormat != gitremoterefs.SHA1 && listed.ObjectFormat != gitremoterefs.SHA256 {
-		return nil, errUnsupportedObjectIDs
-	}
 	refs := make(map[string]string)
 	peeled := make(map[string]string)
 	var canonical strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(listed.Refs)) {
 		ref := listed.Refs[name]
-		if !objectIDMatchesFormat(ref.OID, listed.ObjectFormat) || ref.Peeled != "" && !objectIDMatchesFormat(ref.Peeled, listed.ObjectFormat) {
-			return nil, fmt.Errorf("%w: object ID does not match repository format", errInvalidRefListing)
-		}
 		canonical.WriteString(ref.OID)
 		canonical.WriteByte(' ')
 		canonical.WriteString(name)
@@ -345,10 +333,6 @@ func newRefListings() *refListings {
 		flights:           make(map[refListingFlight]*refListingEntry),
 		maxCompletedBytes: maxCachedDecodedListingBytes,
 	}
-}
-
-func (l *refListings) get(ctx context.Context, g *GitHub, name string, purpose refListingPurpose) (*refListing, *availability.Unavailability, error) {
-	return l.getForRef(ctx, g, name, purpose, "")
 }
 
 func (l *refListings) getForRef(ctx context.Context, g *GitHub, name string, purpose refListingPurpose, ref string) (*refListing, *availability.Unavailability, error) {
@@ -510,17 +494,6 @@ func (l *refListings) release(flight refListingFlight, entry *refListingEntry) {
 	}
 }
 
-type refListingKey struct{}
-
-func withRefListing(ctx context.Context, listing *refListing) context.Context {
-	return context.WithValue(ctx, refListingKey{}, listing)
-}
-
-func refListingFromContext(ctx context.Context) *refListing {
-	listing, _ := ctx.Value(refListingKey{}).(*refListing)
-	return listing
-}
-
 type listingSession struct {
 	id        repository.ID
 	kind      string
@@ -529,6 +502,7 @@ type listingSession struct {
 	log       []string
 	finished  bool
 	github    *GitHub
+	access    *repositoryAccessOfOneLookup
 	fetched   map[string]references.RepositoryObject
 	observed  map[string]string
 	extraRefs map[string]string

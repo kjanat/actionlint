@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
@@ -19,7 +20,23 @@ type repositoryResponse struct {
 	Name    string `json:"full_name"`
 }
 
+type repositoryAccessOfOneLookup struct {
+	github                       *GitHub
+	listing                      *refListing
+	listingKnownUnavailable      bool
+	listingUnavailableToResolver atomic.Bool
+}
+
 func (g *GitHub) Open(ctx context.Context, request references.Request) (references.RepositorySession, error) {
+	return (&repositoryAccessOfOneLookup{github: g}).Open(ctx, request)
+}
+
+func (g *GitHub) resolveWithRepositoryAccess(ctx context.Context, access *repositoryAccessOfOneLookup, request references.Request) (references.ResolutionRecord, error) {
+	return references.BindRepositoryAccess(g.resolver(), access).Resolve(ctx, request)
+}
+
+func (a *repositoryAccessOfOneLookup) Open(ctx context.Context, request references.Request) (references.RepositorySession, error) {
+	g := a.github
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -32,8 +49,8 @@ func (g *GitHub) Open(ctx context.Context, request references.Request) (referenc
 	if g.selections.repository(request.Repository).isReplaced() {
 		return nil, errors.New("GitHub repository identity is invalid")
 	}
-	listing := refListingFromContext(ctx)
-	session := &listingSession{id: request.ExpectedRepositoryID, kind: request.Kind, github: g, name: request.Repository}
+	listing := a.listing
+	session := &listingSession{id: request.ExpectedRepositoryID, kind: request.Kind, github: g, access: a, name: request.Repository}
 	// A listing cached by name cannot establish which repository ID it describes.
 	if !session.id.IsZero() || listing == nil || !strings.EqualFold(listing.repository, request.Repository) {
 		var err error
@@ -70,9 +87,8 @@ func (s *listingSession) verifyRepository(ctx context.Context) error {
 }
 
 func (s *listingSession) openRefListing(ctx context.Context, ref string, exactOnly bool) (*refListing, error) {
-	fallback, _ := ctx.Value(refListingOfRESTFallbackKey{}).(*refListingOfRESTFallback)
-	if fallback != nil && fallback.knownUnavailable {
-		fallback.unavailableToResolver.Store(true)
+	if s.access.listingKnownUnavailable {
+		s.access.listingUnavailableToResolver.Store(true)
 		return nil, errors.New("GitHub reference listing is unavailable")
 	}
 	g := s.github
@@ -94,8 +110,8 @@ func (s *listingSession) openRefListing(ctx context.Context, ref string, exactOn
 	if err == nil && missing == nil {
 		return listing, s.verifyRepository(ctx)
 	}
-	if fallback != nil && ctx.Err() == nil {
-		fallback.unavailableToResolver.Store(true)
+	if ctx.Err() == nil {
+		s.access.listingUnavailableToResolver.Store(true)
 	}
 	if err != nil {
 		return nil, err
@@ -160,7 +176,7 @@ func (s *listingSession) readLegacyObject(ctx context.Context, ref actions.Refer
 	} else if missing != nil {
 		return nil, false, fmt.Errorf("GitHub commit lookup unavailable: %s", missing.Reason())
 	}
-	_, outcome, commitMissing, err := g.verifiedCommitTree(ctx, ref, target, nil)
+	outcome, commitMissing, err := g.verifiedCommit(ctx, ref, target, nil)
 	if err != nil {
 		return nil, false, err
 	}

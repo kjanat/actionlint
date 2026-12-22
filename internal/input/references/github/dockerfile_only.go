@@ -2,16 +2,14 @@ package github
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
-	"sync"
 
 	"actionlint.kjanat.dev/v2/internal/input/references/actions"
-	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
-	"actionlint.kjanat.dev/v2/internal/integrations/network"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 )
 
 type commitProbeOutcome uint8
@@ -19,280 +17,183 @@ type commitProbeOutcome uint8
 const (
 	commitUnverified commitProbeOutcome = iota
 	commitVerified
-	commitRepositoryConflict
 	commitEvidenceInvalid
 	commitObjectNotFound
-	commitDeferredForTagQuota
 )
 
-// A listed tag still needs REST reads for the repository identity, the peeled commit, each action directory tree and the final identity check.
-const restRequestsReservedForListedTagVerification = 64
+const (
+	gitTreeMode           = 0o40000
+	gitRegularFileMode    = 0o100644
+	gitExecutableFileMode = 0o100755
+)
 
-type restFallbackAfterListingError struct {
-	cause      error
-	repository verifiedActionRepository
-	expectedID repository.ID
-}
+type restFallbackAfterListingError struct{ cause error }
 
 func (f restFallbackAfterListingError) Error() string { return f.cause.Error() }
 func (f restFallbackAfterListingError) Unwrap() error { return f.cause }
-
-// Two raw 404s identify a candidate. Only the complete action directory at the selected
-// commit can prove that neither manifest exists and the Dockerfile is regular.
-func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (string, repository.ID, *refListing, *availability.Unavailability, error) {
-	ctx = accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "action-metadata", Priority: accounting.Enrichment, RequestKind: accounting.REST, QuotaPool: "core"})
-	var objects verifiedGitObjects
-	defer objects.release()
-	rest, git := g.probePinnedAction(ctx, ref, commit, expectedID, tagEligible, &objects)
-	if err := ctx.Err(); err != nil {
-		return "", expectedID, nil, nil, err
-	}
-	if !rest.authoritative() && git.matches(commit) {
-		if expectedID.IsZero() {
-			expectedID = rest.repository.id
-		}
-		return "", expectedID, git.listing, nil, nil
-	}
-	if errors.Is(git.err, errEnvironment) && (rest.outcome == commitObjectNotFound || rest.outcome == commitDeferredForTagQuota) {
-		fallback := restFallbackAfterListingError{cause: git.err, repository: rest.repository, expectedID: expectedID}
-		return "", expectedID, nil, git.missing, fallback
-	}
-	if rest.err != nil || rest.missing != nil {
-		return "", expectedID, nil, rest.missing, rest.err
-	}
-
-	verified := rest.repository
-	filename, missing, err := g.confirmDockerfileOnly(ctx, ref, verified.id, rest.tree, &objects)
-	if err != nil || missing != nil {
-		return "", verified.id, nil, missing, err
-	}
-	if missing, err := g.recheckRepository(ctx, ref, verified); missing != nil || err != nil {
-		return "", verified.id, nil, missing, err
-	}
-	objects.remember()
-	return filename, verified.id, nil, nil, nil
-}
-
-type commitProbeResult struct {
-	repository verifiedActionRepository
-	tree       string
-	outcome    commitProbeOutcome
-	missing    *availability.Unavailability
-	err        error
-}
-
-// Only a proved commit or repository conflict can rule out a matching Git tag.
-func (r commitProbeResult) authoritative() bool {
-	return r.outcome == commitVerified || r.outcome == commitRepositoryConflict
-}
-
-type tagListingResult struct {
-	listing *refListing
-	missing *availability.Unavailability
-	err     error
-}
-
-func (r tagListingResult) matches(object string) bool {
-	if r.listing == nil || r.err != nil || r.missing != nil {
-		return false
-	}
-	if !objectIDMatchesFormat(object, r.listing.objectFormat) {
-		return r.listing.refs["refs/tags/"+object] != "" || r.listing.refs["refs/heads/"+object] != ""
-	}
-	_, tag := r.listing.peeled[object]
-	return tag
-}
-
-func (g *GitHub) probePinnedAction(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool, objects *verifiedGitObjects) (commitProbeResult, tagListingResult) {
-	if !tagEligible {
-		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false, objects), tagListingResult{}
-	}
-	verify := func(ctx context.Context) commitProbeResult {
-		return g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, true, objects)
-	}
-	list := func(ctx context.Context) tagListingResult {
-		listing, missing, err := g.listings.getForRef(ctx, g, ref.Repository(), optionalRefListing, commit)
-		return tagListingResult{listing, missing, err}
-	}
-	rest, git := probeCommitAndTag(ctx, commit, verify, list)
-	if rest.outcome == commitDeferredForTagQuota && !git.matches(commit) && !errors.Is(git.err, errEnvironment) && ctx.Err() == nil {
-		if rest.repository.id.IsZero() {
-			rest = g.verifyCommitAfterRawManifestMisses(ctx, ref, commit, expectedID, false, objects)
-		} else {
-			rest = g.verifyActionCommit(ctx, ref, commit, rest.repository, objects)
-		}
-	}
-	return rest, git
-}
-
-func probeCommitAndTag(ctx context.Context, commit string, verify func(context.Context) commitProbeResult,
-	list func(context.Context) tagListingResult,
-) (commitProbeResult, tagListingResult) {
-	restCtx, stopREST := context.WithCancel(ctx)
-	restCtx, finishREST := network.ForkLookupBudget(restCtx)
-	gitCtx, stopGit := context.WithCancel(ctx)
-	gitCtx, finishGit := network.ForkLookupBudget(gitCtx)
-	var workers sync.WaitGroup
-	restDone := make(chan commitProbeResult, 1)
-	gitDone := make(chan tagListingResult, 1)
-	workers.Go(func() {
-		defer finishREST()
-		restDone <- verify(restCtx)
-	})
-	workers.Go(func() {
-		defer finishGit()
-		gitDone <- list(gitCtx)
-	})
-
-	var rest commitProbeResult
-	var git tagListingResult
-	_ = network.WaitOutsideLookupBudget(ctx, func() error {
-		defer func() {
-			stopREST()
-			stopGit()
-			workers.Wait()
-		}()
-		select {
-		case rest = <-restDone:
-			if !rest.authoritative() {
-				git = <-gitDone
-			}
-		case git = <-gitDone:
-			if git.matches(commit) {
-				stopREST()
-			}
-			rest = <-restDone
-		case <-ctx.Done():
-			rest.err = ctx.Err()
-		}
-		return nil
-	})
-	return rest, git
-}
 
 type verifiedActionRepository struct {
 	id   repository.ID
 	name string
 }
 
-func (g *GitHub) verifyCommitAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, speculative bool, objects *verifiedGitObjects) commitProbeResult {
-	if session := accounting.RequestTrackerFromContext(ctx); session != nil {
-		request, err := g.request(ctx, repositoryURL(ref), false)
-		if err != nil {
-			return commitProbeResult{err: err}
-		}
-		// Admit the initial repository and commit checks. The tree walk has its own gate.
-		const cost = 2
-		if missing, err := admitBatch(ctx, session, request, cost); missing != nil || err != nil {
-			return commitProbeResult{missing: missing, err: err}
-		}
-		if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
-			return commitProbeResult{err: err}
-		}
-		if speculative {
-			ctx = accounting.WithQuotaHeadroom(ctx, restRequestsReservedForListedTagVerification)
-			request = request.WithContext(ctx)
-		}
-		err = session.CheckBatchQuota(request, cost)
-		if speculative && errors.Is(err, accounting.ErrQuotaHeadroom) {
-			return commitProbeResult{outcome: commitDeferredForTagQuota}
-		}
-		if missing, err := unavailableBatch(ctx, err); missing != nil || err != nil {
-			return commitProbeResult{missing: missing, err: err}
-		}
+// Two raw 404s identify a candidate. Only the complete action directory at the selected
+// commit can prove that neither manifest exists and the Dockerfile is regular.
+func (g *GitHub) confirmDockerfileAfterRawManifestMisses(ctx context.Context, ref actions.Reference, commit string, expectedID repository.ID, tagEligible bool) (string, repository.ID, *refListing, *availability.Unavailability, error) {
+	failed, unresolved := availability.Failed(), availability.Inaccessible()
+	peeled, found, err := g.peelRepositoryObject(ctx, ref.Repository(), commit)
+	switch {
+	case ctx.Err() != nil:
+		return "", expectedID, nil, nil, ctx.Err()
+	case err != nil:
+		missing, err := gitObjectReadUnavailability(err)
+		return "", expectedID, nil, missing, err
+	case !found:
+		return "", expectedID, nil, &unresolved, nil
 	}
-	id, name, missing, err := g.repository(ctx, ref)
-	if errors.Is(err, accounting.ErrQuotaHeadroom) {
-		return commitProbeResult{outcome: commitDeferredForTagQuota}
+	if _, tagObject := peeled.Chain[0].(*gitremoterefs.Tag); tagObject {
+		if !tagEligible {
+			return "", expectedID, nil, &unresolved, nil
+		}
+		listing, missing, err := g.listings.getForRef(ctx, g, ref.Repository(), requiredRefListing, commit)
+		return "", expectedID, listing, missing, err
 	}
-	if g.selections.repository(ref.Repository()).isReplaced() {
-		failed := availability.Failed()
-		return commitProbeResult{outcome: commitRepositoryConflict, missing: &failed}
+	root, isCommit := peeled.Target.(*gitremoterefs.Commit)
+	if !isCommit {
+		return "", expectedID, nil, &unresolved, nil
 	}
+	filename, missing, err := g.dockerfileOfActionDirectory(ctx, ref, root.Tree)
 	if err != nil || missing != nil {
-		return commitProbeResult{missing: missing, err: err}
+		return "", expectedID, nil, missing, err
 	}
-	if expectedID.Conflicts(id) {
-		failed := availability.Failed()
-		return commitProbeResult{outcome: commitRepositoryConflict, missing: &failed}
+	if expectedID.IsZero() {
+		return g.bindDockerfileEvidenceToObservedRepository(ctx, ref, commit, filename)
 	}
-	return g.verifyActionCommit(ctx, ref, commit, verifiedActionRepository{id: id, name: name}, objects)
+	verified, missing, err := g.admittedRESTRepositoryIdentity(withRESTMetadataRequestOptions(ctx, "action"), ref)
+	if err != nil || missing != nil {
+		return "", expectedID, nil, missing, err
+	}
+	if expectedID.Conflicts(verified.id) || g.selections.repository(ref.Repository()).isReplaced() {
+		return "", verified.id, nil, &failed, nil
+	}
+	return filename, verified.id, nil, nil, nil
 }
 
-func (g *GitHub) verifyActionCommit(ctx context.Context, ref actions.Reference, commit string, verified verifiedActionRepository, objects *verifiedGitObjects) commitProbeResult {
-	tree, outcome, missing, err := g.readCommitTree(ctx, ref, verified.id, commit, 0, objects)
-	if errors.Is(err, accounting.ErrQuotaHeadroom) {
-		return commitProbeResult{repository: verified, outcome: commitDeferredForTagQuota}
+func (g *GitHub) bindDockerfileEvidenceToObservedRepository(ctx context.Context, ref actions.Reference, commit, filename string) (string, repository.ID, *refListing, *availability.Unavailability, error) {
+	ctx = withRESTMetadataRequestOptions(ctx, "action")
+	observed, missing, err := g.admittedRESTRepositoryIdentity(ctx, ref)
+	if err != nil || missing != nil {
+		return "", repository.ID{}, nil, missing, err
 	}
-	return commitProbeResult{repository: verified, tree: tree, outcome: outcome, missing: missing, err: err}
+	if missing, err := g.admitMetadataReads(ctx, ref, 1); missing != nil || err != nil {
+		missing, err = restReadUnavailability(ctx, missing, err)
+		return "", observed.id, nil, missing, err
+	}
+	failed := availability.Failed()
+	_, found, err := g.peelRepositoryObject(ctx, ref.Repository(), commit)
+	switch {
+	case ctx.Err() != nil:
+		return "", observed.id, nil, nil, ctx.Err()
+	case err != nil:
+		missing, err := gitObjectReadUnavailability(err)
+		return "", observed.id, nil, missing, err
+	}
+	if !found {
+		return "", observed.id, nil, &failed, nil
+	}
+	if missing, err := g.recheckRepository(ctx, ref, observed); missing != nil || err != nil {
+		return "", observed.id, nil, missing, err
+	}
+	return filename, observed.id, nil, nil, nil
 }
 
-func directoryTreeReads(directory string) uint64 {
-	if directory == "" {
-		return 1
+func (g *GitHub) dockerfileOfActionDirectory(ctx context.Context, ref actions.Reference, rootTree string) (string, *availability.Unavailability, error) {
+	owner, name, ok := splitRepository(ref.Repository())
+	failed, unresolved := availability.Failed(), availability.Inaccessible()
+	if !ok {
+		return "", &failed, nil
 	}
-	return uint64(strings.Count(directory, "/")) + 2
-}
-
-func (g *GitHub) confirmDockerfileOnly(ctx context.Context, ref actions.Reference, id repository.ID, treeSHA string, objects *verifiedGitObjects) (string, *availability.Unavailability, error) {
-	unresolved := availability.Inaccessible()
-	if !fullObjectID(treeSHA) {
+	ctx = g.withGitSmartHTTPRequestOptions(ctx)
+	if err := g.acquireTransfer(ctx, nil); err != nil {
+		return "", nil, err
+	}
+	defer g.requests.Release(1)
+	filename := ""
+	err := g.gitRemoteRefs.WithSession(ctx, gitSmartHTTPRepositoryURL(owner, name), func(session *gitremoterefs.Session) error {
+		tree, directory := rootTree, ref.Directory()
+		for {
+			object, err := session.GetObject(tree)
+			if err != nil {
+				return err
+			}
+			entries, isTree := object.(*gitremoterefs.Tree)
+			if !isTree {
+				return nil
+			}
+			if directory == "" {
+				filename = dockerfileWithoutManifest(entries.Entries)
+				return nil
+			}
+			next, rest, _ := strings.Cut(directory, "/")
+			entry, exists := treeEntryNamed(entries.Entries, next)
+			if !exists || entry.Mode != gitTreeMode {
+				return nil
+			}
+			tree, directory = entry.OID, rest
+		}
+	})
+	switch {
+	case ctx.Err() != nil:
+		return "", nil, ctx.Err()
+	case err != nil:
+		return "", &failed, nil
+	case filename == "":
 		return "", &unresolved, nil
 	}
-	directory := ref.Directory()
-	for {
-		entries, missing, err := g.readDirectory(ctx, ref, id, treeSHA, directoryTreeReads(directory)+1, objects)
-		if missing != nil || err != nil {
-			return "", missing, err
-		}
-		if entries == nil {
-			return "", &unresolved, nil
-		}
-
-		if directory == "" {
-			if _, exists := entries["action.yml"]; exists {
-				return "", &unresolved, nil
-			}
-			if _, exists := entries["action.yaml"]; exists {
-				return "", &unresolved, nil
-			}
-			for _, name := range []string{"Dockerfile", "dockerfile"} {
-				entry := entries[name]
-				if entry.Type == "blob" && (entry.Mode == "100644" || entry.Mode == "100755") {
-					return name, nil, nil
-				}
-			}
-			return "", &unresolved, nil
-		}
-		next, rest, _ := strings.Cut(directory, "/")
-		entry := entries[next]
-		if entry.Type != "tree" || entry.Mode != "040000" || !sameObjectFormat(entry.SHA, treeSHA) {
-			return "", &unresolved, nil
-		}
-		treeSHA, directory = entry.SHA, rest
-	}
+	return filename, nil, nil
 }
 
-type directoryEntry struct{ Path, Mode, Type, SHA string }
+func gitObjectReadUnavailability(err error) (*availability.Unavailability, error) {
+	failure, answered := errors.AsType[*gitremoterefs.Error](err)
+	switch {
+	case !answered:
+		return nil, restFallbackAfterListingError{cause: fmt.Errorf("%w: %w", errEnvironment, err)}
+	case failure.Status == 0:
+		failed := availability.Failed()
+		return &failed, nil
+	case environmentStatus(failure.Status) != nil:
+		return nil, restFallbackAfterListingError{cause: environmentStatus(failure.Status)}
+	}
+	return unavailableStatus(failure.Status), nil
+}
 
-func verifiedDirectoryEntries(data []byte, expectedSHA string) map[string]directoryEntry {
-	var tree struct {
-		SHA       string
-		Truncated *bool
-		Tree      []directoryEntry
-	}
-	if json.Unmarshal(data, &tree) != nil || tree.SHA != expectedSHA || tree.Truncated == nil || *tree.Truncated || tree.Tree == nil {
-		return nil
-	}
-	entries := make(map[string]directoryEntry, len(tree.Tree))
-	for _, entry := range tree.Tree {
-		if entry.Path == "" || strings.Contains(entry.Path, "/") {
-			return nil
+func dockerfileWithoutManifest(entries []gitremoterefs.TreeEntry) string {
+	for _, manifest := range []string{"action.yml", "action.yaml"} {
+		if _, exists := treeEntryNamed(entries, manifest); exists {
+			return ""
 		}
-		if _, duplicate := entries[entry.Path]; duplicate {
-			return nil
-		}
-		entries[entry.Path] = entry
 	}
-	return entries
+	for _, name := range []string{"Dockerfile", "dockerfile"} {
+		if entry, exists := treeEntryNamed(entries, name); exists && (entry.Mode == gitRegularFileMode || entry.Mode == gitExecutableFileMode) {
+			return name
+		}
+	}
+	return ""
+}
+
+func treeEntryNamed(entries []gitremoterefs.TreeEntry, name string) (gitremoterefs.TreeEntry, bool) {
+	for _, entry := range entries {
+		if entry.Name == name {
+			return entry, true
+		}
+	}
+	return gitremoterefs.TreeEntry{}, false
+}
+
+func listingIdentifiesTagObject(listing *refListing, object string) bool {
+	if !objectIDMatchesFormat(object, listing.objectFormat) {
+		return listing.refs["refs/tags/"+object] != "" || listing.refs["refs/heads/"+object] != ""
+	}
+	_, tag := listing.peeled[object]
+	return tag
 }

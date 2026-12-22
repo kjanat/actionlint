@@ -5,7 +5,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
-	gitremoterefs "github.com/kjanat/git-remote-refs/go"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 )
 
 func TestReferenceCollisionPolicy(t *testing.T) {
@@ -43,7 +43,7 @@ func TestReferenceCollisionPolicy(t *testing.T) {
 				warnings int
 			}{{"same", tc.same}, {"different", tc.different}} {
 				ctx, session := network.WithSession(t.Context(), network.Options{})
-				result, err := resolver.Resolve(withRefListing(ctx, listing), references.Request{Version: 1, Repository: "example/action", Ref: ref.name, Kind: "action"})
+				result, err := references.BindRepositoryAccess(resolver, &repositoryAccessOfOneLookup{github: provider, listing: listing}).Resolve(ctx, references.Request{Version: 1, Repository: "example/action", Ref: ref.name, Kind: "action"})
 				if err != nil || result.Commit != sha || result.SelectedObject != tagObject || result.SelectedRef != "refs/tags/"+ref.name {
 					t.Fatalf("selection = %+v, %v", result, err)
 				}

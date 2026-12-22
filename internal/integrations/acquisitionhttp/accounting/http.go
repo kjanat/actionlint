@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
@@ -70,29 +72,37 @@ func TrackHTTPAttempt(request *http.Request, send func(*http.Request) (*http.Res
 	defer current.active.Store(false)
 	response, err := send(request.Clone(context.WithValue(request.Context(), attemptKey{}, current)))
 	session.mu.Lock()
-	if cause := failureCauseOf(response, err); cause != "" {
+	cause := failureCauseOf(response, err)
+	if cause != "" {
 		session.countFailure(group, cause)
 	}
 	if response != nil {
 		session.observe(key, response)
 	}
 	session.mu.Unlock()
+	if cause == "" && response != nil && response.Body != nil && response.StatusCode != http.StatusSwitchingProtocols {
+		response.Body = &responseBodyCountingItsReadFailure{ReadCloser: response.Body, session: session, group: group}
+	}
 	return response, err
 }
 
-// TrackResponseBodyFailure counts a body read error against an attempt whose status line arrived.
-func TrackResponseBodyFailure(request *http.Request, err error) {
-	if err == nil || request == nil || request.URL == nil {
-		return
+type responseBodyCountingItsReadFailure struct {
+	io.ReadCloser
+	session *RequestTracker
+	group   groupKey
+	counted sync.Once
+}
+
+func (b *responseBodyCountingItsReadFailure) Read(buffer []byte) (int, error) {
+	read, err := b.ReadCloser.Read(buffer)
+	if err != nil && !errors.Is(err, io.EOF) {
+		b.counted.Do(func() {
+			b.session.mu.Lock()
+			defer b.session.mu.Unlock()
+			b.session.countFailure(b.group, failureCauseOf(nil, err))
+		})
 	}
-	session := RequestTrackerFromContext(request.Context())
-	if session == nil {
-		return
-	}
-	group, _, _ := requestKeys(request)
-	session.mu.Lock()
-	defer session.mu.Unlock()
-	session.countFailure(group, failureCauseOf(nil, err))
+	return read, err
 }
 
 // countFailure runs under the session lock.
@@ -133,11 +143,11 @@ func failureCauseOf(response *http.Response, err error) string {
 	if errors.Is(err, context.Canceled) {
 		return CanceledCause
 	}
-	if timeout, ok := errors.AsType[net.Error](err); errors.Is(err, context.DeadlineExceeded) || ok && timeout.Timeout() {
-		return TimeoutCause
-	}
 	if _, ok := errors.AsType[*net.DNSError](err); ok {
 		return DNSLookupCause
+	}
+	if timeout, ok := errors.AsType[net.Error](err); errors.Is(err, context.DeadlineExceeded) || ok && timeout.Timeout() {
+		return TimeoutCause
 	}
 	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return TLSCause
@@ -145,14 +155,11 @@ func failureCauseOf(response *http.Response, err error) string {
 	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
 		return TLSCause
 	}
-	if _, ok := errors.AsType[tls.AlertError](err); ok {
-		return TLSCause
-	}
 	// crypto/tls reports a TLS alert as a net.OpError with one of these two operations.
 	if alert, ok := errors.AsType[*net.OpError](err); ok && (alert.Op == "remote error" || alert.Op == "local error") {
 		return TLSCause
 	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
 		return ConnectionClosedCause
 	}
 	return TransportCause

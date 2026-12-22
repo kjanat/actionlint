@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
@@ -25,6 +24,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
 	"actionlint.kjanat.dev/v2/internal/model/availability"
 	"actionlint.kjanat.dev/v2/internal/model/repository"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -52,9 +52,10 @@ type GitHub struct {
 	cacheDir, token            string
 	resolver                   func() references.Resolver
 	client                     *http.Client
+	gitRemoteRefs              *gitremoterefs.Client
 	listings                   *refListings
 	selections                 *namedSelections
-	immutable                  *immutableGitObjects
+	verifiedCommits            *verifiedCommitsOfRepositories
 	requests                   *semaphore.Weighted
 	mirrors                    references.MirrorAccess
 	referenceCollisionPolicy   ReferenceCollisionPolicy
@@ -68,7 +69,12 @@ const (
 	maxCache            = 8 << 20
 	concurrentTransfers = 16
 	lookupBudget        = 30 * time.Second
+	requestTimeout      = 15 * time.Second
 )
+
+func newHTTPClientRefusingRedirects(transport http.RoundTripper, timeout time.Duration) *http.Client {
+	return &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
 
 func New(options Options) (*GitHub, error) {
 	if options.ReferenceCollisionPolicy > ReferenceCollisionWarnAll {
@@ -86,10 +92,11 @@ func New(options Options) (*GitHub, error) {
 	if strings.ContainsAny(options.Token, "\r\n\x00") {
 		return nil, errors.New("invalid GitHub credential header")
 	}
-	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: &http.Client{
-		Transport: accounting.TrackHTTPRequests(options.Transport), Timeout: 15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, listings: newRefListings(), selections: &namedSelections{}, immutable: &immutableGitObjects{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
+	gitRemoteRefs, err := newGitRemoteRefsClient(options.Transport, options.Token, requestTimeout)
+	if err != nil {
+		return nil, err
+	}
+	return &GitHub{mode: options.Mode, cacheDir: options.CacheDir, token: options.Token, resolver: options.Resolver, client: newHTTPClientRefusingRedirects(accounting.TrackHTTPRequests(options.Transport), requestTimeout), gitRemoteRefs: gitRemoteRefs, listings: newRefListings(), selections: &namedSelections{}, verifiedCommits: &verifiedCommitsOfRepositories{}, requests: semaphore.NewWeighted(concurrentTransfers), mirrors: options.Mirrors, referenceCollisionPolicy: options.ReferenceCollisionPolicy, pauseBeforeRetryingTransientFailure: 250 * time.Millisecond}, nil
 }
 
 func fullObjectID(value string) bool {
@@ -223,7 +230,7 @@ func (g *GitHub) lookupNamedFile(ctx context.Context, ref actions.Reference, kin
 }
 
 func (g *GitHub) resolveListedFile(ctx context.Context, ref actions.Reference, kind string, filenames []string, listing *refListing, expectedID repository.ID) (repositoryFile, error) {
-	resolved, err := g.resolver().Resolve(withRefListing(ctx, listing), references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: expectedID})
+	resolved, err := g.resolveWithRepositoryAccess(ctx, &repositoryAccessOfOneLookup{github: g, listing: listing}, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: expectedID})
 	if err != nil {
 		return unavailableError(err)
 	}
@@ -333,7 +340,7 @@ func (g *GitHub) fetchSelectedFile(ctx context.Context, ref actions.Reference, k
 			if listingErr != nil || unavailableListing != nil {
 				return unavailable(unavailableListing, listingErr)
 			}
-			if (tagListingResult{listing: listing}).matches(commit) {
+			if listingIdentifiesTagObject(listing, commit) {
 				return g.resolveListedFile(context.WithValue(ctx, rawNotFoundKey{}, true), ref, kind, filenames, listing, id)
 			}
 		}
@@ -362,7 +369,7 @@ func (g *GitHub) admittedRESTRepositoryIdentity(ctx context.Context, ref actions
 		if err := session.LoadGitHubRateLimits(ctx, g.client, request); err != nil {
 			return verifiedActionRepository{}, nil, err
 		}
-		if missing, err := admitBatch(ctx, session, request, 1); err != nil || missing != nil {
+		if missing, err := admitBatch(ctx, session, request); err != nil || missing != nil {
 			return verifiedActionRepository{}, missing, err
 		}
 	}
@@ -375,17 +382,12 @@ func (g *GitHub) admittedRESTRepositoryIdentity(ctx context.Context, ref actions
 
 func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind string, filenames []string, fallback restFallbackAfterListingError) (repositoryFile, error) {
 	ctx = withRESTMetadataRequestOptions(ctx, kind)
-	observedRepo := fallback.repository
-	if observedRepo.id.IsZero() {
-		var missing *availability.Unavailability
-		var err error
-		observedRepo, missing, err = g.admittedRESTRepositoryIdentity(ctx, ref)
-		if err != nil || missing != nil {
-			return unavailable(missing, err)
-		}
+	observedRepo, missing, err := g.admittedRESTRepositoryIdentity(ctx, ref)
+	if err != nil || missing != nil {
+		return unavailable(missing, err)
 	}
 	repoID, repoName := observedRepo.id, observedRepo.name
-	if fallback.expectedID.Conflicts(repoID) || !g.selections.repository(ref.Repository()).compatible(repoID) {
+	if !g.selections.repository(ref.Repository()).compatible(repoID) {
 		return unavailableFile(availability.Failed()), nil
 	}
 	selection, pinned := g.selections.lookup(ref, kind)
@@ -393,8 +395,8 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		commit := strings.ToLower(ref.Ref())
 		selection = namedSelection{commit: commit, object: commit, route: actions.ObjectRoute(), observedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 		if g.resolver != nil {
-			listingForFallback := &refListingOfRESTFallback{knownUnavailable: fallback.cause != nil}
-			resolved, resolveErr := g.resolver().Resolve(context.WithValue(ctx, refListingOfRESTFallbackKey{}, listingForFallback), references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
+			access := &repositoryAccessOfOneLookup{github: g, listingKnownUnavailable: fallback.cause != nil}
+			resolved, resolveErr := g.resolveWithRepositoryAccess(ctx, access, references.Request{Version: 1, Repository: ref.Repository(), Ref: ref.Ref(), Kind: kind, ExpectedRepositoryID: repoID})
 			switch {
 			case resolveErr == nil:
 				var invalid *availability.Unavailability
@@ -403,7 +405,7 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 					return unavailableFile(*invalid), nil
 				}
 				selection.observedAt = resolved.ObservedAt
-			case !fullObjectID(ref.Ref()) || !listingForFallback.unavailableToResolver.Load() || ctx.Err() != nil:
+			case !fullObjectID(ref.Ref()) || !access.listingUnavailableToResolver.Load() || ctx.Err() != nil:
 				return unavailableError(resolveErr)
 			}
 		}
@@ -426,22 +428,31 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		return unavailableFile(availability.Failed()), nil
 	}
 	if cacheErr == nil && exists {
-		if !fallback.repository.id.IsZero() {
-			if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
-				return unavailable(missing, err)
-			}
-		} else if !g.selections.repository(ref.Repository()).compatible(repoID) {
+		if !g.selections.repository(ref.Repository()).compatible(repoID) {
 			return unavailableFile(availability.Failed()), nil
 		}
 		g.selections.bindRESTConfirmedRepositoryToSelectedCommit(ref, kind, commit, repoID)
 		file.filename, file.content = cached.Filename, cached.Content
 		return g.publishFile(ctx, file, true)
 	}
-	var objects verifiedGitObjects
-	defer objects.release()
-	treeSHA, _, missing, err := g.readCommitTree(ctx, ref, repoID, commit, uint64(1+len(filenames)), &objects)
-	if err != nil || missing != nil {
+	verification := commitOfRepository{repository: repoID, commit: commit}
+	commitRemembered := g.verifiedCommits.rememberedAsVerified(verification)
+	reads := uint64(2 + len(filenames))
+	if commitRemembered {
+		reads--
+	}
+	if missing, err := g.admitMetadataReads(ctx, ref, reads); missing != nil || err != nil {
+		missing, err = restReadUnavailability(ctx, missing, err)
 		return unavailable(missing, err)
+	}
+	if !commitRemembered {
+		missing, err = g.verifiedCommits.verifyOnceForConcurrentLookups(ctx, verification, func(ctx context.Context, transferReady chan<- struct{}) (*availability.Unavailability, error) {
+			_, missing, err := g.verifiedCommit(ctx, ref, commit, transferReady)
+			return missing, err
+		})
+		if missing, err := restReadUnavailability(ctx, missing, err); err != nil || missing != nil {
+			return unavailable(missing, err)
+		}
 	}
 	filename := filenames[0]
 	content, missing, err := g.get(ctx, manifestURL(ref, commit, filename), true)
@@ -452,32 +463,20 @@ func (g *GitHub) lookupFileREST(ctx context.Context, ref actions.Reference, kind
 		filename = filenames[1]
 		content, missing, err = g.get(ctx, manifestURL(ref, commit, filename), true)
 	}
-	if err == nil && kind == "action" && missing != nil && missing.Reason() == availability.InaccessibleReason {
-		filename, missing, err = g.confirmDockerfileOnly(ctx, ref, repoID, treeSHA, &objects)
-		content = nil
-	}
 	if err != nil || missing != nil {
 		return unavailable(missing, err)
 	}
 	if missing, err := g.recheckRepository(ctx, ref, observedRepo); missing != nil || err != nil {
 		return unavailable(missing, err)
 	}
+	g.verifiedCommits.rememberAsVerified(verification)
 	g.selections.bindRESTConfirmedRepositoryToSelectedCommit(ref, kind, commit, repoID)
-	objects.remember()
 	file.filename, file.content = filename, string(content)
 	return g.publishFile(ctx, file, false)
 }
 
-// When the resolver gets no reference listing, the REST fallback keeps a full object ID selected and its commit read proves that the ID names a commit.
-type refListingOfRESTFallback struct {
-	knownUnavailable      bool
-	unavailableToResolver atomic.Bool
-}
-
-type refListingOfRESTFallbackKey struct{}
-
-func admitBatch(ctx context.Context, session *accounting.RequestTracker, request *http.Request, units uint64) (*availability.Unavailability, error) {
-	return unavailableBatch(ctx, session.CheckBatchQuota(request, units))
+func admitBatch(ctx context.Context, session *accounting.RequestTracker, request *http.Request) (*availability.Unavailability, error) {
+	return unavailableBatch(ctx, session.CheckBatchQuota(request, 1))
 }
 
 func isQuotaRejection(err error) bool {
@@ -498,26 +497,24 @@ func unavailableBatch(ctx context.Context, err error) (*availability.Unavailabil
 	return &reason, nil
 }
 
-// A manifest lookup needs the commit identity. Dockerfile-only confirmation
-// also needs its root tree to verify file modes and manifest absence.
-func (g *GitHub) verifiedCommitTree(ctx context.Context, ref actions.Reference, commit string, transferReady chan<- struct{}) (treeSHA string, outcome commitProbeOutcome, missing *availability.Unavailability, err error) {
+func (g *GitHub) verifiedCommit(ctx context.Context, ref actions.Reference, commit string, transferReady chan<- struct{}) (commitProbeOutcome, *availability.Unavailability, error) {
 	content, missing, err := g.getWithTransferReady(ctx, repositoryURL(ref)+"/git/commits/"+commit, false, transferReady)
 	if err != nil || missing != nil {
 		outcome := commitUnverified
 		if missing != nil && missing.Reason() == availability.InaccessibleReason {
 			outcome = commitObjectNotFound
 		}
-		return "", outcome, missing, err
+		return outcome, missing, err
 	}
 	var object struct {
 		SHA  string
 		Tree struct{ SHA string }
 	}
 	if json.Unmarshal(content, &object) == nil && strings.EqualFold(object.SHA, commit) && (object.Tree.SHA == "" || sameObjectFormat(object.Tree.SHA, commit)) {
-		return object.Tree.SHA, commitVerified, nil, nil
+		return commitVerified, nil, nil
 	}
 	reason := availability.Failed()
-	return "", commitEvidenceInvalid, &reason, nil
+	return commitEvidenceInvalid, &reason, nil
 }
 
 func (g *GitHub) repository(ctx context.Context, ref actions.Reference) (repository.ID, string, *availability.Unavailability, error) {
@@ -602,8 +599,24 @@ func (g *GitHub) get(ctx context.Context, address string, raw bool) ([]byte, *av
 	return data, missing, err
 }
 
+func (g *GitHub) admitMetadataReads(ctx context.Context, ref actions.Reference, count uint64) (*availability.Unavailability, error) {
+	session := accounting.RequestTrackerFromContext(ctx)
+	if session == nil {
+		return nil, nil
+	}
+	request, err := g.request(ctx, repositoryURL(ref), false)
+	if err != nil {
+		return nil, err
+	}
+	err = session.CheckBatchQuota(request, count)
+	if isQuotaRejection(err) {
+		return nil, err
+	}
+	return unavailableBatch(ctx, err)
+}
+
 func restReadUnavailability(ctx context.Context, missing *availability.Unavailability, err error) (*availability.Unavailability, error) {
-	if isQuotaRejection(err) && !errors.Is(err, accounting.ErrQuotaHeadroom) {
+	if isQuotaRejection(err) {
 		return unavailableBatch(ctx, err)
 	}
 	return missing, err

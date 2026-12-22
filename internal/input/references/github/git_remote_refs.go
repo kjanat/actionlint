@@ -7,74 +7,64 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sync"
+	"time"
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
 	"actionlint.kjanat.dev/v2/internal/integrations/acquisitionhttp/accounting"
-	gitremoterefs "github.com/kjanat/git-remote-refs/go"
+	gitremoterefs "github.com/kjanat/git-remote-refs"
 )
 
 const maxGitSmartHTTPResponseBytes = 16 << 20
 
-// Compilation is process-wide. The HTTP client and credentials belong to one provider.
-var sharedGitRuntime = sync.OnceValues(func() (*gitremoterefs.Runtime, error) {
-	return gitremoterefs.NewRuntime(context.Background())
-})
-
-func (g *GitHub) gitClient() (*gitremoterefs.Client, error) {
-	runtime, err := sharedGitRuntime()
-	if err != nil {
-		return nil, err
-	}
-	sender := *g.client
-	sender.Transport = gitSmartHTTPTransport{base: sender.Transport, token: g.token}
-	return runtime.NewClient(&sender, gitremoterefs.ClientOptions{MaxResponseBytes: maxGitSmartHTTPResponseBytes})
+func newGitRemoteRefsClient(transport http.RoundTripper, token string, timeout time.Duration) (*gitremoterefs.Client, error) {
+	limited := accounting.TrackHTTPRequests(gitSmartHTTPResponseBodyLimit{base: transport})
+	return gitremoterefs.NewWithOptions(newHTTPClientRefusingRedirects(gitSmartHTTPCredentials{base: limited, token: token}, timeout), gitremoterefs.ClientOptions{MaxResponseBytes: maxGitSmartHTTPResponseBytes})
 }
 
-type gitSmartHTTPTransport struct {
+type gitSmartHTTPCredentials struct {
 	base  http.RoundTripper
 	token string
 }
 
-func (t gitSmartHTTPTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+func (c gitSmartHTTPCredentials) RoundTrip(request *http.Request) (*http.Response, error) {
 	outgoing := request.Clone(request.Context())
 	outgoing.Header.Set("User-Agent", "actionlint")
-	if t.token != "" && outgoing.URL.Scheme == "https" && outgoing.URL.Host == "github.com" {
-		outgoing.SetBasicAuth("x-access-token", t.token)
+	if c.token != "" && outgoing.URL.Scheme == "https" && outgoing.URL.Host == "github.com" {
+		outgoing.SetBasicAuth("x-access-token", c.token)
 	}
-	response, err := t.base.RoundTrip(outgoing)
+	return c.base.RoundTrip(outgoing)
+}
+
+type gitSmartHTTPResponseBodyLimit struct {
+	base http.RoundTripper
+}
+
+func (l gitSmartHTTPResponseBodyLimit) RoundTrip(request *http.Request) (*http.Response, error) {
+	base := l.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	response, err := base.RoundTrip(request)
 	if err != nil {
 		return nil, err
 	}
-	if response.StatusCode >= 200 && response.StatusCode < 300 {
-		response.Body = &responseBodyCountingReadFailure{body: response.Body, request: outgoing, remaining: maxGitSmartHTTPResponseBytes}
-	}
+	response.Body = &responseBodyFailingBeyondLimit{ReadCloser: response.Body, remaining: maxGitSmartHTTPResponseBytes}
 	return response, nil
 }
 
-type responseBodyCountingReadFailure struct {
-	body      io.ReadCloser
-	request   *http.Request
+type responseBodyFailingBeyondLimit struct {
+	io.ReadCloser
 	remaining int
 }
 
-func (b *responseBodyCountingReadFailure) Read(buffer []byte) (int, error) {
-	n, err := b.body.Read(buffer)
-	b.remaining -= n
-	if b.request != nil {
-		switch {
-		case err != nil && !errors.Is(err, io.EOF):
-			accounting.TrackResponseBodyFailure(b.request, err)
-			b.request = nil
-		case b.remaining < 0:
-			accounting.TrackResponseBodyFailure(b.request, accounting.ErrResponseTooLarge)
-			b.request = nil
-		}
+func (b *responseBodyFailingBeyondLimit) Read(buffer []byte) (int, error) {
+	read, err := b.ReadCloser.Read(buffer)
+	b.remaining -= read
+	if b.remaining < 0 {
+		return read, accounting.ErrResponseTooLarge
 	}
-	return n, err
+	return read, err
 }
-
-func (b *responseBodyCountingReadFailure) Close() error { return b.body.Close() }
 
 func gitSmartHTTPRepositoryURL(owner, repository string) string {
 	return "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(repository) + ".git"
@@ -95,16 +85,12 @@ func (g *GitHub) peelRepositoryObject(ctx context.Context, repositoryName, id st
 	if !ok {
 		return nil, false, errors.New("invalid GitHub repository request")
 	}
-	client, err := g.gitClient()
-	if err != nil {
-		return nil, false, err
-	}
 	ctx = g.withGitSmartHTTPRequestOptions(ctx)
 	if err := g.acquireTransfer(ctx, nil); err != nil {
 		return nil, false, err
 	}
 	defer g.requests.Release(1)
-	peeled, err := client.Peel(ctx, gitSmartHTTPRepositoryURL(owner, repository), id)
+	peeled, err := g.gitRemoteRefs.Peel(ctx, gitSmartHTTPRepositoryURL(owner, repository), id)
 	switch {
 	case err == nil:
 		return peeled, true, nil

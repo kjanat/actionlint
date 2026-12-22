@@ -112,7 +112,7 @@ func TestAdmitBatchClassifiesQuotaFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if missing, err := admitBatch(ctx, session, request, 1); missing != nil || err != nil {
+	if missing, err := admitBatch(ctx, session, request); missing != nil || err != nil {
 		t.Fatalf("unknown quota=%v,%v", missing, err)
 	}
 	reservation, err := session.ReserveQuota(request, 1)
@@ -120,17 +120,17 @@ func TestAdmitBatchClassifiesQuotaFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reservation.Close()
-	if missing, err := admitBatch(ctx, session, request, 1); missing == nil || missing.Reason() != availability.LimitReason || err != nil {
+	if missing, err := admitBatch(ctx, session, request); missing == nil || missing.Reason() != availability.LimitReason || err != nil {
 		t.Fatalf("reserved quota=%v,%v", missing, err)
 	}
 	invalid := request.Clone(ctx)
 	invalid.URL = &url.URL{Scheme: "https", Host: "api.github.com:bad"}
-	if missing, err := admitBatch(ctx, session, invalid, 1); missing == nil || missing.Reason() != availability.FailedReason || err != nil {
+	if missing, err := admitBatch(ctx, session, invalid); missing == nil || missing.Reason() != availability.FailedReason || err != nil {
 		t.Fatalf("invalid request=%v,%v", missing, err)
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if missing, err := admitBatch(canceled, session, request.Clone(canceled), 1); missing != nil || !errors.Is(err, context.Canceled) {
+	if missing, err := admitBatch(canceled, session, request.Clone(canceled)); missing != nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled=%v,%v", missing, err)
 	}
 }
