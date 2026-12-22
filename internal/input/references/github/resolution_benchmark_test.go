@@ -7,12 +7,12 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
+	"actionlint.kjanat.dev/v2/internal/integrations/gitcommand"
 	gitremoterefs "github.com/kjanat/git-remote-refs"
 )
 
@@ -78,10 +78,9 @@ func benchmarkLargePack(b *testing.B) ([]byte, string) {
 	b.Helper()
 	dir := b.TempDir()
 	git := func(input []byte, args ...string) []byte {
-		cmd := exec.CommandContext(b.Context(), "git", args...)
-		cmd.Dir = dir
+		cmd := gitcommand.Command(b.Context(), "git", dir, args...)
 		cmd.Stdin = bytes.NewReader(input)
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Benchmark", "GIT_AUTHOR_EMAIL=bench@example.invalid", "GIT_COMMITTER_NAME=Benchmark", "GIT_COMMITTER_EMAIL=bench@example.invalid", "GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z")
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Benchmark", "GIT_AUTHOR_EMAIL=bench@example.invalid", "GIT_COMMITTER_NAME=Benchmark", "GIT_COMMITTER_EMAIL=bench@example.invalid", "GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z")
 		output, err := cmd.Output()
 		if err != nil {
 			b.Fatalf("git %v: %v", args, err)
