@@ -126,10 +126,9 @@ jobs:
       # renames each tarball to its target for the publish matrix.
       - name: Pack the tarballs
         id: pack
-        shell: bash -euo pipefail {0}
+        shell: bash -O nullglob -euo pipefail {0}
         env: { NPM_TARBALLS_DIRECTORY: distribution/npm/tarballs }
         run: |
-          shopt -s nullglob
           mkdir -p "${NPM_TARBALLS_DIRECTORY}"
           for dir in distribution/npm/dist/*/; do
             pkg="$(basename "${dir}")"
