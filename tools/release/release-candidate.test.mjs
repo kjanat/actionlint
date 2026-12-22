@@ -785,7 +785,7 @@ for (
 		const jobPages = {
 			101: [{ jobs: [] }, { jobs: scenario.missingJob ? [] : [{ ...verifiedReleaseJob, ...scenario.job }] }],
 		};
-		const result = spawnSync('bash', ['--noprofile', '--norc', '-s'], {
+		const result = spawnSync('bash', ['--noprofile', '--norc', '-euo', 'pipefail', '-s'], {
 			input: `${manualNpmCommands}\n${script}`,
 			encoding: 'utf8',
 			env: {

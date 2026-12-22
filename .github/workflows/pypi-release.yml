@@ -76,18 +76,17 @@ jobs:
 
       - name: Verify the released wheels against the release candidate manifest
         if: steps.source.outputs.wheels == 'true'
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env: { GH_TOKEN: "${{ github.token }}", CANDIDATE_ASSETS_DIRECTORY: "${{ runner.temp }}/candidate-assets" }
         run: |
-          assets="${RUNNER_TEMP}/candidate-assets"
-          gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --dir "${assets}"
-          manifest_tag="$(jq -r .tag "${assets}/release-candidate.json")"
+          gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --dir "${CANDIDATE_ASSETS_DIRECTORY}"
+          manifest_tag="$(jq -r .tag "${CANDIDATE_ASSETS_DIRECTORY}/release-candidate.json")"
           test "${manifest_tag}" = "${RELEASE_TAG}"
-          manifest_commit="$(jq -r .candidate "${assets}/release-candidate.json")"
+          manifest_commit="$(jq -r .candidate "${CANDIDATE_ASSETS_DIRECTORY}/release-candidate.json")"
           tag_commit="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
           test "${manifest_commit}" = "${tag_commit}"
-          node tools/release/release-candidate.mjs verify --directory "${assets}"
+          node tools/release/release-candidate.mjs verify --directory "${CANDIDATE_ASSETS_DIRECTORY}"
           mkdir -p distribution/pypi/dist
-          cp -- "${assets}"/*.whl distribution/pypi/dist/
+          cp -- "${CANDIDATE_ASSETS_DIRECTORY}"/*.whl distribution/pypi/dist/
       - name: Verify the build provenance of every released wheel
         if: steps.source.outputs.wheels == 'true'
         env: { GH_TOKEN: "${{ github.token }}" }

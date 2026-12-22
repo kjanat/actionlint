@@ -121,33 +121,33 @@ jobs:
         if: steps.notes.outputs.missing == 'true'
         env:
           GH_TOKEN: ${{ steps.beepboop.outputs.token }}
+          RELEASE_NOTES_FILE: docs/releases/${{ env.TAG }}.md
+          PUBLISHED_RELEASE_METADATA_FILE: ${{ runner.temp }}/published-release.json
+          RELEASE_NOTES_BRANCH: docs/release-notes-${{ env.TAG }}
+          RELEASE_NOTES_PULL_REQUEST_BODY_FILE: ${{ runner.temp }}/release-notes-pr.md
           "${{ insert }}": ${{ fromJSON(steps.beepboop.outputs.gitId || '{}') }}
         run: |
-          file="docs/releases/${TAG}.md"
-          release="${RUNNER_TEMP}/published-release.json"
-          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json body,isDraft,publishedAt,url >"${release}"
-          jq -e '.isDraft == false and .publishedAt != null and (.body | type == "string" and length > 0)' "${release}" > /dev/null
-          branch="docs/release-notes-${TAG}"
-          remote="$(git ls-remote origin "refs/heads/${branch}")"
+          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json body,isDraft,publishedAt,url >"${PUBLISHED_RELEASE_METADATA_FILE}"
+          jq -e '.isDraft == false and .publishedAt != null and (.body | type == "string" and length > 0)' "${PUBLISHED_RELEASE_METADATA_FILE}" > /dev/null
+          remote="$(git ls-remote origin "refs/heads/${RELEASE_NOTES_BRANCH}")"
           if [[ -n "${remote}" ]]; then
-            git fetch --no-tags origin "${branch}"
-            git switch -c "${branch}" FETCH_HEAD
+            git fetch --no-tags origin "${RELEASE_NOTES_BRANCH}"
+            git switch -c "${RELEASE_NOTES_BRANCH}" FETCH_HEAD
           else
-            git switch -c "${branch}"
+            git switch -c "${RELEASE_NOTES_BRANCH}"
           fi
           mkdir -p docs/releases
-          jq -j '.body | gsub("\r\n"; "\n") | sub("\n+$"; "") + "\n"' "${release}" > "${file}"
-          git add -- "${file}"
+          jq -j '.body | gsub("\r\n"; "\n") | sub("\n+$"; "") + "\n"' "${PUBLISHED_RELEASE_METADATA_FILE}" > "${RELEASE_NOTES_FILE}"
+          git add -- "${RELEASE_NOTES_FILE}"
           if ! git diff --cached --quiet; then
             git commit -m "docs: add release notes for ${TAG}"
             gh auth setup-git
-            git push origin "HEAD:refs/heads/${branch}"
+            git push origin "HEAD:refs/heads/${RELEASE_NOTES_BRANCH}"
           fi
-          existing="$(gh pr list --repo "${GITHUB_REPOSITORY}" --base master --head "${branch}" --state open --json number --jq length)"
+          existing="$(gh pr list --repo "${GITHUB_REPOSITORY}" --base master --head "${RELEASE_NOTES_BRANCH}" --state open --json number --jq length)"
           if [[ "${existing}" == 0 ]]; then
-            body="${RUNNER_TEMP}/release-notes-pr.md"
-            url="$(jq -r .url "${release}")"
-            printf 'Adds the published release notes for [%s](%s) to %s.\n' "${TAG}" "${url}" "${file}" > "${body}"
-            gh pr create --repo "${GITHUB_REPOSITORY}" --base master --head "${branch}" \
-              --title "docs: add release notes for ${TAG}" --body-file "${body}"
+            url="$(jq -r .url "${PUBLISHED_RELEASE_METADATA_FILE}")"
+            printf 'Adds the published release notes for [%s](%s) to %s.\n' "${TAG}" "${url}" "${RELEASE_NOTES_FILE}" > "${RELEASE_NOTES_PULL_REQUEST_BODY_FILE}"
+            gh pr create --repo "${GITHUB_REPOSITORY}" --base master --head "${RELEASE_NOTES_BRANCH}" \
+              --title "docs: add release notes for ${TAG}" --body-file "${RELEASE_NOTES_PULL_REQUEST_BODY_FILE}"
           fi

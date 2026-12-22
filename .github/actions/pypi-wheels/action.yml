@@ -43,12 +43,12 @@ runs:
         OUT_DIR: ${{ inputs.out-dir }}
         SMOKE: ${{ inputs.smoke }}
         BUILD_NUMBER: ${{ inputs.build-number }}
+        PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_DIRECTORY: ${{ runner.temp }}/pypi-smoke-venv
       run: |
-        $venv = Join-Path $env:RUNNER_TEMP pypi-smoke-venv
         $python = $IsWindows ? 'python' : 'python3'
-        & $python -m venv --clear $venv
+        & $python -m venv --clear $env:PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_DIRECTORY
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $bin = Join-Path $venv ($IsWindows ? 'Scripts' : 'bin')
+        $bin = Join-Path $env:PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_DIRECTORY ($IsWindows ? 'Scripts' : 'bin')
         $exe = $IsWindows ? '.exe' : ''
         $build = $env:BUILD_NUMBER ? "-$env:BUILD_NUMBER" : ''
         $wheel = Join-Path $env:OUT_DIR "actionlint_kjanat-$env:VERSION$build-py3-none-$env:SMOKE.whl"
