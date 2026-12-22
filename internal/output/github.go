@@ -78,7 +78,7 @@ func WriteGitHub(out io.Writer, diagnostics []results.Diagnostic) error {
 		if diagnostic.Origin == results.DependencyOrigin {
 			title = "dependency:" + title
 		}
-		properties = append(properties, GitHubCommandProperty{"title", title})
+		properties = append(properties, GitHubCommandProperty{"title", "actionlint (" + title + ")"})
 		if _, err := io.WriteString(out, FormatGitHubCommand(GitHubAnnotationCommand(diagnostic.Severity), properties, diagnostic.Message)); err != nil {
 			return err
 		}
