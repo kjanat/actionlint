@@ -1,7 +1,6 @@
 package github
 
 import (
-	"context"
 	"fmt"
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
@@ -31,7 +30,7 @@ func (c referenceCollision) message(request references.Request) string {
 	return fmt.Sprintf("Ambiguous GitHub reference %s@%s: %s resolves to %s and takes precedence over %s (%s)", request.Repository, request.Ref, c.selected.name, c.selected.id, c.alternate.name, c.alternate.id)
 }
 
-func (p ReferenceCollisionPolicy) collisions(ctx context.Context, session *listingSession, result references.ResolutionRecord, alternatives []refCandidate) []referenceCollision {
+func (p ReferenceCollisionPolicy) collisions(lookup objectLookup, result references.ResolutionRecord, alternatives []refCandidate) []referenceCollision {
 	if p == ReferenceCollisionIgnore {
 		return nil
 	}
@@ -44,7 +43,7 @@ func (p ReferenceCollisionPolicy) collisions(ctx context.Context, session *listi
 		if alternate.id == result.SelectedObject {
 			alternate.id = selected.id
 		} else {
-			object, found, err := session.Object(ctx, alternate.id)
+			object, found, err := lookup(alternate.id)
 			if err != nil || !found {
 				// An unavailable alternative does not change the selected revision.
 				continue

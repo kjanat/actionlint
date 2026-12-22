@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/input/references"
@@ -74,23 +75,45 @@ func (g *GitHub) withGitSmartHTTPRequestOptions(ctx context.Context) context.Con
 	return accounting.WithRequestOptions(ctx, accounting.RequestOptions{Purpose: "resolver", Priority: accounting.Enrichment, RequestKind: accounting.Git})
 }
 
+// Retrying each object cannot repair a transport, authentication or framing failure.
+func retryObjectsSeparately(err error, ids []string) bool {
+	failure, ok := errors.AsType[*gitremoterefs.Error](err)
+	if !ok {
+		return false
+	}
+	switch failure.Code {
+	case gitremoterefs.CodeMissingObject, gitremoterefs.CodeLimitExceeded:
+		return true
+	case gitremoterefs.CodeRemote:
+		return slices.ContainsFunc(ids, func(id string) bool { return notOurRef(err, id) })
+	default:
+		return false
+	}
+}
+
 func notOurRef(err error, id string) bool {
 	failure, ok := errors.AsType[*gitremoterefs.Error](err)
 	// Git and GitHub answer a want for an absent object with this ERR packet.
 	return ok && failure.Code == gitremoterefs.CodeRemote && failure.Detail == "upload-pack: not our ref "+id
 }
 
-func (g *GitHub) peelRepositoryObject(ctx context.Context, repositoryName, id string) (*gitremoterefs.Peeled, bool, error) {
+// withGitObjectSession owns the transfer slot for the callback, including discovery.
+func (g *GitHub) withGitObjectSession(ctx context.Context, repositoryName string, work func(*gitremoterefs.Session) error) error {
 	owner, repository, ok := splitRepository(repositoryName)
 	if !ok {
-		return nil, false, errors.New("invalid GitHub repository request")
+		return errors.New("invalid GitHub repository request")
 	}
 	ctx = g.withGitSmartHTTPRequestOptions(ctx)
 	if err := g.acquireTransfer(ctx, nil); err != nil {
-		return nil, false, err
+		return err
 	}
 	defer g.requests.Release(1)
-	peeled, err := g.gitRemoteRefs.Peel(ctx, gitSmartHTTPRepositoryURL(owner, repository), id)
+	return g.gitRemoteRefs.WithSession(ctx, gitSmartHTTPRepositoryURL(owner, repository), work)
+}
+
+type peelObject func(string) (*gitremoterefs.Peeled, bool, error)
+
+func peelResult(ctx context.Context, id string, peeled *gitremoterefs.Peeled, err error) (*gitremoterefs.Peeled, bool, error) {
 	switch {
 	case err == nil:
 		return peeled, true, nil
@@ -100,6 +123,16 @@ func (g *GitHub) peelRepositoryObject(ctx context.Context, repositoryName, id st
 		return nil, false, nil
 	}
 	return nil, false, fmt.Errorf("GitHub repository object request failed: %w", err)
+}
+
+func (g *GitHub) peelRepositoryObject(ctx context.Context, repositoryName, id string) (*gitremoterefs.Peeled, bool, error) {
+	var peeled *gitremoterefs.Peeled
+	err := g.withGitObjectSession(ctx, repositoryName, func(session *gitremoterefs.Session) error {
+		var err error
+		peeled, err = session.Peel(id)
+		return err
+	})
+	return peelResult(ctx, id, peeled, err)
 }
 
 func repositoryObjectsOfPeeledChain(peeled *gitremoterefs.Peeled) (map[string]references.RepositoryObject, error) {

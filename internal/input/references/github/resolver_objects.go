@@ -101,7 +101,7 @@ func (s *listingSession) openRefListing(ctx context.Context, ref string, exactOn
 		if err := s.verifyRepository(ctx); err != nil {
 			return nil, err
 		}
-		entry := &refListingEntry{purpose: requiredRefListing, refsOnly: exactOnly}
+		entry := &refListingEntry{purpose: requiredRefListing, refsOnly: exactOnly, verifyID: !s.id.IsZero()}
 		if ref != "" {
 			entry.wanted = map[string]bool{ref: true}
 		}

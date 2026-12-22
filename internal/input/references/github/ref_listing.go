@@ -74,7 +74,7 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 			var readErr error
 			listing, readErr = readSessionRefs(session, g.listings.snapshot(entry), entry != nil && entry.refsOnly)
 			if readErr == nil && entry != nil && !entry.refsOnly {
-				listing.fetchCandidates(session)
+				listing.fetchCandidates(session, entry.verifyID)
 			}
 			return readErr
 		})
@@ -191,7 +191,7 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 // A prefix may also match unrelated tags. Fetch only exact candidates that
 // the listing cannot already type. A failed batch leaves individual lookups
 // available to the resolver, including siblings of a missing object.
-func (l *refListing) fetchCandidates(session *gitremoterefs.Session) {
+func (l *refListing) fetchCandidates(session *gitremoterefs.Session, verifyID bool) {
 	ids := map[string]bool{}
 	for ref := range l.covered {
 		if objectIDMatchesFormat(ref, l.objectFormat) {
@@ -203,20 +203,41 @@ func (l *refListing) fetchCandidates(session *gitremoterefs.Session) {
 			ids[id] = true
 		}
 	}
-	if len(ids) == 0 {
+	// PeelMany can retry omitted objects individually. With an expected
+	// repository ID, verify the listing before resolving competing candidates.
+	if len(ids) == 0 || (verifyID && len(ids) > 1) {
 		return
 	}
-	chains, err := session.PeelMany(slices.Sorted(maps.Keys(ids))...)
+	wanted := slices.Sorted(maps.Keys(ids))
+	chains, err := session.PeelMany(wanted...)
 	if err != nil {
+		// Publish shared listings before retrying individual objects.
+		if len(l.covered) <= 1 && len(wanted) > 1 && retryObjectsSeparately(err, wanted) {
+			for _, id := range wanted {
+				if notOurRef(err, id) {
+					continue
+				}
+				chain, err := session.Peel(id)
+				if err == nil {
+					l.rememberChain(chain)
+				} else if !retryObjectsSeparately(err, []string{id}) {
+					break
+				}
+			}
+		}
 		return
 	}
 	for _, chain := range chains {
-		if objects, err := repositoryObjectsOfPeeledChain(chain); err == nil {
-			maps.Copy(l.objects, objects)
-			for _, link := range chain.Chain {
-				if tag, ok := link.(*gitremoterefs.Tag); ok {
-					l.peeled[tag.OID] = chain.Target.ObjectID()
-				}
+		l.rememberChain(chain)
+	}
+}
+
+func (l *refListing) rememberChain(chain *gitremoterefs.Peeled) {
+	if objects, err := repositoryObjectsOfPeeledChain(chain); err == nil {
+		maps.Copy(l.objects, objects)
+		for _, link := range chain.Chain {
+			if tag, ok := link.(*gitremoterefs.Tag); ok {
+				l.peeled[tag.OID] = chain.Target.ObjectID()
 			}
 		}
 	}
@@ -315,6 +336,7 @@ type refListingFlight struct {
 type refListingEntry struct {
 	wanted        map[string]bool
 	refsOnly      bool
+	verifyID      bool
 	started       bool
 	purpose       refListingPurpose
 	ready         chan struct{}
@@ -564,7 +586,49 @@ func (s *listingSession) extraReference(ctx context.Context, name string) (strin
 	return id, nil
 }
 
+type objectLookup func(string) (references.RepositoryObject, bool, error)
+
+// withObjectLookups shares discovery for the selected object and any collision
+// candidates. A listing may already supply all of them, in which case no Git
+// session is needed. The callback never performs repository identity rechecks.
+func (s *listingSession) withObjectLookups(ctx context.Context, ids []string, work func(objectLookup) error) error {
+	if s.listing.legacy || !slices.ContainsFunc(ids, s.needsObject) {
+		return work(func(id string) (references.RepositoryObject, bool, error) { return s.Object(ctx, id) })
+	}
+	invoked := false
+	err := s.github.withGitObjectSession(ctx, s.name, func(session *gitremoterefs.Session) error {
+		invoked = true
+		return work(func(id string) (references.RepositoryObject, bool, error) {
+			return s.object(ctx, id, func(id string) (*gitremoterefs.Peeled, bool, error) {
+				peeled, err := session.Peel(id)
+				return peelResult(ctx, id, peeled, err)
+			})
+		})
+	})
+	if invoked {
+		return err
+	}
+	// If discovery failed, a cached selected object can still be resolved.
+	// Only candidates that require Git object requests receive the failure.
+	return work(func(id string) (references.RepositoryObject, bool, error) {
+		return s.object(ctx, id, func(id string) (*gitremoterefs.Peeled, bool, error) {
+			return peelResult(ctx, id, nil, err)
+		})
+	})
+}
+
+func (s *listingSession) needsObject(id string) bool {
+	id = strings.ToLower(id)
+	return objectIDMatchesFormat(id, s.listing.objectFormat) && s.listing.objects[id] == nil && s.fetched[id] == nil
+}
+
 func (s *listingSession) Object(ctx context.Context, id string) (references.RepositoryObject, bool, error) {
+	return s.object(ctx, id, func(id string) (*gitremoterefs.Peeled, bool, error) {
+		return s.github.peelRepositoryObject(ctx, s.name, id)
+	})
+}
+
+func (s *listingSession) object(ctx context.Context, id string, peel peelObject) (references.RepositoryObject, bool, error) {
 	if s.finished {
 		return nil, false, errors.New("repository session is finished")
 	}
@@ -589,7 +653,7 @@ func (s *listingSession) Object(ctx context.Context, id string) (references.Repo
 	if s.listing.legacy {
 		return s.legacyObject(ctx, id)
 	}
-	peeled, found, err := s.github.peelRepositoryObject(ctx, s.name, id)
+	peeled, found, err := peel(id)
 	if err != nil || !found {
 		return nil, false, err
 	}

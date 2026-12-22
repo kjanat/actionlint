@@ -87,49 +87,60 @@ func (r nativeResolver) Resolve(ctx context.Context, request references.Request)
 	if result.SelectedObject == "" {
 		return references.ResolutionRecord{}, errors.New("GitHub reference not found")
 	}
-	object, found, err := git.Object(ctx, result.SelectedObject)
+	ids := []string{result.SelectedObject}
+	for _, alternative := range alternatives {
+		ids = append(ids, alternative.id)
+	}
+	var collisions []referenceCollision
+	err = git.withObjectLookups(ctx, ids, func(lookup objectLookup) error {
+		object, found, err := lookup(result.SelectedObject)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return errors.New("GitHub object not found")
+		}
+		switch object := object.(type) {
+		case references.RepositoryCommit:
+			result.Commit = result.SelectedObject
+		case references.RepositoryTree:
+			if !workflow || result.SelectedRef == "" {
+				return errors.New("unsupported GitHub tree selection")
+			}
+			result.Tree = result.SelectedObject
+		case references.RepositoryPeeledTag:
+			if workflow && result.SelectedRef == "" {
+				return errors.New("unsupported GitHub workflow tag object ID")
+			}
+			target, found, err := lookup(object.Commit)
+			if err != nil {
+				return err
+			}
+			if _, commit := target.(references.RepositoryCommit); !found || !commit {
+				return errors.New("GitHub tag target is not a commit")
+			}
+			result.Commit = object.Commit
+		case references.RepositoryPeeledTreeTag:
+			if !workflow || result.SelectedRef == "" {
+				return errors.New("unsupported GitHub tree tag selection")
+			}
+			target, found, err := lookup(object.Tree)
+			if err != nil {
+				return err
+			}
+			if _, tree := target.(references.RepositoryTree); !found || !tree {
+				return errors.New("GitHub tag target is not a tree")
+			}
+			result.Tree = object.Tree
+		default:
+			return errors.New("unsupported GitHub object type")
+		}
+		collisions = r.collisionPolicy.collisions(lookup, result, alternatives)
+		return nil
+	})
 	if err != nil {
 		return references.ResolutionRecord{}, err
 	}
-	if !found {
-		return references.ResolutionRecord{}, errors.New("GitHub object not found")
-	}
-	switch object := object.(type) {
-	case references.RepositoryCommit:
-		result.Commit = result.SelectedObject
-	case references.RepositoryTree:
-		if !workflow || result.SelectedRef == "" {
-			return references.ResolutionRecord{}, errors.New("unsupported GitHub tree selection")
-		}
-		result.Tree = result.SelectedObject
-	case references.RepositoryPeeledTag:
-		if workflow && result.SelectedRef == "" {
-			return references.ResolutionRecord{}, errors.New("unsupported GitHub workflow tag object ID")
-		}
-		target, found, err := git.Object(ctx, object.Commit)
-		if err != nil {
-			return references.ResolutionRecord{}, err
-		}
-		if _, commit := target.(references.RepositoryCommit); !found || !commit {
-			return references.ResolutionRecord{}, errors.New("GitHub tag target is not a commit")
-		}
-		result.Commit = object.Commit
-	case references.RepositoryPeeledTreeTag:
-		if !workflow || result.SelectedRef == "" {
-			return references.ResolutionRecord{}, errors.New("unsupported GitHub tree tag selection")
-		}
-		target, found, err := git.Object(ctx, object.Tree)
-		if err != nil {
-			return references.ResolutionRecord{}, err
-		}
-		if _, tree := target.(references.RepositoryTree); !found || !tree {
-			return references.ResolutionRecord{}, errors.New("GitHub tag target is not a tree")
-		}
-		result.Tree = object.Tree
-	default:
-		return references.ResolutionRecord{}, errors.New("unsupported GitHub object type")
-	}
-	collisions := r.collisionPolicy.collisions(ctx, git, result, alternatives)
 	result.FetchLog, err = git.Finish(ctx)
 	if err != nil {
 		return references.ResolutionRecord{}, err
