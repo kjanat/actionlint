@@ -59,7 +59,7 @@ wasi-sdk                  = {
     windows-arm64 = { filter_bins = ["wasm32-wasip2-clang.exe", "wasm32-wasip2-clang++.exe"] }
   }
 }
-goreleaser                = "2.20.6"
+goreleaser                = "2.20.7"
 
 [tool_alias]
 grype         = "go:github.com/anchore/grype/cmd/grype"
