@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"actionlint.kjanat.dev/v2/internal/base/loglevel"
 	"actionlint.kjanat.dev/v2/internal/input/configuration/configdecode"
 	"actionlint.kjanat.dev/v2/internal/model/outputformat"
 )
@@ -15,13 +16,13 @@ type OutputFormats []string
 type OutputConfig struct {
 	// Formats selects diagnostic representations in order. Omission uses the CLI default.
 	Formats OutputFormats `yaml:"formats,omitempty" jsonschema:"nullable"`
-	// LogLevel selects info, debug, or none for CLI logging.
-	LogLevel *string `yaml:"log-level,omitempty" jsonschema:"nullable,enum=info,enum=debug,enum=none"`
+	// LogLevel selects the messages that actionlint prints about its own run: info, warn, error or silent.
+	LogLevel *string `yaml:"log-level,omitempty" jsonschema:"nullable,enum=info,enum=warn,enum=error,enum=silent"`
 	// Summary controls the final summary.
 	Summary *bool `yaml:"summary,omitempty" jsonschema:"nullable"`
 	// NetworkStats controls the network statistics report.
 	NetworkStats *bool `yaml:"network-stats,omitempty" jsonschema:"nullable"`
-	// Quiet suppresses progress logs and summaries.
+	// Quiet has the same effect as log-level warn.
 	Quiet *bool `yaml:"quiet,omitempty" jsonschema:"nullable"`
 }
 
@@ -36,8 +37,10 @@ func (c *OutputConfig) DecodeConfig(value any) error {
 			return configdecode.At("formats", configdecode.At(strconv.Itoa(i), fmt.Errorf("unknown output format %q", name)))
 		}
 	}
-	if next.LogLevel != nil && *next.LogLevel != "info" && *next.LogLevel != "debug" && *next.LogLevel != "none" {
-		return configdecode.At("log-level", fmt.Errorf("invalid log level %q: choose info, debug or none", *next.LogLevel))
+	if next.LogLevel != nil {
+		if _, err := loglevel.Parse(*next.LogLevel); err != nil {
+			return configdecode.At("log-level", err)
+		}
 	}
 	*c = OutputConfig(next)
 	return nil

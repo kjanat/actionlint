@@ -55,8 +55,8 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		log = &commandJSONLogWriter{out: log}
 	}
 	log = &synchronizedLogWriter{out: log}
-	writeCheckBuildIdentity(log, c, r)
-	for _, warning := range c.Deprecations {
+	writeCheckBuildIdentity(log, c)
+	for _, warning := range c.deprecationWarnings() {
 		_, _ = fmt.Fprintln(log, "warning: "+warning)
 	}
 	workingDir, err := os.Getwd()
@@ -69,7 +69,8 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 	}
 	options.NoIgnore = c.NoIgnore
 	options.IgnorePatterns, options.IgnoreSelectors = c.IgnoreRegex, ignoreSelectors
-	options.Verbose, options.Debug = c.Verbose && !r.Quiet, c.Debug && !r.Quiet
+	options.Verbose, options.Debug = c.Verbose, c.Debug
+	options.SuppressWarnings = !c.LogLevel.PermitsWarningMessages()
 	options.LogSelection, options.LegacyErrors = inv.Legacy, inv.Legacy
 	options.Presets = configuration.Presets{Strict: c.Strict}
 	if c.ExperimentalSet {
@@ -169,7 +170,7 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 			return 0, planErr
 		}
 		if c.PreviewFixes {
-			return exitcode.AnalysisResult(*result, c.Strict).ExitCode, previewFixes(out, streams.Stderr, workingDir, plan, inv.JSON, r.Quiet)
+			return exitcode.AnalysisResult(*result, c.Strict).ExitCode, previewFixes(out, streams.Stderr, workingDir, plan, inv.JSON, c.LogLevel.PermitsInformationalMessages())
 		}
 		written, applyErr := output.ApplyEdits(ctx, plan, reader, targets.destination)
 		for _, change := range plan.Changes[:len(written)] {
@@ -177,7 +178,7 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		}
 		// Once a rename succeeds the operator needs the list of written files,
 		// even if a later rename, fresh discovery or rendering fails.
-		if len(written) > 0 && !r.Quiet {
+		if len(written) > 0 && c.LogLevel.PermitsInformationalMessages() {
 			defer func() {
 				if err != nil && !fixesReported {
 					err = errors.Join(err, writeFixOutcome(streams.Stderr, workingDir, fixes, inv.JSON))
@@ -205,11 +206,11 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		if err != nil {
 			return 0, fmt.Errorf("check base revision %s: %w", baseRevision.Commit, err)
 		}
-		if options.Verbose || options.Debug {
+		if options.Verbose {
 			_, _ = fmt.Fprintf(log, "verbose: base revision %s: %d existing findings not reported\n", baseRevision.Commit, removed)
 		}
 	}
-	if options.Verbose || options.Debug {
+	if options.Verbose {
 		run := assembly.NewRunContext(ctx, assembly.RunContextInputs{Options: options, IgnoreSelectors: c.IgnoreSelectors, Getenv: os.Getenv, Result: result})
 		if err := writeRunContext(log, run); err != nil {
 			return 0, err
@@ -225,13 +226,13 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		_, _ = fmt.Fprintf(log, "verbose: Found %d project findings and %d dependency findings in %d files\n", counts.ProjectFindings, counts.DependencyFindings, result.FileCount)
 	}
 	status = presentation.ExitCode
-	if c.Fix && !r.Quiet {
+	if c.Fix && c.LogLevel.PermitsInformationalMessages() {
 		fixesReported = true
 		if err := writeFixOutcome(streams.Stderr, workingDir, fixes, inv.JSON); err != nil {
 			return status, err
 		}
 	}
-	if r.Summary && !r.Quiet {
+	if r.Summary && c.LogLevel.PermitsInformationalMessages() {
 		summary := report.NewCheckSummary(*result)
 		if inv.JSON {
 			err = output.WriteJSONRecord(streams.Stderr, map[string]report.CheckSummary{"summary": summary})
@@ -256,8 +257,8 @@ func (targets fixTargets) reader(ctx context.Context, inputs []string) *files.Re
 	}, nil)
 }
 
-func writeCheckBuildIdentity(log io.Writer, c checkInvocation, r renderOptions) {
-	if (c.Verbose || c.Debug) && !r.Quiet {
+func writeCheckBuildIdentity(log io.Writer, c checkInvocation) {
+	if c.Verbose {
 		build := commandBuild()
 		_, _ = fmt.Fprintf(log,
 			"verbose: actionlint version: %s\n"+

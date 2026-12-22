@@ -79,8 +79,12 @@ func (a *commandApp) reportError(err error) int {
 		return 0
 	}
 	status := exitcode.ExitFailure
-	if _, ok := errors.AsType[exitcode.UsageError](err); ok {
+	_, isUsageError := errors.AsType[exitcode.UsageError](err)
+	if isUsageError {
 		status = exitcode.ExitInvalidCommandOption
+	}
+	if !isUsageError && !a.inv.Check.LogLevel.PermitsFatalErrorMessages() {
+		return status
 	}
 	if a.errorJSON || a.jsonOutput() {
 		if a.inv.Operation == "check" {

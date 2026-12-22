@@ -12,6 +12,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/base/displaypath"
 	"actionlint.kjanat.dev/v2/internal/base/files"
+	"actionlint.kjanat.dev/v2/internal/base/loglevel"
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
@@ -51,9 +52,10 @@ type RegistryRequest struct {
 	Options   RegistryOptions
 	Paths     []string
 
-	Config  configuration.ConfigFileSelection
-	JSON    bool
-	Verbose bool
+	Config   configuration.ConfigFileSelection
+	JSON     bool
+	Verbose  bool
+	LogLevel loglevel.Level
 }
 
 func (r RegistryRequest) Run(ctx context.Context, streams output.Streams, acquisition dependencycache.Acquisition) (int, error) {
@@ -82,9 +84,7 @@ func (r RegistryRequest) Run(ctx context.Context, streams output.Streams, acquis
 	if err != nil {
 		return 0, err
 	}
-	project.StatusOptions.Warning = func(message string) {
-		_, _ = fmt.Fprintln(streams.Stderr, "warning: "+message)
-	}
+	project.StatusOptions.Warning = r.LogLevel.WarningSink(streams.Stderr)
 	// Only an endpoint supplied in this invocation grants private-network
 	// authority. Selecting configuration or an operation grants none.
 	explicitEndpoint := r.Options.Registry

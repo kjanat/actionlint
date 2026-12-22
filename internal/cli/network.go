@@ -22,6 +22,9 @@ func (a *commandApp) prepareNetwork() error {
 }
 
 func (a *commandApp) reportWarning(message string) {
+	if !a.inv.Check.LogLevel.PermitsWarningMessages() {
+		return
+	}
 	if a.errorJSON || a.jsonOutput() {
 		_ = output.WriteJSONRecord(a.streams.Stderr, struct {
 			Warning string `json:"warning"`

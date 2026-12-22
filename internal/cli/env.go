@@ -151,7 +151,7 @@ func (a *commandApp) checkEnvironment() error {
 	if err := a.envBool("ACTIONLINT_SUMMARY", &i.Render.Summary, "summary"); err != nil {
 		return err
 	}
-	if !a.anySet("log-level", "verbose", "v", "debug") {
+	if !a.set["log-level"] {
 		if value := os.Getenv("ACTIONLINT_LOG_LEVEL"); value != "" {
 			a.opts.logLevel, a.set["log-level"] = value, true
 		}

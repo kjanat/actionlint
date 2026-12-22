@@ -258,7 +258,7 @@ func annotateFlag(f *pflag.FlagSet, name, group string) {
 func (a *commandApp) commonFlags(c *cobra.Command, f *pflag.FlagSet) {
 	f.BoolVar(&a.inv.JSON, "json", false, "Write JSON output")
 	f.BoolVar(&a.inv.Render.PrettyJSON, "json-pretty", true, "Indent JSON output")
-	f.BoolVarP(&a.inv.Render.Quiet, "quiet", "q", false, "Suppress progress and summaries; keep findings and errors")
+	f.BoolVarP(&a.inv.Render.Quiet, "quiet", "q", false, "Same as --log-level=warn; on the command line it also turns off --verbose and --debug")
 	annotateFlag(f, "json", "Output")
 	annotateFlag(f, "json-pretty", "Output")
 	annotateFlag(f, "quiet", "Output")
@@ -337,9 +337,9 @@ func (a *commandApp) checkFlags(c *cobra.Command, modern bool) {
 	f.BoolVarP(&a.inv.Yes, "yes", "y", false, "Answer yes to confirmation prompts")
 	f.BoolVar(&a.inv.Render.Summary, "summary", true, "Show analysis summary")
 	f.BoolVar(&a.inv.Render.Oneline, "oneline", false, "Use legacy one-line diagnostics")
-	f.BoolVarP(&a.inv.Check.Verbose, "verbose", "v", false, "Use legacy progress logging")
-	f.BoolVar(&a.inv.Check.Debug, "debug", false, "Use legacy debug logging")
-	f.StringVar(&a.opts.logLevel, "log-level", "none", "Log level: none, info or debug")
+	f.BoolVarP(&a.inv.Check.Verbose, "verbose", "v", false, "Print run details on stderr: build, configuration, rule selection and each file checked")
+	f.BoolVar(&a.inv.Check.Debug, "debug", false, "Print actionlint's internal debugging output on stderr")
+	f.StringVar(&a.opts.logLevel, "log-level", "info", "Log level: info, warn, error or silent")
 	if modern {
 		f.StringVar(&a.opts.colorMode, "color", "auto", "Color mode: auto, always or never")
 		f.Lookup("color").NoOptDefVal = "always"
@@ -383,7 +383,7 @@ func (a *commandApp) checkFlags(c *cobra.Command, modern bool) {
 	choices("output-format", []string{"text", "pretty", "oneline", "gcc", "json", "jsonl", "sarif", "github"})
 	choices("output", []string{"text", "pretty", "oneline", "gcc", "json", "jsonl", "sarif", "github"})
 	choices("dependency-findings", []string{"compact", "full"})
-	choices("log-level", []string{"none", "info", "debug"})
+	choices("log-level", []string{"info", "warn", "error", "silent"})
 	if modern {
 		choices("color", []string{"auto", "always", "never"})
 	} else {

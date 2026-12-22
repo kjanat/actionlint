@@ -233,10 +233,14 @@ of memory and 10 seconds.
 `<stdin>`. Requires **-** among the inputs.
 
 **--log-level** *LEVEL*
-: Select `none` (default), `info` or `debug`.
+: Select the messages that actionlint prints on stderr about its own run. `info` (default)
+prints the summary, the files **fix** wrote, warnings and errors that stop the run. `warn`
+prints warnings and errors that stop the run. `error` prints errors that stop the run.
+`silent` prints nothing. Findings print at every level.
 
 **--quiet**, **-q**
-: Suppress progress, debug logs and summaries.
+: Same as **--log-level**=`warn`. The quieter level applies when both are set. On the
+command line it also turns off **--verbose** and **--debug**.
 
 **--strict**
 : Enable stable correctness, security and suspicious rules and fail on warnings and errors.
@@ -249,13 +253,15 @@ Explicit exceptions and suppressions still apply.
 : Print file and finding counts on stderr. Default: true.
 
 **--verbose**, **-v**
-: Enable progress logging.
+: Print the run details as `verbose:` lines on stderr. Independent of **--debug** and
+**--log-level**.
 
 **--network-stats**
 : Write network request statistics to stderr as a JSON record.
 
 **--debug**
-: Enable debug logging.
+: Print actionlint's internal debugging output on stderr. Independent of **--verbose** and
+**--log-level**.
 
 **--oneline**
 : Print one diagnostic per line.

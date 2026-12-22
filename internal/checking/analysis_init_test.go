@@ -180,7 +180,7 @@ func TestAnalysisBlockedCaptureConstructorCancelsJoinsAndReturnsNoResult(t *test
 				returned := make(chan outcome, 1)
 				go func() {
 					defer close(finished)
-					result, err := runWithSourceCaptureConstructor(parent, request, io.Discard, LogLevelNone,
+					result, err := runWithSourceCaptureConstructor(parent, request, io.Discard,
 						func(ctx context.Context, _ []capture.Overlay, _ capture.Reader) (*capture.Store, error) {
 							lifetimeError = ctx.Err
 							close(started)

@@ -3216,15 +3216,16 @@
             },
             "log-level": {
               "title": "log-level",
-              "description": "Selects info, debug, or none for CLI logging.",
-              "markdownDescription": "Selects info, debug, or none for CLI logging.",
+              "description": "Selects the messages that actionlint prints about its own run: info, warn, error or silent.",
+              "markdownDescription": "Selects the messages that actionlint prints about its own run: info, warn, error or silent.",
               "oneOf": [
                 {
                   "type": "string",
                   "enum": [
                     "info",
-                    "debug",
-                    "none"
+                    "warn",
+                    "error",
+                    "silent"
                   ]
                 },
                 {
@@ -3247,8 +3248,8 @@
             },
             "quiet": {
               "title": "quiet",
-              "description": "Suppresses progress logs and summaries.",
-              "markdownDescription": "Suppresses progress logs and summaries.",
+              "description": "Has the same effect as log-level warn.",
+              "markdownDescription": "Has the same effect as log-level warn.",
               "oneOf": [
                 {
                   "type": "boolean"

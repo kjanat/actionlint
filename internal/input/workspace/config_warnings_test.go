@@ -51,6 +51,22 @@ paths:
 	}
 }
 
+func TestConfigWarningsAreSuppressedOnRequest(t *testing.T) {
+	t.Parallel()
+	path := writeToolFixture(t, t.TempDir(), "actionlint.yaml", "config-variable: [FOO]\n")
+	var log bytes.Buffer
+	session, err := workspace.New(t.Context(), workspace.Options{ConfigFile: path, LogWriter: &log, SuppressWarnings: true, Rules: checking.ConfigurationRules()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.ConfigForProject(nil); err != nil {
+		t.Fatal(err)
+	}
+	if log.Len() != 0 {
+		t.Fatalf("suppressed warnings reached the log: %s", &log)
+	}
+}
+
 func TestConfigWarningSurvivesOverlay(t *testing.T) {
 	t.Parallel()
 	path := writeToolFixture(t, t.TempDir(), "actionlint.yaml", "config-variable: [FOO]\n")

@@ -88,7 +88,9 @@ type analysisRequest struct {
 	RulePresets          configuration.Presets
 	LoadScriptEngine     func(context.Context, string) (scriptengine.Backend, error)
 	LogWriter            io.Writer
-	LogLevel             LogLevel
+	LogVerbose           bool
+	LogDebug             bool
+	SuppressWarnings     bool
 	Processes            *hostprocess.ProcessPool
 	AllowConfigProcesses bool
 
@@ -125,7 +127,7 @@ func runAnalysis(ctx context.Context, request analysisRequest) (*analysisResult,
 	if log == nil {
 		log = io.Discard
 	}
-	return run(ctx, request, log, request.LogLevel)
+	return run(ctx, request, log)
 }
 
 // A join failure blocks publication.
@@ -176,11 +178,11 @@ func joinSourceCaptures(ctx context.Context, captures *capture.Store, cancel con
 	return retry == nil, errors.Join(first, retry)
 }
 
-func run(ctx context.Context, request analysisRequest, log io.Writer, level LogLevel) (*analysisResult, error) {
-	return runWithSourceCaptureConstructor(ctx, request, log, level, capture.New)
+func run(ctx context.Context, request analysisRequest, log io.Writer) (*analysisResult, error) {
+	return runWithSourceCaptureConstructor(ctx, request, log, capture.New)
 }
 
-func runWithSourceCaptureConstructor(ctx context.Context, request analysisRequest, log io.Writer, level LogLevel, newCaptures sourceCaptureConstructor) (result *analysisResult, resultErr error) {
+func runWithSourceCaptureConstructor(ctx context.Context, request analysisRequest, log io.Writer, newCaptures sourceCaptureConstructor) (result *analysisResult, resultErr error) {
 	request.ExecutionEnvironment = request.captureDate(time.Now)
 	if request.Processes == nil {
 		return nil, errors.New("analysis requires a process pool")
@@ -317,10 +319,10 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 		}
 	}
 	request.Sources = selected
-	if level != LogLevelNone {
+	if request.LogVerbose || request.LogDebug {
 		log = &analysisLogWriter{out: log}
 	}
-	logger := analysisLogger{log, level}
+	logger := analysisLogger{logOut: log, verbose: request.LogVerbose, debugOutput: request.LogDebug, suppressWarnings: request.SuppressWarnings}
 	if load := request.LoadScriptEngine; load != nil {
 		request.LoadScriptEngine = func(ctx context.Context, path string) (scriptengine.Backend, error) {
 			reference, local, err := pluginreference.NormalizeSource(path, request.WorkingDir)
@@ -512,11 +514,11 @@ func runWithSourceCaptureConstructor(ctx context.Context, request analysisReques
 	})
 	result.RunnerResults = session.runnerReports
 	result.configuredIgnoreFiles = request.configuredIgnoreFiles
-	if level >= LogLevelVerbose {
+	if request.LogVerbose {
 		result.recordRuleSelections()
 	}
 	err = errors.Join(err, result.publishDiagnostics())
-	if level >= LogLevelVerbose {
+	if request.LogVerbose {
 		result.recordRuleSelections()
 	}
 	result.Rules = selection.Templates()

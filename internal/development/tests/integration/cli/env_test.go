@@ -159,12 +159,15 @@ func TestEnvironmentFiltersAndLogging(t *testing.T) {
 	if got := testRunCommand(commandBadWorkflow, "check", "--ignore-regex=never-matches", "-"); got.Status != 1 {
 		t.Fatalf("explicit filter should replace environment filter: %+v", got)
 	}
-	t.Setenv("ACTIONLINT_LOG_LEVEL", "info")
-	if got := testRunCommand(commandGoodWorkflow, "-"); got.Status != 0 || !strings.Contains(got.Stderr, "verbose:") {
+	t.Setenv("ACTIONLINT_LOG_LEVEL", "silent")
+	if got := testRunCommand(commandGoodWorkflow, "--summary=true", "-"); got.Status != 0 || got.Stderr != "" {
 		t.Fatalf("environment log level: %+v", got)
 	}
-	if got := testRunCommand(commandGoodWorkflow, "-verbose=false", "-"); got.Status != 0 || got.Stderr != "" {
-		t.Fatalf("explicit false must override log level: %+v", got)
+	if got := testRunCommand(commandGoodWorkflow, "-verbose", "-"); got.Status != 0 || !strings.Contains(got.Stderr, "verbose:") {
+		t.Fatalf("-verbose must stay independent of the environment log level: %+v", got)
+	}
+	if got := testRunCommand(commandGoodWorkflow, "--summary=true", "--log-level=info", "-"); got.Status != 0 || !strings.Contains(got.Stderr, "Checked 1 file") {
+		t.Fatalf("flag must override the environment log level: %+v", got)
 	}
 }
 

@@ -162,9 +162,9 @@ func TestModernRendererAndUsageErrors(t *testing.T) {
 			t.Fatalf("%q: %+v", args, got)
 		}
 	}
-	for _, level := range []string{"none", "info", "debug"} {
-		got := testRunCommand(commandBadWorkflow, "check", "-", "--json", "--log-level="+level)
-		if got.Status != 1 || !json.Valid([]byte(got.Stdout)) || (got.Stderr == "") != (level == "none") {
+	for _, level := range []string{"info", "warn", "error", "silent"} {
+		got := testRunCommand(commandBadWorkflow, "check", "-", "--json", "--summary=true", "--log-level="+level)
+		if got.Status != 1 || !json.Valid([]byte(got.Stdout)) || (got.Stderr == "") != (level != "info") {
 			t.Fatal(got)
 		}
 	}

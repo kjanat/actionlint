@@ -103,7 +103,7 @@ func TestCheckNewFromRevisionHidesFindingsMovedByUnrelatedLines(t *testing.T) {
 	assertReportedFindings(t, testRunCommand("", "check", "--no-config", "--json", "--new-from-rev", base), 0)
 
 	writeBaseRevisionFile(t, root, ".github/workflows/ci.yml", shiftedWorkflowWithNewFinding)
-	got := testRunCommand("", "check", "--no-config", "--json", "--log-level", "info", "--new-from-rev", base)
+	got := testRunCommand("", "check", "--no-config", "--json", "--verbose", "--new-from-rev", base)
 	assertReportedFindings(t, got, 1, "script-injection .github/workflows/ci.yml:8")
 	if want := `{"log":"verbose: base revision ` + base + `: 2 existing findings not reported"}`; !strings.Contains(got.Stderr, want) {
 		t.Fatalf("stderr lacks %q:\n%s", want, got.Stderr)

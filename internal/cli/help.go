@@ -250,7 +250,7 @@ func (a *commandApp) legacyHelp(c *cobra.Command) {
   -init / -init-config    config init
   -completion SHELL       completion SHELL
   -version                version
-  -verbose / -debug       --log-level=info / --log-level=debug
+  -verbose / -debug       --verbose / --debug
   -color / -no-color      boolean options on the root; no-color wins
 `+deprecatedFlagHelp()+`  -stdin-filename PATH
 

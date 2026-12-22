@@ -1,0 +1,268 @@
+package cli
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"actionlint.kjanat.dev/v2/internal/base/loglevel"
+	"actionlint.kjanat.dev/v2/internal/cli/configcommand"
+	"actionlint.kjanat.dev/v2/internal/cli/plugincommand"
+	"actionlint.kjanat.dev/v2/internal/development/tests/testutil/fixtureregistry"
+	"actionlint.kjanat.dev/v2/internal/input/configuration"
+	"actionlint.kjanat.dev/v2/internal/integrations/dependencycache"
+	"actionlint.kjanat.dev/v2/internal/output"
+)
+
+const (
+	allClearSummary = "Checked 1 file"
+)
+
+func TestLogLevelSourcePrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		config      string
+		environment string
+		flags       []string
+		wantSummary bool
+	}{
+		{"config info", "info", "", nil, true},
+		{"config error", "error", "", nil, false},
+		{"config silent", "silent", "", nil, false},
+		{"environment beats config", "error", "info", nil, true},
+		{"environment quiets config", "info", "warn", nil, false},
+		{"flag beats environment", "error", "silent", []string{"--log-level=info"}, true},
+		{"flag quiets environment", "info", "info", []string{"--log-level=error"}, false},
+		{"verbose leaves environment alone", "info", "silent", []string{"--verbose"}, false},
+		{"debug leaves config alone", "error", "", []string{"--debug"}, false},
+		{"verbose leaves info alone", "info", "", []string{"--verbose"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ACTIONLINT_LOG_LEVEL", tc.environment)
+			config, workflow := configuredOutputFixture(t, "output: {formats: [github], summary: true, log-level: "+tc.config+"}\n")
+			status, _, log := runConfiguredOutput(t, config, workflow, tc.flags...)
+			if status != 0 {
+				t.Fatalf("status=%d log=%s", status, log)
+			}
+			if got := strings.Contains(log, allClearSummary); got != tc.wantSummary {
+				t.Fatalf("summary printed=%t want %t log=%s", got, tc.wantSummary, log)
+			}
+		})
+	}
+}
+
+func TestLogLevelVerboseAndDebugFromFlagsOnly(t *testing.T) {
+	t.Setenv("ACTIONLINT_LOG_LEVEL", "silent")
+	config, workflow := configuredOutputFixture(t, "output: {formats: [github], log-level: info}\n")
+	for _, tc := range []struct {
+		flags   []string
+		verbose bool
+		debug   bool
+	}{
+		{nil, false, false},
+		{[]string{"--verbose"}, true, false},
+		{[]string{"--debug"}, false, true},
+		{[]string{"--verbose", "--debug"}, true, true},
+	} {
+		_, _, log := runConfiguredOutput(t, config, workflow, tc.flags...)
+		if got := strings.Contains(log, "verbose: "); got != tc.verbose {
+			t.Errorf("%q: verbose=%t want %t log=%s", tc.flags, got, tc.verbose, log)
+		}
+		if got := strings.Contains(log, "[Linter] "); got != tc.debug {
+			t.Errorf("%q: debug=%t want %t log=%s", tc.flags, got, tc.debug, log)
+		}
+	}
+}
+
+func TestLogLevelQuietFromConfigurationMeansWarn(t *testing.T) {
+	t.Setenv("ACTIONLINT_LOG_LEVEL", "")
+	t.Setenv("ACTIONLINT_QUIET", "")
+	if err := os.Unsetenv("ACTIONLINT_QUIET"); err != nil {
+		t.Fatal(err)
+	}
+	config, workflow := configuredOutputFixture(t, "output: {formats: [github], summary: true, quiet: true}\n")
+	_, _, log := runConfiguredOutput(t, config, workflow)
+	if strings.Contains(log, allClearSummary) {
+		t.Fatalf("quiet printed the summary: %s", log)
+	}
+	config, workflow = configuredOutputFixture(t, "output: {formats: [github], summary: true, quiet: true, log-level: info}\n")
+	_, _, log = runConfiguredOutput(t, config, workflow, "--quiet=false")
+	if !strings.Contains(log, allClearSummary) {
+		t.Fatalf("--quiet=false did not override the configured quiet: %s", log)
+	}
+}
+
+func TestLogLevelRejectedValuesFromEveryProvider(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		config      string
+		environment string
+		flags       []string
+		hint        string
+		status      int
+	}{
+		{"flag none", "", "", []string{"--log-level=none"}, "silent prints nothing", 2},
+		{"flag debug", "", "", []string{"--log-level=debug"}, "--debug prints debugging output", 2},
+		{"environment none", "", "none", nil, "silent prints nothing", 2},
+		{"environment debug", "", "debug", nil, "--debug prints debugging output", 2},
+		{"config none", "none", "", nil, "silent prints nothing", 3},
+		{"config debug", "debug", "", nil, "--debug prints debugging output", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ACTIONLINT_LOG_LEVEL", tc.environment)
+			settings := "output: {formats: [github]}\n"
+			if tc.config != "" {
+				settings = "output: {formats: [github], log-level: " + tc.config + "}\n"
+			}
+			config, workflow := configuredOutputFixture(t, settings)
+			status, _, log := runConfiguredOutput(t, config, workflow, tc.flags...)
+			if status != tc.status || !strings.Contains(log, "choose info, warn, error or silent") || !strings.Contains(log, tc.hint) {
+				t.Fatalf("status=%d log=%s", status, log)
+			}
+		})
+	}
+}
+
+func TestLogLevelNetworkWarnings(t *testing.T) {
+	t.Parallel()
+	registry := fixtureregistry.NewPluginRegistry(t)
+	registry.SetOffline(true)
+	acquisition := dependencycache.Acquisition{UserCacheDir: registry.UserCacheDir(), Connections: registry.Connections()}
+	const workflow = "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: https://github.com/actions/checkout@v4\n"
+	for _, tc := range []struct {
+		level string
+		json  bool
+		shown bool
+	}{
+		{"info", false, true},
+		{"warn", false, true},
+		{"error", false, false},
+		{"silent", false, false},
+		{"info", true, true},
+		{"warn", true, true},
+		{"error", true, false},
+		{"silent", true, false},
+	} {
+		args := []string{"check", "--no-config", "--offline", "--no-tools", "--summary=false", "--log-level=" + tc.level}
+		if tc.json {
+			args = append(args, "--json")
+		}
+		_, _, log := runOfflineCommand(t, acquisition, workflow, append(args, "-")...)
+		if got := strings.Contains(log, "Skipping unavailable metadata"); got != tc.shown {
+			t.Errorf("%s json=%t: warning printed=%t want %t: %s", tc.level, tc.json, got, tc.shown, log)
+		}
+	}
+}
+
+func TestLogLevelDeprecationWarnings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		level loglevel.Level
+		shown bool
+	}{
+		{loglevel.Info, true},
+		{loglevel.Warn, true},
+		{loglevel.Error, false},
+		{loglevel.Silent, false},
+	} {
+		invocation := checkInvocation{Deprecations: []string{"--apply is deprecated"}, LogLevel: tc.level}
+		if got := invocation.deprecationWarnings(); (len(got) == 1) != tc.shown {
+			t.Errorf("%v: %v", tc.level, got)
+		}
+	}
+}
+
+func TestLogLevelLanguageServerWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		environment string
+		shown       bool
+	}{
+		{"", true},
+		{"info", true},
+		{"warn", true},
+		{"error", false},
+		{"silent", false},
+	} {
+		t.Run(tc.environment, func(t *testing.T) {
+			t.Setenv("ACTIONLINT_LOG_LEVEL", tc.environment)
+			var stderr bytes.Buffer
+			command := Command{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &stderr}
+			command.MainContext(t.Context(), []string{"actionlint", "lsp", "--no-config", "--pyflakes="})
+			if got := strings.Contains(stderr.String(), "warning: --pyflakes is deprecated"); got != tc.shown {
+				t.Fatalf("deprecation printed=%t want %t: %s", got, tc.shown, &stderr)
+			}
+		})
+	}
+}
+
+func TestLogLevelConfigMigrationNotes(t *testing.T) {
+	for _, tc := range []struct {
+		level loglevel.Level
+		notes bool
+	}{
+		{loglevel.Info, true},
+		{loglevel.Warn, false},
+		{loglevel.Error, false},
+		{loglevel.Silent, false},
+	} {
+		t.Run(tc.level.String(), func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			path := filepath.Join(root, "config.yaml")
+			if err := os.WriteFile(path, []byte("plugins: []\nconfig-variables: []\npolicy: {cache-operation: false}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			request := configcommand.MigrateOptions{Config: configuration.ConfigFileSelection{Path: path}, LogLevel: tc.level}
+			if _, err := request.Run(t.Context(), output.Streams{Stdout: &stdout, Stderr: &stderr}, dependencycache.Acquisition{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(stderr.String(), "presets and --strict"); got != tc.notes {
+				t.Fatalf("notes printed=%t want %t: %s", got, tc.notes, &stderr)
+			}
+			if !strings.Contains(stdout.String(), "plugins") {
+				t.Fatalf("migrated configuration missing from stdout: %s", &stdout)
+			}
+		})
+	}
+}
+
+func TestLogLevelPluginRegistryWarnings(t *testing.T) {
+	wasm, err := os.ReadFile("internal/plugins/pluginexecution/component/testdata/plugins/no-sudo.wasm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := fixtureregistry.NewPluginRegistry(t)
+	acquisition := dependencycache.Acquisition{UserCacheDir: registry.UserCacheDir(), Connections: registry.Connections()}
+	registry.Add(t, "v1.9.0", wasm)
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("ACTIONLINT_NO_CONFIG", "")
+	t.Setenv("ACTIONLINT_CONFIG", "")
+	if err := os.Mkdir(".git", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pluginCommandTest(t, acquisition, 0, "plugin", "install", "publisher/plugin@v1.9.0", "--registry", fixtureregistry.FixtureRegistryURL)
+	registry.SetOffline(true)
+	for _, tc := range []struct {
+		level loglevel.Level
+		shown bool
+	}{
+		{loglevel.Info, true},
+		{loglevel.Warn, true},
+		{loglevel.Error, false},
+		{loglevel.Silent, false},
+	} {
+		var stdout, stderr bytes.Buffer
+		request := plugincommand.RegistryRequest{Operation: plugincommand.Sync, LogLevel: tc.level}
+		if _, err := request.Run(t.Context(), output.Streams{Stdout: &stdout, Stderr: &stderr}, acquisition); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(stderr.String(), "using cached status"); got != tc.shown {
+			t.Errorf("%v: warning printed=%t want %t: %s", tc.level, got, tc.shown, &stderr)
+		}
+	}
+}

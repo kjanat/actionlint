@@ -44,15 +44,15 @@ func TestConfiguredOutputEmitsEachFormatOnce(t *testing.T) {
 	if status != 0 || strings.Count(out, "::warning ") != 1 || strings.Count(out, "warning[empty-run]") != 1 {
 		t.Fatalf("status=%d out=%s log=%s", status, out, log)
 	}
-	if !strings.Contains(log, "verbose: actionlint ") || !strings.Contains(log, "Checked 1 file") || !strings.Contains(log, `"network":`) {
+	if strings.Contains(log, "verbose:") || !strings.Contains(log, "Checked 1 file") || !strings.Contains(log, `"network":`) {
 		t.Fatalf("missing configured reporting: %s", log)
 	}
 }
 
 func TestConfiguredOutputExplicitFlagsOverride(t *testing.T) {
 	t.Parallel()
-	config, workflow := configuredOutputFixture(t, "output: {formats: [github, pretty], log-level: debug, summary: true, network-stats: true, quiet: true}\n")
-	status, out, log := runConfiguredOutput(t, config, workflow, "--json", "--log-level=none", "--summary=false", "--network-stats=false", "--quiet=false")
+	config, workflow := configuredOutputFixture(t, "output: {formats: [github, pretty], log-level: info, summary: true, network-stats: true, quiet: true}\n")
+	status, out, log := runConfiguredOutput(t, config, workflow, "--json", "--log-level=silent", "--summary=false", "--network-stats=false", "--quiet=false")
 	if status != 0 || !json.Valid([]byte(out)) || log != "" {
 		t.Fatalf("status=%d out=%s log=%s", status, out, log)
 	}
@@ -63,9 +63,9 @@ func TestConfiguredOutputExplicitFlagsOverride(t *testing.T) {
 }
 
 func TestConfiguredOutputEnvironmentOverrides(t *testing.T) {
-	config, workflow := configuredOutputFixture(t, "output: {formats: [github], log-level: debug, summary: true}\n")
+	config, workflow := configuredOutputFixture(t, "output: {formats: [github], log-level: info, summary: true}\n")
 	t.Setenv("ACTIONLINT_OUTPUT_FORMAT", "json")
-	t.Setenv("ACTIONLINT_LOG_LEVEL", "none")
+	t.Setenv("ACTIONLINT_LOG_LEVEL", "silent")
 	t.Setenv("ACTIONLINT_SUMMARY", "false")
 	status, out, log := runConfiguredOutput(t, config, workflow)
 	if status != 0 || !json.Valid([]byte(out)) || log != "" {
@@ -106,9 +106,9 @@ func TestConfiguredOutputNoConfigAndStdin(t *testing.T) {
 func TestConfiguredOutputEmptyEnvironmentUsesConfig(t *testing.T) {
 	t.Setenv("ACTIONLINT_OUTPUT_FORMAT", "")
 	t.Setenv("ACTIONLINT_LOG_LEVEL", "")
-	config, workflow := configuredOutputFixture(t, "output: {formats: [github], log-level: info, summary: false}\n")
+	config, workflow := configuredOutputFixture(t, "output: {formats: [github], log-level: warn, summary: true}\n")
 	status, out, log := runConfiguredOutput(t, config, workflow)
-	if status != 0 || !strings.Contains(out, "::warning ") || !strings.Contains(log, "verbose: actionlint ") {
+	if status != 0 || !strings.Contains(out, "::warning ") || log != "" {
 		t.Fatalf("status=%d out=%s log=%s", status, out, log)
 	}
 }
@@ -150,7 +150,7 @@ func TestConfiguredOutputUsesInvokingRepository(t *testing.T) {
 		return dir
 	}
 	invoker := makeRepo("invoker", "{formats: [gcc], summary: false}")
-	first := makeRepo("first", "{formats: [json], log-level: debug, summary: true}")
+	first := makeRepo("first", "{formats: [json], log-level: info, summary: true}")
 	second := makeRepo("second", "{formats: [github], network-stats: true}")
 	t.Chdir(invoker)
 	var out, log bytes.Buffer

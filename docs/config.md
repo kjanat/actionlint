@@ -171,6 +171,8 @@ output:
   quiet: false
 ```
 
+`log-level` accepts `info`, `warn`, `error` or `silent`. `quiet: true` is the same as `log-level: warn`.
+
 actionlint reads `output` from `--config` or from the repository that contains the current directory. `--no-config`
 disables these defaults too.
 
@@ -383,7 +385,7 @@ with `${{ '${{ configdir }}/.shellcheckrc' }}`.
 Inline settings follow the [ShellCheck 0.11.0 schema][shellcheck-schema]. Optional checks depend on the installed
 ShellCheck version. See the [ShellCheck manual][shellcheck-manual] for native settings.
 
-`actionlint --log-level debug` shows each script's dialect, working directory, rc arguments, directives and options.
+`actionlint --debug` shows each script's dialect, working directory, rc arguments, directives and options.
 
 ### Script selection and directives
 
@@ -412,7 +414,7 @@ step `working-directory`, the job default, the workflow default, then the worksp
 and `source-path: [scripts]`, ShellCheck searches `app/scripts`. A dynamic or missing working directory, or one outside
 the read-access directories, limits analysis to the embedded script. For a runner whose operating system or filesystem
 case rules are unknown, such as `runs-on: ${{ matrix.runner }}` with a matrix from `fromJSON()`, only the workspace root
-resolves after `actions/checkout`. `actionlint --log-level debug` lists each script that ShellCheck analyzes without
+resolves after `actions/checkout`. `actionlint --debug` lists each script that ShellCheck analyzes without
 sourced files, with its job, any composite action call site, and the reason ShellCheck received no source access.
 
 The Wasm plugin follows sources when `external-sources: true` or `source-path` enables access. Workflow directives cannot add grants, and symlinks cannot escape

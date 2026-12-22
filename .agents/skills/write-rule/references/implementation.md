@@ -31,7 +31,7 @@ Read the example that matches your plugin:
 - TypeScript script check with edits: `plugins/examples/typescript/actionlint.plugin.ts`.
 - Whole-document check: `plugins/examples/external-linters/yamllint/actionlint.plugin.ts`.
 
-A script analyzer such as ShellCheck runs either as a process through `internal/checking/scriptanalysis/backends` or as a component plugin. A change to one route reaches only that route. A `Loaded component` line from `actionlint check --log-level debug` shows that the default configuration uses the component plugin. Test the change on the route in use.
+A script analyzer such as ShellCheck runs either as a process through `internal/checking/scriptanalysis/backends` or as a component plugin. A change to one route reaches only that route. A `Loaded component` line from `actionlint check --debug` shows that the default configuration uses the component plugin. Test the change on the route in use.
 
 Use the public `@kjanat-actionlint/plugin-sdk` exports. Workspace consumers declare `workspace:*`. Test manifest schemas and jq with `createPluginTester` from the `/testing` export.
 

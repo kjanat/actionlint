@@ -153,10 +153,21 @@ actionlint check --strict --experimental
 enables nursery rules. Explicit rule exceptions in configuration still apply.
 `lint.experimental: true` enables nursery rules in configuration.
 
-`--log-level=none|info|debug` controls logging. Checks print a file and finding summary on stderr.
-`--summary=false` disables the summary, and `--quiet` suppresses logs and summaries. In JSON modes,
-stderr carries newline-delimited JSON records. Check the exit status before you treat empty stdout
-as success.
+`--log-level` selects the messages that actionlint prints on stderr about its own run. Findings print
+at every level, and the level never changes the exit status.
+
+| Level            | Prints on stderr                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| `info` (default) | The summary, the files `fix` wrote, actionlint's warnings and errors that stop the run. |
+| `warn`           | actionlint's warnings and errors that stop the run.                                     |
+| `error`          | Errors that stop the run.                                                               |
+| `silent`         | Nothing.                                                                                |
+
+`--quiet` is the same as `--log-level=warn`. When both are set, the quieter level applies.
+`--summary=false` hides the summary at `info`. Errors in the command line print at every level.
+`--log-level=none` and `--log-level=debug` are invalid. Use `silent` and `--debug`. In JSON modes,
+stderr carries newline-delimited JSON records under the same rules. Check the exit status before you
+treat empty stdout as success.
 
 Findings from remote actions carry `origin: "dependency"` in JSON and a `dependency:` prefix in
 pretty output, such as `info[dependency:shellcheck] SC2086`. By default, pretty output prints one
@@ -166,7 +177,10 @@ names a step that uses the action, with the step's position and its `uses:` valu
 
 `--help --json` describes commands, flags and exit codes. `version --json` prints build metadata.
 
-`--verbose` and `--debug` log the inputs and settings behind the findings. Each `rules at` line
+`--verbose` prints the run details as `verbose:` lines. `--debug` prints actionlint's internal debugging
+output. Each works without the other and without a log level, so `--verbose --log-level=error` prints
+the run details and only errors that stop the run. `--quiet` on the command line turns both off.
+The run details show the inputs and settings behind the findings. Each `rules at` line
 groups the rules that ran by maturity, effective level and the setting that chose the level.
 `default` marks the built-in selection. It keeps recommended stable rules at their declared level
 and sets nursery rules and stable rules outside the recommended set to `off`. Without
@@ -576,7 +590,7 @@ file, job, step, message subject, line text and column. A step is identified by 
 to the end of its first quoted value, with line and column numbers removed. A finding that moves to
 another line together with its text stays hidden. actionlint follows files that Git detects as
 renamed since `REV`. Files that `REV` lacks report every finding. The exit status counts only the
-reported findings. `--log-level info` prints how many findings `REV` already has.
+reported findings. `--verbose` prints how many findings `REV` already has.
 
 `REV` must be a commit in the local repository. A partial clone fetches the missing files of `REV`
 from its promisor remote, and `--offline` stops that fetch. In a pull request workflow, fetch the history before

@@ -33,7 +33,7 @@ func LanguageServer(ctx context.Context, in io.Reader, out io.Writer, options ch
 
 func (s *editorPluginHost) analyze(ctx context.Context, documents map[string]Document) (Analysis, error) {
 	// A registry refresh in another process can revoke an already compiled plugin.
-	if err := assembly.CheckPluginStatuses(ctx, s.sources, s.options.LogWriter); err != nil {
+	if err := assembly.CheckPluginStatuses(ctx, s.sources, s.options.WarningWriter()); err != nil {
 		return Analysis{}, err
 	}
 	if err := s.sources.ValidateScope(ctx, checking.ConfigurationRules(), slices.Collect(maps.Keys(documents))); err != nil {
