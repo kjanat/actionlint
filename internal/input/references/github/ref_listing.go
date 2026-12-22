@@ -74,7 +74,7 @@ func (g *GitHub) readRefListing(ctx context.Context, name string, transferReady 
 			var readErr error
 			listing, readErr = readSessionRefs(session, g.listings.snapshot(entry), entry != nil && entry.refsOnly)
 			if readErr == nil && entry != nil && !entry.refsOnly {
-				listing.fetchCandidates(session)
+				listing.fetchCandidates(session, entry.verifyID)
 			}
 			return readErr
 		})
@@ -191,7 +191,7 @@ func readSessionRefs(session *gitremoterefs.Session, wanted map[string]bool, exa
 // A prefix may also match unrelated tags. Fetch only exact candidates that
 // the listing cannot already type. A failed batch leaves individual lookups
 // available to the resolver, including siblings of a missing object.
-func (l *refListing) fetchCandidates(session *gitremoterefs.Session) {
+func (l *refListing) fetchCandidates(session *gitremoterefs.Session, verifyID bool) {
 	ids := map[string]bool{}
 	for ref := range l.covered {
 		if objectIDMatchesFormat(ref, l.objectFormat) {
@@ -203,16 +203,15 @@ func (l *refListing) fetchCandidates(session *gitremoterefs.Session) {
 			ids[id] = true
 		}
 	}
-	if len(ids) == 0 {
+	// PeelMany can retry omitted objects individually. With an expected
+	// repository ID, verify the listing before resolving competing candidates.
+	if len(ids) == 0 || (verifyID && len(ids) > 1) {
 		return
 	}
 	wanted := slices.Sorted(maps.Keys(ids))
 	chains, err := session.PeelMany(wanted...)
 	if err != nil {
-		// A failed multi-object fetch need not hide its accessible siblings.
-		// Retry only object-specific failures, while discovery is still alive.
-		// Shared listings must be published before optional recovery.
-		// Each resolver can still fetch its own missing objects.
+		// Publish shared listings before retrying individual objects.
 		if len(l.covered) <= 1 && len(wanted) > 1 && retryObjectsSeparately(err, wanted) {
 			for _, id := range wanted {
 				if notOurRef(err, id) {
@@ -337,6 +336,7 @@ type refListingFlight struct {
 type refListingEntry struct {
 	wanted        map[string]bool
 	refsOnly      bool
+	verifyID      bool
 	started       bool
 	purpose       refListingPurpose
 	ready         chan struct{}
