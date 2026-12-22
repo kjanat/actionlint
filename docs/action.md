@@ -233,6 +233,25 @@ The Action neither runs nor downloads a disabled tool.
 | `result-file`    | Absolute path of the versioned JSON result, also written on failure. |
 | `report-sarif`   | Absolute SARIF path, or empty.                                       |
 
+## Preview builds
+
+`kjanat/actionlint/preview` runs a [pkg.pr.new](https://pkg.pr.new/~/kjanat/actionlint) build of actionlint with `npx`. It always passes `--output github --hyperlinks never` to `actionlint check`.
+
+```yaml
+- uses: actions/checkout@v7
+  with: { persist-credentials: false }
+- uses: kjanat/actionlint/preview@master
+  with:
+    ref: 123
+    verbosity: debug
+    flags: --tool shellcheck='rshellcheck -o all'
+    files: .github/workflows/*.yml .github/actions
+```
+
+`ref` is a branch name, pull request number or commit SHA of `kjanat/actionlint`. It defaults to `master`. `verbosity` is `none`, `info` or `debug` and sets `--log-level`. It defaults to `info`. `flags` adds options to `actionlint check`. `files` lists files, directories or globs to check. It defaults to the whole repository. Write `flags` and `files` on one line, separate values with spaces, and quote a value that contains spaces. The step exits with actionlint's exit status.
+
+Preview builds depend on `@kjanat/rshellcheck`, so `--tool shellcheck=rshellcheck` finds it on `PATH`. The step installs packages with `--ignore-scripts`, so npm runs no install scripts. The step runs even when the calling project's `devEngines` names another package manager.
+
 ## Migration and troubleshooting
 
 JSON output is the versioned result object. Update consumers with the [migration guide](results.md) before upgrading.

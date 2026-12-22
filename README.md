@@ -240,6 +240,14 @@ See the [installation guide](docs/install.md). Try the latest preview from `mast
 npx https://pkg.pr.new/kjanat/actionlint/@kjanat/actionlint@master
 ```
 
+Run the same preview in a workflow with the [preview action](docs/action.md#preview-builds):
+
+```yaml
+- uses: kjanat/actionlint/preview@master
+```
+
+Set its `ref` input to a branch, pull request number or commit SHA to run another build.
+
 Or build from source with Go 1.27 or newer:
 
 ```sh

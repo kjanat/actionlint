@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env: { MISE_ENABLE_TOOLS: "bun,uv,yamllint,zizmor,runner-run" }
+    outputs: { published: "${{ steps.publish.outcome == 'success' }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
@@ -110,3 +111,29 @@ jobs:
       - name: Report unavailable package previews
         if: steps.publish.outcome == 'failure'
         run: echo '::warning::Package preview publishing failed. See the publish step for details.'
+  preview-action:
+    name: Run the preview action
+    needs: publish
+    if: ${{ needs.publish.outputs.published == 'true' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - name: Make npm refuse to run in this checkout
+        shell: bash -euo pipefail {0}
+        run: |
+          jq '.devEngines.packageManager = { name: "pnpm", onFail: "error" }' package.json > "${RUNNER_TEMP}/package.json"
+          mv "${RUNNER_TEMP}/package.json" package.json
+      - parallel:
+          - name: Run with the default flags
+            uses: $/preview
+            with:
+              ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          - name: Run with debug logging, a quoted flag value and a file glob
+            uses: $/preview
+            with:
+              ref: ${{ github.event.pull_request.head.sha || github.sha }}
+              verbosity: debug
+              flags: --tool shellcheck='rshellcheck -o all'
+              files: .github/workflows/*.yml preview

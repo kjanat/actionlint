@@ -1,0 +1,31 @@
+name: actionlint preview
+description: Run a pkg.pr.new preview build of actionlint from a branch, pull request or commit.
+inputs:
+  ref:
+    description: Branch name, pull request number or commit SHA of kjanat/actionlint.
+    default: master
+  files:
+    description: Files, directories or globs to check, on one line. Defaults to the whole repository.
+    default: ""
+  verbosity:
+    description: "Log level: none, info or debug."
+    default: info
+  flags:
+    description: Extra flags for `actionlint check`, on one line. Quote a value that contains spaces.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Run actionlint
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      # actionlint:ignore-next-line script-interpolation -- the calling workflow writes these inputs
+      run: npx -fy --loglevel=error --ignore-scripts --allow-remote=all
+        'https://pkg.pr.new/kjanat/actionlint/@kjanat/actionlint@${{ inputs.ref || 'master' }}'
+        check
+        --log-level=${{ inputs.verbosity || 'info' }}
+        --output github
+        --hyperlinks never
+        ${{ inputs.flags }}
+        -- ${{ inputs.files }}
