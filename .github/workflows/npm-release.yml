@@ -208,7 +208,7 @@ jobs:
     env:
       # Set per job: an environment's variables only resolve inside the job
       # deploying to it. PROVENANCE=false opts out; a dry run forces it off.
-      NPM_CONFIG_PROVENANCE: ${{ (inputs.dry-run && 'false') || vars.PROVENANCE || 'true' }}
+      NPM_CONFIG_PROVENANCE: ${{ case(inputs.dry-run, 'false', vars.PROVENANCE || 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -234,7 +234,7 @@ jobs:
       name: npm
       url: ${{ steps.publish.outputs.url }}
     env:
-      NPM_CONFIG_PROVENANCE: ${{ (inputs.dry-run && 'false') || vars.PROVENANCE || 'true' }}
+      NPM_CONFIG_PROVENANCE: ${{ case(inputs.dry-run, 'false', vars.PROVENANCE || 'true') }}
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "${{ needs.build.outputs.node }}", registry-url: "${{ env.REGISTRY }}" }

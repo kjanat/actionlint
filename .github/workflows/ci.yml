@@ -27,7 +27,7 @@ jobs:
       fail-fast: false
       matrix: { os: [ubuntu-26.04, ubuntu-26.04-arm, macos-latest, macos-26-intel, windows-2025-vs2026, windows-11-vs2026-arm] }
     # Keep every required platform check present without allocating its native runner when unselected.
-    runs-on: ${{ (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['unit']) && matrix.os || 'ubuntu-slim' }}
+    runs-on: ${{ case(needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['unit'], matrix.os, 'ubuntu-slim') }}
     env: {
       MISE_ENABLE_TOOLS: "node,npm,bun,shellcheck,ruff",
       CI_UNIT: "${{ needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['unit'] }}",

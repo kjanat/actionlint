@@ -33,7 +33,7 @@ jobs:
         with: { permission-contents: write }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'release' && 'refs/heads/master' || github.sha }}
+          ref: ${{ case(github.event_name == 'release', 'refs/heads/master', github.sha) }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
