@@ -7,7 +7,7 @@
   },
   "overrides": {
     "minimatch": ">=11.0.15",
-    "tar": "8.1.10"
+    "tar": "8.1.12"
   },
   "devDependencies": {
     "@bytecodealliance/jco": "1.44.0",
