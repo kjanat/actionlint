@@ -11,14 +11,14 @@ require (
 	github.com/google/go-cmp v0.7.0
 	github.com/invopop/jsonschema v0.14.0
 	github.com/itchyny/gojq v0.12.21
-	github.com/kjanat/git-remote-refs v0.7.0
+	github.com/kjanat/git-remote-refs v0.9.0
 	github.com/kjanat/go-modules v0.13.1
 	github.com/kjanat/go-yaml/v4 v4.0.0-rc.7
 	github.com/kjanat/wacogo v0.8.0
 	github.com/kjanat/wazero v1.12.4
 	github.com/mattn/go-colorable v0.1.16
 	github.com/mattn/go-isatty v0.0.24
-	github.com/mattn/go-runewidth v0.0.33
+	github.com/mattn/go-runewidth v0.0.34
 	github.com/mattn/go-shellwords v1.0.18
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
