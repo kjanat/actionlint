@@ -41,10 +41,10 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
         PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_DIRECTORY: ${{ runner.temp }}/pypi-smoke-venv
-        PYPI_SMOKE_TEST_PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
-        PYPI_SMOKE_TEST_EXECUTABLE_SUFFIX: ${{ runner.os == 'Windows' && '.exe' || '' }}
-        PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_EXECUTABLE_DIRECTORY: ${{ runner.temp }}/pypi-smoke-venv/${{ runner.os == 'Windows' && 'Scripts' || 'bin' }}
-        PYPI_SMOKE_TEST_WHEEL_FILE: ${{ inputs.out-dir }}/actionlint_kjanat-${{ inputs.version }}${{ inputs.build-number && format('-{0}', inputs.build-number) || '' }}-py3-none-${{ inputs.smoke }}.whl
+        PYPI_SMOKE_TEST_PYTHON_COMMAND: ${{ case(runner.os == 'Windows', 'python', 'python3') }}
+        PYPI_SMOKE_TEST_EXECUTABLE_SUFFIX: ${{ case(runner.os == 'Windows', '.exe', '') }}
+        PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_EXECUTABLE_DIRECTORY: ${{ runner.temp }}/pypi-smoke-venv/${{ case(runner.os == 'Windows', 'Scripts', 'bin') }}
+        PYPI_SMOKE_TEST_WHEEL_FILE: ${{ inputs.out-dir }}/actionlint_kjanat-${{ inputs.version }}${{ case(inputs.build-number != '', format('-{0}', inputs.build-number), '') }}-py3-none-${{ inputs.smoke }}.whl
       run: |
         & $env:PYPI_SMOKE_TEST_PYTHON_COMMAND -m venv --clear $env:PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_DIRECTORY
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
