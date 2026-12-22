@@ -376,31 +376,26 @@ func TestVersionGate(t *testing.T) {
 		version   string
 		required  bool
 		available bool
-		templates bool
-		failure   bool
+		warning   bool
 	}{
-		{"ruff 0.17.0\n", false, true, true, false},
-		{"ruff 0.17.0\n", true, true, true, false},
-		{"ruff 0.17.1\n", false, true, false, false},
-		{"ruff 0.17.1\n", true, true, false, true},
-		{"ruff 0.16.0\n", false, false, false, false},
-		{"ruff 0.16.0\n", true, false, false, true},
+		{"ruff 0.17.0\n", false, true, false},
+		{"ruff 0.17.0\n", true, true, false},
+		{"ruff 0.17.1\n", false, true, false},
+		{"ruff 0.17.1\n", true, true, false},
+		{"ruff 0.17.8\n", false, true, false},
+		{"ruff 0.16.0\n", false, false, true},
+		{"ruff 0.16.0\n", true, false, false},
 	} {
 		t.Run(fmt.Sprintf("%s required=%t", strings.TrimSpace(tc.version), tc.required), func(t *testing.T) {
 			t.Parallel()
 			var warnings []error
 			runner := &embedded{version: tc.version, output: "[]"}
 			backend := ruffBackend(t, runner, Options{Required: tc.required, Warn: func(err error) { warnings = append(warnings, err) }})
-			templates, templateErr := backend.ValidateTemplates(t.Context())
 			_, checkErr := backend.Check(t.Context(), scriptengine.Request{Filename: "actionlint.py", Directory: t.TempDir()})
-			_, _ = backend.ValidateTemplates(t.Context())
-			if templates != tc.templates || tc.failure != (templateErr != nil) {
-				t.Errorf("templates=%t err=%v", templates, templateErr)
-			}
 			if tc.available != (len(runner.checks()) == 1) || tc.required && !tc.available && checkErr == nil || !tc.required && checkErr != nil {
 				t.Errorf("checks=%q err=%v", runner.checks(), checkErr)
 			}
-			if wantWarnings := !tc.required && !tc.templates; wantWarnings != (len(warnings) == 1) {
+			if tc.warning != (len(warnings) == 1) {
 				t.Errorf("warnings=%v", warnings)
 			}
 			if probes := len(runner.calls) - len(runner.checks()); probes != 1 {

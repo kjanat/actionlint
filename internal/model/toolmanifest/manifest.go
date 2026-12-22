@@ -325,9 +325,6 @@ type VersionProbeSpec struct {
 	// Pattern is an RE2 expression with exactly one capture group.
 	Pattern string `json:"pattern"`
 	Minimum string `json:"minimum,omitempty"`
-	// TemplateEffects is the exact version the template-effect table was
-	// reviewed against.
-	TemplateEffects string `json:"template_effects,omitempty"`
 }
 
 type UserArgs struct {

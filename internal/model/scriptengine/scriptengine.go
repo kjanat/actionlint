@@ -30,11 +30,6 @@ type ConfigValidator interface {
 	ValidateConfig(context.Context, json.RawMessage) error
 }
 
-// TemplateValidator returns false with no error when an optional backend is unavailable.
-type TemplateValidator interface {
-	ValidateTemplates(context.Context) (bool, error)
-}
-
 type Descriptor struct {
 	ID               string
 	Version          string

@@ -235,13 +235,6 @@ func (r runner) prepare(ctx context.Context, batch scriptanalysis.Batch) ([]chec
 				continue
 			}
 		}
-		if validator, ok := r.backend.(scriptengine.TemplateValidator); ok && prepared.TemplateContract != "" {
-			available, err := validator.ValidateTemplates(ctx)
-			if err != nil || !available {
-				failures = errors.Join(failures, err)
-				continue
-			}
-		}
 		request := scriptengine.Request{Source: prepared.Source, Filename: r.filename(script), Config: options, Excluded: prepared.Excluded, Environment: script.Environment}
 		if directory, known := script.WorkingDirectory(); (reporting || r.directory) && known {
 			request.Directory = directory

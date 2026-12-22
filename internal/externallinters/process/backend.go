@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"actionlint.kjanat.dev/v2/internal/integrations/network"
@@ -54,7 +53,6 @@ type Backend struct {
 	launcher, user []string
 	commandProblem string
 	probe          *VersionProbe
-	templates      sync.Once
 }
 
 func NewBackend(manifest toolmanifest.Manifest, command *hostprocess.Command, options Options) (*Backend, error) {
@@ -184,28 +182,6 @@ func (b *Backend) ValidateConfig(_ context.Context, config json.RawMessage) erro
 		}
 	}
 	return nil
-}
-
-func (b *Backend) ValidateTemplates(ctx context.Context) (bool, error) {
-	if available, err := b.available(ctx); err != nil || !available {
-		return false, detachError(ctx, err)
-	}
-	if b.spec.Version == nil || b.spec.Version.TemplateEffects == "" {
-		return true, nil
-	}
-	version, err := b.probe.run(ctx, func() (string, error) { return b.identify(ctx) }, nil)
-	if err != nil {
-		return false, detachError(ctx, err)
-	}
-	if version == b.spec.Version.TemplateEffects {
-		return true, nil
-	}
-	mismatch := fmt.Errorf("%s template effects were reviewed for version %s; found %s", b.name, b.spec.Version.TemplateEffects, version)
-	if b.options.Required {
-		return false, mismatch
-	}
-	b.templates.Do(func() { b.warn(mismatch) })
-	return false, nil
 }
 
 func (b *Backend) available(ctx context.Context) (bool, error) {

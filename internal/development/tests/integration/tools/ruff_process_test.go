@@ -31,7 +31,11 @@ func runRuffHelperProcess() {
 	}
 	// The bundled Ruff provider checks the minimum version first.
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println("ruff 0.17.0")
+		version := os.Getenv("ACTIONLINT_TEST_RUFF_VERSION")
+		if version == "" {
+			version = "ruff 0.17.0"
+		}
+		fmt.Println(version)
 		os.Exit(0)
 	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
