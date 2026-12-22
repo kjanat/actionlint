@@ -180,6 +180,7 @@ func retryTreesSeparately(err error, ids []string) bool {
 		return true
 	case gitremoterefs.CodeRemote:
 		return slices.ContainsFunc(ids, func(id string) bool { return notOurRef(err, id) })
+	default:
+		return false
 	}
-	return false
 }

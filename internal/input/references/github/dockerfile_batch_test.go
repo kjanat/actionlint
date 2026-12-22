@@ -36,6 +36,7 @@ const (
 )
 
 func TestConcurrentDirectoryLookups(t *testing.T) {
+	t.Parallel()
 	pack := directoryPack(t)
 	first, second := ref(t, "example/action/one@"+directoryCommit), ref(t, "example/action/two@"+directoryCommit)
 	synctest.Test(t, func(t *testing.T) {
@@ -99,6 +100,7 @@ func TestConcurrentDirectoryLookups(t *testing.T) {
 }
 
 func TestDirectoryFailureIsolation(t *testing.T) {
+	t.Parallel()
 	for _, code := range []gitremoterefs.Code{gitremoterefs.CodeMissingObject, gitremoterefs.CodeAuthRequired} {
 		a, b, c := &directoryLookup{directory: "a"}, &directoryLookup{directory: "b"}, &directoryLookup{directory: "file"}
 		calls := 0
@@ -135,6 +137,7 @@ func (b *watchedGitBody) Read(p []byte) (int, error) {
 func (b *watchedGitBody) Close() error { b.closed = true; return nil }
 
 func TestStreamedGitFetch(t *testing.T) {
+	t.Parallel()
 	pack := directoryPack(t)
 	var body strings.Builder
 	body.WriteString("000dpackfile\n")
@@ -156,6 +159,7 @@ func TestStreamedGitFetch(t *testing.T) {
 		{"transport", pack[:len(pack)-1], "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx, tracker := accounting.TrackRequests(t.Context())
 			stream := &watchedGitBody{Reader: strings.NewReader(tc.data)}
 			if tc.readFailure {
@@ -177,15 +181,16 @@ func TestStreamedGitFetch(t *testing.T) {
 			if !stream.closed || tc.name == "invalid" && stream.n >= len(tc.data) || tc.name != "invalid" && stream.n != len(tc.data) {
 				t.Fatalf("read %d of %d, closed=%t", stream.n, len(tc.data), stream.closed)
 			}
-			if tc.readFailure {
+			switch {
+			case tc.readFailure:
 				if !errors.Is(err, io.ErrUnexpectedEOF) || found {
 					t.Fatalf("transport failure: %v, %v", found, err)
 				}
-			} else if tc.code != "" {
+			case tc.code != "":
 				if failure, ok := errors.AsType[*gitremoterefs.Error](err); !ok || failure.Code != tc.code || found {
 					t.Fatalf("failure: %v, %v", found, err)
 				}
-			} else if err != nil || !found {
+			case err != nil || !found:
 				t.Fatalf("fetch: %v, %v", found, err)
 			}
 			groups := tracker.Statistics().Requests
@@ -208,6 +213,7 @@ func TestStreamedGitFetch(t *testing.T) {
 }
 
 func TestDirectoryProbesSeparateIdentitiesAndCancelTransport(t *testing.T) {
+	t.Parallel()
 	request := ref(t, "example/action/one@"+directoryCommit)
 	known := knownRepositoryID(t, 42)
 	synctest.Test(t, func(t *testing.T) {
@@ -251,6 +257,7 @@ func (s canceledGitStream) Read([]byte) (int, error) {
 }
 
 func TestCancellationDuringGitFetchClosesBody(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stream := &watchedGitBody{}
