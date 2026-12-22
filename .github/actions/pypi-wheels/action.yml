@@ -40,26 +40,22 @@ runs:
       shell: pwsh
       env:
         VERSION: ${{ inputs.version }}
-        OUT_DIR: ${{ inputs.out-dir }}
-        SMOKE: ${{ inputs.smoke }}
-        BUILD_NUMBER: ${{ inputs.build-number }}
         PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_DIRECTORY: ${{ runner.temp }}/pypi-smoke-venv
+        PYPI_SMOKE_TEST_PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+        PYPI_SMOKE_TEST_EXECUTABLE_SUFFIX: ${{ runner.os == 'Windows' && '.exe' || '' }}
+        PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_EXECUTABLE_DIRECTORY: ${{ runner.temp }}/pypi-smoke-venv/${{ runner.os == 'Windows' && 'Scripts' || 'bin' }}
+        PYPI_SMOKE_TEST_WHEEL_FILE: ${{ inputs.out-dir }}/actionlint_kjanat-${{ inputs.version }}${{ inputs.build-number && format('-{0}', inputs.build-number) || '' }}-py3-none-${{ inputs.smoke }}.whl
       run: |
-        $python = $IsWindows ? 'python' : 'python3'
-        & $python -m venv --clear $env:PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_DIRECTORY
+        & $env:PYPI_SMOKE_TEST_PYTHON_COMMAND -m venv --clear $env:PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_DIRECTORY
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $bin = Join-Path $env:PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_DIRECTORY ($IsWindows ? 'Scripts' : 'bin')
-        $exe = $IsWindows ? '.exe' : ''
-        $build = $env:BUILD_NUMBER ? "-$env:BUILD_NUMBER" : ''
-        $wheel = Join-Path $env:OUT_DIR "actionlint_kjanat-$env:VERSION$build-py3-none-$env:SMOKE.whl"
-        & (Join-Path $bin "python$exe") -m pip install --no-index --no-deps $wheel
+        & (Join-Path $env:PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_EXECUTABLE_DIRECTORY "python$env:PYPI_SMOKE_TEST_EXECUTABLE_SUFFIX") -m pip install --no-index --no-deps $env:PYPI_SMOKE_TEST_WHEEL_FILE
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $version = @(& (Join-Path $bin "actionlint$exe") -version)
+        $version = @(& (Join-Path $env:PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_EXECUTABLE_DIRECTORY "actionlint$env:PYPI_SMOKE_TEST_EXECUTABLE_SUFFIX") -version)
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $version
         if (-not $version[0].EndsWith(" $env:VERSION")) {
-          Write-Output "::error::actionlint -version from $wheel reported '$($version[0])', expected it to end with $env:VERSION"
+          Write-Output "::error::actionlint -version from $env:PYPI_SMOKE_TEST_WHEEL_FILE reported '$($version[0])', expected it to end with $env:VERSION"
           exit 1
         }
-        & (Join-Path $bin "actionlint-kjanat$exe") -version
+        & (Join-Path $env:PYPI_SMOKE_TEST_VIRTUAL_ENVIRONMENT_EXECUTABLE_DIRECTORY "actionlint-kjanat$env:PYPI_SMOKE_TEST_EXECUTABLE_SUFFIX") -version
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
