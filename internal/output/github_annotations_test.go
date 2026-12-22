@@ -18,7 +18,7 @@ func TestGitHubAnnotationEscaping(t *testing.T) {
 	if err := output.WriteGitHub(&out, diagnostics); err != nil {
 		t.Fatal(err)
 	}
-	want := "::error file=a%25%2C%3A%0D%0Ab.yml,line=2,endLine=2,col=3,endColumn=4,title=expression::bad%25%0D%0A::notice::text\n"
+	want := "::error file=a%25%2C%3A%0D%0Ab.yml,line=2,endLine=2,col=3,endColumn=4,title=actionlint (expression)::bad%25%0D%0A::notice::text\n"
 	if out.String() != want {
 		t.Fatalf("annotation escaping: %q", out.String())
 	}
@@ -37,16 +37,34 @@ func TestGitHubAnnotationLevels(t *testing.T) {
 	}
 }
 
-func TestGitHubAnnotationUsesDiagnosticCode(t *testing.T) {
+func TestGitHubAnnotationTitle(t *testing.T) {
 	t.Parallel()
-	for _, code := range []string{"missing-file", "runtime-deprecated", "SC2035"} {
-		var out bytes.Buffer
-		if err := output.WriteGitHub(&out, []results.Diagnostic{{Rule: "action", Code: code, Message: "problem"}}); err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(out.String(), ",title="+code+"::problem\n") {
-			t.Fatalf("lost specific code in annotation: %s", &out)
-		}
+	for _, tc := range []struct {
+		name       string
+		diagnostic results.Diagnostic
+		want       string
+	}{
+		{"rule and code", results.Diagnostic{Rule: "action", Code: "missing-file"}, "actionlint (action/missing-file)"},
+		{"code equal to rule", results.Diagnostic{Rule: "expression", Code: "expression"}, "actionlint (expression)"},
+		{"rule only", results.Diagnostic{Rule: "expression"}, "actionlint (expression)"},
+		{"code only", results.Diagnostic{Code: "SC2035"}, "actionlint (SC2035)"},
+		{"dependency", results.Diagnostic{Rule: "syntax-check", Code: "extra-key", Origin: results.DependencyOrigin}, "actionlint (dependency:syntax-check/extra-key)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := output.GitHubAnnotationTitle(tc.diagnostic); got != tc.want {
+				t.Fatalf("title = %q, want %q", got, tc.want)
+			}
+			tc.diagnostic.Message = "problem"
+			var out bytes.Buffer
+			if err := output.WriteGitHub(&out, []results.Diagnostic{tc.diagnostic}); err != nil {
+				t.Fatal(err)
+			}
+			want := ",title=" + strings.ReplaceAll(tc.want, ":", "%3A") + "::problem\n"
+			if !strings.Contains(out.String(), want) {
+				t.Fatalf("annotation %q lacks %q", out.String(), want)
+			}
+		})
 	}
 }
 

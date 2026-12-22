@@ -858,6 +858,10 @@ output:
   run: actionlint check --output github
 ```
 
+Each annotation title names actionlint, the rule and the code, for example
+`actionlint (syntax-check/extra-key)`. A finding in an action that the workflow uses has
+`dependency:` in front of the rule, as in `actionlint (dependency:syntax-check/extra-key)`.
+
 ### Native Git hooks
 
 [Git 2.54 and newer](https://git-scm.com/docs/git-hook/2.54.0) registers named hooks in its

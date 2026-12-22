@@ -605,7 +605,7 @@ test('real entrypoint rejects malformed native results and summarizes input fail
 test('annotation commands and Markdown summaries escape diagnostic content', () => {
 	assert.equal(
 		annotation(diagnostic),
-		'::warning file=a%2Cb.yml,line=2,endLine=2,col=3,endColumn=7,title=SC2086::Quote this & <value>%0A::warning::spoof%0A%0A2 | echo "$foo"%0A  |   ^~~~~',
+		'::warning file=a%2Cb.yml,line=2,endLine=2,col=3,endColumn=7,title=actionlint (shellcheck/SC2086)::Quote this & <value>%0A::warning::spoof%0A%0A2 | echo "$foo"%0A  |   ^~~~~',
 	);
 	const text = summary({ ...result, error: 'Missing <config>\nTry another path', hints: ['Check & retry'] });
 	assert.ok(text.includes('&amp; &lt;value&gt;'));
@@ -632,7 +632,7 @@ test('annotation bodies include source context without creating extra runner com
 	delete withoutSnippet.snippet;
 	assert.equal(
 		annotation(withoutSnippet),
-		'::warning file=a%2Cb.yml,line=2,endLine=2,col=3,endColumn=7,title=SC2086::Quote this & <value>%0A::warning::spoof',
+		'::warning file=a%2Cb.yml,line=2,endLine=2,col=3,endColumn=7,title=actionlint (shellcheck/SC2086)::Quote this & <value>%0A::warning::spoof',
 	);
 });
 
@@ -737,7 +737,9 @@ test('annotations rebase working-directory paths to the workspace without changi
 		const message = messages[0];
 		assert.ok(message);
 		assert.ok(
-			message.startsWith(`::warning file=${example.expected},line=2,endLine=2,col=3,endColumn=7,title=SC2086::`),
+			message.startsWith(
+				`::warning file=${example.expected},line=2,endLine=2,col=3,endColumn=7,title=actionlint (shellcheck/SC2086)::`,
+			),
 			message,
 		);
 		assert.equal(persisted.diagnostics[0]?.path, example.path);

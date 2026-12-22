@@ -74,3 +74,7 @@ func WriteSummaryDetails(out io.Writer, s report.CheckSummary) error {
 	}
 	return nil
 }
+
+func GitHubAnnotationTitle(d results.Diagnostic) string {
+	return "actionlint (" + diagnosticLabel(report.DiagnosticCount{Origin: d.Origin, Rule: d.Rule, Code: d.Code}) + ")"
+}

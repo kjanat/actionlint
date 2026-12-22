@@ -54,7 +54,7 @@ func TestStructuredRenderRanges(t *testing.T) {
 						t.Fatal(err)
 					}
 					if format == outputformat.GitHub {
-						want := "::error file=input.yml," + tc.github + ",title=expression::bad range\n"
+						want := "::error file=input.yml," + tc.github + ",title=actionlint (expression)::bad range\n"
 						if out.String() != want {
 							t.Fatalf("want %s, got %s", want, out.String())
 						}

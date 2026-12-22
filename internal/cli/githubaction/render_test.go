@@ -108,6 +108,29 @@ func TestNativeAnnotationsIdentifyDependencyFindings(t *testing.T) {
 	}
 }
 
+func TestNativeAnnotationTitles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, rule, code string
+		origin           results.DiagnosticOrigin
+		want             string
+	}{
+		{"rule and code", "syntax-check", "extra-key", "", "title=actionlint (syntax-check/extra-key)"},
+		{"code equal to rule", "expression", "expression", "", "title=actionlint (expression)"},
+		{"dependency", "syntax-check", "extra-key", results.DependencyOrigin, "title=actionlint (dependency%3Asyntax-check/extra-key)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			analysis := analysisForRender(t, "")
+			finding := &analysis.Diagnostics[0]
+			finding.Rule, finding.Code, finding.Origin = tc.rule, tc.code, tc.origin
+			if got := actionAnnotations(analysis); !strings.Contains(got, tc.want) {
+				t.Fatalf("annotation %q lacks %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRenderAnalysisNativeCodeAndSeverity(t *testing.T) {
 	t.Parallel()
 	analysis := analysisForRender(t, "")
