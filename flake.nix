@@ -4,7 +4,7 @@
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
   # Pin a Go compiler revision with Linux builds on cache.nixos.org.
   inputs.nixpkgs-go = {
-    url = "github:NixOS/nixpkgs/294345d17e2f91dcfaa12cd7025dbd459a2eaea2";
+    url = "github:NixOS/nixpkgs/9a9c1826b1c4ead3c6f4eeb98809ece4260e1013";
     flake = false;
   };
 
@@ -28,7 +28,7 @@
       );
       goMinimum = nixpkgs.lib.removePrefix "go " (nixpkgs.lib.removeSuffix "\r" goDirective);
       # This version describes the nixpkgs-go pin, independently of Go's toolchain preference.
-      goVersion = "1.27.4";
+      goVersion = "1.27.5";
       goParts = nixpkgs.lib.splitString "." goVersion;
       goMajor = builtins.elemAt goParts 0;
       goMinor = builtins.elemAt goParts 1;
