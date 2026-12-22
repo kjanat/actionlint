@@ -714,9 +714,6 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 1024
-            },
-            "template_effects": {
-              "$ref": "#/$defs/token"
             }
           },
           "additionalProperties": false

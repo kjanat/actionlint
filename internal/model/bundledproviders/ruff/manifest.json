@@ -135,8 +135,7 @@
     "version": {
       "args": ["--version"],
       "pattern": "^ruff ((?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)(?:\\s|$)",
-      "minimum": "0.17.0",
-      "template_effects": "0.17.0"
+      "minimum": "0.17.0"
     },
     "output": {
       "format": "json",

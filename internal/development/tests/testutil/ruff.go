@@ -48,7 +48,8 @@ func RuffDiscoveryHelper() int {
 		fmt.Println(version)
 		return 0
 	}
-	if version != "ruff 0.17.0" {
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(version, "ruff %d.%d.%d", &major, &minor, &patch); err != nil || major == 0 && minor < 17 {
 		fmt.Fprintln(os.Stderr, "unsupported target-version: requires newer Ruff")
 		return 2
 	}

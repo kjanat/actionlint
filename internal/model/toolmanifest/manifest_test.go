@@ -142,7 +142,7 @@ func TestParseRejects(t *testing.T) {
 func TestParseTemplateEffects(t *testing.T) {
 	t.Parallel()
 	document := strings.Replace(minimal, `"config": {"render": "none"}`,
-		`"config": {"render": "none"}, "version": {"args": ["--version"], "pattern": "^lint (\\S+)", "template_effects": "1.0.0"}, "template_effects": {"E501": "line-length"}`, 1)
+		`"config": {"render": "none"}, "version": {"args": ["--version"], "pattern": "^lint (\\S+)"}, "template_effects": {"E501": "line-length"}`, 1)
 	if _, err := toolmanifest.ParsePluginManifest([]byte(document)); err == nil {
 		t.Fatal("accepted template effects without the template-effects contract")
 	}

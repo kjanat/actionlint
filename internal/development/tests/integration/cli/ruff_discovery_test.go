@@ -57,6 +57,7 @@ permissions: {}
 			{name: "old py315", version: "ruff 0.16.0", config: "tools: {ruff: {target-version: py315}}", source: python, warning: true, probe: true},
 			{name: "unrecognized", version: "unexpected banner", source: python, warning: true, probe: true},
 			{name: "current py315", version: "ruff 0.17.0", config: "tools: {ruff: {target-version: py315}}", source: python, probe: true},
+			{name: "newer py315", version: "ruff 0.17.8", config: "tools: {ruff: {target-version: py315}}", source: python, probe: true},
 			{name: "explicit old", version: "ruff 0.9.0", source: python, explicit: true, probe: true, status: 3},
 			{name: "environment binary old", version: "ruff 0.9.0", source: python, environment: "BIN", probe: true, status: 3},
 			{name: "environment flags old", version: "ruff 0.9.0", source: python, environment: "FLAGS", probe: true, status: 3},
@@ -109,7 +110,7 @@ permissions: {}
 				if strings.Count(string(invocations), "--version") != wantProbes || tc.warning && strings.Contains(string(invocations), "check") {
 					t.Fatalf("unexpected probe/check invocations: %s", invocations)
 				}
-				if tc.version == "ruff 0.17.0" && (strings.Count(string(invocations), "check ") != 2 || strings.Count(string(invocations), "--target-version=py315") != 2) {
+				if strings.HasSuffix(tc.name, "py315") && !tc.warning && (strings.Count(string(invocations), "check ") != 2 || strings.Count(string(invocations), "--target-version=py315") != 2) {
 					t.Fatalf("compatible checker did not check both py315 scripts: %s", invocations)
 				}
 				if tc.name == "independent findings" && !strings.Contains(stdout.String(), "missing") {

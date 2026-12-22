@@ -345,6 +345,51 @@ permissions: {}
 	}
 }
 
+func TestRuffChecksTemplateScriptsWithEveryAcceptedVersion(t *testing.T) {
+	t.Parallel()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		version string
+		checked bool
+	}{
+		{"ruff 0.16.10", false},
+		{"ruff 0.17.0", true},
+		{"ruff 0.17.8", true},
+		{"ruff 0.18.0", true},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			t.Parallel()
+			calls := filepath.Join(t.TempDir(), "calls")
+			options := &hostprocess.CommandOptions{Executable: &exe, Optional: true, Environment: []string{
+				"ACTIONLINT_TEST_RUFF=1", "ACTIONLINT_TEST_RUFF_OUTPUT=[]", "ACTIONLINT_TEST_RUFF_VERSION=" + tc.version,
+				"ACTIONLINT_TEST_RUFF_PREFIX=[]", "ACTIONLINT_TEST_RUFF_CALLS=" + calls,
+			}}
+			src := `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: python
+        run: print(${{ github.run_number }})
+permissions: {}
+`
+			if _, err := checking.Analyze(t.Context(), checking.Options{WorkingDir: t.TempDir(), Tools: registry.Registrations(registry.ToolSelections{"ruff": {Process: options}})}, []workspace.InputFile{{Path: "ci.yml", Content: []byte(src)}}); err != nil {
+				t.Fatal(err)
+			}
+			content, err := os.ReadFile(calls)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if checked := strings.Contains(string(content), "check "); checked != tc.checked {
+				t.Fatalf("checked=%t, want %t; Ruff invocations:\n%s", checked, tc.checked, content)
+			}
+		})
+	}
+}
+
 func TestRuffConfiguredFlagsAndEnvironment(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
