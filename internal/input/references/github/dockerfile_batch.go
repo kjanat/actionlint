@@ -136,7 +136,7 @@ func walkDirectories(ctx context.Context, get getTrees, root string, paths []*di
 		next := make(map[string][]*directoryLookup)
 		ids := slices.Sorted(maps.Keys(level))
 		objects, err := get(ids...)
-		split := len(ids) > 1 && retryTreesSeparately(err, ids)
+		split := len(ids) > 1 && retryObjectsSeparately(err, ids)
 		for i, id := range ids {
 			var object gitremoterefs.Object
 			if err == nil {
@@ -166,21 +166,5 @@ func walkDirectories(ctx context.Context, get getTrees, root string, paths []*di
 			}
 		}
 		level = next
-	}
-}
-
-// Retrying each path cannot repair a transport, authentication or framing failure.
-func retryTreesSeparately(err error, ids []string) bool {
-	failure, ok := errors.AsType[*gitremoterefs.Error](err)
-	if !ok {
-		return false
-	}
-	switch failure.Code {
-	case gitremoterefs.CodeMissingObject, gitremoterefs.CodeLimitExceeded:
-		return true
-	case gitremoterefs.CodeRemote:
-		return slices.ContainsFunc(ids, func(id string) bool { return notOurRef(err, id) })
-	default:
-		return false
 	}
 }
