@@ -42,6 +42,8 @@ jobs:
           bun distribution/npm/src/cli.ts build \
             --version "${version}" \
             --downloads dist --npm-dir "${sources}" --out distribution/npm/dist
+      - name: Add rshellcheck to the CLI preview dependencies
+        run: npm pkg set --prefix distribution/npm/dist/facade dependencies.@kjanat/rshellcheck=latest
       - name: Use the checksum-verified preview as the plugin host
         shell: bash -euo pipefail {0}
         run: |
