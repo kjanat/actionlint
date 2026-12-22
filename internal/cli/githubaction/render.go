@@ -9,7 +9,6 @@ import (
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"actionlint.kjanat.dev/v2/internal/integrations/buildinfo"
 	"actionlint.kjanat.dev/v2/internal/output"
-	"actionlint.kjanat.dev/v2/internal/results"
 	"actionlint.kjanat.dev/v2/internal/results/report"
 )
 
@@ -62,15 +61,6 @@ func actionAnnotations(analysis *report.Analysis) string {
 	var annotations strings.Builder
 	for _, finding := range analysis.Diagnostics {
 		fields := output.TemplateFieldsOf(finding)
-		title := "actionlint ("
-		if finding.Origin == results.DependencyOrigin {
-			title += "dependency:"
-		}
-		title += fields.Kind
-		if fields.Code != "" && fields.Code != fields.Kind {
-			title += "/" + fields.Code
-		}
-		title += ")"
 		message := fields.Message
 		if fields.Snippet != "" {
 			message += "\n\n" + fields.Snippet
@@ -80,7 +70,7 @@ func actionAnnotations(analysis *report.Analysis) string {
 			{Name: "line", Value: strconv.Itoa(fields.Line)},
 			{Name: "col", Value: strconv.Itoa(fields.Column)},
 			{Name: "endColumn", Value: strconv.Itoa(fields.EndColumn)},
-			{Name: "title", Value: title},
+			{Name: "title", Value: output.GitHubAnnotationTitle(finding.Diagnostic)},
 		}, message))
 	}
 	return annotations.String()

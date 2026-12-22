@@ -305,7 +305,9 @@ try {
 	const jsonAnnotations = fixable.log.match(/^::(?:error|warning|notice) file=.*$/gm) || [];
 	const githubAnnotations = githubFixable.log.match(/^::(?:error|warning|notice) file=.*$/gm) || [];
 	assert.ok(
-		jsonAnnotations.some((line) => line.startsWith('::notice ') && line.includes('title=SC2086::')),
+		jsonAnnotations.some((line) =>
+			line.startsWith('::notice ') && line.includes('title=actionlint (shellcheck/SC2086)::')
+		),
 		fixable.log,
 	);
 	assert.deepEqual(githubAnnotations, jsonAnnotations);

@@ -55,7 +55,7 @@ export function annotation(diagnostic: Diagnostic): string {
 	const message = diagnostic.message.replace(/([.!?])\s+(?=(?:avoid|instead|see)\b)/gi, '$1\n');
 	const origin = diagnostic.origin === 'dependency' ? 'dependency:' : '';
 	return `::${level} file=${property(diagnostic.path)},${range},title=${
-		property(origin + (diagnostic.code || diagnostic.rule))
+		property(`actionlint (${origin}${[...new Set([diagnostic.rule, diagnostic.code])].filter(Boolean).join('/')})`)
 	}::${commandEscape(message + (diagnostic.snippet ? `\n\n${diagnosticSnippet(diagnostic)}` : ''))}`;
 }
 
