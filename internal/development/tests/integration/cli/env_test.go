@@ -181,13 +181,16 @@ func TestEnvironmentValidationByOperation(t *testing.T) {
 			t.Fatalf("unrelated environment blocked %v: %+v", args, got)
 		}
 	}
+	if got := testRunCommand("", "rules"); got.Status != 2 || !strings.Contains(got.Stderr, "ACTIONLINT_LOG_LEVEL") && !strings.Contains(got.Stderr, "invalid log level") {
+		t.Fatalf("invalid log level should fail every command that reads the environment: %+v", got)
+	}
+	t.Setenv("ACTIONLINT_LOG_LEVEL", "")
 	if got := testRunCommand("", "rules"); got.Status != 3 || !strings.Contains(got.Stderr, "plugin configuration does not exist") {
 		t.Fatalf("rules ignored its selected plugin configuration: %+v", got)
 	}
 	if got := testRunCommand("", "rules", "--no-config"); got.Status != 0 {
 		t.Fatalf("unrelated analysis environment blocked rule discovery: %+v", got)
 	}
-	t.Setenv("ACTIONLINT_LOG_LEVEL", "")
 	if got := testRunCommand(commandGoodWorkflow, "check", "--no-config", "-"); got.Status != 2 || !strings.Contains(got.Stderr, "ACTIONLINT_IGNORE_REGEX") {
 		t.Fatalf("invalid relevant environment should fail: %+v", got)
 	}

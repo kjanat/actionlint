@@ -64,6 +64,11 @@ func (a *commandApp) applyEnvironment() error {
 	if err := a.envBool("ACTIONLINT_QUIET", &i.Render.Quiet, "quiet", "q"); err != nil {
 		return err
 	}
+	if i.Operation != operationVersion && !a.set["log-level"] {
+		if value := os.Getenv("ACTIONLINT_LOG_LEVEL"); value != "" {
+			a.opts.logLevel, a.set["log-level"] = value, true
+		}
+	}
 	switch i.Operation {
 	case "lsp", operationCheck, operationRules, operationDoctor, operationConfigPath, operationConfigShow, operationConfigValidate, operationConfigSchema, operationConfigMigrate,
 		operationPluginInstall, operationPluginUpdate, operationPluginRemove, operationPluginList, operationPluginSync:
@@ -150,11 +155,6 @@ func (a *commandApp) checkEnvironment() error {
 	a.envString("ACTIONLINT_STDIN_FILENAME", &i.Check.StdinFilename, "stdin-filename")
 	if err := a.envBool("ACTIONLINT_SUMMARY", &i.Render.Summary, "summary"); err != nil {
 		return err
-	}
-	if !a.set["log-level"] {
-		if value := os.Getenv("ACTIONLINT_LOG_LEVEL"); value != "" {
-			a.opts.logLevel, a.set["log-level"] = value, true
-		}
 	}
 	if !a.anySet("ignore-regex") {
 		if value := os.Getenv("ACTIONLINT_IGNORE_REGEX"); value != "" {

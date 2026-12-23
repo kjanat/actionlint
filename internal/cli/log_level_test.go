@@ -293,3 +293,63 @@ func TestLogLevelOfflineRunThatCouldNotComplete(t *testing.T) {
 		}
 	}
 }
+
+func runLogLevelCommand(t *testing.T, args ...string) (int, string) {
+	t.Helper()
+	var stderr bytes.Buffer
+	command := Command{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &stderr}
+	status := command.MainContext(t.Context(), append([]string{"actionlint"}, args...))
+	return status, stderr.String()
+}
+
+func TestLogLevelEnvironmentMatchesFlagForEveryCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		fatal bool
+	}{
+		{"config migrate", []string{"config", "migrate", "--config", "does-not-exist.yaml"}, true},
+		{"doctor", []string{"doctor", "--config", "does-not-exist.yaml"}, true},
+		{"plugin install", []string{"plugin", "install", "publisher/plugin", "--config", "does-not-exist.yaml", "--registry", fixtureregistry.FixtureRegistryURL}, true},
+		{"check", []string{"check", "--config", "does-not-exist.yaml", "-"}, true},
+		{"lsp", []string{"lsp", "--no-config", "--pyflakes="}, false},
+	} {
+		for _, level := range []string{"error", "silent"} {
+			t.Run(tc.name+"/"+level, func(t *testing.T) {
+				t.Setenv("ACTIONLINT_LOG_LEVEL", "")
+				flagStatus, flagStderr := runLogLevelCommand(t, append([]string{"--log-level=" + level}, tc.args...)...)
+				t.Setenv("ACTIONLINT_LOG_LEVEL", level)
+				environmentStatus, environmentStderr := runLogLevelCommand(t, tc.args...)
+				if flagStatus != environmentStatus || flagStderr != environmentStderr {
+					t.Fatalf("flag: status=%d stderr=%q\nenvironment: status=%d stderr=%q", flagStatus, flagStderr, environmentStatus, environmentStderr)
+				}
+				if shown := flagStderr != ""; shown != (tc.fatal && level == "error") {
+					t.Fatalf("stderr shown=%t at %s: %q", shown, level, flagStderr)
+				}
+			})
+		}
+	}
+}
+
+func TestLogLevelFlagBeatsEnvironmentForOtherCommands(t *testing.T) {
+	args := []string{"--log-level=error", "doctor", "--config", "does-not-exist.yaml"}
+	t.Setenv("ACTIONLINT_LOG_LEVEL", "silent")
+	status, stderr := runLogLevelCommand(t, args...)
+	if status != 3 || stderr == "" {
+		t.Fatalf("status=%d stderr=%q", status, stderr)
+	}
+}
+
+func TestLogLevelInvalidEnvironmentFailsForOtherCommands(t *testing.T) {
+	t.Setenv("ACTIONLINT_LOG_LEVEL", "none")
+	for _, args := range [][]string{
+		{"config", "migrate", "--config", "does-not-exist.yaml"},
+		{"doctor"},
+		{"plugin", "install", "publisher/plugin"},
+	} {
+		status, stderr := runLogLevelCommand(t, args...)
+		if status != 2 || !strings.Contains(stderr, "silent prints nothing") {
+			t.Errorf("%v: status=%d stderr=%q", args, status, stderr)
+		}
+	}
+}
