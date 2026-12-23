@@ -166,7 +166,9 @@ at every level, and the level never changes the exit status.
 `--quiet` is the same as `--log-level=warn`. When both are set, the quieter level applies.
 `--summary=false` hides the summary at `info`. Errors in the command line print at every level.
 `--log-level=none` and `--log-level=debug` are invalid. Use `silent` and `--debug`. In JSON modes,
-stderr carries newline-delimited JSON records under the same rules. Check the exit status before you
+stderr carries newline-delimited JSON records under the same rules. At `silent`, a JSON check that
+fails after it found findings still writes its failure record with those findings.
+Check the exit status before you
 treat empty stdout as success.
 
 Findings from remote actions carry `origin: "dependency"` in JSON and a `dependency:` prefix in

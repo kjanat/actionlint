@@ -266,3 +266,30 @@ func TestLogLevelPluginRegistryWarnings(t *testing.T) {
 		}
 	}
 }
+
+func TestLogLevelOfflineRunThatCouldNotComplete(t *testing.T) {
+	t.Parallel()
+	registry := fixtureregistry.NewPluginRegistry(t)
+	registry.SetOffline(true)
+	acquisition := dependencycache.Acquisition{UserCacheDir: registry.UserCacheDir(), Connections: registry.Connections()}
+	for _, tc := range []struct {
+		level string
+		shown bool
+	}{
+		{"info", true},
+		{"warn", true},
+		{"error", true},
+		{"silent", false},
+	} {
+		for _, json := range []bool{false, true} {
+			args := []string{"check", "--offline", "--no-tools", "--config", "https://example.com/actionlint.yaml", "--log-level=" + tc.level}
+			if json {
+				args = append(args, "--json")
+			}
+			status, _, log := runOfflineCommand(t, acquisition, "on: push\njobs: {}\n", append(args, "-")...)
+			if got := strings.Contains(log, "Could not complete this command"); status != 0 || got != tc.shown {
+				t.Errorf("%s json=%t: status=%d printed=%t want %t: %s", tc.level, json, status, got, tc.shown, log)
+			}
+		}
+	}
+}
