@@ -1,8 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended",
-    "github>kjanat/beepboop:actions"
+    "github>kjanat/kjanat//configs/renovate/nice"
   ],
   "forkProcessing": "enabled",
   "postUpdateOptions": [
@@ -31,20 +30,19 @@
       ],
       "datasourceTemplate": "go",
       "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "managerFilePatterns": [
-        "/^\\.github/(?:workflows|actions)/.+\\.ya?ml$/"
-      ],
-      "matchStrings": [
-        "uses: &[\\w-]+ (?<depName>[\\w.-]+/[\\w.-]+)(?:/[^\\s@]+)?@(?<currentDigest>[a-f0-9]{40}) # (?<currentValue>\\S+)"
-      ],
-      "datasourceTemplate": "github-tags",
-      "versioningTemplate": "github-actions"
     }
   ],
   "packageRules": [
+    {
+      "description": "Let the native mise manager update tool pins and mise.lock together.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepTypes": [
+        "mise-tool"
+      ],
+      "enabled": false
+    },
     {
       "description": "Follow published releases for mise binaries, not tags without downloads.",
       "matchManagers": [
