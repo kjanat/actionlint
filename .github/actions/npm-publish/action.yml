@@ -28,13 +28,12 @@ runs:
     # is keyed by package name and has changed shape between majors.
     - name: Publish
       id: publish
-      shell: bash
+      shell: bash -euo pipefail {0}
       env:
         TARBALL: ${{ inputs.tarball }}
         DIST_TAG: ${{ inputs.dist-tag }}
         DRY_RUN: ${{ inputs.dry-run }}
       run: |
-        set -euo pipefail
         # A relative spec needs an explicit ./ prefix; npm reads a bare
         # `tarballs/x.tgz` as a GitHub shorthand and tries to clone it.
         case "${TARBALL}" in

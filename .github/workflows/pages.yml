@@ -61,7 +61,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: "${{ github.event_name == 'workflow_run' && github.event.repository.default_branch || github.sha }}"
+          ref: "${{ case(github.event_name == 'workflow_run', github.event.repository.default_branch, github.sha) }}"
       - name: Install project tools
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:

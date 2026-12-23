@@ -1,5 +1,5 @@
 name: Prepare release
-run-name: ${{ inputs.validation-only && 'Validate' || 'Prepare' }} actionlint v${{ inputs.version }}
+run-name: ${{ case(inputs.validation-only, 'Validate', 'Prepare') }} actionlint v${{ inputs.version }}
 on:
   workflow_dispatch:
     inputs:
@@ -68,26 +68,26 @@ jobs:
       - name: Install locked JavaScript dependencies
         run: bun install --frozen-lockfile --ignore-scripts
       - name: Stage stub release archives for the PyPI wheel check
+        env: { PYPI_STUB_ARCHIVES_DIRECTORY: "${{ runner.temp }}/pypi-stub" }
         run: |
-          stub="${RUNNER_TEMP}/pypi-stub"
-          mkdir -p "${stub}/linux" "${stub}/darwin" "${stub}/windows"
-          printf '#!/bin/sh\necho "actionlint %s"\n' "${VERSION}" > "${stub}/linux/actionlint"
-          cp "${stub}/linux/actionlint" "${stub}/windows/actionlint.exe"
+          mkdir -p "${PYPI_STUB_ARCHIVES_DIRECTORY}/linux" "${PYPI_STUB_ARCHIVES_DIRECTORY}/darwin" "${PYPI_STUB_ARCHIVES_DIRECTORY}/windows"
+          printf '#!/bin/sh\necho "actionlint %s"\n' "${VERSION}" > "${PYPI_STUB_ARCHIVES_DIRECTORY}/linux/actionlint"
+          cp "${PYPI_STUB_ARCHIVES_DIRECTORY}/linux/actionlint" "${PYPI_STUB_ARCHIVES_DIRECTORY}/windows/actionlint.exe"
           {
             printf '\xcf\xfa\xed\xfe\x07\x00\x00\x01\x03\x00\x00\x00\x02\x00\x00\x00\x01\x00\x00\x00\x18\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
             printf '\x32\x00\x00\x00\x18\x00\x00\x00\x01\x00\x00\x00\x00\x00\x0d\x00\x00\x00\x0d\x00\x00\x00\x00\x00'
-          } > "${stub}/darwin/actionlint"
-          chmod 755 "${stub}/linux/actionlint" "${stub}/darwin/actionlint" "${stub}/windows/actionlint.exe"
-          for os in linux darwin windows; do cp LICENSE.txt "${stub}/${os}/"; done
+          } > "${PYPI_STUB_ARCHIVES_DIRECTORY}/darwin/actionlint"
+          chmod 755 "${PYPI_STUB_ARCHIVES_DIRECTORY}/linux/actionlint" "${PYPI_STUB_ARCHIVES_DIRECTORY}/darwin/actionlint" "${PYPI_STUB_ARCHIVES_DIRECTORY}/windows/actionlint.exe"
+          for os in linux darwin windows; do cp LICENSE.txt "${PYPI_STUB_ARCHIVES_DIRECTORY}/${os}/"; done
           for platform in darwin_amd64 darwin_arm64 linux_386 linux_amd64 linux_arm64 linux_armv6; do
-            tar -czf "${stub}/actionlint_${VERSION}_${platform}.tar.gz" -C "${stub}/${platform%%_*}" actionlint LICENSE.txt
+            tar -czf "${PYPI_STUB_ARCHIVES_DIRECTORY}/actionlint_${VERSION}_${platform}.tar.gz" -C "${PYPI_STUB_ARCHIVES_DIRECTORY}/${platform%%_*}" actionlint LICENSE.txt
           done
           for platform in windows_386 windows_amd64 windows_arm64; do
-            (cd "${stub}/windows" && zip -q "${stub}/actionlint_${VERSION}_${platform}.zip" actionlint.exe LICENSE.txt)
+            (cd "${PYPI_STUB_ARCHIVES_DIRECTORY}/windows" && zip -q "${PYPI_STUB_ARCHIVES_DIRECTORY}/actionlint_${VERSION}_${platform}.zip" actionlint.exe LICENSE.txt)
           done
-          (cd "${stub}" && sha256sum -- *.tar.gz *.zip > "actionlint_${VERSION}_checksums.txt")
+          (cd "${PYPI_STUB_ARCHIVES_DIRECTORY}" && sha256sum -- *.tar.gz *.zip > "actionlint_${VERSION}_checksums.txt")
           {
-            echo "PYPI_ASSETS=${stub}"
+            echo "PYPI_ASSETS=${PYPI_STUB_ARCHIVES_DIRECTORY}"
             echo "PYPI_OUT=${RUNNER_TEMP}/pypi-stub-wheels"
           } >> "${GITHUB_ENV}"
       - &PypiWheels
@@ -162,25 +162,25 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           EXTENSION: ${{ matrix.extension }}
           BINARY_SUFFIX: ${{ matrix.suffix }}
+          ACTION_RELEASE_ASSETS_DIRECTORY: ${{ runner.temp }}/actionlint-action/assets
+          CANDIDATE_BINARY_DIRECTORY: ${{ runner.temp }}/candidate-binary
         run: |
-          assets="${RUNNER_TEMP}/actionlint-action/assets"
-          git bundle verify "${assets}/release-candidate.bundle"
-          git fetch --no-tags "${assets}/release-candidate.bundle" "refs/actionlint/candidates/v${VERSION}:refs/tags/v${VERSION}"
+          git bundle verify "${ACTION_RELEASE_ASSETS_DIRECTORY}/release-candidate.bundle"
+          git fetch --no-tags "${ACTION_RELEASE_ASSETS_DIRECTORY}/release-candidate.bundle" "refs/actionlint/candidates/v${VERSION}:refs/tags/v${VERSION}"
           tag_commit="$(git rev-parse "refs/tags/v${VERSION}^{commit}")"
           test "${tag_commit}" = "${CANDIDATE}"
           mkdir .actionlint-action-candidate
           git archive "v${VERSION}" | tar -x -C .actionlint-action-candidate
           (cd .actionlint-action-candidate && sha256sum --check SHA256SUMS)
-          (cd "${assets}" && sha256sum --check "actionlint_${VERSION}_checksums.txt")
-          archive="${assets}/actionlint_${VERSION}_${PLATFORM}.${EXTENSION}"
-          binary_dir="${RUNNER_TEMP}/candidate-binary"
-          mkdir "${binary_dir}"
+          (cd "${ACTION_RELEASE_ASSETS_DIRECTORY}" && sha256sum --check "actionlint_${VERSION}_checksums.txt")
+          archive="${ACTION_RELEASE_ASSETS_DIRECTORY}/actionlint_${VERSION}_${PLATFORM}.${EXTENSION}"
+          mkdir "${CANDIDATE_BINARY_DIRECTORY}"
           if [[ "${EXTENSION}" == zip ]]; then
-            unzip -q "${archive}" -d "${binary_dir}"
+            unzip -q "${archive}" -d "${CANDIDATE_BINARY_DIRECTORY}"
           else
-            tar -xz -C "${binary_dir}" < "${archive}"
+            tar -xz -C "${CANDIDATE_BINARY_DIRECTORY}" < "${archive}"
           fi
-          echo "ACTIONLINT_ACTION_BINARY=${binary_dir}/actionlint${BINARY_SUFFIX}" >> "${GITHUB_ENV}"
+          echo "ACTIONLINT_ACTION_BINARY=${CANDIDATE_BINARY_DIRECTORY}/actionlint${BINARY_SUFFIX}" >> "${GITHUB_ENV}"
       - name: Test the packaged entrypoint, published plugin and GitHub cache
         uses: $/.github/actions/test-action
         with: { action-directory: .actionlint-action-candidate, binary: "${{ env.ACTIONLINT_ACTION_BINARY }}" }
@@ -305,11 +305,14 @@ jobs:
       - uses: *Download
         with: { pattern: prepared-container-*, merge-multiple: true, path: "${{ runner.temp }}/actionlint-action/assets" }
       - name: Record every tested asset and candidate commit
-        env: { SOURCE: "${{ needs.prepare.outputs.source }}", CANDIDATE: "${{ needs.prepare.outputs.candidate }}" }
+        env: {
+          SOURCE: "${{ needs.prepare.outputs.source }}",
+          CANDIDATE: "${{ needs.prepare.outputs.candidate }}",
+          ACTION_RELEASE_ASSETS_DIRECTORY: "${{ runner.temp }}/actionlint-action/assets",
+        }
         run: |
-          assets="${RUNNER_TEMP}/actionlint-action/assets"
-          git fetch --no-tags "${assets}/release-candidate.bundle" "refs/actionlint/candidates/v${VERSION}"
-          node tools/release/release-candidate.mjs manifest --version "${VERSION}" --directory "${assets}" --source "${SOURCE}" --candidate "${CANDIDATE}"
+          git fetch --no-tags "${ACTION_RELEASE_ASSETS_DIRECTORY}/release-candidate.bundle" "refs/actionlint/candidates/v${VERSION}"
+          node tools/release/release-candidate.mjs manifest --version "${VERSION}" --directory "${ACTION_RELEASE_ASSETS_DIRECTORY}" --source "${SOURCE}" --candidate "${CANDIDATE}"
       - name: Preserve the manifest independently of the editable draft
         uses: *Upload
         with:

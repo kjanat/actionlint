@@ -35,14 +35,12 @@ jobs:
         run: runner i --no-tools -fs @kjlint/changelog-rss:typecheck @kjlint/changelog-rss:test
       - name: Build and pack the changelog package
         id: pack
-        shell: bash
+        shell: bash -O nullglob -euo pipefail {0}
+        env: { CHANGELOG_TARBALL_DIRECTORY: "${{ runner.temp }}/changelog-tarball" }
         run: |
-          set -euo pipefail
-          shopt -s nullglob
-          out="${RUNNER_TEMP}/changelog-tarball"
-          mkdir -p "${out}"
-          npm pack --workspace @kjlint/changelog-rss --pack-destination "${out}"
-          packed=("${out}"/*.tgz)
+          mkdir -p "${CHANGELOG_TARBALL_DIRECTORY}"
+          npm pack --workspace @kjlint/changelog-rss --pack-destination "${CHANGELOG_TARBALL_DIRECTORY}"
+          packed=("${CHANGELOG_TARBALL_DIRECTORY}"/*.tgz)
           test "${#packed[@]}" -eq 1
           echo "tarball=${packed[0]}" >> "${GITHUB_OUTPUT}"
       - uses: $/.github/actions/npm-publish

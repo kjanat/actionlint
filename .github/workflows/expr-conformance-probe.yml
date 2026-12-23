@@ -38,18 +38,18 @@ jobs:
         if: ${{ always() }}
         env:
           GH_TOKEN: ${{ secrets.EXPR_PROBE_TOKEN }}
+          EXPRESSION_PROBE_OUTPUT_DIRECTORY: .cache/expression-probe/${{ github.run_id }}
         shell: bash
         run: |
-          output=".cache/expression-probe/${GITHUB_RUN_ID}"
-          if [[ -f "${output}/refs.json" ]]; then
-            node internal/development/tests/conformance/expressions/probe.ts cleanup --output "${output}"
+          if [[ -f "${EXPRESSION_PROBE_OUTPUT_DIRECTORY}/refs.json" ]]; then
+            node internal/development/tests/conformance/expressions/probe.ts cleanup --output "${EXPRESSION_PROBE_OUTPUT_DIRECTORY}"
           fi
       - name: Publish measurement summary
         if: ${{ always() }}
         shell: bash
+        env: { EXPRESSION_PROBE_SUMMARY_FILE: ".cache/expression-probe/${{ github.run_id }}/summary.md" }
         run: |
-          report=".cache/expression-probe/${GITHUB_RUN_ID}/summary.md"
-          if [[ -f "${report}" ]]; then cat "${report}" >> "${GITHUB_STEP_SUMMARY}"; fi
+          if [[ -f "${EXPRESSION_PROBE_SUMMARY_FILE}" ]]; then cat "${EXPRESSION_PROBE_SUMMARY_FILE}" >> "${GITHUB_STEP_SUMMARY}"; fi
       - name: Preserve complete evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

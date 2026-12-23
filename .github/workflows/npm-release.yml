@@ -50,8 +50,8 @@ jobs:
       - name: Verify release before manual publishing
         if: ${{ github.event_name == 'workflow_dispatch' && contains(github.workflow_ref, '/.github/workflows/npm-release.yml@') && !inputs.dry-run }}
         env: { GH_TOKEN: "${{ github.token }}" }
+        shell: bash -euo pipefail {0}
         run: |
-          set -euo pipefail
           published="$(gh release view --repo "${GITHUB_REPOSITORY}" --json isDraft,publishedAt \
             --jq '(.isDraft == false) and (.publishedAt != null)' -- "${RELEASE_TAG}")"
           if [[ "${published}" != true ]]; then
@@ -109,8 +109,8 @@ jobs:
       - name: Derive the dist-tag
         id: dist
         env: { REQUESTED: "${{ inputs.dist-tag || 'auto' }}" }
+        shell: bash -euo pipefail {0}
         run: |
-          set -euo pipefail
           if [[ -n "${REQUESTED}" && "${REQUESTED}" != 'auto' ]]; then
             tag="${REQUESTED}"
           elif [[ "${RELEASE_TAG#v}" == *-* ]]; then
@@ -126,11 +126,10 @@ jobs:
       # renames each tarball to its target for the publish matrix.
       - name: Pack the tarballs
         id: pack
+        shell: bash -O nullglob -euo pipefail {0}
+        env: { NPM_TARBALLS_DIRECTORY: distribution/npm/tarballs }
         run: |
-          set -euo pipefail
-          shopt -s nullglob
-          out=distribution/npm/tarballs
-          mkdir -p "${out}"
+          mkdir -p "${NPM_TARBALLS_DIRECTORY}"
           for dir in distribution/npm/dist/*/; do
             pkg="$(basename "${dir}")"
             # Packed into an empty directory and taken by glob. For a scoped
@@ -142,7 +141,7 @@ jobs:
               echo "::error::npm pack wrote ${#packed[@]} tarballs for ${pkg}, expected 1"
               exit 1
             fi
-            mv "${packed[0]}" "${out}/${pkg}.tgz"
+            mv "${packed[0]}" "${NPM_TARBALLS_DIRECTORY}/${pkg}.tgz"
             echo "packed ${pkg}.tgz"
           done
           platforms="$(jq -c '[.targets[].pkg]' distribution/npm/targets.json)"
@@ -152,8 +151,8 @@ jobs:
       # unpacks the tarballs: a file missing from one fails here.
       - name: Smoke-test the packed tarballs
         env: { VERSION: "${{ env.RELEASE_TAG }}" }
+        shell: bash -euo pipefail {0}
         run: |
-          set -euo pipefail
           version="${VERSION#v}"
           smoke="$(mktemp -d)"
           # Before the packages are laid down. npm prunes what it considers
@@ -209,7 +208,7 @@ jobs:
     env:
       # Set per job: an environment's variables only resolve inside the job
       # deploying to it. PROVENANCE=false opts out; a dry run forces it off.
-      NPM_CONFIG_PROVENANCE: ${{ (inputs.dry-run && 'false') || vars.PROVENANCE || 'true' }}
+      NPM_CONFIG_PROVENANCE: ${{ case(inputs.dry-run, 'false', vars.PROVENANCE || 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -235,7 +234,7 @@ jobs:
       name: npm
       url: ${{ steps.publish.outputs.url }}
     env:
-      NPM_CONFIG_PROVENANCE: ${{ (inputs.dry-run && 'false') || vars.PROVENANCE || 'true' }}
+      NPM_CONFIG_PROVENANCE: ${{ case(inputs.dry-run, 'false', vars.PROVENANCE || 'true') }}
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "${{ needs.build.outputs.node }}", registry-url: "${{ env.REGISTRY }}" }

@@ -30,7 +30,7 @@ jobs:
         with: &NodeVersion { node-version-file: .node-version, package-manager-cache: false }
       - name: Verify the signed normal version tag and every published asset
         id: release
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env: { GH_TOKEN: "${{ github.token }}", RELEASE_CANDIDATE_MANIFEST_FILE: "${{ runner.temp }}/release-assets/release-candidate.json" }
         run: |
           [[ "${TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           object="$(git rev-parse "refs/tags/${TAG}")"
@@ -44,13 +44,12 @@ jobs:
           test "${tag_commit}" = "${GITHUB_SHA}"
           gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir "${RUNNER_TEMP}/release-assets"
           node tools/release/release-candidate.mjs verify --directory "${RUNNER_TEMP}/release-assets"
-          manifest="${RUNNER_TEMP}/release-assets/release-candidate.json"
-          candidate_tag="$(jq -r .tag "${manifest}")"
+          candidate_tag="$(jq -r .tag "${RELEASE_CANDIDATE_MANIFEST_FILE}")"
           test "${candidate_tag}" = "${TAG}"
-          candidate_commit="$(jq -r .candidate "${manifest}")"
+          candidate_commit="$(jq -r .candidate "${RELEASE_CANDIDATE_MANIFEST_FILE}")"
           test "${candidate_commit}" = "${GITHUB_SHA}"
-          run_id="$(jq -r .run_id "${manifest}")"
-          attempt="$(jq -r .run_attempt "${manifest}")"
+          run_id="$(jq -r .run_id "${RELEASE_CANDIDATE_MANIFEST_FILE}")"
+          attempt="$(jq -r .run_attempt "${RELEASE_CANDIDATE_MANIFEST_FILE}")"
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" > "${RUNNER_TEMP}/prepare-run.json"
           node --input-type=module <<'NODE'
           import { readFile } from 'node:fs/promises';
@@ -63,7 +62,7 @@ jobs:
           NODE
           gh run download "${run_id}" --repo "${GITHUB_REPOSITORY}" \
             --name "release-candidate-${run_id}-${attempt}" --dir "${RUNNER_TEMP}/trusted-candidate"
-          cmp "${manifest}" "${RUNNER_TEMP}/trusted-candidate/release-candidate.json"
+          cmp "${RELEASE_CANDIDATE_MANIFEST_FILE}" "${RUNNER_TEMP}/trusted-candidate/release-candidate.json"
           cmp "${RUNNER_TEMP}/release-assets/actionlint-action_${TAG#v}.mjs" action.mjs
           {
             echo "version=${TAG#v}"
