@@ -37,7 +37,7 @@ actionlint config show --origin
 | `ACTIONLINT_TEMPLATE_FILE` | `--template-file` | Go template file.                                                                          |
 | `ACTIONLINT_OUTPUT_FILE`   | `--output-file`   | Report path. Empty or `-` means stdout.                                                    |
 | `ACTIONLINT_LOG_LEVEL`     | `--log-level`     | `info`, `warn`, `error` or `silent`. Default: info.                                        |
-| `ACTIONLINT_QUIET`         | `--quiet`         | Same as `--log-level=warn`.                                                                |
+| `ACTIONLINT_QUIET`         | `--quiet`         | Same as `--log-level=warn`. `version` prints only the number.                              |
 | `ACTIONLINT_SUMMARY`       | `--summary`       | Show the summary. Default: true.                                                           |
 | `ACTIONLINT_COLOR`         | `--color`         | `auto`, `always` or `never`.                                                               |
 | `ACTIONLINT_HYPERLINKS`    | `--hyperlinks`    | `auto`, `always` or `never`.                                                               |

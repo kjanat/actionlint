@@ -115,6 +115,8 @@
 - Add a GitHub Actions expression reference with evaluated examples for numeric parsing, coercion and workflow conditions, backed by a reproducible 85-case probe and archived measurement results. (kjanat/actionlint#171)
 - Change `--log-level` to `info` (default), `warn`, `error` or `silent`. The level selects the messages that actionlint prints on stderr about its own run. `info` prints the summary, the files that `fix` wrote, warnings and errors that stop the run. `warn` prints warnings and errors that stop the run, `error` prints errors that stop the run, and `silent` prints none of these. Findings, errors in the command line and the warning that an offline run could not complete print at every level, and the level never changes the exit status. `--quiet`, `ACTIONLINT_QUIET` and `output.quiet` are the same as `--log-level=warn`, and the quieter level applies when both are set. `--verbose` prints the run details and `--debug` prints the internal debugging output. Each works without the other and without a log level, and neither hides `ACTIONLINT_LOG_LEVEL` or `output.log-level`. `--log-level=none` and `--log-level=debug` are invalid. The error names `silent` and `--debug`.
 
+- Print only the version number for `actionlint --quiet --version`, `actionlint --quiet version` and `ACTIONLINT_QUIET=true actionlint --version`. With `--json`, the output keeps all build metadata.
+
 <a id="v1.17.0"></a>
 
 ## [v1.17.0](https://github.com/kjanat/actionlint/releases/tag/v1.17.0) - 2026-09-13

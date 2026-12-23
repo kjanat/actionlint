@@ -31,12 +31,16 @@ func commandBuild() commandBuildInfo {
 	return commandBuildInfo{name, buildinfo.Version(), buildinfo.InstalledFrom(), runtime.Version(), runtime.GOOS, runtime.GOARCH}
 }
 
-func writeVersion(out io.Writer, asJSON, legacy bool) error {
+func (r versionRequest) write(out io.Writer) error {
 	b := commandBuild()
-	if asJSON {
+	if r.JSON {
 		return output.WriteJSONRecord(out, b)
 	}
-	if !legacy {
+	if r.VersionNumberOnly {
+		_, err := fmt.Fprintln(out, b.Version)
+		return err
+	}
+	if !r.Legacy {
 		_, err := fmt.Fprintf(out, "actionlint %s\nInstalled: %s\nBuild: %s, %s/%s\n", b.Version, b.InstalledFrom, b.GoVersion, b.OS, b.GOARCH)
 		return err
 	}

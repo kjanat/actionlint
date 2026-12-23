@@ -188,6 +188,7 @@ names a step that uses the action, with the step's position and its `uses:` valu
 `--dependency-findings=full` shows each finding in full.
 
 `--help --json` describes commands, flags and exit codes. `version --json` prints build metadata.
+`actionlint --quiet --version` and `actionlint --quiet version` print only the version number.
 
 `--verbose` prints the run details as `verbose:` lines. `--debug` prints actionlint's internal debugging
 output. Each works without the other and without a log level, so `--verbose --log-level=error` prints

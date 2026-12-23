@@ -261,7 +261,7 @@ func (inv invocation) request() (commandRequest, error) {
 	case "lsp":
 		return lspRequest{inv.Check}, nil
 	case operationVersion:
-		return versionRequest{JSON: inv.JSON, Legacy: inv.Legacy}, nil
+		return versionRequest{JSON: inv.JSON, Legacy: inv.Legacy, VersionNumberOnly: inv.Render.Quiet}, nil
 	case operationRules:
 		return rulesRequest{Name: inv.Rule, JSON: inv.JSON, Check: inv.Check}, nil
 	case operationDoctor:

@@ -8,6 +8,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/cli"
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
+	"actionlint.kjanat.dev/v2/internal/integrations/buildinfo"
 )
 
 func TestVersionShorthand(t *testing.T) {
@@ -24,6 +25,30 @@ func TestVersionShorthand(t *testing.T) {
 	}
 	if got := testRunCommand(commandGoodWorkflow, "-V=false", "-"); got != (commandTranscript{}) {
 		t.Fatalf("-V=false did not run the check: %+v", got)
+	}
+}
+
+func TestQuietVersionPrintsOnlyTheVersionNumber(t *testing.T) {
+	want := commandTranscript{Stdout: buildinfo.Version() + "\n"}
+	quietArguments := [][]string{{"-q", "--version"}, {"--version", "--quiet"}, {"-q", "version"}, {"version", "-q"}, {"-q", "-version"}}
+	for _, args := range quietArguments {
+		if got := testRunCommandDefaults("", args...); got != want {
+			t.Errorf("%q = %+v, want %+v", args, got, want)
+		}
+	}
+
+	if full, got := testRunCommandDefaults("", "--version", "--json"), testRunCommandDefaults("", "-q", "--version", "--json"); got != full {
+		t.Errorf("-q changed the JSON version: %+v, want %+v", got, full)
+	}
+
+	t.Setenv("ACTIONLINT_QUIET", "true")
+	for _, args := range [][]string{{"--version"}, {"version"}} {
+		if got := testRunCommandDefaults("", args...); got != want {
+			t.Errorf("ACTIONLINT_QUIET=true %q = %+v, want %+v", args, got, want)
+		}
+	}
+	if got := testRunCommandDefaults("", "--quiet=false", "--version"); got.Status != 0 || !strings.Contains(got.Stdout, "built with ") {
+		t.Errorf("--quiet=false kept the environment's quiet version: %+v", got)
 	}
 }
 
