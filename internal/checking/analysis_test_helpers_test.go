@@ -77,7 +77,7 @@ func newCapturedWorkflowCache(tb testing.TB, root, cwd string, debug io.Writer) 
 
 func checkWithCaches(tb testing.TB, ctx context.Context, request analysisRequest, source workspace.InputFile, proc *hostprocess.ProcessPool, actions *localactions.ManifestCache, workflows *capturedWorkflowCache) ([]*finding.Finding, error) {
 	tb.Helper()
-	log := analysisLogger{logOut: request.LogWriter, logLevel: request.LogLevel}
+	log := analysisLogger{logOut: request.LogWriter, verbose: request.LogVerbose, debugOutput: request.LogDebug, suppressWarnings: request.SuppressWarnings}
 	if log.logOut == nil {
 		log.logOut = io.Discard
 	}

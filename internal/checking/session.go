@@ -76,9 +76,17 @@ type Options struct {
 	IgnoreSelectors              policy.IgnoreSelectors
 	LogWriter                    io.Writer
 	Verbose, Debug, LogSelection bool
+	SuppressWarnings             bool
 	LegacyErrors                 bool
 	// AllowConfigProcesses authorizes repository-selected executable invocations.
 	AllowConfigProcesses bool
+}
+
+func (options Options) WarningWriter() io.Writer {
+	if options.SuppressWarnings || options.LogWriter == nil {
+		return io.Discard
+	}
+	return options.LogWriter
 }
 
 func (options Options) sharedConfigSources() *document.Files {
@@ -241,11 +249,7 @@ func Check(ctx context.Context, options Options, input checkrequest.Request) (re
 	if options.LoadScriptEngine != nil {
 		request.LoadScriptEngine = engines.LoadModuleBackend
 	}
-	if options.Verbose {
-		request.LogLevel = LogLevelVerbose
-	} else if options.Debug {
-		request.LogLevel = LogLevelDebug
-	}
+	request.LogVerbose, request.LogDebug, request.SuppressWarnings = options.Verbose, options.Debug, options.SuppressWarnings
 	request.IgnorePatterns, err = configuration.CompileIgnorePatterns(options.IgnorePatterns)
 	request.IgnoreSelectors = options.IgnoreSelectors
 	if err != nil {
@@ -276,7 +280,7 @@ func Check(ctx context.Context, options Options, input checkrequest.Request) (re
 		return result, err
 	}
 	selectionLog := func(args ...any) {
-		if options.LogSelection && request.LogLevel >= LogLevelVerbose {
+		if options.LogSelection && options.Verbose {
 			_, _ = io.WriteString(log, "verbose: "+fmt.Sprintln(args...))
 		}
 	}
@@ -284,7 +288,7 @@ func Check(ctx context.Context, options Options, input checkrequest.Request) (re
 		Rules:      checks.rules,
 		WorkingDir: options.WorkingDir, StdinFileName: input.Name,
 		ConfigFile: options.ConfigFile, ConfigOverlays: options.ConfigOverlays, ConfigSources: options.sharedConfigSources(), OnConfigLoaded: options.OnConfigLoaded, OnFilesSelected: options.OnFilesSelected, SkipProjectConfig: options.SkipProjectConfig,
-		ReadFile: selectionReader, ConfigConnections: options.ConfigConnections, RuleNames: checks.names, Log: selectionLog, LogWriter: log,
+		ReadFile: selectionReader, ConfigConnections: options.ConfigConnections, RuleNames: checks.names, Log: selectionLog, LogWriter: log, SuppressWarnings: options.SuppressWarnings,
 		NoIgnore: options.NoIgnore,
 	})
 	if err != nil {

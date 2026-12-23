@@ -6,19 +6,11 @@ import (
 	"sync"
 )
 
-type LogLevel int
-
-const (
-	LogLevelNone LogLevel = 0
-	// LogLevelVerbose matches actionlint's -verbose option.
-	LogLevelVerbose = 1
-	// LogLevelDebug includes debug information.
-	LogLevelDebug = 2
-)
-
 type analysisLogger struct {
-	logOut   io.Writer
-	logLevel LogLevel
+	logOut           io.Writer
+	verbose          bool
+	debugOutput      bool
+	suppressWarnings bool
 }
 
 type analysisLogWriter struct {
@@ -33,20 +25,26 @@ func (w *analysisLogWriter) Write(p []byte) (int, error) {
 }
 
 func (l *analysisLogger) log(args ...any) {
-	if l.logLevel >= LogLevelVerbose {
+	if l.verbose {
 		_, _ = io.WriteString(l.logOut, "verbose: "+fmt.Sprintln(args...))
 	}
 }
 
 func (l *analysisLogger) debug(format string, args ...any) {
-	if l.logLevel >= LogLevelDebug {
+	if l.debugOutput {
 		_, _ = fmt.Fprintf(l.logOut, "[Linter] "+format+"\n", args...)
 	}
 }
 
 func (l *analysisLogger) debugWriter() io.Writer {
-	if l.logLevel < LogLevelDebug {
+	if !l.debugOutput {
 		return nil
 	}
 	return l.logOut
+}
+
+func (l *analysisLogger) warn(err error) {
+	if l.logOut != nil && !l.suppressWarnings {
+		_, _ = fmt.Fprintln(l.logOut, "warning:", err)
+	}
 }

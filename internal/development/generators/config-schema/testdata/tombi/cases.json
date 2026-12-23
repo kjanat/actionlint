@@ -1136,6 +1136,22 @@
     "reason": "Repository configuration structure."
   },
   {
+    "name": "repository-output-log-debug",
+    "extension": ".toml",
+    "model": false,
+    "schema": false,
+    "tombi": false,
+    "reason": "Repository configuration structure."
+  },
+  {
+    "name": "repository-output-log-error",
+    "extension": ".toml",
+    "model": true,
+    "schema": true,
+    "tombi": true,
+    "reason": "Repository configuration structure."
+  },
+  {
     "name": "repository-output-log-info",
     "extension": ".toml",
     "model": true,
@@ -1145,6 +1161,22 @@
   },
   {
     "name": "repository-output-log-none",
+    "extension": ".toml",
+    "model": false,
+    "schema": false,
+    "tombi": false,
+    "reason": "Repository configuration structure."
+  },
+  {
+    "name": "repository-output-log-silent",
+    "extension": ".toml",
+    "model": true,
+    "schema": true,
+    "tombi": true,
+    "reason": "Repository configuration structure."
+  },
+  {
+    "name": "repository-output-log-warn",
     "extension": ".toml",
     "model": true,
     "schema": true,

@@ -58,6 +58,7 @@ type Options struct {
 	RuleNames         []string
 	Log               func(...any)
 	LogWriter         io.Writer
+	SuppressWarnings  bool
 }
 
 type InputPreparer struct {
@@ -75,6 +76,7 @@ type InputPreparer struct {
 	customRead              bool
 	log                     func(...any)
 	logOut                  io.Writer
+	suppressWarnings        bool
 	ruleNames               []string
 	noIgnore                bool
 }
@@ -87,7 +89,7 @@ func New(ctx context.Context, opts Options) (*InputPreparer, error) {
 	if policyErr != nil {
 		return nil, policyErr
 	}
-	a := &InputPreparer{rules: opts.Rules, projects: NewProjects(opts.Rules), defaultConfig: opts.Config, ctx: ctx, cwd: opts.WorkingDir, stdin: opts.StdinFileName, onFilesSelected: opts.OnFilesSelected, readFile: configsource.New(ctx, opts.ReadFile, opts.ConfigConnections).ReadFile, log: opts.Log, logOut: opts.LogWriter, ruleNames: slices.Clone(opts.RuleNames)}
+	a := &InputPreparer{rules: opts.Rules, projects: NewProjects(opts.Rules), defaultConfig: opts.Config, ctx: ctx, cwd: opts.WorkingDir, stdin: opts.StdinFileName, onFilesSelected: opts.OnFilesSelected, readFile: configsource.New(ctx, opts.ReadFile, opts.ConfigConnections).ReadFile, log: opts.Log, logOut: opts.LogWriter, suppressWarnings: opts.SuppressWarnings, ruleNames: slices.Clone(opts.RuleNames)}
 	a.defaultConfigProvenance = opts.ConfigProvenance
 	a.networkPolicy = policy
 	a.noIgnore = opts.NoIgnore

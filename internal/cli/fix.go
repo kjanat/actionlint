@@ -92,7 +92,7 @@ func (targets fixTargets) resolve(path string) (string, error) {
 	return target, nil
 }
 
-func previewFixes(out, log io.Writer, workingDir string, plan edits.Plan, jsonOutput, quiet bool) error {
+func previewFixes(out, log io.Writer, workingDir string, plan edits.Plan, jsonOutput, reportsInformation bool) error {
 	if jsonOutput {
 		return output.WriteJSONRecord(out, plan)
 	}
@@ -106,7 +106,7 @@ func previewFixes(out, log io.Writer, workingDir string, plan edits.Plan, jsonOu
 			return err
 		}
 	}
-	if quiet {
+	if !reportsInformation {
 		return nil
 	}
 	var b strings.Builder

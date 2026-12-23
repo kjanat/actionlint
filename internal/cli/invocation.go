@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"actionlint.kjanat.dev/v2/internal/base/loglevel"
 	"actionlint.kjanat.dev/v2/internal/cli/configcommand"
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 	"actionlint.kjanat.dev/v2/internal/cli/plugincommand"
@@ -73,6 +74,7 @@ type checkInvocation struct {
 
 	Verbose              bool
 	Debug                bool
+	LogLevel             loglevel.Level
 	Strict               bool
 	Experimental         bool
 	ExperimentalSet      bool
@@ -213,18 +215,6 @@ func (a *commandApp) prepareInvocation() error {
 			return exitcode.UsageError{Cause: fmt.Errorf("invalid output mode %q: choose text, pretty, oneline, gcc, json, jsonl, sarif or github", mode)}
 		}
 	}
-	if a.set["log-level"] {
-		switch o.logLevel {
-		case "none":
-			i.Check.Verbose, i.Check.Debug = false, false
-		case "info":
-			i.Check.Verbose, i.Check.Debug = true, false
-		case "debug":
-			i.Check.Verbose, i.Check.Debug = false, true
-		default:
-			return exitcode.UsageError{Cause: fmt.Errorf("invalid log level %q: choose none, info or debug", o.logLevel)}
-		}
-	}
 	return nil
 }
 
@@ -267,7 +257,7 @@ func (inv invocation) request() (commandRequest, error) {
 	case operationPluginTest:
 		return newStreamRequest(plugincommand.TestOptions{Paths: inv.Check.Paths, JSON: inv.JSON}), nil
 	case operationPluginSearch, operationPluginVersions, operationPluginInstall, operationPluginList, operationPluginUpdate, operationPluginRemove, operationPluginSync:
-		return newStreamRequest(plugincommand.RegistryRequest{Operation: plugincommand.Operation(inv.Operation), Options: inv.Plugin, Paths: inv.Check.Paths, Config: inv.Check.Config, JSON: inv.JSON, Verbose: inv.Check.Verbose && !inv.Render.Quiet}), nil
+		return newStreamRequest(plugincommand.RegistryRequest{Operation: plugincommand.Operation(inv.Operation), Options: inv.Plugin, Paths: inv.Check.Paths, Config: inv.Check.Config, JSON: inv.JSON, Verbose: inv.Check.Verbose, LogLevel: inv.Check.LogLevel}), nil
 	case "lsp":
 		return lspRequest{inv.Check}, nil
 	case operationVersion:
@@ -278,7 +268,7 @@ func (inv invocation) request() (commandRequest, error) {
 		return doctorRequest{
 			ResolverCommand: inv.Check.ResolverCommand, ResolverArguments: inv.Check.ResolverArguments,
 			Config: inv.Check.Config, Plugins: inv.Check.Plugins, Tools: inv.Check.Tools,
-			NamedTools: inv.Check.NamedTools, Deprecations: inv.Check.Deprecations,
+			NamedTools: inv.Check.NamedTools, Deprecations: inv.Check.deprecationWarnings(),
 			JSON: inv.JSON, Hyperlinks: inv.Render.Hyperlinks,
 		}, nil
 	case operationConfigPath:
@@ -293,13 +283,13 @@ func (inv invocation) request() (commandRequest, error) {
 		if inv.MigrationWrite && inv.MigrationCheck {
 			return nil, exitcode.UsageError{Cause: errors.New("config migrate: --write and --check cannot be combined")}
 		}
-		return newStreamRequest(configcommand.MigrateOptions{Config: inv.Check.Config, JSON: inv.JSON, Write: inv.MigrationWrite, Check: inv.MigrationCheck}), nil
+		return newStreamRequest(configcommand.MigrateOptions{Config: inv.Check.Config, JSON: inv.JSON, Write: inv.MigrationWrite, Check: inv.MigrationCheck, LogLevel: inv.Check.LogLevel}), nil
 	case operationConfigInit:
 		if inv.Legacy {
 			return legacyConfigInitRequest{
 				ConfigPath: inv.Check.Config.Path, IgnoreRegex: inv.Check.IgnoreRegex,
 				Template: inv.Render.Template, TemplateFile: inv.Render.TemplateFile,
-				Log: (inv.Check.Verbose || inv.Check.Debug) && !inv.Render.Quiet, JSON: inv.JSON, Hyperlinks: inv.Render.Hyperlinks,
+				Log: inv.Check.Verbose, JSON: inv.JSON, Hyperlinks: inv.Render.Hyperlinks,
 			}, nil
 		}
 		if inv.Check.Config.Path != "" || inv.Check.Config.Disabled {

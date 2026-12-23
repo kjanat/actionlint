@@ -70,15 +70,16 @@ func TestAnalysisDiagnosticProjects(t *testing.T) {
 
 func TestAnalysisConcurrentLogRecords(t *testing.T) {
 	t.Parallel()
-	for _, level := range []LogLevel{LogLevelVerbose, LogLevelDebug} {
-		t.Run(fmt.Sprint(level), func(t *testing.T) {
+	for _, debug := range []bool{false, true} {
+		t.Run(fmt.Sprintf("debug=%t", debug), func(t *testing.T) {
 			t.Parallel()
 			var log analysisRecordingLog
 			request := analysisRequest{}
 			for i := range 32 {
 				request.Sources = append(request.Sources, workspace.InputFile{Path: fmt.Sprintf("workflow-%d.yml", i), Content: []byte(commandGoodWorkflow)})
 			}
-			request.LogWriter, request.LogLevel = &log, level
+			request.LogWriter = &log
+			request.LogVerbose, request.LogDebug = true, debug
 			result, err := runTestAnalysis(t.Context(), request)
 			if err != nil || len(result.Diagnostics) != 0 {
 				t.Fatalf("analysis failed: %v", err)

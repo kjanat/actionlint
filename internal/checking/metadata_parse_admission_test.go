@@ -88,7 +88,7 @@ func TestAnalyzeMetadataParseFindingSurvivesHealthyCaptureAndRejectsQuarantine(t
 				processes := hostprocess.NewProcessPool(t.Context(), 1)
 				defer processes.Wait()
 				request := analysisRequest{WorkingDir: root, Sources: []workspace.InputFile{unit}, Checks: testChecks(t, []results.AnalyzerRegistration{{Analyzer: probe}}, nil), Processes: processes}
-				completed, runErr := runWithSourceCaptureConstructor(t.Context(), request, io.Discard, LogLevelNone,
+				completed, runErr := runWithSourceCaptureConstructor(t.Context(), request, io.Discard,
 					func(ctx context.Context, overlays []capture.Overlay, reader capture.Reader) (*capture.Store, error) {
 						var initErr error
 						store, initErr = capture.New(ctx, overlays, reader)

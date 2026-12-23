@@ -31,7 +31,8 @@ func TestCheckVerboseReportsBuildIdentity(t *testing.T) {
 		json  bool
 	}{
 		{"verbose", []string{"--verbose"}, true, false},
-		{"debug", []string{"--debug"}, true, false},
+		{"debug alone", []string{"--debug"}, false, false},
+		{"verbose and debug", []string{"--verbose", "--debug"}, true, false},
 		{"json", []string{"--verbose", "--json"}, true, true},
 		{"quiet", []string{"--verbose", "--quiet"}, false, false},
 		{"quiet json", []string{"--debug", "--quiet", "--json"}, false, true},

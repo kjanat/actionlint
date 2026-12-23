@@ -75,20 +75,26 @@ func (w *commandJSONLogWriter) Write(p []byte) (int, error) {
 
 func (a *commandApp) reportError(err error) int {
 	if _, required := errors.AsType[*checking.RequiredPolicyError](err); !required && a.inv.Operation != operationConfigInit && network.OnlyOffline(err) {
-		a.reportWarning("Could not complete this command: " + err.Error() + ". Run actionlint cache warm while online, then retry.")
+		a.writeWarning("Could not complete this command: " + err.Error() + ". Run actionlint cache warm while online, then retry.")
 		return 0
 	}
 	status := exitcode.ExitFailure
-	if _, ok := errors.AsType[exitcode.UsageError](err); ok {
+	_, isUsageError := errors.AsType[exitcode.UsageError](err)
+	if isUsageError {
 		status = exitcode.ExitInvalidCommandOption
+	}
+	failure, partial := errors.AsType[*checkAnalysisError](err)
+	jsonFindingsRecord := partial && len(failure.result.Diagnostics) != 0 && (a.errorJSON || a.jsonOutput()) && a.inv.Operation == "check"
+	if !isUsageError && !jsonFindingsRecord && !a.inv.Check.LogLevel.PermitsFatalErrorMessages() {
+		return status
 	}
 	if a.errorJSON || a.jsonOutput() {
 		if a.inv.Operation == "check" {
 			result := exitcode.NewCheckResult(status)
-			if failure, ok := errors.AsType[*checkAnalysisError](err); ok {
-				partial := report.FromAnalysis(*failure.result)
-				partial.Status, partial.Completed, partial.ExitCode = result.Status, result.Completed, result.ExitCode
-				result = partial
+			if partial {
+				findings := report.FromAnalysis(*failure.result)
+				findings.Status, findings.Completed, findings.ExitCode = result.Status, result.Completed, result.ExitCode
+				result = findings
 			}
 			result.Error = err.Error()
 			_ = output.WriteJSONRecord(a.streams.Stderr, result)

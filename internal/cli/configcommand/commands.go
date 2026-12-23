@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"actionlint.kjanat.dev/v2/internal/assembly"
+	"actionlint.kjanat.dev/v2/internal/base/loglevel"
 	"actionlint.kjanat.dev/v2/internal/checking"
 	"actionlint.kjanat.dev/v2/internal/checking/scriptanalysis/registry"
 	"actionlint.kjanat.dev/v2/internal/input/configuration"
@@ -45,6 +46,7 @@ type SchemaOptions struct {
 type MigrateOptions struct {
 	Config             configuration.ConfigFileSelection
 	JSON, Write, Check bool
+	LogLevel           loglevel.Level
 }
 
 func WritePath(out io.Writer, req PathOptions) error {
@@ -136,7 +138,7 @@ func (req MigrateOptions) Run(ctx context.Context, streams output.Streams, acqui
 	migration, err := configmigration.Prepare(ctx, path, installation.DefaultPluginOptions{
 		RuleSet:     checking.ConfigurationRules(),
 		Tools:       registry.IDs(),
-		Warning:     func(message string) { _, _ = fmt.Fprintln(streams.Stderr, "warning: "+message) },
+		Warning:     req.LogLevel.WarningSink(streams.Stderr),
 		Acquisition: acquisition,
 	})
 	if err != nil {
@@ -156,6 +158,9 @@ func (req MigrateOptions) Run(ctx context.Context, streams output.Streams, acqui
 		}{migration.Path, migration.Changed, string(migration.Content), migration.Notes})
 	} else {
 		for _, note := range migration.Notes {
+			if !req.LogLevel.PermitsInformationalMessages() {
+				break
+			}
 			if _, err := fmt.Fprintln(streams.Stderr, note); err != nil {
 				return 0, err
 			}

@@ -3,7 +3,6 @@ package checking
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"path/filepath"
 	"sync"
@@ -330,9 +329,7 @@ func (s *analysisSession) composeDocument(path, sourcePath, root string, content
 	}, Failed: func(name string, err error) {
 		s.checkCompletion.markUnavailable(snapshot.Reference(), name, err.Error())
 	}, Warn: func(err error) {
-		if s.logOut != nil {
-			_, _ = fmt.Fprintln(s.logOut, "warning:", err)
-		}
+		s.warn(err)
 	}, Document: executor.SourceInput(document, path, content, snapshot.Reference())}
 	toolContext.Document.Revision, toolContext.Document.Coordinates = snapshot.Capture().Revision(), snapshot.Capture().Coordinates()
 	selected, err := s.buildChecks(context, toolContext, action)

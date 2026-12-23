@@ -184,7 +184,7 @@ actionlint --plugin ./pipe-to-shell.wasm --plugin ./no-sudo.wasm
 ```
 
 Each `--plugin` loads one component or core script engine. Findings carry the plugin name as their rule.
-actionlint's ignores apply to them like built-in rules. `--log-level debug` prints the plugin's limits and forwards its
+actionlint's ignores apply to them like built-in rules. `--debug` prints the plugin's limits and forwards its
 log lines, stdout and stderr.
 
 Check each repository with its own invocation. The language server reads the selection at startup. Restart it after

@@ -35,7 +35,7 @@ func Open(ctx context.Context, options checking.Options, sources pluginselection
 	if log == nil {
 		log = io.Discard
 	}
-	if err := CheckPluginStatuses(ctx, sources, log); err != nil {
+	if err := CheckPluginStatuses(ctx, sources, options.WarningWriter()); err != nil {
 		return nil, err
 	}
 	plugins, err := pluginexecution.LoadPlugins(ctx, sources, checking.BuiltinRuleNames(), log, options.Debug)

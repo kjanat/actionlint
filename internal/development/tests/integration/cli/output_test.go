@@ -20,7 +20,7 @@ func TestCommandJSONErrorsAndLogs(t *testing.T) {
 		{[]string{"--unknown", "-ojson"}, 2, false},
 		{[]string{"--json", "--ignore-regex", "[", "-"}, 3, false},
 		{[]string{"--output=jsonl", "missing.yml"}, 3, false},
-		{[]string{"--json", "--debug", "--config-file=does-not-exist.yml", "-"}, 3, true},
+		{[]string{"--json", "--verbose", "--config-file=does-not-exist.yml", "-"}, 3, true},
 	}
 	for _, tc := range tests {
 		got := testRunCommand(commandGoodWorkflow, tc.args...)

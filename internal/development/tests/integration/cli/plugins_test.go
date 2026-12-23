@@ -119,7 +119,7 @@ func TestCheckReportsPluginFailures(t *testing.T) {
 	if refused.Status != 2 || !strings.Contains(refused.Stderr, "plugin imports wasi:sockets/tcp-create-socket@0.2.9, which this host does not grant") {
 		t.Fatalf("refused: %+v", refused)
 	}
-	failing := testRunCommand(pluginWorkflow, "check", "--no-config", "--plugin", pluginFixture("misbehave"), "--log-level", "debug", "-")
+	failing := testRunCommand(pluginWorkflow, "check", "--no-config", "--plugin", pluginFixture("misbehave"), "--debug", "-")
 	if failing.Status != 3 || !strings.Contains(failing.Stderr, `analyzer "misbehave": plugin misbehave failed (memory 64 MiB, time 10s)`) {
 		t.Fatalf("failing: %+v", failing)
 	}

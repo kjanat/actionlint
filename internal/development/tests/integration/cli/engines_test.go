@@ -49,7 +49,7 @@ func TestCheckRunsConfiguredWasmEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := writeEngineConfig(t, modulePath)
-	got := runWithDefaultRuff(pythonWorkflow, "--config", config, "--log-level", "debug", "-")
+	got := runWithDefaultRuff(pythonWorkflow, "--config", config, "--debug", "-")
 	if got.Status != 1 || !strings.Contains(got.Stdout, "<stdin>:6:20: F821: Undefined name `missing` [ruff]") {
 		t.Fatalf("status=%d stdout=%q stderr=%q", got.Status, got.Stdout, got.Stderr)
 	}

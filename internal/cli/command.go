@@ -129,6 +129,9 @@ func (cmd *Command) MainContext(ctx context.Context, args []string) (status int)
 	if err := app.applyEnvironment(); err != nil {
 		return app.reportError(err)
 	}
+	if err := app.resolveLogLevel(); err != nil {
+		return app.reportError(err)
+	}
 	if err := app.prepareNetwork(); err != nil {
 		return app.reportError(err)
 	}
@@ -150,6 +153,9 @@ func (cmd *Command) MainContext(ctx context.Context, args []string) (status int)
 		app.ctx = ctx
 	}
 	outputConfigErr := app.applyConfiguredOutput()
+	if err := app.resolveLogLevel(); err != nil {
+		return app.reportError(err)
+	}
 	if err := app.prepareInvocation(); err != nil {
 		return app.reportError(err)
 	}
@@ -158,7 +164,7 @@ func (cmd *Command) MainContext(ctx context.Context, args []string) (status int)
 		if app.inv.JSON {
 			log = &commandJSONLogWriter{out: log}
 		}
-		writeCheckBuildIdentity(log, app.inv.Check, app.inv.Render)
+		writeCheckBuildIdentity(log, app.inv.Check)
 		return app.reportError(outputConfigErr)
 	}
 	if app.inv.Operation == "completion" {

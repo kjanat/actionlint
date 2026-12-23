@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -303,15 +304,74 @@ func TestFixCombinesLinkedWorkflowAliases(t *testing.T) {
 
 func TestFixReportsWritesOnSubsequentFailure(t *testing.T) {
 	t.Parallel()
-	file := filepath.Join(t.TempDir(), "workflow.yml")
-	if err := os.WriteFile(file, []byte(fixWorkflow), 0o600); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		level string
+		shown bool
+	}{
+		{"info", true},
+		{"warn", true},
+		{"error", true},
+		{"silent", false},
+	} {
+		t.Run(tc.level, func(t *testing.T) {
+			t.Parallel()
+			file := filepath.Join(t.TempDir(), "workflow.yml")
+			if err := os.WriteFile(file, []byte(fixWorkflow), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := testRunCommand("", "fix", "--no-config", "--no-tools", "--offline", "--log-level="+tc.level, "--template", "{{ index . 999 }}", file)
+			if shown := strings.Contains(got.Stderr, "Fixed ") && strings.Contains(got.Stderr, "workflow.yml"); got.Status != 3 || shown != tc.shown {
+				t.Fatalf("written file shown=%t want %t: %+v", shown, tc.shown, got)
+			}
+			if data, err := os.ReadFile(file); err != nil || string(data) != fixedWorkflow {
+				t.Fatalf("target: %q, %v", data, err)
+			}
+		})
 	}
-	got := testRunCommand("", "fix", "--no-config", "--no-tools", "--offline", "--template", "{{ index . 999 }}", file)
-	if got.Status != 3 || !strings.Contains(got.Stderr, "Fixed ") || !strings.Contains(got.Stderr, "workflow.yml") {
-		t.Fatalf("outcome: %+v", got)
+}
+
+type fileCreatingWriter struct {
+	bytes.Buffer
+	path string
+}
+
+func (w *fileCreatingWriter) Write(data []byte) (int, error) {
+	if err := os.WriteFile(w.path, []byte("another process"), 0o600); err != nil {
+		return 0, err
 	}
-	if data, err := os.ReadFile(file); err != nil || string(data) != fixedWorkflow {
-		t.Fatalf("target: %q, %v", data, err)
+	return w.Buffer.Write(data)
+}
+
+func TestFixNamesWrittenFilesWhenTheReportCannotBePublished(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		level string
+		named int
+	}{
+		{"info", 1},
+		{"warn", 1},
+		{"error", 1},
+		{"silent", 0},
+	} {
+		t.Run(tc.level, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			workflow, report := filepath.Join(root, "workflow.yml"), filepath.Join(root, "report.json")
+			if err := os.WriteFile(workflow, []byte(fixWorkflow), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			log := &fileCreatingWriter{path: report}
+			command := cli.Command{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: log}
+			status := command.MainContext(t.Context(), []string{"actionlint", "fix", "--no-config", "--no-tools", "--offline", "--verbose", "--log-level=" + tc.level, "--output-file", report, workflow})
+			if got := strings.Count(log.String(), "Fixed "); status != 3 || got != tc.named {
+				t.Fatalf("status=%d written file named %d times, want %d: %s", status, got, tc.named, log.String())
+			}
+			if data, err := os.ReadFile(workflow); err != nil || string(data) != fixedWorkflow {
+				t.Fatalf("target: %q, %v", data, err)
+			}
+			if data, err := os.ReadFile(report); err != nil || string(data) != "another process" {
+				t.Fatalf("report: %q, %v", data, err)
+			}
+		})
 	}
 }

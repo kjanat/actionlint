@@ -16,7 +16,7 @@ func TestReportingDefaultsInheritedBeforePlugins(t *testing.T) {
 	dir := t.TempDir()
 	base := filepath.Join(dir, "base.yaml")
 	child := filepath.Join(dir, "actionlint.yaml")
-	if err := os.WriteFile(base, []byte("output: {formats: [github, pretty], log-level: debug, summary: true, network-stats: true}\nlint: {experimental: true, rules: {disable: [uninstalled-rule], plugins: {uninstalled-rule: warn}}}\n"), 0o600); err != nil {
+	if err := os.WriteFile(base, []byte("output: {formats: [github, pretty], log-level: warn, summary: true, network-stats: true}\nlint: {experimental: true, rules: {disable: [uninstalled-rule], plugins: {uninstalled-rule: warn}}}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(child, []byte("extends: [base.yaml]\noutput: {summary: false, quiet: false}\nlint: {experimental: false}\n"), 0o600); err != nil {
@@ -31,7 +31,7 @@ func TestReportingDefaultsInheritedBeforePlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := loaded.Config
-	if !reflect.DeepEqual(cfg.Output.Formats, OutputFormats{"github", "pretty"}) || cfg.Output.LogLevel == nil || *cfg.Output.LogLevel != "debug" || cfg.Output.Summary == nil || *cfg.Output.Summary || cfg.Output.Quiet == nil || *cfg.Output.Quiet || cfg.Output.NetworkStats == nil || !*cfg.Output.NetworkStats || cfg.Lint.Experimental == nil || *cfg.Lint.Experimental {
+	if !reflect.DeepEqual(cfg.Output.Formats, OutputFormats{"github", "pretty"}) || cfg.Output.LogLevel == nil || *cfg.Output.LogLevel != "warn" || cfg.Output.Summary == nil || *cfg.Output.Summary || cfg.Output.Quiet == nil || *cfg.Output.Quiet || cfg.Output.NetworkStats == nil || !*cfg.Output.NetworkStats || cfg.Lint.Experimental == nil || *cfg.Lint.Experimental {
 		t.Fatalf("unexpected inherited configuration: %+v %+v", cfg.Output, cfg.Lint.Experimental)
 	}
 	if len(loaded.Provenance.files) != 2 {
@@ -83,6 +83,8 @@ func TestReportingValidation(t *testing.T) {
 	}{
 		{"output: {formats: [invalid]}", "unknown output format"},
 		{"output: {log-level: verbose}", "invalid log level"},
+		{"output: {log-level: debug}", "--debug prints debugging output"},
+		{"output: {log-level: none}", "silent replaces none"},
 		{"output: {summary: nope}", "summary"},
 		{"output: {unexpected: true}", "unexpected"},
 	} {

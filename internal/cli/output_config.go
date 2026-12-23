@@ -39,7 +39,7 @@ func (a *commandApp) applyConfiguredOutput() error {
 		a.opts.output = outputModes(settings.Formats)
 		a.set["output-format"] = true
 	}
-	if settings.LogLevel != nil && !a.anySet("log-level", "verbose", "v", "debug") {
+	if settings.LogLevel != nil && !a.set["log-level"] {
 		a.opts.logLevel = *settings.LogLevel
 		a.set["log-level"] = true
 	}
