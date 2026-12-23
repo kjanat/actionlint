@@ -46,10 +46,10 @@ func (r checkRequest) run(ctx context.Context, streams Command) (int, error) {
 	return executeCheck(ctx, streams, r)
 }
 
-type versionRequest struct{ JSON, Legacy bool }
+type versionRequest struct{ JSON, Legacy, VersionNumberOnly bool }
 
 func (r versionRequest) run(_ context.Context, streams Command) (int, error) {
-	return 0, writeVersion(streams.Stdout, r.JSON, r.Legacy)
+	return 0, r.write(streams.Stdout)
 }
 
 type rulesRequest struct {

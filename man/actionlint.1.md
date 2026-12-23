@@ -105,7 +105,7 @@ config.
 : Print a shell completion script.
 
 **version**
-: Show version and build details.
+: Show version and build details. With **--quiet**, print only the version number.
 
 # FLAGS
 
@@ -243,7 +243,8 @@ at every level.
 
 **--quiet**, **-q**
 : Same as **--log-level**=`warn`. The quieter level applies when both are set. On the
-command line it also turns off **--verbose** and **--debug**.
+command line it also turns off **--verbose** and **--debug**. With **version** or **--version**, print only the
+version number.
 
 **--strict**
 : Enable stable correctness, security and suspicious rules and fail on warnings and errors.
@@ -297,7 +298,7 @@ selects a custom command. `ID=false` disables the tool. Repeatable. The last **-
 : Root-only aliases for **completion** *SHELL*.
 
 **--version**, **-V**
-: Print the version. Root only. On **plugin install** and **plugin update**, **--version** takes
+: Show version and build details. With **--quiet**, print only the version number. Root only. On **plugin install** and **plugin update**, **--version** takes
 a release tag or `latest`.
 
 **--help**, **-h**
