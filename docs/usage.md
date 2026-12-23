@@ -161,10 +161,20 @@ at every level, and the level never changes the exit status.
 | `info` (default) | The summary, the files `fix` wrote, actionlint's warnings and errors that stop the run. |
 | `warn`           | actionlint's warnings and errors that stop the run.                                     |
 | `error`          | Errors that stop the run.                                                               |
-| `silent`         | Nothing.                                                                                |
+| `silent`         | Only the messages that print at every level.                                            |
 
 `--quiet` is the same as `--log-level=warn`. When both are set, the quieter level applies.
-`--summary=false` hides the summary at `info`. Errors in the command line print at every level.
+`--summary=false` hides the summary at `info`.
+
+These messages print at every level:
+
+- Errors in the command line.
+- The warning that an offline run could not complete. That run exits with status 0.
+- The output of `--verbose`, `--debug` and `--network-stats`.
+
+When `fix` fails after it wrote files, it names them at `info`, `warn` and `error`. `silent` hides
+them.
+
 `--log-level=none` and `--log-level=debug` are invalid. Use `silent` and `--debug`. In JSON modes,
 stderr carries newline-delimited JSON records under the same rules. At `silent`, a JSON check that
 fails after it found findings still writes its failure record with those findings.

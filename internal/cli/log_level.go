@@ -5,8 +5,8 @@ import (
 	"actionlint.kjanat.dev/v2/internal/cli/exitcode"
 )
 
-// resolveLogLevel runs after the environment and the configuration file have
-// filled in the sources of the level.
+// resolveLogLevel runs once the flags and the environment are known, and again
+// after the configuration file has filled in the sources of the level.
 func (a *commandApp) resolveLogLevel() error {
 	level := loglevel.Info
 	if a.set["log-level"] {

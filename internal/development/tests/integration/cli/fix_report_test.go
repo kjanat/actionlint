@@ -303,15 +303,28 @@ func TestFixCombinesLinkedWorkflowAliases(t *testing.T) {
 
 func TestFixReportsWritesOnSubsequentFailure(t *testing.T) {
 	t.Parallel()
-	file := filepath.Join(t.TempDir(), "workflow.yml")
-	if err := os.WriteFile(file, []byte(fixWorkflow), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := testRunCommand("", "fix", "--no-config", "--no-tools", "--offline", "--template", "{{ index . 999 }}", file)
-	if got.Status != 3 || !strings.Contains(got.Stderr, "Fixed ") || !strings.Contains(got.Stderr, "workflow.yml") {
-		t.Fatalf("outcome: %+v", got)
-	}
-	if data, err := os.ReadFile(file); err != nil || string(data) != fixedWorkflow {
-		t.Fatalf("target: %q, %v", data, err)
+	for _, tc := range []struct {
+		level string
+		shown bool
+	}{
+		{"info", true},
+		{"warn", true},
+		{"error", true},
+		{"silent", false},
+	} {
+		t.Run(tc.level, func(t *testing.T) {
+			t.Parallel()
+			file := filepath.Join(t.TempDir(), "workflow.yml")
+			if err := os.WriteFile(file, []byte(fixWorkflow), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := testRunCommand("", "fix", "--no-config", "--no-tools", "--offline", "--log-level="+tc.level, "--template", "{{ index . 999 }}", file)
+			if shown := strings.Contains(got.Stderr, "Fixed ") && strings.Contains(got.Stderr, "workflow.yml"); got.Status != 3 || shown != tc.shown {
+				t.Fatalf("written file shown=%t want %t: %+v", shown, tc.shown, got)
+			}
+			if data, err := os.ReadFile(file); err != nil || string(data) != fixedWorkflow {
+				t.Fatalf("target: %q, %v", data, err)
+			}
+		})
 	}
 }

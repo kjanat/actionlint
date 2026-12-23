@@ -75,9 +75,7 @@ func (w *commandJSONLogWriter) Write(p []byte) (int, error) {
 
 func (a *commandApp) reportError(err error) int {
 	if _, required := errors.AsType[*checking.RequiredPolicyError](err); !required && a.inv.Operation != operationConfigInit && network.OnlyOffline(err) {
-		if a.inv.Check.LogLevel.PermitsFatalErrorMessages() {
-			a.writeWarning("Could not complete this command: " + err.Error() + ". Run actionlint cache warm while online, then retry.")
-		}
+		a.writeWarning("Could not complete this command: " + err.Error() + ". Run actionlint cache warm while online, then retry.")
 		return 0
 	}
 	status := exitcode.ExitFailure

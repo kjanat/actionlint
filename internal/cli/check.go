@@ -178,7 +178,7 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		}
 		// Once a rename succeeds the operator needs the list of written files,
 		// even if a later rename, fresh discovery or rendering fails.
-		if len(written) > 0 && c.LogLevel.PermitsInformationalMessages() {
+		if len(written) > 0 && c.LogLevel.PermitsFatalErrorMessages() {
 			defer func() {
 				if err != nil && !fixesReported {
 					err = errors.Join(err, writeFixOutcome(streams.Stderr, workingDir, fixes, inv.JSON))

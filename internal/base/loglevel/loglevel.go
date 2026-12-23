@@ -65,7 +65,7 @@ func Parse(text string) (Level, error) {
 	case "debug":
 		return Info, fmt.Errorf("invalid log level %q: choose info, warn, error or silent; --debug prints debugging output", text)
 	case "none":
-		return Info, fmt.Errorf("invalid log level %q: choose info, warn, error or silent; silent prints nothing", text)
+		return Info, fmt.Errorf("invalid log level %q: choose info, warn, error or silent; silent replaces none", text)
 	default:
 		return Info, fmt.Errorf("invalid log level %q: choose info, warn, error or silent", text)
 	}

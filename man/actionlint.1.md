@@ -236,7 +236,10 @@ of memory and 10 seconds.
 : Select the messages that actionlint prints on stderr about its own run. `info` (default)
 prints the summary, the files **fix** wrote, warnings and errors that stop the run. `warn`
 prints warnings and errors that stop the run. `error` prints errors that stop the run.
-`silent` prints nothing. Findings print at every level.
+`silent` prints none of these. When **fix** fails after it wrote files, it names them at every
+level except `silent`. Findings, errors in the command line, the warning that an offline run
+could not complete and the output of **--verbose**, **--debug** and **--network-stats** print
+at every level.
 
 **--quiet**, **-q**
 : Same as **--log-level**=`warn`. The quieter level applies when both are set. On the
@@ -253,8 +256,8 @@ Explicit exceptions and suppressions still apply.
 : Print file and finding counts on stderr. Default: true.
 
 **--verbose**, **-v**
-: Print the run details as `verbose:` lines on stderr. Independent of **--debug** and
-**--log-level**.
+: Print the run details as `verbose:` lines on stderr. With **--json**, each line is a JSON
+record with the text in `log`. Independent of **--debug** and **--log-level**.
 
 **--network-stats**
 : Write network request statistics to stderr as a JSON record.

@@ -84,7 +84,7 @@ func TestReportingValidation(t *testing.T) {
 		{"output: {formats: [invalid]}", "unknown output format"},
 		{"output: {log-level: verbose}", "invalid log level"},
 		{"output: {log-level: debug}", "--debug prints debugging output"},
-		{"output: {log-level: none}", "silent prints nothing"},
+		{"output: {log-level: none}", "silent replaces none"},
 		{"output: {summary: nope}", "summary"},
 		{"output: {unexpected: true}", "unexpected"},
 	} {

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -104,11 +105,11 @@ func TestLogLevelRejectedValuesFromEveryProvider(t *testing.T) {
 		hint        string
 		status      int
 	}{
-		{"flag none", "", "", []string{"--log-level=none"}, "silent prints nothing", 2},
+		{"flag none", "", "", []string{"--log-level=none"}, "silent replaces none", 2},
 		{"flag debug", "", "", []string{"--log-level=debug"}, "--debug prints debugging output", 2},
-		{"environment none", "", "none", nil, "silent prints nothing", 2},
+		{"environment none", "", "none", nil, "silent replaces none", 2},
 		{"environment debug", "", "debug", nil, "--debug prints debugging output", 2},
-		{"config none", "none", "", nil, "silent prints nothing", 3},
+		{"config none", "none", "", nil, "silent replaces none", 3},
 		{"config debug", "debug", "", nil, "--debug prints debugging output", 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -188,11 +189,10 @@ func TestLogLevelLanguageServerWarnings(t *testing.T) {
 	} {
 		t.Run(tc.environment, func(t *testing.T) {
 			t.Setenv("ACTIONLINT_LOG_LEVEL", tc.environment)
-			var stderr bytes.Buffer
-			command := Command{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &stderr}
-			command.MainContext(t.Context(), []string{"actionlint", "lsp", "--no-config", "--pyflakes="})
-			if got := strings.Contains(stderr.String(), "warning: --pyflakes is deprecated"); got != tc.shown {
-				t.Fatalf("deprecation printed=%t want %t: %s", got, tc.shown, &stderr)
+			registry := fixtureregistry.NewDefaultPluginRegistry(t, "shellcheck", "ruff")
+			status, stderr := runLogLevelCommand(t, registry, "lsp", "--no-config", "--pyflakes=")
+			if got := strings.Contains(stderr, "warning: --pyflakes is deprecated"); status != 0 || got != tc.shown {
+				t.Fatalf("status=%d deprecation printed=%t want %t: %s", status, got, tc.shown, stderr)
 			}
 		})
 	}
@@ -279,7 +279,7 @@ func TestLogLevelOfflineRunThatCouldNotComplete(t *testing.T) {
 		{"info", true},
 		{"warn", true},
 		{"error", true},
-		{"silent", false},
+		{"silent", true},
 	} {
 		for _, json := range []bool{false, true} {
 			args := []string{"check", "--offline", "--no-tools", "--config", "https://example.com/actionlint.yaml", "--log-level=" + tc.level}
@@ -294,10 +294,11 @@ func TestLogLevelOfflineRunThatCouldNotComplete(t *testing.T) {
 	}
 }
 
-func runLogLevelCommand(t *testing.T, args ...string) (int, string) {
+func runLogLevelCommand(t *testing.T, registry *fixtureregistry.PluginRegistry, args ...string) (int, string) {
 	t.Helper()
 	var stderr bytes.Buffer
-	command := Command{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &stderr}
+	acquisition := dependencycache.Acquisition{UserCacheDir: registry.UserCacheDir(), Connections: registry.Connections()}
+	command := Command{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &stderr, Acquisition: acquisition}
 	status := command.MainContext(t.Context(), append([]string{"actionlint"}, args...))
 	return status, stderr.String()
 }
@@ -317,9 +318,10 @@ func TestLogLevelEnvironmentMatchesFlagForEveryCommand(t *testing.T) {
 		for _, level := range []string{"error", "silent"} {
 			t.Run(tc.name+"/"+level, func(t *testing.T) {
 				t.Setenv("ACTIONLINT_LOG_LEVEL", "")
-				flagStatus, flagStderr := runLogLevelCommand(t, append([]string{"--log-level=" + level}, tc.args...)...)
+				registry := fixtureregistry.NewDefaultPluginRegistry(t, "shellcheck", "ruff")
+				flagStatus, flagStderr := runLogLevelCommand(t, registry, append([]string{"--log-level=" + level}, tc.args...)...)
 				t.Setenv("ACTIONLINT_LOG_LEVEL", level)
-				environmentStatus, environmentStderr := runLogLevelCommand(t, tc.args...)
+				environmentStatus, environmentStderr := runLogLevelCommand(t, registry, tc.args...)
 				if flagStatus != environmentStatus || flagStderr != environmentStderr {
 					t.Fatalf("flag: status=%d stderr=%q\nenvironment: status=%d stderr=%q", flagStatus, flagStderr, environmentStatus, environmentStderr)
 				}
@@ -331,10 +333,42 @@ func TestLogLevelEnvironmentMatchesFlagForEveryCommand(t *testing.T) {
 	}
 }
 
+func TestLogLevelAppliesToCacheDirectoryErrors(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("os.UserCacheDir ignores XDG_CACHE_HOME on this platform")
+	}
+	t.Setenv("XDG_CACHE_HOME", "relative")
+	for _, tc := range []struct {
+		level string
+		shown bool
+	}{
+		{"info", true},
+		{"warn", true},
+		{"error", true},
+		{"silent", false},
+	} {
+		for _, source := range []string{"flag", "environment"} {
+			t.Run(tc.level+"/"+source, func(t *testing.T) {
+				args, environment := []string{"actionlint", "cache", "dir"}, tc.level
+				if source == "flag" {
+					args, environment = []string{"actionlint", "--log-level=" + tc.level, "cache", "dir"}, ""
+				}
+				t.Setenv("ACTIONLINT_LOG_LEVEL", environment)
+				var stderr bytes.Buffer
+				command := Command{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &stderr}
+				status := command.MainContext(t.Context(), args)
+				if shown := stderr.Len() != 0; status != 3 || shown != tc.shown {
+					t.Fatalf("status=%d stderr shown=%t want %t: %s", status, shown, tc.shown, &stderr)
+				}
+			})
+		}
+	}
+}
+
 func TestLogLevelFlagBeatsEnvironmentForOtherCommands(t *testing.T) {
 	args := []string{"--log-level=error", "doctor", "--config", "does-not-exist.yaml"}
 	t.Setenv("ACTIONLINT_LOG_LEVEL", "silent")
-	status, stderr := runLogLevelCommand(t, args...)
+	status, stderr := runLogLevelCommand(t, fixtureregistry.NewPluginRegistry(t), args...)
 	if status != 3 || stderr == "" {
 		t.Fatalf("status=%d stderr=%q", status, stderr)
 	}
@@ -347,8 +381,8 @@ func TestLogLevelInvalidEnvironmentFailsForOtherCommands(t *testing.T) {
 		{"doctor"},
 		{"plugin", "install", "publisher/plugin"},
 	} {
-		status, stderr := runLogLevelCommand(t, args...)
-		if status != 2 || !strings.Contains(stderr, "silent prints nothing") {
+		status, stderr := runLogLevelCommand(t, fixtureregistry.NewPluginRegistry(t), args...)
+		if status != 2 || !strings.Contains(stderr, "silent replaces none") {
 			t.Errorf("%v: status=%d stderr=%q", args, status, stderr)
 		}
 	}

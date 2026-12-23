@@ -129,6 +129,9 @@ func (cmd *Command) MainContext(ctx context.Context, args []string) (status int)
 	if err := app.applyEnvironment(); err != nil {
 		return app.reportError(err)
 	}
+	if err := app.resolveLogLevel(); err != nil {
+		return app.reportError(err)
+	}
 	if err := app.prepareNetwork(); err != nil {
 		return app.reportError(err)
 	}

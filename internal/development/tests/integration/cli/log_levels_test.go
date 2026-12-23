@@ -136,7 +136,7 @@ func TestLogLevelRejectsRemovedValues(t *testing.T) {
 		level string
 		hint  string
 	}{
-		{"none", "silent prints nothing"},
+		{"none", "silent replaces none"},
 		{"debug", "--debug prints debugging output"},
 		{"verbose", "choose info, warn, error or silent"},
 	} {

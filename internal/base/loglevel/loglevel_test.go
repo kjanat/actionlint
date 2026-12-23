@@ -17,7 +17,7 @@ func TestParse(t *testing.T) {
 		{text: "warn", want: Warn},
 		{text: "error", want: Error},
 		{text: "silent", want: Silent},
-		{text: "none", message: `invalid log level "none": choose info, warn, error or silent; silent prints nothing`},
+		{text: "none", message: `invalid log level "none": choose info, warn, error or silent; silent replaces none`},
 		{text: "debug", message: `invalid log level "debug": choose info, warn, error or silent; --debug prints debugging output`},
 		{text: "warning", message: `invalid log level "warning": choose info, warn, error or silent`},
 		{text: "", message: `invalid log level "": choose info, warn, error or silent`},
