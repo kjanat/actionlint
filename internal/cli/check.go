@@ -41,6 +41,19 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		return 0, err
 	}
 
+	workingDir, err := os.Getwd()
+	if err != nil {
+		return 0, err
+	}
+	var fixes fixOutcome
+	fixesReported := false
+	// Once a rename succeeds the operator needs the list of written files, even
+	// if a later rename, fresh discovery, rendering or report publication fails.
+	defer func() {
+		if err != nil && len(fixes.Written) > 0 && !fixesReported && c.LogLevel.PermitsFatalErrorMessages() {
+			err = errors.Join(err, writeFixOutcome(streams.Stderr, workingDir, fixes, inv.JSON))
+		}
+	}()
 	destination, err := openReportDestination(streams.Stdout, r.OutputFile, overwrite)
 	if err != nil {
 		return 0, err
@@ -58,10 +71,6 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 	writeCheckBuildIdentity(log, c)
 	for _, warning := range c.deprecationWarnings() {
 		_, _ = fmt.Fprintln(log, "warning: "+warning)
-	}
-	workingDir, err := os.Getwd()
-	if err != nil {
-		return 0, err
 	}
 	options, err := c.checkingOptions(workingDir, streams.Acquisition, log, inv.Legacy)
 	if err != nil {
@@ -157,8 +166,6 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		_, err := fmt.Fprintln(out, "Dependencies cached in "+network.Settings(ctx).CacheDirectory)
 		return 0, err
 	}
-	var fixes fixOutcome
-	fixesReported := false
 	if c.Fix {
 		if input.Kind == checkrequest.Stdin {
 			return 0, exitcode.UsageError{Cause: errors.New("fix requires files; stdin is read-only")}
@@ -175,15 +182,6 @@ func executeCheck(ctx context.Context, streams Command, inv checkRequest) (statu
 		written, applyErr := output.ApplyEdits(ctx, plan, reader, targets.destination)
 		for _, change := range plan.Changes[:len(written)] {
 			fixes.Written = append(fixes.Written, change.Path)
-		}
-		// Once a rename succeeds the operator needs the list of written files,
-		// even if a later rename, fresh discovery or rendering fails.
-		if len(written) > 0 && c.LogLevel.PermitsFatalErrorMessages() {
-			defer func() {
-				if err != nil && !fixesReported {
-					err = errors.Join(err, writeFixOutcome(streams.Stderr, workingDir, fixes, inv.JSON))
-				}
-			}()
 		}
 		if applyErr != nil {
 			return 0, fmt.Errorf("fix stopped after writing %d files: %w", len(written), applyErr)
