@@ -130,10 +130,11 @@ jobs:
             uses: $/preview
             with:
               ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          - name: Run with debug logging, a quoted flag value and a file glob
+          - name: Run with other log settings, a quoted flag value and a file glob
             uses: $/preview
             with:
               ref: ${{ github.event.pull_request.head.sha || github.sha }}
-              verbosity: debug
-              flags: --tool shellcheck='rshellcheck -o all'
+              log-level: warn
+              verbose: false
+              flags: --debug --tool shellcheck='rshellcheck -o all'
               files: .github/workflows/*.yml preview

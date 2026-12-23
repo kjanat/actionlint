@@ -7,9 +7,12 @@ inputs:
   files:
     description: Files, directories or globs to check, on one line. Defaults to the whole repository.
     default: ""
-  verbosity:
-    description: "Log level: none, info or debug."
+  log-level:
+    description: "Which of actionlint's own messages to print: info, warn, error or silent."
     default: info
+  verbose:
+    description: Whether to print the run details. Independent of `log-level`.
+    default: "true"
   flags:
     description: Extra flags for `actionlint check`, on one line. Quote a value that contains spaces.
     default: ""
@@ -24,7 +27,8 @@ runs:
       run: npx -fy --loglevel=error --ignore-scripts --allow-remote=all
         'https://pkg.pr.new/kjanat/actionlint/@kjanat/actionlint@${{ inputs.ref || 'master' }}'
         check
-        --log-level=${{ inputs.verbosity || 'info' }}
+        --log-level=${{ inputs.log-level || 'info' }}
+        --verbose=${{ inputs.verbose || 'true' }}
         --output github
         --hyperlinks never
         ${{ inputs.flags }}
