@@ -14,42 +14,52 @@ command = "go"
 args    = ["run", "golang.org/x/tools/go/analysis/passes/modernize/cmd/modernize@latest"]
 
 [tools]
-jq                        = "1.8.2"
-bun                       = "1.5.0"
-npm                       = { version = "12.2.3", depends = ["bun"] }
-go                        = "latest"                                                             # set using idiomatic_version_file_enable_tools and go.mod's toolchain
-node                      = "26"
-shellcheck                = "0.12.0"
-rshellcheck               = "1.2.0"
-grype                     = "0.124.0"
-ruff                      = "0.17.8"
-syft                      = "1.58.0"
-tinygo                    = "0.45.0"
-wasm-tools                = "1.264.0"
-wit-bindgen               = "0.63.0"
-uv                        = "0.14.0"
-yamllint                  = { version = "1.38.0", depends = ["uv"] }
-zizmor                    = "1.33.1"
-grant                     = "0.8.0"
-poutine                   = { version = "1.1.6", os = ["linux", "macos"] }
-runner-guard              = "3.1.5"
-tombi                     = "1.12.2"
-markscribe                = "0.8.1"
+# These comments record the source. Renovate applies overrides in renovate.json.
+jq                        = "1.8.2"                                                              # renovate: datasource=github-releases depName=jqlang/jq
+bun                       = "1.5.0"                                                              # renovate: datasource=github-releases depName=oven-sh/bun
+npm                       = { version = "12.2.3", depends = ["bun"] }                            # renovate: datasource=npm depName=npm
+# go.mod supplies the Go toolchain version.
+go                        = "latest"                                                             # renovate: datasource=github-tags depName=golang/go
+node                      = "26"                                                                 # renovate: datasource=node-version depName=node
+shellcheck                = "0.12.0"                                                             # renovate: datasource=github-releases depName=koalaman/shellcheck
+rshellcheck               = "1.2.0"                                                              # renovate: datasource=crate depName=rshellcheck
+grype                     = "0.124.0"                                                            # renovate: datasource=go depName=github.com/anchore/grype
+ruff                      = "0.17.8"                                                             # renovate: datasource=github-releases depName=astral-sh/ruff
+syft                      = "1.58.0"                                                             # renovate: datasource=github-releases depName=anchore/syft
+tinygo                    = "0.45.0"                                                             # renovate: datasource=github-releases depName=tinygo-org/tinygo
+wasm-tools                = "1.264.0"                                                            # renovate: datasource=github-releases depName=bytecodealliance/wasm-tools
+wit-bindgen               = "0.63.0"                                                             # renovate: datasource=github-releases depName=bytecodealliance/wit-bindgen
+uv                        = "0.14.0"                                                             # renovate: datasource=github-releases depName=astral-sh/uv
+yamllint                  = { version = "1.38.0", depends = ["uv"] }                             # renovate: datasource=pypi depName=yamllint
+zizmor                    = "1.33.1"                                                             # renovate: datasource=github-releases depName=zizmorcore/zizmor
+grant                     = "0.8.0"                                                              # renovate: datasource=github-releases depName=anchore/grant
+poutine                   = {
+  version = "1.1.6",
+  os      = ["linux", "macos"]
+}                                                                                                # renovate: datasource=github-releases depName=boostsecurityio/poutine
+runner-guard              = "3.1.5"                                                              # renovate: datasource=github-releases depName=Vigilant-LLC/runner-guard
+tombi                     = "1.12.2"                                                             # renovate: datasource=github-releases depName=tombi-toml/tombi
+markscribe                = "0.8.1"                                                              # renovate: datasource=github-releases depName=charmbracelet/markscribe
+# renovate: datasource=github-releases depName=jgm/pandoc
 pandoc                    = {
   version                               = "3.15",
   platforms.windows-arm64.asset_pattern = "pandoc-{{ version }}-windows-x86_64.zip",
 }
-kprint                    = { version = "0.64.1", depends = ["bun"] }
-runner-run                = { version = "0.28.0", depends = ["bun"] }
-typescript                = "7.0.2"
+kprint                    = { version = "0.64.1", depends = ["bun"] }                            # renovate: datasource=npm depName=@kprint/kprint
+runner-run                = { version = "0.28.0", depends = ["bun"] }                            # renovate: datasource=npm depName=runner-run
+typescript                = "7.0.2"                                                              # renovate: datasource=github-releases depName=microsoft/TypeScript
+# renovate: datasource=github-releases depName=biomejs/biome
 biome                     = {
   version        = "2.6.12",
   version_prefix = "@biomejs/biome@",
 }
+# renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
 golangci-lint             = { version = "2.16.0", depends = ["go"] }
-gopls                     = { version = "0.24.0", depends = ["go"] }
-"github:kjanat/wacogo"    = { version = "v0.8.0", bin = "wacogo-witgen" }
+gopls                     = { version = "0.24.0", depends = ["go"] }                             # renovate: datasource=go depName=golang.org/x/tools/gopls
+"github:kjanat/wacogo"    = { version = "v0.8.0", bin = "wacogo-witgen" }                        # renovate: datasource=github-releases depName=kjanat/wacogo
+# renovate: datasource=github-releases depName=rhysd/actionlint
 "github:rhysd/actionlint" = { version = "1.7.12", depends = ["cargo:rshellcheck"] }
+# renovate: datasource=github-releases depName=WebAssembly/wasi-sdk
 wasi-sdk                  = {
   version        = "34",
   version_prefix = "wasi-sdk-",
@@ -59,7 +69,7 @@ wasi-sdk                  = {
     windows-arm64 = { filter_bins = ["wasm32-wasip2-clang.exe", "wasm32-wasip2-clang++.exe"] }
   }
 }
-goreleaser                = "2.20.7"
+goreleaser                = "2.20.7"                                                             # renovate: datasource=github-releases depName=goreleaser/goreleaser
 
 [tool_alias]
 grype         = "go:github.com/anchore/grype/cmd/grype"
@@ -76,6 +86,7 @@ poutine       = "github:boostsecurityio/poutine"
 runner-guard  = "github:Vigilant-LLC/runner-guard"
 markscribe    = "github:charmbracelet/markscribe"
 shellcheck    = "github:koalaman/shellcheck"
+tombi         = "github:tombi-toml/tombi"
 rshellcheck   = "cargo:rshellcheck"
 runner-run    = "npm:runner-run"
 
