@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env: { MISE_ENABLE_TOOLS: "bun,uv,yamllint,zizmor,runner-run" }
+    outputs: { published: "${{ steps.publish.outcome == 'success' }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
@@ -33,21 +34,23 @@ jobs:
         with: { name: actionlint-cli-preview, path: dist }
       - name: Assemble CLI preview packages
         shell: bash -euo pipefail {0}
+        env: { SOURCES: "${{ runner.temp }}/npm-preview" }
         run: |
-          sources="${RUNNER_TEMP}/npm-preview"
-          mkdir -p "${sources}"
-          jq '.targets |= map(select(.tier == 1))' distribution/npm/targets.json > "${sources}/targets.json"
-          ln -s "${GITHUB_WORKSPACE}/distribution/npm/facade" "${sources}/facade"
+          mkdir -p "${SOURCES}"
+          jq '.targets |= map(select(.tier == 1))' distribution/npm/targets.json > "${SOURCES}/targets.json"
+          ln -s "${GITHUB_WORKSPACE}/distribution/npm/facade" "${SOURCES}/facade"
           version="$(jq -er .version dist/metadata.json)"
           bun distribution/npm/src/cli.ts build \
             --version "${version}" \
-            --downloads dist --npm-dir "${sources}" --out distribution/npm/dist
+            --downloads dist --npm-dir "${SOURCES}" --out distribution/npm/dist
+      - name: Add rshellcheck to the CLI preview dependencies
+        run: npm pkg set --prefix distribution/npm/dist/facade dependencies.@kjanat/rshellcheck=latest
       - name: Use the checksum-verified preview as the plugin host
         shell: bash -euo pipefail {0}
+        env: { BINARY: "${{ github.workspace }}/distribution/npm/dist/linux-x64/bin/actionlint" }
         run: |
-          binary="${GITHUB_WORKSPACE}/distribution/npm/dist/linux-x64/bin/actionlint"
-          chmod +x "${binary}"
-          printf 'ACTIONLINT=%s\n' "${binary}" >> "${GITHUB_ENV}"
+          chmod +x "${BINARY}"
+          printf 'ACTIONLINT=%s\n' "${BINARY}" >> "${GITHUB_ENV}"
       - name: Build the plugin SDK and changelog feed
         run: run -pk
           @kjanat-actionlint/plugin-sdk:build
@@ -108,3 +111,30 @@ jobs:
       - name: Report unavailable package previews
         if: steps.publish.outcome == 'failure'
         run: echo '::warning::Package preview publishing failed. See the publish step for details.'
+  preview-action:
+    name: Run the preview action
+    needs: publish
+    if: ${{ needs.publish.outputs.published == 'true' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - name: Make npm refuse to run in this checkout
+        shell: bash -euo pipefail {0}
+        run: |
+          jq '.devEngines.packageManager = { name: "pnpm", onFail: "error" }' package.json > "${RUNNER_TEMP}/package.json"
+          mv "${RUNNER_TEMP}/package.json" package.json
+      - parallel:
+          - name: Run with the default flags
+            uses: $/preview
+            with:
+              ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          - name: Run with other log settings, a quoted flag value and a file glob
+            uses: $/preview
+            with:
+              ref: ${{ github.event.pull_request.head.sha || github.sha }}
+              log-level: warn
+              verbose: false
+              flags: --debug --tool shellcheck='rshellcheck -o all'
+              files: .github/workflows/*.yml preview
