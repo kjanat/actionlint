@@ -46,6 +46,65 @@
   ],
   "packageRules": [
     {
+      "description": "Follow published releases for mise binaries, not tags without downloads.",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchFileNames": [
+        "/^mise\\.toml$/"
+      ],
+      "matchDepNames": [
+        "biome",
+        "goreleaser",
+        "syft",
+        "tinygo",
+        "tombi",
+        "wasm-tools",
+        "zizmor"
+      ],
+      "overrideDatasource": "github-releases"
+    },
+    {
+      "matchManagers": [
+        "mise"
+      ],
+      "matchFileNames": [
+        "/^mise\\.toml$/"
+      ],
+      "matchDepNames": [
+        "grype"
+      ],
+      "overrideDatasource": "go",
+      "overridePackageName": "github.com/anchore/grype"
+    },
+    {
+      "matchManagers": [
+        "mise"
+      ],
+      "matchFileNames": [
+        "/^mise\\.toml$/"
+      ],
+      "matchDepNames": [
+        "golangci-lint"
+      ],
+      "overrideDatasource": "go",
+      "overridePackageName": "github.com/golangci/golangci-lint/v2"
+    },
+    {
+      "matchManagers": [
+        "mise"
+      ],
+      "matchFileNames": [
+        "/^mise\\.toml$/"
+      ],
+      "matchDepNames": [
+        "yamllint"
+      ],
+      "overrideDatasource": "pypi",
+      "overridePackageName": "yamllint",
+      "extractVersion": "^(?<version>.+)$"
+    },
+    {
       "description": "Follow the Feather version supported by GitHub Actions branding.",
       "matchManagers": [
         "bun",
@@ -243,7 +302,7 @@
       "separateMajorMinor": false
     },
     {
-      "description": "Read Biome's GitHub tags with their release prefix.",
+      "description": "Read Biome's release tags with their package prefix.",
       "matchManagers": [
         "mise"
       ],
