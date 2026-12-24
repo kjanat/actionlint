@@ -4,7 +4,7 @@
 
 *See the [v2 release and migration notes](docs/releases/v2.0.0.md) before upgrading.*
 
-- Apply `unpinned-reference` options set under `lint.rules.security`. The rule read its `exclude` list only from `lint.rules.policy` and reported excluded actions. (kjanat/actionlint#732)
+- Apply the `exclude` option of `unpinned-reference`. The rule ignored the list in configuration files and reported excluded actions. (kjanat/actionlint#732)
 
 - Read Git references and objects from `github.com` over the Git protocol with [git-remote-refs](https://github.com/kjanat/git-remote-refs). A tag that points to a commit outside every branch, such as `actions/setup-go@v7`, cost at least four GitHub REST API requests before and costs none now. An unauthenticated run keeps its 60 REST requests an hour for other reads. When `github.com` serves no reference list, a named ref is unavailable and a full commit SHA still falls back to the REST API. actionlint confirms an action directory with only a `Dockerfile` by reading its Git trees. The confirmation cost three REST API requests plus one per directory level before. It now costs two REST API requests for the repository ID, or one when the resolver returned that ID. The REST API fallback no longer confirms such a directory. (kjanat/actionlint#709)
 
