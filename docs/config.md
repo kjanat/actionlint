@@ -216,10 +216,7 @@ allow-unknown-repositories = false
 
 [restrictions.network.metadata-mirrors]
 require-public       = true
-exclude-repositories = [
-  "github.com/company/private-*",
-  "github.com/company/acquisitions"
-]
+exclude-repositories = ["github.com/company/private-*", "github.com/company/acquisitions"]
 ```
 
 Projects can override `defaults`, and later policy files override earlier ones. Every restriction applies, including

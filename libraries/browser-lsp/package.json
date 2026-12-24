@@ -20,10 +20,10 @@
   "scripts": {
     "build": "bun --bun tsdown",
     "postbuild": "bun scripts/build-wasm.ts",
-    "typecheck": "tsrs --noEmit -p tsconfig.json",
+    "prepack": "bun run build",
     "pretest": "bun run build",
     "test": "playwright test",
-    "prepack": "bun run build"
+    "typecheck": "tsrs --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "vscode-jsonrpc": "^10.0.0",
