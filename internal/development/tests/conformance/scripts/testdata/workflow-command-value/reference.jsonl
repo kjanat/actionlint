@@ -1,0 +1,80 @@
+{"name":"xpg_echo set","shell":"","bashopts":"","script":"shopt -s xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo set then unset","shell":"","bashopts":"","script":"shopt -s xpg_echo\nshopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo set in one branch","shell":"","bashopts":"","script":"if [ -n \"${CI:-}\" ]; then shopt -s xpg_echo; fi\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo set in a subshell","shell":"","bashopts":"","script":"( shopt -s xpg_echo )\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo set in an uncalled function","shell":"","bashopts":"","script":"enable_xpg() { shopt -s xpg_echo; }\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo set in a called function","shell":"","bashopts":"","script":"enable_xpg() { shopt -s xpg_echo; }\nenable_xpg\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo among several options","shell":"","bashopts":"","script":"shopt -s extglob xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo quiet set","shell":"","bashopts":"","script":"shopt -qs xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo on the shell line","shell":"bash -O xpg_echo {0}","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo after other shell options","shell":"bash --noprofile --norc -eo pipefail -O xpg_echo {0}","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo off on the shell line and set in the script","shell":"bash +O xpg_echo {0}","bashopts":"","script":"shopt -s xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo on the shell line and unset in the script","shell":"bash -O xpg_echo {0}","bashopts":"","script":"shopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo after the script placeholder","shell":"bash {0} -O xpg_echo","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"BASHOPTS with xpg_echo","shell":"","bashopts":"xpg_echo","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"BASHOPTS overridden on the shell line","shell":"bash +O xpg_echo {0}","bashopts":"xpg_echo","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo set after the echo","shell":"","bashopts":"","script":"echo \"::notice::${JSON}\"\nshopt -s xpg_echo","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo set in a block","shell":"","bashopts":"","script":"{ shopt -s xpg_echo; }\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"xpg_echo set in a pipeline stage","shell":"","bashopts":"","script":"shopt -s xpg_echo | cat\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"plain bash shell","shell":"bash","bashopts":"","script":"echo \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"function defined per branch","shell":"","bashopts":"","script":"if [ -n \"${CI:-}\" ]; then toggle() { shopt -s xpg_echo; }; else toggle() { :; }; fi\ntoggle\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"function defined in a subshell","shell":"","bashopts":"","script":"( enable_xpg() { shopt -s xpg_echo; } )\nenable_xpg 2>/dev/null || true\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"function removed with unset -f","shell":"","bashopts":"","script":"enable_xpg() { shopt -s xpg_echo; }\nunset -f enable_xpg\nenable_xpg 2>/dev/null || true\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"command skips a shadowing function","shell":"","bashopts":"","script":"shopt() { builtin shopt -s xpg_echo; }\ncommand shopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"positional parameter in a function","shell":"","bashopts":"","script":"notice() { echo \"::notice::$1\"; }\nnotice \"$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"function shadows shopt","shell":"","bashopts":"","script":"shopt() { builtin shopt -s xpg_echo; }\nshopt -u xpg_echo\necho \"::notice::${JSON}\"","stdout":"::notice::\"x\n::error::forged\"\n","stderr":""}
+{"name":"shift drops the first argument","shell":"","bashopts":"","script":"notice() { shift; echo \"::notice::$1\"; }\nnotice safe \"$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"shift drops the untrusted argument","shell":"","bashopts":"","script":"notice() { shift; echo \"::notice::$1\"; }\nnotice \"$TITLE\" safe","stdout":"::notice::safe\n","stderr":""}
+{"name":"set -- binds positional parameters","shell":"","bashopts":"","script":"set -- \"$TITLE\"\necho \"::notice::$1\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"exec echo","shell":"","bashopts":"","script":"exec echo \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"tenth function argument by number","shell":"","bashopts":"","script":"notice() { echo \"::notice::${10}\"; }\nnotice 1 2 3 4 5 6 7 8 9 \"$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"set -- in a function keeps the caller parameters","shell":"","bashopts":"","script":"reset() { set -- safe; }\nset -- \"$TITLE\"\nreset\necho \"::notice::$1\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"exec echo ignores xpg_echo","shell":"","bashopts":"","script":"shopt -s xpg_echo\nexec echo \"::notice::${JSON}\"","stdout":"::notice::\"x\\n::error::forged\"\n","stderr":""}
+{"name":"exec discards stdout","shell":"","bashopts":"","script":"exec >/dev/null\necho \"::notice::$TITLE\"","stdout":"","stderr":""}
+{"name":"echo by path","shell":"","bashopts":"","script":"/usr/bin/echo \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"env echo","shell":"","bashopts":"","script":"env echo \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"exec into a tee process substitution","shell":"","bashopts":"","script":"exec > >(tee -a /dev/null)\necho \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"builtin with a path","shell":"","bashopts":"","script":"builtin /bin/echo \"::notice::$TITLE\" 2>/dev/null || true","stdout":"","stderr":""}
+{"name":"echo into a tee and cat pipeline process substitution","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" > >(tee -a /dev/null | cat)","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"tee to /dev/stderr","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | tee /dev/stderr >/dev/null","stdout":"","stderr":"::notice::x\n::error::forged\n"}
+{"name":"tee to a cat process substitution","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | tee >(cat) >/dev/null","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"cat with standard input among files","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | cat - /dev/null","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"echo to /dev/stderr","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" >/dev/stderr","stdout":"","stderr":"::notice::x\n::error::forged\n"}
+{"name":"echo to /dev/fd/2","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" >/dev/fd/2","stdout":"","stderr":"::notice::x\n::error::forged\n"}
+{"name":"pipe into a function that wraps tee","shell":"","bashopts":"","script":"log() { tee -a /dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function that wraps tee to stderr","shell":"","bashopts":"","script":"log() { tee /dev/fd/2 >/dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"","stderr":"::notice::x\n::error::forged\n"}
+{"name":"pipe into a function that shadows tee","shell":"","bashopts":"","script":"tee() { cat >/dev/null; }\necho \"::notice::$TITLE\" | tee","stdout":"","stderr":""}
+{"name":"pipe into a function that declares a local first","shell":"","bashopts":"","script":"log() { local file=/dev/null; tee -a \"$file\"; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function that echoes first","shell":"","bashopts":"","script":"log() { echo \"log start\"; cat; }\necho \"::notice::$TITLE\" | log","stdout":"log start\n::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function that creates a directory first","shell":"","bashopts":"","script":"log() { mkdir -p /tmp; tee -a /dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function whose first command consumes the input","shell":"","bashopts":"","script":"log() { wc -l; cat; }\necho \"::notice::$TITLE\" | log","stdout":"2\n","stderr":""}
+{"name":"pipe into a function with an if","shell":"","bashopts":"","script":"log() { if [ -n \"${LOG_FILE:-}\" ]; then tee -a \"$LOG_FILE\"; else cat; fi; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function with a case","shell":"","bashopts":"","script":"log() { case \"${LOG_MODE:-plain}\" in plain) cat ;; *) tee -a /dev/null ;; esac; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a read and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r first; cat; }","stdout":"::error::forged\n","stderr":""}
+{"name":"pipe into a read to a NUL delimiter and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r -d \"\" all || true; cat; }","stdout":"","stderr":""}
+{"name":"pipe into a function with an or list first","shell":"","bashopts":"","script":"log() { mkdir -p /tmp || true; tee -a /dev/null; }\necho \"::notice::$TITLE\" | log","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a read in an or list and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r first || true; cat; }","stdout":"::error::forged\n","stderr":""}
+{"name":"pipe into an and list before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { [ -n \"${CI:-}\" ] && echo \"ci\" >&2; cat; }","stdout":"::notice::x\n::error::forged\n","stderr":"ci\n"}
+{"name":"pipe into a for loop before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { for i in 1; do :; done; cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a while loop before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { while false; do :; done; cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a read from another descriptor and cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { read -r -u 3 x 3</dev/null || true; cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a while loop that drains the input before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { while read -r line; do :; done; cat; }","stdout":"","stderr":""}
+{"name":"pipe into a for loop that reads once before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { for i in 1; do read -r first; done; cat; }","stdout":"::error::forged\n","stderr":""}
+{"name":"pipe into an until read loop before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { until read -r first; do :; done; cat; }","stdout":"::error::forged\n","stderr":""}
+{"name":"pipe into a while read loop that breaks before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { while read -r line; do break; done; cat; }","stdout":"::error::forged\n","stderr":""}
+{"name":"pipe into a loop that reads until a conditional break before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { while true; do read -r line || break; done; cat; }","stdout":"","stderr":""}
+{"name":"pipe into a subshell that exits before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { ( exit 0 ); cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a function that exits before cat","shell":"","bashopts":"","script":"stop() { exit 0; }\necho \"::notice::$TITLE\" | { stop; cat; }","stdout":"","stderr":""}
+{"name":"pipe into a subshell whose block exits before cat","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | { ( { exit 0; } ); cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a subshell whose function exits before cat","shell":"","bashopts":"","script":"stop() { exit 0; }\necho \"::notice::$TITLE\" | { ( stop ); cat; }","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"pipe into a cat that reads a file","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | cat </dev/null","stdout":"","stderr":""}
+{"name":"stderr inside a block with discarded stdout","shell":"","bashopts":"","script":"{ echo \"::notice::$TITLE\" >&2; } >/dev/null","stdout":"","stderr":"::notice::x\n::error::forged\n"}
+{"name":"cat that numbers lines","shell":"","bashopts":"","script":"echo \"::notice::$TITLE\" | cat -n","stdout":"     1\t::notice::x\n     2\t::error::forged\n","stderr":""}
+{"name":"local variable restored after a call","shell":"","bashopts":"","script":"f() { local TITLE=x; }\nf\necho \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"assignment before a function call","shell":"","bashopts":"","script":"notice() { echo \"::notice::$COPY\"; }\nCOPY=\"$TITLE\" notice","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"forwarded positional parameters","shell":"","bashopts":"","script":"notice() { echo \"::notice::$2\"; }\nset -- safe \"$TITLE\"\nnotice \"$@\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"early return skips the sanitizer","shell":"","bashopts":"","script":"sanitize() { if test -z \"${READY:-}\"; then return; fi; TITLE=safe; }\nsanitize\necho \"::notice::$TITLE\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"printf string into a variable","shell":"","bashopts":"","script":"printf -v COPY \"%s\" \"$TITLE\"\necho \"::notice::$COPY\"","stdout":"::notice::x\n::error::forged\n","stderr":""}
+{"name":"printf quoting into a variable","shell":"","bashopts":"","script":"printf -v COPY \"%q\" \"$TITLE\"\necho \"::notice::$COPY\"","stdout":"::notice::$'x\\n::error::forged'\n","stderr":""}
+{"name":"exhaustive case replaces the value","shell":"","bashopts":"","script":"case \"${RUNNER_OS:-}\" in Linux) TITLE=linux ;; *) TITLE=other ;; esac\necho \"::notice::$TITLE\"","stdout":"::notice::other\n","stderr":""}
+{"name":"loop-carried copy over three iterations","shell":"","bashopts":"","script":"a=\nb=\nfor i in 1 2 3; do echo \"::notice::$a\"; a=\"$b\"; b=\"$TITLE\"; done","stdout":"::notice::\n::notice::\n::notice::x\n::error::forged\n","stderr":""}

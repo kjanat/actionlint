@@ -75,6 +75,7 @@ var All = []*define.Rule{
 	correctness.DeprecatedCommandsRule,
 	suspicious.ErrexitStatusRule,
 	suspicious.WorkflowCommandSyntaxRule,
+	security.UnencodedWorkflowCommandValueRule,
 	correctness.InvalidOutputFileRule,
 	correctness.IfCondRule,
 	correctness.NumericValuesRule,
