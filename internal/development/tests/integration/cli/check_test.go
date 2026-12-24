@@ -456,7 +456,10 @@ func TestReportPreservesPermissions(t *testing.T) {
 		t.Skip("POSIX permission bits")
 	}
 	report := filepath.Join(t.TempDir(), "report")
-	if err := os.WriteFile(report, []byte("old"), 0o640); err != nil {
+	if err := os.WriteFile(report, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(report, 0o640); err != nil {
 		t.Fatal(err)
 	}
 	got := testRunCommand(commandGoodWorkflow, "check", "--yes", "--output-file", report, "--no-config", "-")

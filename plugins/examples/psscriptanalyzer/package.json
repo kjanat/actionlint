@@ -13,9 +13,9 @@
     "/testdata/alias.json"
   ],
   "scripts": {
-    "validate": "actionlint-plugin validate",
+    "pack": "actionlint-plugin pack",
     "test": "bun test",
-    "pack": "actionlint-plugin pack"
+    "validate": "actionlint-plugin validate"
   },
   "devDependencies": {
     "@kjanat-actionlint/plugin-sdk": "workspace:*"

@@ -58,9 +58,9 @@
   "scripts": {
     "build": "bun --bun tsdown",
     "prepack": "bun run build",
-    "typecheck": "run -q --package typescript tsc6 --noEmit -p tsconfig.json",
     "test": "bun scripts/test.ts",
-    "test:package": "bun scripts/test.ts ./scripts/package.test.ts"
+    "test:package": "bun scripts/test.ts ./scripts/package.test.ts",
+    "typecheck": "run -q --package typescript tsc6 --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@kjanat/dreamcli": "catalog:",
