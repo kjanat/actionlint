@@ -23,11 +23,14 @@ func TestValidatedRuleOptions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
+		rule    string
 		exclude []string
 		want    int
 	}{
-		{"commit pin", nil, 1},
-		{"excluded action", []string{"actions/checkout"}, 0},
+		{"commit pin", "policy: {require-commit-hash", nil, 1},
+		{"excluded action", "policy: {require-commit-hash", []string{"actions/checkout"}, 0},
+		{"security commit pin", "security: {unpinned-reference", nil, 1},
+		{"security excluded action", "security: {unpinned-reference", []string{"actions/checkout"}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -35,7 +38,7 @@ func TestValidatedRuleOptions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cfg, err := checking.ConfigurationRules().ParseConfig(fmt.Appendf(nil, `lint: {rules: {preset: none, policy: {require-commit-hash: {level: error, options: {exclude: %s}}}}}`, exclusions))
+			cfg, err := checking.ConfigurationRules().ParseConfig(fmt.Appendf(nil, `lint: {rules: {preset: none, %s: {level: error, options: {exclude: %s}}}}}`, tc.rule, exclusions))
 			if err != nil {
 				t.Fatal(err)
 			}

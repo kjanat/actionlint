@@ -28,8 +28,7 @@ var UnpinnedReferenceRule = &define.Rule{
 		if c.Config != nil {
 			// Parsing and ValidateRuleNames reject options that do not load
 			// here; without that check they leave no exclusions.
-			setting, _ := c.Config.Lint.Rules.Policy.Rule("unpinned-reference")
-			if _, err := setting.LoadOptions(options); err != nil {
+			if err := c.Config.Lint.Rules.LoadRuleOptions("unpinned-reference", options); err != nil {
 				options = new(ruleconfig.CommitHashOptions)
 			}
 		}
