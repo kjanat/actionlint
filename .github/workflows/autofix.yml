@@ -41,6 +41,7 @@ on:
       - ".github/workflows/autofix.yml"
   pull_request:
     paths: *FormatPaths
+  workflow_dispatch:
 
 permissions: { contents: read }
 
@@ -59,7 +60,7 @@ jobs:
       - name: Select generators affected by this change
         id: inputs
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '0000000000000000000000000000000000000000' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
