@@ -12,7 +12,8 @@ func TestOrdinalIgnoreCaseKey(t *testing.T) {
 		t.Errorf("got %q, want AÉΣıſ", got)
 	}
 
-	// .NET 8.0.33 keeps these pairs distinct (https://github.com/kjanat/actionlint/issues/615).
+	// On Linux with ICU 78.1, .NET 8.0.33 keeps these pairs distinct.
+	// See https://github.com/kjanat/actionlint/issues/615.
 	for _, block := range []struct {
 		capital, small rune
 		count          int
