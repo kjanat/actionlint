@@ -77,6 +77,7 @@ func TestCheckReportsGarayStringPredicatesAsAlwaysFalsy(t *testing.T) {
 	t.Parallel()
 	for _, predicate := range []string{"contains", "startsWith", "endsWith"} {
 		t.Run(predicate, func(t *testing.T) {
+			t.Parallel()
 			expression := predicate + "('𐵰', '𐵐')"
 			workflow := `on: push
 permissions: {}
