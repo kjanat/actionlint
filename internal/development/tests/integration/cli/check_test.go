@@ -73,6 +73,29 @@ func TestCommandWorkflowPaths(t *testing.T) {
 	}
 }
 
+func TestCheckReportsGarayStringPredicatesAsAlwaysFalsy(t *testing.T) {
+	t.Parallel()
+	for _, predicate := range []string{"contains", "startsWith", "endsWith"} {
+		t.Run(predicate, func(t *testing.T) {
+			expression := predicate + "('𐵰', '𐵐')"
+			workflow := `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - if: ${{ ` + expression + ` }}
+        run: echo matched
+`
+			got := testRunCommand(workflow, "check", "--no-config", "--offline", "--no-tools", "-o", "oneline", "-")
+			want := `<stdin>:7:13: constant expression "` + expression + `" in condition is always falsy. this step or job will be skipped [if-cond]` + "\n"
+			if got.Status != 1 || got.Stderr != "" || got.Stdout != want {
+				t.Fatalf("want %q, got %+v", want, got)
+			}
+		})
+	}
+}
+
 func TestCLIWriteErrors(t *testing.T) {
 	t.Parallel()
 	for _, format := range []outputformat.Format{outputformat.Text, outputformat.Pretty, outputformat.Oneline, outputformat.GCC, outputformat.JSON, outputformat.JSONL, outputformat.SARIF, outputformat.GitHub} {

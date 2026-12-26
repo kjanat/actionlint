@@ -33,6 +33,8 @@ func TestBuiltinImplementationsRequestRequiredArguments(t *testing.T) {
 	}{
 		{"array membership is exact", "contains", []exprvalues.EvaluationResult{knownValue([]any{"push", "pull_request"}), knownValue("pull_request_target")}, knownValue(false), []int{0, 1}},
 		{"empty array skips item", "contains", []exprvalues.EvaluationResult{knownValue([]any{}), bad}, knownValue(false), []int{0}},
+		{"contains distinguishes Garay letters", "contains", []exprvalues.EvaluationResult{knownValue("x\U00010D70y"), knownValue("\U00010D50")}, knownValue(false), []int{0, 1}},
+		{"startsWith distinguishes Garay letters", "startswith", []exprvalues.EvaluationResult{knownValue("\U00010D70x"), knownValue("\U00010D50")}, knownValue(false), []int{0, 1}},
 		{"object skips pattern", "startswith", []exprvalues.EvaluationResult{knownValue(map[string]any{}), bad}, knownValue(false), []int{0}},
 		{"predicate coerces boolean", "startswith", []exprvalues.EvaluationResult{knownValue(true), knownValue("TR")}, knownValue(true), []int{0, 1}},
 		{"scalar join skips separator", "join", []exprvalues.EvaluationResult{knownValue("single"), bad}, knownValue("single"), []int{0}},
