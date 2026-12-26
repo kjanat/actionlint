@@ -3,9 +3,7 @@ import { copyFile, mkdir, readFile, realpath } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const manifests = [
-	['homebrew/Casks/actionlint.rb', 'actionlint-homebrew.rb'],
-	['scoop/bucket/actionlint.json', 'actionlint-scoop.json'],
+const aurManifests = [
 	['aur/actionlint-kjanat-bin.pkgbuild', 'actionlint-kjanat-bin.pkgbuild'],
 	['aur/actionlint-kjanat-bin.srcinfo', 'actionlint-kjanat-bin.srcinfo'],
 	['aur/actionlint-kjanat.pkgbuild', 'actionlint-kjanat.pkgbuild'],
@@ -53,7 +51,7 @@ export async function collectAssets(root, directory) {
 		if (artifact.type === 'Checksum') checksums++;
 	}
 	if (!archives || !checksums) throw new Error('GoReleaser produced no release archives or checksums');
-	for (const [source, name] of manifests) {
+	for (const [source, name] of aurManifests) {
 		await copyFile(await inside(dist, join(dist, source)), join(directory, name), constants.COPYFILE_EXCL);
 	}
 }

@@ -72,68 +72,6 @@ source:
   prefix_template: '{{ .ProjectName }}-{{ replace .Version "-" "_" }}/'
   files: [man/actionlint.1]
 
-# Beepboop publishes these release assets after Verify published candidate passes:
-# https://github.com/kjanat/beepboop/blob/master/routes.json
-homebrew_casks:
-  - name: actionlint
-    ids: [nix]
-    directory: Casks
-    binaries: [actionlint]
-    manpages: [man/actionlint.1]
-    generate_completions_from_executable:
-      executable: actionlint
-      args: [-completion]
-      base_name: actionlint
-      shells: [bash, zsh, fish, pwsh]
-    url:
-      template: "https://github.com/kjanat/actionlint/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
-    commit_msg_template: "Brew cask update for {{ .ProjectName }} version {{ .Tag }}"
-    homepage: https://actionlint.kjanat.dev
-    description: Static checker for GitHub Actions workflow files
-    skip_upload: true
-    # The binary is not notarized. Remove quarantine in preflight because
-    # Homebrew generates completions before running postflight blocks.
-    hooks:
-      pre:
-        install_steps: |
-          mkdir_p "etc/bash_completion.d", base: :homebrew_prefix
-          mkdir_p "share/zsh/site-functions", base: :homebrew_prefix
-          mkdir_p "share/fish/vendor_completions.d", base: :homebrew_prefix
-          mkdir_p "share/pwsh/completions", base: :homebrew_prefix
-          on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/actionlint"]
-          end
-    repository:
-      owner: kjanat
-      name: homebrew-tap
-      branch: master
-      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    commit_author:
-      name: "github-actions[bot]"
-      email: "41898282+github-actions[bot]@users.noreply.github.com"
-scoops:
-  - name: actionlint
-    ids: [windows]
-    # One bucket for every project. Scoop reads manifests from bucket/ when
-    # that directory exists, leaving the root to the bucket's own config.
-    directory: bucket
-    goamd64: v1
-    url_template: "https://github.com/kjanat/actionlint/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
-    commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"
-    homepage: https://actionlint.kjanat.dev
-    description: Static checker for GitHub Actions workflow files
-    depends: [git]
-    license: MIT
-    skip_upload: true
-    repository:
-      owner: kjanat
-      name: scoop-bucket
-      branch: master
-      token: "{{ .Env.SCOOP_BUCKET_TOKEN }}"
-    commit_author:
-      name: "github-actions[bot]"
-      email: "41898282+github-actions[bot]@users.noreply.github.com"
-
 # Both AUR packages carry the -kjanat suffix: actionlint is in Arch extra and
 # actionlint-bin on the AUR tracks upstream under another maintainer.
 aurs:
