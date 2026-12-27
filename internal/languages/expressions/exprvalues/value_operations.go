@@ -2,8 +2,7 @@ package exprvalues
 
 import (
 	"math"
-	"slices"
-	"unicode/utf16"
+	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
@@ -27,10 +26,9 @@ func ExpressionTruthy(value any) bool {
 func CompareConditionValues(kind syntax.CompareOpNodeKind, left, right any) (bool, bool) {
 	if l, ok := left.(string); ok {
 		if r, ok := right.(string); ok {
-			return runnerjson.CompareOrdinalIgnoreCase(l, r, func(l, r string) bool {
-				order := slices.Compare(utf16.Encode([]rune(l)), utf16.Encode([]rune(r)))
-				return compareConditionNumbers(kind, float64(order), 0)
-			})
+			// The runner orders a supplementary code point after BMP code points.
+			order := strings.Compare(runnerjson.OrdinalIgnoreCaseKey(l), runnerjson.OrdinalIgnoreCaseKey(r))
+			return compareConditionNumbers(kind, float64(order), 0), true
 		}
 	}
 	composite := func(value any) bool {

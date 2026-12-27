@@ -97,21 +97,22 @@ jobs:
 	}
 }
 
-func TestCheckRunnerDependentConstantConditions(t *testing.T) {
+func TestCheckRunnerStringComparisons(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		expression string
-		want       string
+		expression, want string
 	}{
-		{"contains('x\ua7d3y', '\ua7d2')", ""},
-		{"startsWith('\ua7d3x', '\ua7d2')", ""},
-		{"endsWith('x\u0264', '\ua7cb')", ""},
-		{"'\ua7d3' == '\ua7d2'", ""},
-		{"'\ua7d3' > '\ua7d2'", ""},
-		{"contains(fromJSON('[\"\ua7d3\"]'), '\ua7d2')", ""},
-		{"'\ua7d3' == '\ua7d3'", "always truthy"},
-		{"contains('\ua7d3xX', 'xx')", "always truthy"},
-		{"'Linux' == 'Windows'", "always falsy"},
+		{"'\U00010000' > '\ue000'", "always truthy"},
+		{"'\ue000' > '\U00010000'", "always falsy"},
+		{"'abc' < 'abd'", "always truthy"},
+		{"contains('\ua7cf', '\ua7ce')", "always falsy"},
+		{"startsWith('\ua7d3x', '\ua7d2')", "always falsy"},
+		{"endsWith('x\ua7d5', '\ua7d4')", "always falsy"},
+		{"'\ua7d3' == '\ua7d2'", "always falsy"},
+		{"contains('\ua7cd', '\ua7cc')", "always truthy"},
+		{"fromJSON('{\"\ua7d2\":false,\"\ua7d3\":true}')['\ua7d2']", ""},
+		{"fromJSON('{\"\ua7d2\":false,\"\ua7d3\":true}')['\ua7d3']", ""},
+		{"fromJSON('{\"A\":false,\"a\":true}')['A']", "collide under case-insensitive lookup"},
 	} {
 		t.Run(tc.expression, func(t *testing.T) {
 			t.Parallel()
@@ -127,11 +128,13 @@ jobs:
 			got := testRunCommand(workflow, "check", "--no-config", "--offline", "--no-tools", "-o", "oneline", "-")
 			if tc.want == "" {
 				if got.Status != 0 || got.Stderr != "" || got.Stdout != "" {
-					t.Fatalf("want no diagnostics, got %+v", got)
+					t.Fatalf("want separate JSON keys, got %+v", got)
 				}
-			} else if got.Status != 1 || got.Stderr != "" ||
-				!strings.Contains(got.Stdout, tc.want) || !strings.HasSuffix(got.Stdout, " [if-cond]\n") {
-				t.Fatalf("want an if-cond diagnostic containing %q, got %+v", tc.want, got)
+				return
+			}
+			if got.Status != 1 || got.Stderr != "" || !strings.Contains(got.Stdout, tc.want) ||
+				strings.Count(got.Stdout, "\n") != 1 {
+				t.Fatalf("want one diagnostic containing %q, got %+v", tc.want, got)
 			}
 		})
 	}
