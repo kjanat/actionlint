@@ -15,7 +15,12 @@ type MemberCollision struct {
 // even when Unicode uppercasing maps dotless i or long s to I or S.
 func OrdinalIgnoreCaseKey(s string) string {
 	return strings.Map(func(r rune) rune {
-		// .NET 8 leaves lowercase Garay and Beria Erfe letters unchanged.
+		// Runner 2.338.2 keeps these lowercase forms distinct from their capitals.
+		switch r {
+		case '\ua7cf', '\ua7d3', '\ua7d5':
+			return r
+		}
+		// The runner also leaves lowercase Garay and Beria Erfe unchanged.
 		if (0x10D70 <= r && r <= 0x10D85) || (0x16EBB <= r && r <= 0x16ED3) {
 			return r
 		}

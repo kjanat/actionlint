@@ -97,6 +97,49 @@ jobs:
 	}
 }
 
+func TestCheckRunnerStringComparisons(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		expression, want string
+	}{
+		{"'\U00010000' > '\ue000'", "always truthy"},
+		{"'\ue000' > '\U00010000'", "always falsy"},
+		{"'abc' < 'abd'", "always truthy"},
+		{"contains('\ua7cf', '\ua7ce')", "always falsy"},
+		{"startsWith('\ua7d3x', '\ua7d2')", "always falsy"},
+		{"endsWith('x\ua7d5', '\ua7d4')", "always falsy"},
+		{"'\ua7d3' == '\ua7d2'", "always falsy"},
+		{"contains('\ua7cd', '\ua7cc')", "always truthy"},
+		{"fromJSON('{\"\ua7d2\":false,\"\ua7d3\":true}')['\ua7d2']", ""},
+		{"fromJSON('{\"\ua7d2\":false,\"\ua7d3\":true}')['\ua7d3']", ""},
+		{"fromJSON('{\"A\":false,\"a\":true}')['A']", "collide under case-insensitive lookup"},
+	} {
+		t.Run(tc.expression, func(t *testing.T) {
+			t.Parallel()
+			workflow := `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - if: ${{ ` + tc.expression + ` }}
+        run: echo matched
+`
+			got := testRunCommand(workflow, "check", "--no-config", "--offline", "--no-tools", "-o", "oneline", "-")
+			if tc.want == "" {
+				if got.Status != 0 || got.Stderr != "" || got.Stdout != "" {
+					t.Fatalf("want separate JSON keys, got %+v", got)
+				}
+				return
+			}
+			if got.Status != 1 || got.Stderr != "" || !strings.Contains(got.Stdout, tc.want) ||
+				strings.Count(got.Stdout, "\n") != 1 {
+				t.Fatalf("want one diagnostic containing %q, got %+v", tc.want, got)
+			}
+		})
+	}
+}
+
 func TestCLIWriteErrors(t *testing.T) {
 	t.Parallel()
 	for _, format := range []outputformat.Format{outputformat.Text, outputformat.Pretty, outputformat.Oneline, outputformat.GCC, outputformat.JSON, outputformat.JSONL, outputformat.SARIF, outputformat.GitHub} {

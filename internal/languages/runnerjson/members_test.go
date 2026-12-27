@@ -6,6 +6,29 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
 )
 
+func TestOrdinalIgnoreCaseKeyRunnerCasePairs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		upper, lower string
+		equal        bool
+	}{
+		{"\ua7ce", "\ua7cf", false},
+		{"\ua7d2", "\ua7d3", false},
+		{"\ua7d4", "\ua7d5", false},
+		{"\ua7dc", "\u019b", true},
+		{"\ua7cb", "\u0264", true},
+		{"\u1c89", "\u1c8a", true},
+		{"\ua7cc", "\ua7cd", true},
+		{"\ua7da", "\ua7db", true},
+	} {
+		upper := runnerjson.OrdinalIgnoreCaseKey(tc.upper)
+		lower := runnerjson.OrdinalIgnoreCaseKey(tc.lower)
+		if (upper == lower) != tc.equal {
+			t.Errorf("runner keys of %q and %q: %q and %q, want equality %t", tc.upper, tc.lower, upper, lower, tc.equal)
+		}
+	}
+}
+
 func TestOrdinalIgnoreCaseKey(t *testing.T) {
 	t.Parallel()
 	if got := runnerjson.OrdinalIgnoreCaseKey("aéσıſ"); got != "AÉΣıſ" {
