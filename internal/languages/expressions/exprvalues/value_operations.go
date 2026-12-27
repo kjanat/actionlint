@@ -27,8 +27,10 @@ func ExpressionTruthy(value any) bool {
 func CompareConditionValues(kind syntax.CompareOpNodeKind, left, right any) (bool, bool) {
 	if l, ok := left.(string); ok {
 		if r, ok := right.(string); ok {
-			order := slices.Compare(utf16.Encode([]rune(runnerjson.OrdinalIgnoreCaseKey(l))), utf16.Encode([]rune(runnerjson.OrdinalIgnoreCaseKey(r))))
-			return compareConditionNumbers(kind, float64(order), 0), true
+			return runnerjson.CompareOrdinalIgnoreCase(l, r, func(l, r string) bool {
+				order := slices.Compare(utf16.Encode([]rune(l)), utf16.Encode([]rune(r)))
+				return compareConditionNumbers(kind, float64(order), 0)
+			})
 		}
 	}
 	composite := func(value any) bool {

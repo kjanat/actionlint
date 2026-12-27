@@ -97,6 +97,46 @@ jobs:
 	}
 }
 
+func TestCheckRunnerDependentConstantConditions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		expression string
+		want       string
+	}{
+		{"contains('x\ua7d3y', '\ua7d2')", ""},
+		{"startsWith('\ua7d3x', '\ua7d2')", ""},
+		{"endsWith('x\u0264', '\ua7cb')", ""},
+		{"'\ua7d3' == '\ua7d2'", ""},
+		{"'\ua7d3' > '\ua7d2'", ""},
+		{"contains(fromJSON('[\"\ua7d3\"]'), '\ua7d2')", ""},
+		{"'\ua7d3' == '\ua7d3'", "always truthy"},
+		{"contains('\ua7d3xX', 'xx')", "always truthy"},
+		{"'Linux' == 'Windows'", "always falsy"},
+	} {
+		t.Run(tc.expression, func(t *testing.T) {
+			t.Parallel()
+			workflow := `on: push
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - if: ${{ ` + tc.expression + ` }}
+        run: echo matched
+`
+			got := testRunCommand(workflow, "check", "--no-config", "--offline", "--no-tools", "-o", "oneline", "-")
+			if tc.want == "" {
+				if got.Status != 0 || got.Stderr != "" || got.Stdout != "" {
+					t.Fatalf("want no diagnostics, got %+v", got)
+				}
+			} else if got.Status != 1 || got.Stderr != "" ||
+				!strings.Contains(got.Stdout, tc.want) || !strings.HasSuffix(got.Stdout, " [if-cond]\n") {
+				t.Fatalf("want an if-cond diagnostic containing %q, got %+v", tc.want, got)
+			}
+		})
+	}
+}
+
 func TestCLIWriteErrors(t *testing.T) {
 	t.Parallel()
 	for _, format := range []outputformat.Format{outputformat.Text, outputformat.Pretty, outputformat.Oneline, outputformat.GCC, outputformat.JSON, outputformat.JSONL, outputformat.SARIF, outputformat.GitHub} {

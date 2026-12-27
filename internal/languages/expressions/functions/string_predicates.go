@@ -72,13 +72,16 @@ func evaluatePredicate(context EvaluationContext, operation string) exprvalues.E
 	if !leftKnown || !rightKnown {
 		return unknownValue()
 	}
-	left, right = runnerjson.OrdinalIgnoreCaseKey(left), runnerjson.OrdinalIgnoreCaseKey(right)
+	match := strings.HasSuffix
 	switch operation {
 	case "contains":
-		return knownValue(strings.Contains(left, right))
+		match = strings.Contains
 	case "startswith":
-		return knownValue(strings.HasPrefix(left, right))
-	default:
-		return knownValue(strings.HasSuffix(left, right))
+		match = strings.HasPrefix
 	}
+	value, known := runnerjson.CompareOrdinalIgnoreCase(left, right, match)
+	if !known {
+		return unknownValue()
+	}
+	return knownValue(value)
 }

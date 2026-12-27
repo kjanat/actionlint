@@ -374,6 +374,12 @@ unread.
 `--as-of YYYY-MM-DD` evaluates lifecycle events on a fixed UTC date. Unknown support data never
 produces a violation. See [dated runner support](plugins.md#dated-runner-support).
 
+### Constant conditions
+
+`if-cond` reports conditions whose result can be determined without running the workflow.
+For a case-insensitive string comparison, it skips the diagnostic if the result differs
+between the measured .NET 8 case mappings for ICU 74, 76 and 78.
+
 ### Action inputs and pre-hooks
 
 Local and remote Docker actions accept `args` and `entrypoint` case-insensitively alongside their declared inputs. A confirmed Dockerfile-only action accepts those two names and reports other inputs. A direct `docker://` step accepts additional input names. Its `with.args` and `with.entrypoint` values must be scalars. An empty `with.entrypoint` keeps the image's default executable.
