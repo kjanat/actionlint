@@ -19,6 +19,19 @@ The fetch command downloads the revisions in [`sources.json`](../internal/develo
 
 Pass `-v` to `go test` to print the assessment inventory and comparison totals.
 
+## Replay YAML scalar cases with Runny
+
+With the .NET 8 SDK installed, run these commands from the repository root.
+
+```sh
+mise install runny
+mise run scalar-source-reference
+```
+
+The recorded test compares decoded scalar values and YAML start positions with [the saved responses](../internal/development/tests/conformance/yaml/testdata/scalar-source/reference.json). Separate tests check raw token locations and exclusive end positions. Some cases use unknown expression names so the runner reports template errors alongside the parsed YAML.
+
+The live test replays each request and compares the runner commit, parsed YAML and template errors. It ignores timing and allocation counts and checks request IDs and protocol versions separately. Ordinary Go tests skip live comparisons when `runny` is missing from `PATH`.
+
 ## Observations, regression expectations, and assessments
 
 [`differences.json`](../internal/development/tests/conformance/testdata/differences.json) maps case IDs to their exact actionlint diagnostics.
