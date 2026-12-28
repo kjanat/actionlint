@@ -386,26 +386,31 @@ func TestReusableWorkflowMetadataFromASTNodeOutputs(t *testing.T) {
 
 func TestReusableWorkflowMetadataFromASTNodeSecrets(t *testing.T) {
 	t.Parallel()
-	tests := []map[string]*definition.Bool{
-		{},
-		{"a": nil},
-		{"a": &definition.Bool{Value: false, Pos: &sourcetext.Position{}}},
-		{"a": &definition.Bool{Value: true, Pos: &sourcetext.Position{}}},
-		{"a": &definition.Bool{Expression: &definition.String{Pos: &sourcetext.Position{}}, Pos: &sourcetext.Position{}}},
-		{
-			"a": &definition.Bool{Value: false, Pos: &sourcetext.Position{}},
-			"b": &definition.Bool{Value: true, Pos: &sourcetext.Position{}},
+	// Formatting the map calls (*definition.Bool).String on nil values before fmt recovers.
+	tests := []struct {
+		name    string
+		secrets map[string]*definition.Bool
+	}{
+		{"empty", map[string]*definition.Bool{}},
+		{"unspecified", map[string]*definition.Bool{"a": nil}},
+		{"optional", map[string]*definition.Bool{"a": {Value: false, Pos: &sourcetext.Position{}}}},
+		{"required", map[string]*definition.Bool{"a": {Value: true, Pos: &sourcetext.Position{}}}},
+		{"expression", map[string]*definition.Bool{"a": {Expression: &definition.String{Pos: &sourcetext.Position{}}, Pos: &sourcetext.Position{}}}},
+		{"mixed", map[string]*definition.Bool{
+			"a": {Value: false, Pos: &sourcetext.Position{}},
+			"b": {Value: true, Pos: &sourcetext.Position{}},
 			"c": nil,
-		},
-		{
-			"A": &definition.Bool{Value: false, Pos: &sourcetext.Position{}},
-			"B": &definition.Bool{Value: true, Pos: &sourcetext.Position{}},
+		}},
+		{"uppercase", map[string]*definition.Bool{
+			"A": {Value: false, Pos: &sourcetext.Position{}},
+			"B": {Value: true, Pos: &sourcetext.Position{}},
 			"C": nil,
-		},
+		}},
 	}
-	for _, secrets := range tests {
-		t.Run(fmt.Sprintf("%s", secrets), func(t *testing.T) {
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			secrets := tc.secrets
 			cwd := filepath.Join("path", "to", "project")
 			proj := cwd
 			c := newCapturedWorkflowCache(t, proj, cwd, nil)

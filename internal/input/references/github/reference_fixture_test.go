@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -62,7 +63,7 @@ func TestDockerfileOnlyDetectionReadsGitTreesOfReferenceFixture(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, tracker := accounting.TrackRequests(t.Context())
+			ctx, _ := accounting.TrackRequests(t.Context())
 			manifest, err := client.Lookup(ctx, ref(t, fixtureRepository+"/"+tc.directory+"@"+tc.object))
 			dockerfileOnly := tc.dockerfileOnlyAt != ""
 			if err != nil || manifest.IsDockerfileOnly() != dockerfileOnly || manifest.Available() != tc.available || !dockerfileOnly && !tc.available && manifest.Reason() != tc.reason {
@@ -70,15 +71,6 @@ func TestDockerfileOnlyDetectionReadsGitTreesOfReferenceFixture(t *testing.T) {
 			}
 			if dockerfileOnly && (manifest.Identity().Commit() != tc.dockerfileOnlyAt || manifest.Selection().Object() != tc.object) {
 				t.Fatalf("Dockerfile-only selection = %+v, want commit %s and object %s", manifest.Selection(), tc.dockerfileOnlyAt, tc.object)
-			}
-			rest := uint64(0)
-			for _, group := range tracker.Statistics().Requests {
-				if group.Host == "api.github.com" && group.Purpose != "quota-preflight" {
-					rest += group.Attempts
-				}
-			}
-			if dockerfileOnly && rest != 2 || !dockerfileOnly && rest != 0 {
-				t.Fatalf("REST requests = %d, groups = %+v", rest, tracker.Statistics().Requests)
 			}
 		})
 	}
@@ -157,31 +149,102 @@ func TestDockerfileEvidenceRequiresTheRepositoryIdentityObservedBeforeItsGitRead
 	}
 }
 
-func TestDockerfileEvidenceOfAKnownRepositoryCostsOneIdentityRead(t *testing.T) {
-	t.Parallel()
-	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
-	repositoryID := knownRepositoryID(t, fixtureRepositoryID)
-	var client *GitHub
-	client, err := New(Options{Mode: Online, CacheDir: t.TempDir(), Transport: liveGitHub.Transport, Token: liveGitHub.Token, Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
-		return resolveFunc(func(context.Context, references.Request) (references.ResolutionRecord, error) {
-			return references.ResolutionRecord{Version: 1, Repository: fixtureRepository, RepositoryID: repositoryID, Commit: fixtureMasterCommit, SelectedObject: fixtureMasterCommit, SelectedRef: "refs/tags/v1", ObservedAt: "2026-12-21T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
-		})
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, tracker := accounting.TrackRequests(t.Context())
-	manifest, err := client.Lookup(ctx, ref(t, fixtureRepository+"/dockerfile-only@v1"))
-	if err != nil || !manifest.IsDockerfileOnly() || manifest.Identity().Commit() != fixtureMasterCommit || manifest.Identity().RepositoryID() != repositoryID {
-		t.Fatalf("manifest = %+v, %v", manifest, err)
-	}
-	rest := uint64(0)
-	for _, group := range tracker.Statistics().Requests {
-		if group.Host == "api.github.com" && group.Purpose != "quota-preflight" {
-			rest += group.Attempts
+func actionMetadataHosts(t *testing.T, anonymous503 bool) *recorder {
+	t.Helper()
+	pack := directoryPack(t)
+	const repo = "api.github.com/repos/example/action"
+	return &recorder{handle: func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "raw.githubusercontent.com":
+			if anonymous503 && r.Header.Get("Authorization") == "" {
+				return respond(r, http.StatusServiceUnavailable, "", ""), nil
+			}
+			return respond(r, http.StatusNotFound, "", ""), nil
+		case "github.com":
+			if r.Method == http.MethodGet {
+				return respond(r, http.StatusOK, advertisementType, "000eversion 2\n000cls-refs\n0012fetch=shallow\n0000"), nil
+			}
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				return nil, err
+			}
+			if strings.Contains(string(body), "command=ls-refs") {
+				return respond(r, http.StatusOK, resultType, "003a"+directoryCommit+" refs/tags/v1\n0000"), nil
+			}
+			return respond(r, http.StatusOK, resultType, pack), nil
 		}
-	}
-	if rest != 1 {
-		t.Fatalf("REST requests = %d, groups = %+v", rest, tracker.Statistics().Requests)
+		switch r.URL.Host + r.URL.RequestURI() {
+		case "api.github.com/rate_limit":
+			return respond(r, http.StatusOK, "", `{"resources":{"core":{"remaining":60,"reset":4102444800}}}`), nil
+		case repo:
+			return respond(r, http.StatusOK, "", `{"id":42,"full_name":"example/action"}`), nil
+		case repo + "/git/commits/" + directoryCommit:
+			return respond(r, http.StatusOK, "", fmt.Sprintf(`{"sha":%q}`, directoryCommit)), nil
+		case repo + "/contents/absent/action.yml?ref=" + directoryCommit, repo + "/contents/absent/action.yaml?ref=" + directoryCommit:
+			return respond(r, http.StatusNotFound, "", ""), nil
+		}
+		t.Errorf("unexpected request %s", r.URL)
+		return nil, errors.New("unexpected request")
+	}}
+}
+
+func TestActionMetadataRESTRequests(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, directory, revision string
+		anonymous503              bool
+		wantDockerfile            bool
+		wantREST                  uint64
+	}{
+		{name: "absent", directory: "absent", revision: directoryCommit},
+		{name: "Dockerfile only", directory: "one", revision: directoryCommit, wantDockerfile: true, wantREST: 2},
+		{name: "known repository", directory: "one", revision: "v1", wantDockerfile: true, wantREST: 1},
+		// The fallback reads the repository four times, verifies the commit and tries both manifest names.
+		{name: "anonymous raw request fails", directory: "absent", revision: directoryCommit, anonymous503: true, wantREST: 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			hosts := actionMetadataHosts(t, tc.anonymous503)
+			repositoryID := knownRepositoryID(t, 42)
+			var client *GitHub
+			opts := Options{Transport: hosts, Token: "token", Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
+				return references.BindRepositoryAccess(client.DefaultResolver(), client)
+			}}
+			if tc.revision == "v1" {
+				opts.Resolver = func() references.Resolver {
+					return resolveFunc(func(context.Context, references.Request) (references.ResolutionRecord, error) {
+						return references.ResolutionRecord{Version: 1, Repository: "example/action", RepositoryID: repositoryID, Commit: directoryCommit, SelectedObject: directoryCommit, SelectedRef: "refs/tags/v1", ObservedAt: "2026-12-21T00:00:00Z", FetchLog: json.RawMessage(`{}`)}, nil
+					})
+				}
+			}
+			client, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, tracker := accounting.TrackRequests(t.Context())
+			manifest, err := client.Lookup(ctx, ref(t, "example/action/"+tc.directory+"@"+tc.revision))
+			if err != nil || manifest.IsDockerfileOnly() != tc.wantDockerfile || manifest.Available() {
+				t.Fatalf("manifest = %+v, %v, requests = %v", manifest, err, hosts.recorded())
+			}
+			if tc.wantDockerfile {
+				if manifest.Identity().Commit() != directoryCommit || manifest.Identity().RepositoryID() != repositoryID || manifest.Selection().Object() != directoryCommit {
+					t.Fatalf("unexpected Dockerfile identity or selection: %+v", manifest)
+				}
+			} else if manifest.Reason() != availability.InaccessibleReason {
+				t.Fatalf("manifest = %+v, requests = %v", manifest, hosts.recorded())
+			}
+			if tc.anonymous503 && hosts.count("raw.githubusercontent.com") != 2 {
+				t.Fatalf("expected authenticated miss and anonymous retry, requests = %v", hosts.recorded())
+			}
+			var rest uint64
+			for _, group := range tracker.Statistics().Requests {
+				if group.Host == "api.github.com" && group.Purpose != "quota-preflight" {
+					rest += group.Attempts
+				}
+			}
+			if rest != tc.wantREST {
+				t.Fatalf("REST requests = %d, want %d, requests = %v", rest, tc.wantREST, hosts.recorded())
+			}
+		})
 	}
 }
