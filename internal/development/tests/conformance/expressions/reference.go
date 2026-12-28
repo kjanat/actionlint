@@ -15,7 +15,7 @@ import (
 )
 
 // CheckValue compares a successful expression value when
-// ACTIONLINT_RUNNY is set. Without it, no reference comparison runs.
+// runny is on PATH. Without it, no reference comparison runs.
 func CheckValue(t *testing.T, input string, variables map[string]any, want any) {
 	t.Helper()
 	CheckOutcome(t, input, variables, Expectation{Value: want})
@@ -47,8 +47,8 @@ func runGitHubReference(t *testing.T, operation, input string, variables map[str
 	if mode != LooseJSON && mode != StrictJSON {
 		t.Fatalf("unknown JSON parser mode: %d", mode)
 	}
-	runny := os.Getenv("ACTIONLINT_RUNNY")
-	if runny == "" {
+	runny, err := exec.LookPath("runny")
+	if err != nil {
 		return nil, ""
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -151,13 +151,13 @@ func CheckOutcomeWithJSONMode(t *testing.T, input string, variables map[string]a
 	t.Logf("verified with %s, runner %s", runny, report.RunnerSHA)
 }
 
-// CheckWorkflow compares workflow acceptance when ACTIONLINT_RUNNY is set.
+// CheckWorkflow compares workflow acceptance when runny is on PATH.
 func CheckWorkflow(t *testing.T, workflow string, wantAccepted bool) {
 	t.Helper()
 	checkDocumentAcceptance(t, "parse-workflow", workflow, wantAccepted)
 }
 
-// CheckAction compares action manifest acceptance when ACTIONLINT_RUNNY is set.
+// CheckAction compares action manifest acceptance when runny is on PATH.
 func CheckAction(t *testing.T, manifest string, wantAccepted bool) {
 	t.Helper()
 	checkDocumentAcceptance(t, "parse-action", manifest, wantAccepted)

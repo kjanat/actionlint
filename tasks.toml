@@ -67,8 +67,10 @@ run = [
 
 ["scalar-source-reference"]
 description = "Replay scalar source reference cases against pinned Runny"
-env         = { ACTIONLINT_RUNNY = "runny" }
-run         = "go test ./internal/development/tests/conformance/yaml -run '^TestScalarSourceReference(Recorded|Live)$' -count=1 -timeout 10m"
+run         = [
+  "runny --version",
+  "go test ./internal/development/tests/conformance/yaml -run '^TestScalarSourceReference(Recorded|Live)$' -count=1 -timeout 10m"
+]
 
 ["coverage"]
 extends = "go-test"

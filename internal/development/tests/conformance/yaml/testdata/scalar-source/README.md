@@ -12,9 +12,9 @@ locations and exclusive end positions. Unknown expression names intentionally
 produce reference template errors alongside the parsed YAML result.
 
 With the .NET 8 SDK installed, run `mise install runny` and then
-`mise run scalar-source-reference`. The task sets `ACTIONLINT_RUNNY=runny`
-to use the version pinned in `mise.toml`. Leave the variable unset to skip
-live comparisons during ordinary Go tests.
+`mise run scalar-source-reference`. The task checks the Runny version before
+running the tests. Ordinary Go tests skip live comparisons when `runny` is
+missing from `PATH`.
 
 The live test checks the complete Runny reports, including runner commit, decoded
 values, source positions and template errors. It validates the recorded request IDs

@@ -86,9 +86,9 @@ func TestScalarSourceReferenceRecorded(t *testing.T) {
 
 func TestScalarSourceReferenceLive(t *testing.T) {
 	t.Parallel()
-	runny := os.Getenv("ACTIONLINT_RUNNY")
-	if runny == "" {
-		t.Skip("set ACTIONLINT_RUNNY to the Runny executable")
+	runny, err := exec.LookPath("runny")
+	if err != nil {
+		t.Skip("runny is not on PATH")
 	}
 	cases := scalarReferenceCases(t)
 	for _, fixture := range cases {
