@@ -56,8 +56,15 @@ func TestDockerfileOnlyDetectionReadsGitTreesOfReferenceFixture(t *testing.T) {
 	} {
 		t.Run(tc.directory+"@"+tc.object, func(t *testing.T) {
 			t.Parallel()
+			fixture := liveGitHub
+			if !tc.available {
+				fixture = fixture.WithMissingActionManifest(fixtureRepository, tc.object, tc.directory)
+				if tc.dockerfileOnlyAt != "" && tc.dockerfileOnlyAt != tc.object {
+					fixture = fixture.WithMissingActionManifest(fixtureRepository, tc.dockerfileOnlyAt, tc.directory)
+				}
+			}
 			var client *GitHub
-			client, err := New(Options{Mode: Online, CacheDir: t.TempDir(), Transport: liveGitHub.Transport, Token: liveGitHub.Token, Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
+			client, err := New(Options{Mode: Online, CacheDir: t.TempDir(), Transport: fixture.Transport, Token: fixture.Token, Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
 				return references.BindRepositoryAccess(client.DefaultResolver(), client)
 			}})
 			if err != nil {
@@ -84,7 +91,7 @@ func fixtureRepositoryResponse(r *http.Request, id uint64) *http.Response {
 
 func TestDockerfileEvidenceRequiresTheRepositoryIdentityObservedBeforeItsGitReads(t *testing.T) {
 	t.Parallel()
-	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t).WithMissingActionManifest(fixtureRepository, fixtureMasterCommit, "dockerfile-only")
 	for _, tc := range []struct {
 		name                      string
 		restQuota                 int

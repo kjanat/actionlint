@@ -133,10 +133,10 @@ func TestCacheWarmThenOfflineNamedAction(t *testing.T) {
 
 // Commit 2395d0efbd7ba19d2915ec68e938242ce9cab7ee of the archived beepboop-by-kjanat/git-ref-fixtures holds dockerfile-only/Dockerfile and no action manifest there.
 func TestCacheWarmThenOfflineDockerfileOnlyAction(t *testing.T) {
-	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
+	const commit = "2395d0efbd7ba19d2915ec68e938242ce9cab7ee"
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t).WithMissingActionManifest("beepboop-by-kjanat/git-ref-fixtures", commit, "dockerfile-only")
 	t.Setenv("GH_TOKEN", liveGitHub.Token)
 	t.Setenv("GITHUB_TOKEN", "")
-	const commit = "2395d0efbd7ba19d2915ec68e938242ce9cab7ee"
 	var requests atomic.Int64
 	acquisition := dependencycache.Acquisition{UserCacheDir: t.TempDir(), Connections: acquisitionhttp.Connections{Transport: actionMetadataTransport(func(r *http.Request) (*http.Response, error) {
 		requests.Add(1)
