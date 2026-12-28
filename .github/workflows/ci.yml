@@ -116,7 +116,7 @@ jobs:
         # actionlint passes --norc to ShellCheck, so it ignores .shellcheckrc.
         run: ./actionlint check --output github --shellcheck='shellcheck -o all'
 
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with: { use_oidc: true }
   wasm:
     needs: [changes, checks]
@@ -525,7 +525,7 @@ jobs:
               --require-label org.opencontainers.image.licenses:spdx
               - < distribution/docker/Dockerfile
           - name: Lint Dockerfile with droast
-            uses: immanuwell/dockerfile-roast@08a71c7dfff654840e1abfac46cd7ef47415f179 # 1.9.0
+            uses: immanuwell/dockerfile-roast@84a53b9be7c5ca1e13534cb601f8edc4077fb7ef # 1.10.0
             with: { files: distribution/docker/Dockerfile }
   action:
     needs: [changes, checks]
