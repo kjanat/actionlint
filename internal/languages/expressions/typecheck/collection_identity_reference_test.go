@@ -1,7 +1,7 @@
 package typecheck
 
 import (
-	"os"
+	"os/exec"
 	"strconv"
 	"testing"
 
@@ -10,8 +10,8 @@ import (
 
 func TestCollectionIdentityReference(t *testing.T) {
 	t.Parallel()
-	if os.Getenv("ACTIONLINT_REFERENCE_IMAGE") == "" {
-		t.Skip("set ACTIONLINT_REFERENCE_IMAGE to compare against Runny")
+	if _, err := exec.LookPath("runny"); err != nil {
+		t.Skip("runny is not on PATH")
 	}
 	variables := map[string]any{"env": map[string]any{"OBJECT": `{"allowed":true}`, "ARRAY": `[1,2]`, "NUMBER": `42`}, "github": map[string]any{"event": map[string]any{"number": 1}}}
 	variables["matrix"] = map[string]any{"a.b": map[string]any{}, "a": map[string]any{"b": map[string]any{}}}
