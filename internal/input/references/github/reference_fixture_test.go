@@ -149,20 +149,37 @@ func TestDockerfileEvidenceRequiresTheRepositoryIdentityObservedBeforeItsGitRead
 	}
 }
 
-func actionMetadataHosts(t *testing.T, anonymous503 bool) *recorder {
+func actionMetadataHosts(t *testing.T, directory string, anonymous503 bool) *recorder {
 	t.Helper()
 	pack := directoryPack(t)
 	const repo = "api.github.com/repos/example/action"
+	raw := "raw.githubusercontent.com/example/action/" + directoryCommit + "/" + directory + "/"
+	var rawAttempts atomic.Int32
 	return &recorder{handle: func(r *http.Request) (*http.Response, error) {
-		switch r.URL.Host {
-		case "raw.githubusercontent.com":
-			if anonymous503 && r.Header.Get("Authorization") == "" {
+		target := r.URL.Host + r.URL.RequestURI()
+		switch target {
+		case raw + "action.yml", raw + "action.yaml":
+			attempt := rawAttempts.Add(1)
+			want := raw + "action.yml"
+			if attempt > 2 {
+				want = raw + "action.yaml"
+			}
+			authenticated := r.Header.Get("Authorization") != ""
+			if r.Method != http.MethodGet || target != want || authenticated != (attempt%2 == 1) {
+				t.Errorf("raw attempt %d: %s %s, authenticated=%t, want GET %s, authenticated=%t", attempt, r.Method, target, authenticated, want, attempt%2 == 1)
+			}
+			if anonymous503 && !authenticated {
 				return respond(r, http.StatusServiceUnavailable, "", ""), nil
 			}
 			return respond(r, http.StatusNotFound, "", ""), nil
-		case "github.com":
-			if r.Method == http.MethodGet {
-				return respond(r, http.StatusOK, advertisementType, "000eversion 2\n000cls-refs\n0012fetch=shallow\n0000"), nil
+		case gitDiscoveryRequest:
+			if r.Method != http.MethodGet {
+				break
+			}
+			return respond(r, http.StatusOK, advertisementType, "000eversion 2\n000cls-refs\n0012fetch=shallow\n0000"), nil
+		case "github.com/example/action.git/git-upload-pack":
+			if r.Method != http.MethodPost {
+				break
 			}
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
@@ -172,8 +189,6 @@ func actionMetadataHosts(t *testing.T, anonymous503 bool) *recorder {
 				return respond(r, http.StatusOK, resultType, "003a"+directoryCommit+" refs/tags/v1\n0000"), nil
 			}
 			return respond(r, http.StatusOK, resultType, pack), nil
-		}
-		switch r.URL.Host + r.URL.RequestURI() {
 		case "api.github.com/rate_limit":
 			return respond(r, http.StatusOK, "", `{"resources":{"core":{"remaining":60,"reset":4102444800}}}`), nil
 		case repo:
@@ -204,7 +219,7 @@ func TestActionMetadataRESTRequests(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			hosts := actionMetadataHosts(t, tc.anonymous503)
+			hosts := actionMetadataHosts(t, tc.directory, tc.anonymous503)
 			repositoryID := knownRepositoryID(t, 42)
 			var client *GitHub
 			opts := Options{Transport: hosts, Token: "token", Mirrors: references.NoMirrors, Resolver: func() references.Resolver {
