@@ -76,8 +76,8 @@ func TestBundledCommitishOfflineDoesNotResolve(t *testing.T) {
 // Release v1.17.1 of kjanat/actionlint is immutable: its annotated tag 31ecd61e72413d638cd1a0d9b7b2fc62ba02086c points to commit 220b76cfa568e00ed8b3c476898f849a722b88e2 on no branch.
 func TestBundledCommitishResolvesImmutableActionlintReleaseOnGitHub(t *testing.T) {
 	t.Parallel()
-	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t)
 	const tag, commit = "31ecd61e72413d638cd1a0d9b7b2fc62ba02086c", "220b76cfa568e00ed8b3c476898f849a722b88e2"
+	liveGitHub := testutil.RequireLiveGitHubAccessOrSkip(t).WithMissingActionManifest("kjanat/actionlint", tag, "")
 	for _, reference := range []string{"v1.17.1", tag, commit} {
 		t.Run(reference, func(t *testing.T) {
 			t.Parallel()
