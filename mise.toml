@@ -47,6 +47,7 @@ pandoc                    = {
 }
 kprint                    = { version = "0.64.1", depends = ["bun"] }                            # renovate: datasource=npm depName=@kprint/kprint
 runner-run                = { version = "0.28.0", depends = ["bun"] }                            # renovate: datasource=npm depName=runner-run
+runny                     = "0.6.0"                                                              # renovate: datasource=nuget depName=kjanat.Runny
 typescript                = "7.0.2"                                                              # renovate: datasource=github-releases depName=microsoft/TypeScript
 # renovate: datasource=github-releases depName=biomejs/biome
 biome                     = {
@@ -89,6 +90,7 @@ shellcheck    = "github:koalaman/shellcheck"
 tombi         = "github:tombi-toml/tombi"
 rshellcheck   = "cargo:rshellcheck"
 runner-run    = "npm:runner-run"
+runny         = "dotnet:kjanat.Runny"
 
 [settings]
 lockfile_platforms                  = ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64", "windows-x64", "windows-arm64"]

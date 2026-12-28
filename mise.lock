@@ -609,6 +609,11 @@ version = "0.28.0"
 backend = "npm:runner-run"
 specifiers = ["0.28.0"]
 
+[[tools.runny]]
+version = "0.6.0"
+backend = "dotnet:kjanat.Runny"
+specifiers = ["0.6.0"]
+
 [[tools.rust]]
 version = "1.100.1"
 backend = "core:rust"

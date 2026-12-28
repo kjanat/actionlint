@@ -86,9 +86,9 @@ func TestScalarSourceReferenceRecorded(t *testing.T) {
 
 func TestScalarSourceReferenceLive(t *testing.T) {
 	t.Parallel()
-	image := os.Getenv("ACTIONLINT_REFERENCE_IMAGE")
-	if image == "" {
-		t.Skip("set ACTIONLINT_REFERENCE_IMAGE to a locally available Runny Docker image")
+	runny := os.Getenv("ACTIONLINT_RUNNY")
+	if runny == "" {
+		t.Skip("set ACTIONLINT_RUNNY to the Runny executable")
 	}
 	cases := scalarReferenceCases(t)
 	for _, fixture := range cases {
@@ -102,7 +102,7 @@ func TestScalarSourceReferenceLive(t *testing.T) {
 		t.Run(request.ID, func(t *testing.T) {
 			t.Parallel()
 			if request.Operation != "parse-yaml" || request.Engine != "next" || !request.AllowAnchors {
-				t.Fatal("reference case requires an unsupported Docker invocation")
+				t.Fatal("reference case requires an unsupported Runny invocation")
 			}
 			var envelope struct {
 				ID              string
@@ -116,7 +116,7 @@ func TestScalarSourceReferenceLive(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			command := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "--pull=never", image, request.Operation, "--engine", request.Engine, "--anchors")
+			command := exec.CommandContext(ctx, runny, request.Operation, "--engine", request.Engine, "--anchors")
 			command.Stdin = bytes.NewBufferString(request.Input)
 			var stderr bytes.Buffer
 			command.Stderr = &stderr

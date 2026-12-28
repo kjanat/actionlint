@@ -11,7 +11,7 @@
       "response": {
         "id": "plain",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -66,7 +66,7 @@
       "response": {
         "id": "literal-eof",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -121,7 +121,7 @@
       "response": {
         "id": "literal-strip-eof",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -176,7 +176,7 @@
       "response": {
         "id": "literal-keep-eof",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -231,7 +231,7 @@
       "response": {
         "id": "folded-eof",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -286,7 +286,7 @@
       "response": {
         "id": "double-escape",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -341,7 +341,7 @@
       "response": {
         "id": "single-escape",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -396,7 +396,7 @@
       "response": {
         "id": "folded",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -451,7 +451,7 @@
       "response": {
         "id": "tag-double",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -506,7 +506,7 @@
       "response": {
         "id": "tag-single",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -561,7 +561,7 @@
       "response": {
         "id": "tag-plain",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -616,7 +616,7 @@
       "response": {
         "id": "tag-literal",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -671,7 +671,7 @@
       "response": {
         "id": "tag-folded",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -726,7 +726,7 @@
       "response": {
         "id": "anchor-double",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -781,7 +781,7 @@
       "response": {
         "id": "tag-anchor-double",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -836,7 +836,7 @@
       "response": {
         "id": "repeated",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -891,7 +891,7 @@
       "response": {
         "id": "double-quoted-eof",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {
@@ -946,7 +946,7 @@
       "response": {
         "id": "single-quoted-eof",
         "protocolVersion": 1,
-        "runnerSha": "67f01c276e0a91d967ba499ce4cdc9a95efa0262",
+        "runnerSha": "2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6",
         "command": "parse-yaml",
         "engines": [
           {

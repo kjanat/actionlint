@@ -10,8 +10,8 @@ import (
 
 func TestFunctionConversionReference(t *testing.T) {
 	t.Parallel()
-	if os.Getenv("ACTIONLINT_REFERENCE_IMAGE") == "" {
-		t.Skip("set ACTIONLINT_REFERENCE_IMAGE to run the pinned expression reference")
+	if os.Getenv("ACTIONLINT_RUNNY") == "" {
+		t.Skip("set ACTIONLINT_RUNNY to run the pinned expression reference")
 	}
 	variables := map[string]any{
 		"steps":  map[string]any{"check": map[string]any{"outputs": map[string]any{"available": "false"}}},
@@ -44,8 +44,8 @@ func TestFunctionConversionReference(t *testing.T) {
 
 func TestOutputStringTruthinessReference(t *testing.T) {
 	t.Parallel()
-	if os.Getenv("ACTIONLINT_REFERENCE_IMAGE") == "" {
-		t.Skip("set ACTIONLINT_REFERENCE_IMAGE to run the pinned expression reference")
+	if os.Getenv("ACTIONLINT_RUNNY") == "" {
+		t.Skip("set ACTIONLINT_RUNNY to run the pinned expression reference")
 	}
 	// Use expression evaluation to test boolean conversion. Runny's eval-if
 	// reader can treat an unwrapped condition as literal text.

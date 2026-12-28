@@ -20,7 +20,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// These paths follow Runny's next engine, pinned through ACTIONLINT_REFERENCE_IMAGE.
+// These paths follow Runny's next engine, pinned in mise.toml.
 // Parsing always visits nested calls; evaluation visits only demanded arguments.
 func TestCallEvaluationDemand(t *testing.T) {
 	t.Parallel()

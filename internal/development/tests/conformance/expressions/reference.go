@@ -5,56 +5,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 )
 
-var errGitHubReferenceUnavailable = errors.New("runny reference unavailable")
-
-// A cached image needs no registry credentials. Pulling the private image
-// requires Docker credentials with access to it.
-var githubReferenceImage = sync.OnceValues(func() (string, error) {
-	image := os.Getenv("ACTIONLINT_REFERENCE_IMAGE")
-	if image == "" {
-		return "", nil
-	}
-	if !strings.Contains(image, "@sha256:") {
-		return "", errors.New("pin ACTIONLINT_REFERENCE_IMAGE to the digest of the image being tested")
-	}
-	run := func(args ...string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		output, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("%w: %s", err, bytes.TrimSpace(output))
-		}
-		return nil
-	}
-	if err := run("info", "--format", "{{.ServerVersion}}"); err != nil {
-		return "", fmt.Errorf("%w: Docker is not available: %w", errGitHubReferenceUnavailable, err)
-	}
-	if err := run("image", "inspect", image); err == nil {
-		return image, nil
-	}
-	if err := run("manifest", "inspect", image); err != nil {
-		return "", fmt.Errorf("%w: image is not cached and Docker cannot access it; authenticate to its registry with an account that has access: %w", errGitHubReferenceUnavailable, err)
-	}
-	if err := run("pull", image); err != nil {
-		return "", fmt.Errorf("pulling accessible reference image: %w", err)
-	}
-	return image, nil
-})
-
 // CheckValue compares a successful expression value when
-// ACTIONLINT_REFERENCE_IMAGE is set. Without it, no reference comparison runs.
+// ACTIONLINT_RUNNY is set. Without it, no reference comparison runs.
 func CheckValue(t *testing.T, input string, variables map[string]any, want any) {
 	t.Helper()
 	CheckOutcome(t, input, variables, Expectation{Value: want})
@@ -86,32 +47,25 @@ func runGitHubReference(t *testing.T, operation, input string, variables map[str
 	if mode != LooseJSON && mode != StrictJSON {
 		t.Fatalf("unknown JSON parser mode: %d", mode)
 	}
-	image, err := githubReferenceImage()
-	if errors.Is(err, errGitHubReferenceUnavailable) {
-		t.Skip(err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if image == "" {
+	runny := os.Getenv("ACTIONLINT_RUNNY")
+	if runny == "" {
 		return nil, ""
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	args := []string{"run", "--rm", "-i", "--pull=never"}
+	// The next runner implements the current reference, including case().
+	args := []string{operation, "--engine", "next"}
+	if mode == StrictJSON {
+		args = append(args, "--strict-json")
+	}
+	command := exec.CommandContext(ctx, runny, args...)
 	if variables != nil {
 		data, err := json.Marshal(variables)
 		if err != nil {
 			t.Fatal(err)
 		}
-		args = append(args, "-e", "RUNNY_CONTEXT="+string(data))
+		command.Env = append(os.Environ(), "RUNNY_CONTEXT="+string(data))
 	}
-	// The next runner implements the current reference, including case().
-	args = append(args, image, operation, "--engine", "next")
-	if mode == StrictJSON {
-		args = append(args, "--strict-json")
-	}
-	command := exec.CommandContext(ctx, "docker", args...)
 	command.Stdin = strings.NewReader(input)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
@@ -119,7 +73,7 @@ func runGitHubReference(t *testing.T, operation, input string, variables map[str
 	if err != nil {
 		t.Fatalf("Runny failed: %v\n%s\n%s", err, stderr.String(), output)
 	}
-	return output, image
+	return output, runny
 }
 
 // CheckOutcome compares parsing and evaluation separately. Runny reports both
@@ -133,8 +87,8 @@ func CheckOutcome(t *testing.T, input string, variables map[string]any, want Exp
 // CheckOutcomeWithJSONMode runs LooseJSON with Newtonsoft.Json and StrictJSON with System.Text.Json.
 func CheckOutcomeWithJSONMode(t *testing.T, input string, variables map[string]any, mode JSONMode, want Expectation) {
 	t.Helper()
-	output, image := runGitHubReference(t, "eval-expr", input, variables, mode)
-	if image == "" {
+	output, runny := runGitHubReference(t, "eval-expr", input, variables, mode)
+	if runny == "" {
 		return
 	}
 	var report struct {
@@ -194,16 +148,16 @@ func CheckOutcomeWithJSONMode(t *testing.T, input string, variables map[string]a
 	} else if engine.ExceptionType != want.ExceptionType || engine.Exception == "" || engine.Kind != "" || len(engine.Canonical) != 0 {
 		t.Fatalf("unexpected reference failure details; want %q: %s", want.ExceptionType, output)
 	}
-	t.Logf("verified with %s, runner %s", image, report.RunnerSHA)
+	t.Logf("verified with %s, runner %s", runny, report.RunnerSHA)
 }
 
-// CheckWorkflow compares workflow acceptance when ACTIONLINT_REFERENCE_IMAGE is set.
+// CheckWorkflow compares workflow acceptance when ACTIONLINT_RUNNY is set.
 func CheckWorkflow(t *testing.T, workflow string, wantAccepted bool) {
 	t.Helper()
 	checkDocumentAcceptance(t, "parse-workflow", workflow, wantAccepted)
 }
 
-// CheckAction compares action manifest acceptance when ACTIONLINT_REFERENCE_IMAGE is set.
+// CheckAction compares action manifest acceptance when ACTIONLINT_RUNNY is set.
 func CheckAction(t *testing.T, manifest string, wantAccepted bool) {
 	t.Helper()
 	checkDocumentAcceptance(t, "parse-action", manifest, wantAccepted)
@@ -211,8 +165,8 @@ func CheckAction(t *testing.T, manifest string, wantAccepted bool) {
 
 func checkDocumentAcceptance(t *testing.T, operation, source string, wantAccepted bool) {
 	t.Helper()
-	output, image := runGitHubReference(t, operation, source, nil, StrictJSON)
-	if image == "" {
+	output, runny := runGitHubReference(t, operation, source, nil, StrictJSON)
+	if runny == "" {
 		return
 	}
 	var report struct {
@@ -233,5 +187,5 @@ func checkDocumentAcceptance(t *testing.T, operation, source string, wantAccepte
 	if *engine.Accepted != wantAccepted || (len(engine.TemplateErrors) == 0) != wantAccepted {
 		t.Fatalf("Runny %s acceptance mismatch, want accepted=%t: %s", operation, wantAccepted, output)
 	}
-	t.Logf("verified %s with %s, runner %s", operation, image, report.RunnerSHA)
+	t.Logf("verified %s with %s, runner %s", operation, runny, report.RunnerSHA)
 }
