@@ -1,8 +1,8 @@
 # Scalar source mapping reference
 
-`reference.json` records 18 requests and responses from the original runner's
-next YAML/template parser at runner commit
-`2c08e0f25a4a47d58d3b7a04f70bb13cd84861e6`.
+`reference.json` records requests and responses from the GitHub Actions runner's
+next YAML/template parser. Each response records the runner commit in `runnerSha`.
+The repository's [mise.toml](../../../../../../../mise.toml) pins the Runny version.
 Only elapsed time (`ns`) and allocation counts (`alloc`) are omitted.
 
 The ordinary `TestScalarSourceReferenceRecorded` test compares decoded scalar
