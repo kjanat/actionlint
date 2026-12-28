@@ -55,7 +55,7 @@ jobs:
             uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with: { go-version-file: go.mod, cache: false }
           - name: Install the project Node.js and npm versions
-            uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+            uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
             with:
               version: 2026.12.15
               mise_dir: "${{ github.workspace }}-mise"
