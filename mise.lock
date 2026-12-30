@@ -518,9 +518,9 @@ url_api = "https://api.github.com/repos/boostsecurityio/poutine/releases/assets/
 provenance = "github-attestations"
 
 [[tools.rshellcheck]]
-version = "1.2.0"
+version = "3.0.0"
 backend = "cargo:rshellcheck"
-specifiers = ["1.2.0"]
+specifiers = ["3.0.0"]
 
 [[tools.ruff]]
 version = "0.17.8"

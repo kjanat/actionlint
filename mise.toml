@@ -22,7 +22,7 @@ npm                       = { version = "12.2.3", depends = ["bun"] }           
 go                        = "latest"                                                             # renovate: datasource=github-tags depName=golang/go
 node                      = "26"                                                                 # renovate: datasource=node-version depName=node
 shellcheck                = "0.12.0"                                                             # renovate: datasource=github-releases depName=koalaman/shellcheck
-rshellcheck               = "1.2.0"                                                              # renovate: datasource=crate depName=rshellcheck
+rshellcheck               = "3.0.0"                                                              # renovate: datasource=crate depName=rshellcheck
 grype                     = "0.124.0"                                                            # renovate: datasource=go depName=github.com/anchore/grype
 ruff                      = "0.17.8"                                                             # renovate: datasource=github-releases depName=astral-sh/ruff
 syft                      = "1.58.0"                                                             # renovate: datasource=github-releases depName=anchore/syft
