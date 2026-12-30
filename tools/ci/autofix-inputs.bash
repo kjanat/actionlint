@@ -16,6 +16,7 @@ case "${3:-}" in
 			fi
 		fi
 		;;
+	*) ;;
 esac
 
 # Use NUL-delimited paths and disable rename detection. A move then lists both names.
