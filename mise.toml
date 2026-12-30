@@ -73,6 +73,7 @@ wasi-sdk                  = {
 goreleaser                = "2.20.7"                                                             # renovate: datasource=github-releases depName=goreleaser/goreleaser
 
 [tool_alias]
+npm           = "npm:npm"
 grype         = "go:github.com/anchore/grype/cmd/grype"
 golangci-lint = "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint"
 gopls         = "go:golang.org/x/tools/gopls"

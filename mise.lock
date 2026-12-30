@@ -436,28 +436,8 @@ url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip"
 
 [[tools.npm]]
 version = "12.2.3"
-backend = "aqua:npm/cli"
+backend = "npm:npm"
 specifiers = ["12.2.3"]
-unsupported_platforms = [
-    "windows-arm64",
-    "windows-x64",
-]
-
-[tools.npm."platforms.linux-arm64"]
-checksum = "sha256:fa0711dd513fa1386bbad3962a292cb813461cb57dedf07d6eb7efe76dffe897"
-url = "https://registry.npmjs.org/npm/-/npm-12.2.3.tgz"
-
-[tools.npm."platforms.linux-x64"]
-checksum = "sha256:fa0711dd513fa1386bbad3962a292cb813461cb57dedf07d6eb7efe76dffe897"
-url = "https://registry.npmjs.org/npm/-/npm-12.2.3.tgz"
-
-[tools.npm."platforms.macos-arm64"]
-checksum = "sha256:fa0711dd513fa1386bbad3962a292cb813461cb57dedf07d6eb7efe76dffe897"
-url = "https://registry.npmjs.org/npm/-/npm-12.2.3.tgz"
-
-[tools.npm."platforms.macos-x64"]
-checksum = "sha256:fa0711dd513fa1386bbad3962a292cb813461cb57dedf07d6eb7efe76dffe897"
-url = "https://registry.npmjs.org/npm/-/npm-12.2.3.tgz"
 
 [[tools.pandoc]]
 version = "3.15"
