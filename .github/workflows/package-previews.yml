@@ -125,16 +125,15 @@ jobs:
         run: |
           jq '.devEngines.packageManager = { name: "pnpm", onFail: "error" }' package.json > "${RUNNER_TEMP}/package.json"
           mv "${RUNNER_TEMP}/package.json" package.json
-      - parallel:
-          - name: Run with the default flags
-            uses: $/preview
-            with:
-              ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          - name: Run with other log settings, a quoted flag value and a file glob
-            uses: $/preview
-            with:
-              ref: ${{ github.event.pull_request.head.sha || github.sha }}
-              log-level: warn
-              verbose: false
-              flags: --debug --tool shellcheck='rshellcheck -o all'
-              files: .github/workflows/*.yml preview
+      - name: Run with the default flags
+        uses: $/preview
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Run with other log settings, a quoted flag value and a file glob
+        uses: $/preview
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          log-level: warn
+          verbose: false
+          flags: --debug --tool shellcheck='rshellcheck -o all'
+          files: .github/workflows/*.yml preview
