@@ -67,7 +67,7 @@ expect_inputs() {
 	local base=$1 head=$2 tables=$3 readme=$4 nix=${5:-false} forks=${6:-false} fixtures=${7:-false}
 	local output
 	: >"${GITHUB_OUTPUT}"
-	bash "${inputs_script}" "${base}" "${head}"
+	bash "${inputs_script}" "${base}" "${head}" "${8:-}"
 	output=$(cat "${GITHUB_OUTPUT}")
 	[[ "${output}" == "$(printf 'tables=%s\nreadme=%s\nnix=%s\nforks=%s\nfixtures=%s' "${tables}" "${readme}" "${nix}" "${forks}" "${fixtures}")" ]]
 }
@@ -135,6 +135,29 @@ check_input plugins/sdk/go/plugin.go false false false false true
 check_input plugins/examples/insecure-download/main.go false false false false true
 tree=$(git write-tree)
 expect_inputs "${tree}" "${tree}" false false
+
+# Rewritten branch tips may be absent from the checkout even with full history.
+git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit --quiet -m inputs
+head=$(git rev-parse HEAD)
+expect_inputs "${head}" "${head}" false false false false false push
+expect_inputs "${head}" "${head}" false false false false false pull_request
+expect_inputs 0000000000000000000000000000000000000000 "${head}" true true true true true push
+expect_inputs 1111111111111111111111111111111111111111 "${head}" true true true true true push
+
+# Fetch a recorded base missing from a checkout, and keep the exact path selection.
+echo next >docs/unrelated.md
+git add docs/unrelated.md
+git -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit --quiet -m next
+git clone --quiet --depth=1 "file://${temporary}/repo" "${temporary}/checkout"
+(
+	cd "${temporary}/checkout"
+	if git cat-file -e "${head}^{commit}" 2>/dev/null; then
+		echo "Expected the previous commit to be absent" >&2
+		exit 1
+	fi
+	expect_inputs "${head}" HEAD false false false false false push
+	git cat-file -e "${head}^{commit}"
+)
 
 status=0
 bash "${inputs_script}" missing-ref HEAD 2>"${temporary}/error" || status=$?

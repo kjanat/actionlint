@@ -1,8 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+base=$1
+head=$2
+case "${3:-}" in
+	pull_request) base=$(git merge-base "${base}" "${head}") ;;
+	push | workflow_dispatch)
+		if [[ "${base}" == 0000000000000000000000000000000000000000 ]]; then
+			base=$(git hash-object -w -t tree /dev/null)
+		elif ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+			# A force push can leave the previous commit outside all fetched refs.
+			if ! git fetch --no-tags origin "${base}"; then
+				printf 'Previous commit %s is unavailable; selecting all generators.\n' "${base}" >&2
+				base=$(git hash-object -w -t tree /dev/null)
+			fi
+		fi
+		;;
+esac
+
 # Use NUL-delimited paths and disable rename detection. A move then lists both names.
-git diff --name-only --no-renames -z "$1" "$2" -- | {
+git diff --name-only --no-renames -z "${base}" "${head}" -- | {
 	tables=false
 	readme=false
 	nix=false
