@@ -31,11 +31,11 @@ var EventsRule = &define.Rule{
 
 type eventsCheck struct {
 	reporting.Collector
-	source string
+	source indexedSource
 }
 
 func Events(n workflows.BoundWorkflow) []reporting.StepFinding {
-	rule := &eventsCheck{source: n.ContentText()}
+	rule := &eventsCheck{source: indexSource(n.ContentText())}
 
 	rule.checkRepeatedEvents(n.On)
 	for _, e := range n.On {

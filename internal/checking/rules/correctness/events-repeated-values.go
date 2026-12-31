@@ -3,6 +3,7 @@ package correctness
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
@@ -12,6 +13,15 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/results"
 )
+
+type indexedSource struct {
+	text  string
+	index func() byteoffset.YAMLIndex
+}
+
+func indexSource(text string) indexedSource {
+	return indexedSource{text, sync.OnceValue(func() byteoffset.YAMLIndex { return byteoffset.NewYAMLIndex(text) })}
+}
 
 type listedValue struct {
 	text     string
@@ -123,7 +133,7 @@ func repeatedValueFinding(position, earlier sourcetext.Position, message string)
 	return finding
 }
 
-func repeatedEntryFixes(source string, previous, repeated listedValue, blockEntryPrefix string, kind applicability.Applicability) []results.Fix {
+func repeatedEntryFixes(source indexedSource, previous, repeated listedValue, blockEntryPrefix string, kind applicability.Applicability) []results.Fix {
 	edit, ok := entryDeletion(source, previous, repeated, blockEntryPrefix)
 	if !ok {
 		return nil
@@ -131,9 +141,11 @@ func repeatedEntryFixes(source string, previous, repeated listedValue, blockEntr
 	return []results.Fix{{Description: fmt.Sprintf("Delete the repeated %q", repeated.text), Applicability: kind, Edits: []results.Edit{edit}}}
 }
 
-func entryDeletion(source string, previous, repeated listedValue, blockEntryPrefix string) (results.Edit, bool) {
-	previousStart, repeatedStart, err := byteoffset.Range([]byte(source), sourcetext.YAML, previous.position, repeated.position)
-	if err != nil {
+func entryDeletion(indexed indexedSource, previous, repeated listedValue, blockEntryPrefix string) (results.Edit, bool) {
+	source, index := indexed.text, indexed.index()
+	previousStart, previousErr := index.Offset(previous.position)
+	repeatedStart, repeatedErr := index.Offset(repeated.position)
+	if previousErr != nil || repeatedErr != nil {
 		return results.Edit{}, false
 	}
 	previousLength, previousPlain := lengthInSource(source[previousStart:], previous.text)

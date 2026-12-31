@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
-	"actionlint.kjanat.dev/v2/internal/languages/yaml/sourcemap"
 )
 
 // Offset resolves a physical Unicode-scalar position without inference or clamping.
@@ -18,23 +17,7 @@ func Offset(content []byte, model sourcetext.Coordinates, p sourcetext.Position)
 	}
 	switch model {
 	case sourcetext.YAML:
-		document := sourcemap.NewDocument(string(content))
-		if p.Line > document.LineCount() {
-			break
-		}
-		column, ok := document.ByteOffset(p.Line-1, p.Column)
-		if !ok {
-			break
-		}
-		offset := column
-		if bytes.HasPrefix(content, []byte{0xef, 0xbb, 0xbf}) {
-			offset += 3
-		}
-		for i := range p.Line - 1 {
-			text, ending := document.Line(i)
-			offset += len(text) + len(ending)
-		}
-		return offset, nil
+		return NewYAMLIndex(string(content)).Offset(p)
 	case sourcetext.RawLF:
 		start := 0
 		for line := 1; ; line++ {
