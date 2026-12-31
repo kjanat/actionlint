@@ -36,13 +36,8 @@ func namedFileCommandError(text string, windows bool) string {
 	return ""
 }
 
-// recordState is the state of the runner's reader between two lines.
-type recordState struct {
-	// line holds the start of an unfinished line.
-	line string
-	// name and delimiter are set inside a multiline value.
-	name, delimiter string
-}
+// recordState holds the name and the delimiter of an open multiline value.
+type recordState struct{ name, delimiter string }
 
 // readLine returns the name of the record that the line completes.
 func (s recordState) readLine(line string) (next recordState, name, problem string) {
@@ -50,7 +45,6 @@ func (s recordState) readLine(line string) (next recordState, name, problem stri
 		if line == s.delimiter {
 			return recordState{}, s.name, ""
 		}
-		s.line = ""
 		return s, "", ""
 	}
 	equal, heredoc := strings.IndexByte(line, '='), strings.Index(line, "<<")
@@ -64,7 +58,6 @@ func (s recordState) readLine(line string) (next recordState, name, problem stri
 		if next.name == "" || next.delimiter == "" {
 			problem = "a multiline record has an empty name or delimiter"
 		}
-	case strings.Contains(line, unknownText):
 	default:
 		problem = fmt.Sprintf("line %q is neither NAME=value nor NAME<<delimiter", line)
 	}
