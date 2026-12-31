@@ -39,6 +39,7 @@ func TestEnvironmentFileNames(t *testing.T) {
 		{"PowerShell append of other text", "pwsh", "'A<<EOF' >> $env:GITHUB_ENV\nGet-Date | Out-File $env:GITHUB_ENV -Append\n'EOF' >> $env:GITHUB_ENV\n", []string{"A"}},
 		{"PowerShell writes on one line", "pwsh", "'A=1' >> $env:GITHUB_ENV; 'B=1' > $env:GITHUB_ENV\n'C=1' >> $env:GITHUB_ENV\n", []string{"C"}},
 		{"PowerShell escapes", "pwsh", "\"A=1`nB=2\" >> $env:GITHUB_ENV\n'C=1`nD=2' >> $env:GITHUB_ENV\n", []string{"A", "B", "C"}},
+		{"PowerShell lowercase variable on Windows", "pwsh", "\"A=1\" >> $env:github_env\n", []string{"A"}},
 		{"PowerShell reads", "pwsh", "'A=1' >> $env:GITHUB_ENV\n# $env:GITHUB_ENV\nGet-Content $env:GITHUB_ENV\n", []string{"A"}},
 		{"PowerShell read into the file", "pwsh", "'A=1' >> $env:GITHUB_ENV\nGet-Content names.txt > $env:GITHUB_ENV\n", nil},
 		{"PowerShell variable name", "pwsh", "\"$name=1\" >> $env:GITHUB_ENV\n\"${env:NAME}=1\" >> $env:GITHUB_ENV\n", nil},
@@ -63,6 +64,8 @@ func TestEnvironmentFileNames(t *testing.T) {
 		{"quoting", "bash", `echo $'A=1\nB=2' >> "$GITHUB_ENV"; echo C\=1 >> "$GITHUB_ENV"; echo "D=\"x\"" >> "$GITHUB_ENV"`, []string{"A", "B", "C", "D"}},
 		{"indented here-document", "bash", "cat <<-'END' >> \"$GITHUB_ENV\"\n\tA=1\n\tEND\n", []string{"A"}},
 		{"empty here-document", "bash", "cat >> \"$GITHUB_ENV\" <<END\nEND\n", nil},
+		{"here-string", "bash", `cat >> "$GITHUB_ENV" <<< "A=1"`, []string{"A"}},
+		{"input from a file", "bash", "echo A=1 | { cat < /dev/null; cat; } >> \"$GITHUB_ENV\"", []string{"A"}},
 		{"tee with a here-document", "bash", "tee -a \"$GITHUB_ENV\" > /dev/null <<END\nA=1\nEND\n", []string{"A"}},
 		{"long option of GNU tee", "sh", `echo A=1 >> "$GITHUB_ENV"; echo B=1 | tee --append "$GITHUB_ENV"`, []string{"A", "B"}},
 		{"overwritten file", "bash", `echo A=1 >> "$GITHUB_ENV"; echo B=1 > "$GITHUB_ENV"`, []string{"B"}},
@@ -107,7 +110,7 @@ func TestEnvironmentFileNames(t *testing.T) {
 				t.Fatalf("names=%q, want %q", got, tc.want)
 			}
 			if tc.shell == "bash" && !strings.Contains(tc.text, "${{") {
-				if got := slices.Compact(namesWrittenByBash(t, tc.text)); !slices.Equal(got, tc.want) {
+				if got := namesWrittenByBash(t, tc.text); !slices.Equal(got, tc.want) {
 					t.Fatalf("Bash wrote %q, want %q", got, tc.want)
 				}
 			}
@@ -130,6 +133,19 @@ func TestEnvironmentFileNamesOmitUnknownNames(t *testing.T) {
 		{"paths", `if [ -f x ]; then echo A=1; else echo B=1; fi >> "$GITHUB_ENV"`, []string{"A", "B"}},
 		{"case paths", `case "$x" in a) echo A=1; exit ;; *) echo B=1 ;; esac >> "$GITHUB_ENV"`, []string{"A", "B"}},
 		{"overwrite on one path", `echo A=1 >> "$GITHUB_ENV"; if [ -f x ]; then echo B=1 > "$GITHUB_ENV"; fi`, []string{"B", "A"}},
+		{"unfinished names on two paths", `if [ -f x ]; then printf RELEASE_; else printf DEV_; fi >> "$GITHUB_ENV"; echo VERSION=1 >> "$GITHUB_ENV"`, []string{"RELEASE_VERSION", "DEV_VERSION"}},
+		{"unfinished names in a pipeline", `{ if [ -f x ]; then printf RELEASE_; fi; echo VERSION=1; } | tee -a "$GITHUB_ENV"`, []string{"RELEASE_VERSION", "VERSION"}},
+		{"unfinished names in a case", `{ case "$x" in a) printf A ;; b) printf B ;; *) printf C ;; esac; echo _V=1; } >> "$GITHUB_ENV"`, []string{"A_V", "B_V", "C_V"}},
+		{"unfinished name in a loop", `{ for x in *; do printf A; done; echo V=1; } >> "$GITHUB_ENV"`, []string{"V"}},
+		{"unfinished name before an exit", `{ if [ -f x ]; then printf A=; exit; fi; echo V=1; } >> "$GITHUB_ENV"`, []string{"A", "V"}},
+		{"unfinished name before a return", `f() { if [ -f x ]; then printf A; return; fi; echo V=1; }; f >> "$GITHUB_ENV"`, []string{"V"}},
+		{"multiline value on one path", `{ if [ -f x ]; then echo 'A<<EOF'; fi; echo V=1; echo EOF=1; } >> "$GITHUB_ENV"`, []string{"V", "EOF"}},
+		{"invalid record on one path", `{ if [ -f x ]; then echo text; fi; echo V=1; } >> "$GITHUB_ENV"`, []string{"V"}},
+		{"input that one path reads", `echo A=1 | { if [ -f x ]; then cat > log; fi; cat; } >> "$GITHUB_ENV"; echo B=1 >> "$GITHUB_ENV"`, []string{"B"}},
+		{"input that both paths read", `echo A=1 | { if [ -f x ]; then cat; else cat; fi; cat; } >> "$GITHUB_ENV"`, []string{"A"}},
+		{"input that no path reads", `echo A=1 | { if [ -f x ]; then echo B=1; fi; cat; } >> "$GITHUB_ENV"`, []string{"B", "A"}},
+		{"many readers of one input", "echo A=1 " + strings.Repeat("| { if [ -f x ]; then cat; fi; cat; } ", 200) + `>> "$GITHUB_ENV"`, []string{"A"}},
+		{"private characters", "echo A\uE001=1 >> \"$GITHUB_ENV\"", nil},
 		{"overwrite on both paths", `if [ -f x ]; then echo A=1 > "$GITHUB_ENV"; else echo B=1 > "$GITHUB_ENV"; fi`, []string{"A", "B"}},
 		{"overlapping writes", `{ echo A=1; echo B=1 > "$GITHUB_ENV"; } > "$GITHUB_ENV"`, nil},
 		{"calls without a bound", calls.String() + `f0 >> "$GITHUB_ENV"; echo A=1 >> "$GITHUB_ENV"`, []string{"A"}},
@@ -140,6 +156,14 @@ func TestEnvironmentFileNamesOmitUnknownNames(t *testing.T) {
 				t.Fatalf("names=%q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestEnvironmentFileNamesBoundPaths(t *testing.T) {
+	t.Parallel()
+	script := strings.Repeat(`[ -f x ] && printf A >> "$GITHUB_ENV"; `, 200) + `echo B=1 >> "$GITHUB_ENV"`
+	if got := EnvironmentFileNames(script, "bash"); len(got) != maximumPaths {
+		t.Fatalf("%d names, want %d", len(got), maximumPaths)
 	}
 }
 
@@ -163,6 +187,7 @@ func namesWrittenByBash(t *testing.T, script string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names, _ := namedFileCommandRecords(string(written), false)
-	return names
+	reader := pathReader{rest: string(written)}
+	reader.finish(reader.read([]recordState{{}}))
+	return reader.names
 }

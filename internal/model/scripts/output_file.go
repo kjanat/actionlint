@@ -11,58 +11,64 @@ import (
 // src/Runner.Worker/FileCommandManager.cs, EnvFileKeyValuePairs.
 func NamedFileCommandError(text string) string {
 	// The runner removes CR before LF on Windows only.
-	_, unix := namedFileCommandRecords(text, false)
-	if _, windows := namedFileCommandRecords(text, true); windows == "" {
+	unix := namedFileCommandError(text, false)
+	if unix == "" || namedFileCommandError(text, true) == "" {
 		return ""
 	}
 	return unix
 }
 
-func namedFileCommandRecords(text string, windows bool) (names []string, problem string) {
-	readLine := func() (string, bool) {
-		if text == "" {
-			return "", false
-		}
-		line, rest, found := strings.Cut(text, "\n")
-		text = rest
-		if windows && found {
+func namedFileCommandError(text string, windows bool) string {
+	state := recordState{}
+	for line := range strings.Lines(text) {
+		line, terminated := strings.CutSuffix(line, "\n")
+		if windows && terminated {
 			line = strings.TrimSuffix(line, "\r")
 		}
-		return line, true
-	}
-	for {
-		line, exists := readLine()
-		if !exists {
-			return names, ""
-		}
-		if line == "" {
-			continue
-		}
-		equal, heredoc := strings.IndexByte(line, '='), strings.Index(line, "<<")
-		switch {
-		case equal >= 0 && (heredoc < 0 || equal < heredoc):
-			// The runner accepts an empty key in NAME=value records.
-			names = append(names, line[:equal])
-		case heredoc >= 0 && (equal < 0 || heredoc < equal):
-			name, delimiter := line[:heredoc], line[heredoc+2:]
-			if name == "" || delimiter == "" {
-				return names, "a multiline record has an empty name or delimiter"
-			}
-			for {
-				value, exists := readLine()
-				if !exists {
-					return names, fmt.Sprintf("multiline record %q has no matching delimiter %q", name, delimiter)
-				}
-				if value == delimiter {
-					break
-				}
-			}
-			names = append(names, name)
-		case strings.Contains(line, unknownText):
-		default:
-			return names, fmt.Sprintf("line %q is neither NAME=value nor NAME<<delimiter", line)
+		var problem string
+		if state, _, problem = state.readLine(line); problem != "" {
+			return problem
 		}
 	}
+	if state.delimiter != "" {
+		return fmt.Sprintf("multiline record %q has no matching delimiter %q", state.name, state.delimiter)
+	}
+	return ""
+}
+
+// recordState is the state of the runner's reader between two lines.
+type recordState struct {
+	// line holds the start of an unfinished line.
+	line string
+	// name and delimiter are set inside a multiline value.
+	name, delimiter string
+}
+
+// readLine returns the name of the record that the line completes.
+func (s recordState) readLine(line string) (next recordState, name, problem string) {
+	if s.delimiter != "" {
+		if line == s.delimiter {
+			return recordState{}, s.name, ""
+		}
+		s.line = ""
+		return s, "", ""
+	}
+	equal, heredoc := strings.IndexByte(line, '='), strings.Index(line, "<<")
+	switch {
+	case line == "":
+	case equal >= 0 && (heredoc < 0 || equal < heredoc):
+		// The runner accepts an empty key in NAME=value records.
+		name = line[:equal]
+	case heredoc >= 0:
+		next = recordState{name: line[:heredoc], delimiter: line[heredoc+2:]}
+		if next.name == "" || next.delimiter == "" {
+			problem = "a multiline record has an empty name or delimiter"
+		}
+	case strings.Contains(line, unknownText):
+	default:
+		problem = fmt.Sprintf("line %q is neither NAME=value nor NAME<<delimiter", line)
+	}
+	return next, name, problem
 }
 
 // OutputFileContents holds byte offsets of the destination word of the write that starts the final contents.

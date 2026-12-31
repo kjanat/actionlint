@@ -30,9 +30,8 @@ const (
 	shellLeftScript
 )
 
-type shellOutput func(text string)
-
-func discardOutput(string) {}
+// shellStreams holds the unread input and the collected output of a command.
+type shellStreams struct{ input, output *string }
 
 // shellRun follows a script and collects the text that it writes to GITHUB_ENV.
 type shellRun struct {
@@ -48,137 +47,156 @@ type shellRun struct {
 }
 
 func shellEnvironmentFile(text string) string {
+	if !strings.Contains(text, "GITHUB_ENV") {
+		return ""
+	}
 	script, err := syntax.NewParser().Parse(strings.NewReader(text), "")
 	if err != nil {
 		return ""
 	}
 	run := shellRun{functions: make(map[string]*syntax.Stmt), active: make(map[string]bool)}
-	run.statements(script.Stmts, new(string), discardOutput)
+	run.statements(script.Stmts, shellStreams{new(string), new(string)})
 	if run.overlapping {
 		return ""
 	}
 	return run.file
 }
 
-func (r *shellRun) open(word *syntax.Word, appends bool) shellOutput {
+func (r *shellRun) open(word *syntax.Word, appends bool) *string {
 	if !namesEnvironmentFile(word) {
-		return discardOutput
+		return new(string)
 	}
 	r.overlapping = r.overlapping || r.overwriting
 	if !appends {
 		r.file = ""
 	}
-	return func(text string) { r.file += text }
+	return &r.file
 }
 
-func (r *shellRun) statements(statements []*syntax.Stmt, input *string, output shellOutput) {
+func (r *shellRun) statements(statements []*syntax.Stmt, streams shellStreams) {
 	for _, statement := range statements {
 		if r.flow != shellContinues {
 			return
 		}
-		r.statement(statement, input, output)
+		r.statement(statement, streams)
 	}
 }
 
-func (r *shellRun) statement(statement *syntax.Stmt, input *string, output shellOutput) {
+func (r *shellRun) statement(statement *syntax.Stmt, streams shellStreams) {
 	overwriting := r.overwriting
 	replaces := false
 	for _, redirect := range statement.Redirs {
-		if redirect.Hdoc != nil {
-			input = new(hereDocumentText(redirect))
-		}
 		standardOutput := redirect.N == nil || redirect.N.Value == "1"
 		appends := redirect.Op == syntax.AppOut || redirect.Op == syntax.AppAll
 		switch {
+		case redirect.Hdoc != nil:
+			streams.input = new(hereDocumentText(redirect))
+		case redirect.Op == syntax.WordHdoc:
+			streams.input = new(wordText(redirect.Word.Parts, false) + "\n")
+		case redirect.Op == syntax.RdrIn:
+			streams.input = new(unknownText + "\n")
 		case appends || redirect.Op == syntax.RdrOut || redirect.Op == syntax.RdrClob || redirect.Op == syntax.RdrAll:
 			if target := r.open(redirect.Word, appends); standardOutput {
-				output, replaces = target, !appends && namesEnvironmentFile(redirect.Word)
+				streams.output, replaces = target, !appends && target == &r.file
 			}
 		case redirect.Op == syntax.DplOut && standardOutput && wordText(redirect.Word.Parts, false) != "1":
-			output, replaces = discardOutput, false
+			streams.output, replaces = new(string), false
 		}
 	}
 	r.overwriting = overwriting || replaces
-	r.command(statement.Cmd, input, output)
+	r.command(statement.Cmd, streams)
 	r.overwriting = overwriting
 	if statement.Background {
 		r.flow = shellContinues
 	}
 }
 
-func (r *shellRun) command(command syntax.Command, input *string, output shellOutput) {
+func (r *shellRun) command(command syntax.Command, streams shellStreams) {
 	switch command := command.(type) {
 	case *syntax.CallExpr:
-		r.call(command, input, output)
+		r.call(command, streams)
 	case *syntax.FuncDecl:
 		if command.Name != nil {
 			r.functions[command.Name.Value] = command.Body
 		}
 	case *syntax.Block:
-		r.statements(command.Stmts, input, output)
+		r.statements(command.Stmts, streams)
 	case *syntax.Subshell:
-		r.statements(command.Stmts, input, output)
+		r.statements(command.Stmts, streams)
 		r.flow = shellContinues
 	case *syntax.TimeClause:
 		if command.Stmt != nil {
-			r.statement(command.Stmt, input, output)
+			r.statement(command.Stmt, streams)
 		}
 	case *syntax.BinaryCmd:
-		r.binary(command, input, output)
+		r.binary(command, streams)
 	case *syntax.IfClause:
-		r.conditional(command, input, output)
+		r.conditional(command, streams)
 	case *syntax.WhileClause:
-		r.statements(command.Cond, input, output)
+		r.statements(command.Cond, streams)
 		succeeds, known := constantStatus(command.Cond)
-		r.when(succeeds != command.Until, known, func() { r.statements(command.Do, input, output) }, func() {})
-		r.endLoop()
+		r.when(succeeds != command.Until, known, streams, func() { r.loopBody(command.Do, streams) }, func() {})
 	case *syntax.ForClause:
-		r.either(func() { r.statements(command.Do, input, output) }, func() {})
-		r.endLoop()
+		r.either(streams, func() { r.loopBody(command.Do, streams) }, func() {})
 	case *syntax.CaseClause:
-		for _, item := range command.Items {
-			r.either(func() { r.statements(item.Stmts, input, output) }, func() {})
-		}
+		r.cases(command.Items, streams)
 	}
 }
 
-func (r *shellRun) endLoop() {
+func (r *shellRun) loopBody(body []*syntax.Stmt, streams shellStreams) {
+	r.statements(body, streams)
+	r.mark(streams, unknownLineEnd)
 	if r.flow == shellLeftLoop {
 		r.flow = shellContinues
 	}
 }
 
-func (r *shellRun) binary(command *syntax.BinaryCmd, input *string, output shellOutput) {
+func (r *shellRun) mark(streams shellStreams, marker string) {
+	r.file += marker
+	if streams.output != &r.file {
+		*streams.output += marker
+	}
+}
+
+func (r *shellRun) cases(items []*syntax.CaseItem, streams shellStreams) {
+	if len(items) == 0 {
+		return
+	}
+	matches := slices.ContainsFunc(items[0].Patterns, func(pattern *syntax.Word) bool { return pattern.Lit() == "*" })
+	r.when(true, matches, streams, func() { r.statements(items[0].Stmts, streams) }, func() { r.cases(items[1:], streams) })
+}
+
+func (r *shellRun) binary(command *syntax.BinaryCmd, streams shellStreams) {
 	if command.Op == syntax.Pipe || command.Op == syntax.PipeAll {
-		var text strings.Builder
-		r.statement(command.X, input, func(part string) { text.WriteString(part) })
+		pipe := new(string)
+		r.statement(command.X, shellStreams{streams.input, pipe})
 		r.flow = shellContinues
-		r.statement(command.Y, new(text.String()), output)
+		r.statement(command.Y, shellStreams{pipe, streams.output})
 		r.flow = shellContinues
 		return
 	}
-	r.statement(command.X, input, output)
+	r.statement(command.X, streams)
 	if r.flow != shellContinues {
 		return
 	}
 	succeeds, known := constantStatus([]*syntax.Stmt{command.X})
-	r.when(succeeds == (command.Op == syntax.AndStmt), known, func() { r.statement(command.Y, input, output) }, func() {})
+	r.when(succeeds == (command.Op == syntax.AndStmt), known, streams, func() { r.statement(command.Y, streams) }, func() {})
 }
 
-func (r *shellRun) conditional(clause *syntax.IfClause, input *string, output shellOutput) {
-	r.statements(clause.Cond, input, output)
+func (r *shellRun) conditional(clause *syntax.IfClause, streams shellStreams) {
+	r.statements(clause.Cond, streams)
 	succeeds, known := constantStatus(clause.Cond)
-	r.when(succeeds, known, func() { r.statements(clause.Then, input, output) }, func() {
+	r.when(succeeds, known, streams, func() { r.statements(clause.Then, streams) }, func() {
 		if clause.Else != nil {
-			r.conditional(clause.Else, input, output)
+			r.conditional(clause.Else, streams)
 		}
 	})
 }
 
-func (r *shellRun) when(condition, known bool, yes, no func()) {
+func (r *shellRun) when(condition, known bool, streams shellStreams, yes, no func()) {
 	switch {
 	case !known:
-		r.either(yes, no)
+		r.either(streams, yes, no)
 	case condition:
 		yes()
 	default:
@@ -186,22 +204,55 @@ func (r *shellRun) when(condition, known bool, yes, no func()) {
 	}
 }
 
-// either follows two paths of which the script takes one, and keeps the text of both.
-func (r *shellRun) either(first, second func()) {
+// either follows two paths of which the script takes one.
+func (r *shellRun) either(streams shellStreams, first, second func()) {
 	if r.flow != shellContinues {
 		return
 	}
-	before := r.file
-	first()
-	file, flow := r.file, r.flow
-	r.file, r.flow = before, shellContinues
-	second()
-	if added, kept := strings.CutPrefix(r.file, before); kept && strings.HasPrefix(file, before) {
-		r.file = file + added
-	} else {
-		r.file = file + r.file
+	texts := []*string{&r.file}
+	if streams.output != &r.file {
+		texts = append(texts, streams.output)
+	}
+	input, before, after := *streams.input, make([]string, len(texts)), make([]string, len(texts))
+	for i, text := range texts {
+		before[i] = *text
+	}
+	r.path(streams, first)
+	flow := r.flow
+	for i, text := range texts {
+		after[i], *text = *text, before[i]
+	}
+	unread := *streams.input
+	*streams.input, r.flow = input, shellContinues
+	r.path(streams, second)
+	if *streams.input != unread {
+		*streams.input = unknownText + "\n"
+	}
+	for i, text := range texts {
+		*text = joinPaths(before[i], after[i], *text)
 	}
 	r.flow = min(flow, r.flow)
+}
+
+func (r *shellRun) path(streams shellStreams, follow func()) {
+	follow()
+	switch r.flow {
+	case shellContinues:
+	case shellLeftLoop, shellLeftFunction:
+		r.mark(streams, unknownLineEnd)
+	case shellLeftScript:
+		r.mark(streams, pathStop)
+	}
+}
+
+func joinPaths(before, first, second string) string {
+	if first == second {
+		return first
+	}
+	if strings.HasPrefix(first, before) && strings.HasPrefix(second, before) {
+		return before + pathStart + first[len(before):] + pathNext + second[len(before):] + pathEnd
+	}
+	return pathStart + first + pathNext + second + pathEnd
 }
 
 // constantStatus reads the exit status of a condition such as "true". An else branch has no condition.
@@ -218,7 +269,7 @@ func constantStatus(statements []*syntax.Stmt) (succeeds, known bool) {
 	return (name != "false") != last.Negated, slices.Contains([]string{":", "true", "false"}, name)
 }
 
-func (r *shellRun) call(call *syntax.CallExpr, input *string, output shellOutput) {
+func (r *shellRun) call(call *syntax.CallExpr, streams shellStreams) {
 	if len(call.Args) == 0 {
 		return
 	}
@@ -228,7 +279,7 @@ func (r *shellRun) call(call *syntax.CallExpr, input *string, output shellOutput
 		args = append(args, wordText(arg.Parts, false))
 	}
 	if body, declared := r.functions[name]; declared {
-		r.function(name, body, input, output)
+		r.function(name, body, streams)
 		return
 	}
 	switch name {
@@ -240,32 +291,32 @@ func (r *shellRun) call(call *syntax.CallExpr, input *string, output shellOutput
 	case "break", "continue":
 		r.flow = shellLeftLoop
 	case "echo":
-		output(echoText(args))
+		*streams.output += echoText(args)
 	case "printf":
-		output(printfText(args))
+		*streams.output += printfText(args)
 	case "tee":
-		text := readInput(input)
+		text := readInput(streams.input)
 		for _, word := range call.Args[1:] {
-			r.open(word, slices.Contains(args, "-a") || slices.Contains(args, "--append"))(text)
+			*r.open(word, slices.Contains(args, "-a") || slices.Contains(args, "--append")) += text
 		}
-		output(text)
+		*streams.output += text
 	default:
 		if name == "cat" && len(args) == 0 {
-			output(readInput(input))
+			*streams.output += readInput(streams.input)
 			return
 		}
-		output(unknownText + "\n")
+		*streams.output += unknownText + "\n"
 	}
 }
 
-func (r *shellRun) function(name string, body *syntax.Stmt, input *string, output shellOutput) {
+func (r *shellRun) function(name string, body *syntax.Stmt, streams shellStreams) {
 	if r.active[name] || r.calls == maximumFunctionCalls {
-		output(unknownText + "\n")
+		*streams.output += unknownText + "\n"
 		return
 	}
 	r.calls++
 	r.active[name] = true
-	r.statement(body, input, output)
+	r.statement(body, streams)
 	r.active[name] = false
 	if r.flow != shellLeftScript {
 		r.flow = shellContinues
