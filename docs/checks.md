@@ -1126,6 +1126,9 @@ on:
   release:
     # ERROR: 'tags' filter is not available for 'release' event
     tags: v*.*.*
+  pull_request:
+    # ERROR: 'reopened' is listed twice
+    types: [opened, reopened, reopened]
   # ERROR: Unknown event name
   pullreq:
 
@@ -1156,19 +1159,30 @@ test.yaml:13:5: "tags" filter is not available for release event. it is only for
    |
 13 |     tags: v*.*.*
    |     ^~~~~
-test.yaml:15:3: unknown Webhook event "pullreq". see https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#webhook-events for list of all Webhook event names [events]
+test.yaml:16:31: duplicate-trigger-value: activity type "reopened" is listed more than once for "pull_request" event. previously listed at line:16,col:21 [events]
    |
-15 |   pullreq:
+16 |     types: [opened, reopened, reopened]
+   |                               ^~~~~~~~~
+test.yaml:18:3: unknown Webhook event "pullreq". see https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#webhook-events for list of all Webhook event names [events]
+   |
+18 |   pullreq:
    |   ^~~~~~~~
 ```
 
-[Playground](https://kjanat.github.io/actionlint/#eNpcjkFuxCAMRfec4q8jQfa+DUndQEUxxaZSVc3dRyHZzKy+7Pf1bKnkgDY0nQlsPdY9ET5F5tyiJaUZq8n6svb5qNL5nWbVwXrp7K+xEvbO0fjDAZ0LR+WbxkMJv0tYwjK/KKXzDzn3JdsUGKtd1T6qeqmEsY1qw5d4sonUuN3nAH82CbwnQQjBNe7fWTVLVcL/4zkAzHdIXg==)
+[Playground](https://kjanat.github.io/actionlint/#eNpcjsFOxDAMRO/5ijlXNHv3ryCE0u6wLSpx1k6QEOLfUUOFtD1N4ucZj2YJQGm+7ApMlvK8CN5U+7+kurh0uVS9PIzH9ZbVeKare6P/xdWvQhfMxlR5DYBxY3IeNN1c8DnEIQ69xba9Gu+NXh/sz1qYeX2C8fx6OXzGu4TwrlM/XP8TrGUfNQva1HJt45Z21pFXlqMmMO6bAs6LIsYYCu1jdV81u+D753cAjYFbjw==)
 
 | Filters                       | Events                                                                       |
 | ----------------------------- | ---------------------------------------------------------------------------- |
 | `paths`, `paths-ignore`       | `push`, `pull_request`, `pull_request_target`                                |
 | `branches`, `branches-ignore` | `merge_group`, `push`, `pull_request`, `pull_request_target`, `workflow_run` |
 | `tags`, `tags-ignore`         | `push`                                                                       |
+
+actionlint warns when a list under `on` repeats an event, activity type, filter pattern or cron schedule. `actionlint fix`
+deletes the repeated event, activity type or pattern. To delete a repeated cron schedule, add `--include-suggested`. A
+repeated entry with a comment gets no fix.
+
+GitHub applies filter patterns in order. In `['feature/**', '!feature/a*', 'feature/**']` the last pattern includes
+`feature/abc` again, and actionlint accepts it.
 
 <a id="check-workflow-dispatch-events"></a>
 

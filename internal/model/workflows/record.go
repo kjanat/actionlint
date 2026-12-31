@@ -100,6 +100,13 @@ func (w BoundWorkflow) Jobs() iter.Seq2[string, BoundJob] {
 	}
 }
 
+func (w BoundWorkflow) ContentText() string {
+	if w.document == nil {
+		return ""
+	}
+	return w.document.text
+}
+
 // ScalarSource is available for indexed expressions, conditions and dependency references.
 func (w BoundWorkflow) ScalarSource(s *definition.String) *definition.ScriptSource {
 	pos, ok := s.Position()

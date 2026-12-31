@@ -68,3 +68,10 @@ func TestYAMLPhysicalCoordinates(t *testing.T) {
 		}
 	}
 }
+
+func TestYAMLIndexRejectsInvalidUTF8(t *testing.T) {
+	t.Parallel()
+	if offset, err := NewYAMLIndex("a\xff").Offset(sourcetext.Position{Line: 1, Column: 1}); err == nil {
+		t.Fatalf("offset = %d", offset)
+	}
+}
