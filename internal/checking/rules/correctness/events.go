@@ -12,6 +12,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/checking/define"
 	"actionlint.kjanat.dev/v2/internal/checking/rules/reporting"
 	"actionlint.kjanat.dev/v2/internal/languages/messages"
+	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/events"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
@@ -28,11 +29,15 @@ var EventsRule = &define.Rule{
 	Checks:      define.Fixed(define.Checks{Workflow: Events}),
 }
 
-type eventsCheck struct{ reporting.Collector }
+type eventsCheck struct {
+	reporting.Collector
+	source string
+}
 
 func Events(n workflows.BoundWorkflow) []reporting.StepFinding {
-	rule := &eventsCheck{}
+	rule := &eventsCheck{source: n.ContentText()}
 
+	rule.checkRepeatedEvents(n.On)
 	for _, e := range n.On {
 		rule.checkEvent(e)
 	}
@@ -47,10 +52,11 @@ func (rule *eventsCheck) checkEvent(event definition.Event) {
 				rule.checkTimezone(s.Timezone)
 			}
 		}
+		rule.checkRepeatedSchedules(e.Schedules)
 	} else if e, ok := event.(*definition.WorkflowDispatchEvent); ok {
 		rule.checkWorkflowDispatchEvent(e)
-	} else if _, ok := event.(*definition.RepositoryDispatchEvent); ok {
-		return
+	} else if e, ok := event.(*definition.RepositoryDispatchEvent); ok {
+		rule.checkRepeatedTypes(e.EventName(), e.Types)
 	} else if e, ok := event.(*definition.WorkflowCallEvent); ok {
 		rule.checkWorkflowCallEvent(e)
 	} else if e, ok := event.(*definition.WebhookEvent); ok {
@@ -129,6 +135,11 @@ func (rule *eventsCheck) checkWebhookEvent(event *definition.WebhookEvent) {
 	}
 
 	rule.checkTypes(event.Hook.Text(), event.Types, types)
+	rule.checkRepeatedTypes(hook, event.Types)
+	rule.checkRepeatedPatterns(hook, "workflows", event.Workflows)
+	for _, filter := range []*definition.WebhookEventFilter{event.Branches, event.BranchesIgnore, event.Tags, event.TagsIgnore, event.Paths, event.PathsIgnore} {
+		rule.checkRepeatedFilter(hook, filter)
+	}
 
 	if hook == "workflow_run" {
 		if len(event.Workflows) == 0 {
@@ -236,9 +247,11 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 				continue
 			}
 			seen := make(map[string]struct{}, len(i.Options))
-			for _, o := range i.Options {
+			options := listedValues(i.Options)
+			for index, o := range i.Options {
 				if _, ok := seen[o.Value]; ok {
 					rule.Errorf(o.Pos, "option %q is duplicated in options of %q input", o.Value, n)
+					rule.Findings[len(rule.Findings)-1].Fixes = repeatedEntryFixes(rule.source, options[index-1], options[index], "-", applicability.Safe)
 					continue
 				}
 				seen[o.Value] = struct{}{}
@@ -294,4 +307,7 @@ func (rule *eventsCheck) checkWorkflowDispatchEvent(event *definition.WorkflowDi
 // https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#image_version
 func (rule *eventsCheck) checkImageVersionEvent(event *definition.ImageVersionEvent) {
 	rule.checkTypes("image_version", event.Types, events.AllWebhookTypes["image_version"])
+	rule.checkRepeatedTypes(event.EventName(), event.Types)
+	rule.checkRepeatedPatterns(event.EventName(), "names", event.Names)
+	rule.checkRepeatedPatterns(event.EventName(), "versions", event.Versions)
 }
