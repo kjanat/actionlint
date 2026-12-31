@@ -49,14 +49,14 @@ func TestRepeatedTriggerValuesAreReported(t *testing.T) {
 		}},
 		{"filters", `on:
   push:
-    branches: [main, main]
+    branches: [master, master]
     tags: [v1, v1]
     paths: ['src/**', "src/**"]
   pull_request:
     branches-ignore: [dev, dev]
     paths-ignore: [docs, docs]
 `, []string{
-			`test.yaml:3:22: pattern "main" is listed more than once in "branches" filter of "push" event. previously listed at line:3,col:16 [events]`,
+			`test.yaml:3:24: pattern "master" is listed more than once in "branches" filter of "push" event. previously listed at line:3,col:16 [events]`,
 			`test.yaml:4:16: pattern "v1" is listed more than once in "tags" filter of "push" event. previously listed at line:4,col:12 [events]`,
 			`test.yaml:5:23: pattern "src/**" is listed more than once in "paths" filter of "push" event. previously listed at line:5,col:13 [events]`,
 			`test.yaml:7:28: pattern "dev" is listed more than once in "branches-ignore" filter of "pull_request" event. previously listed at line:7,col:23 [events]`,
@@ -99,9 +99,9 @@ func TestTriggerValuesThatChangeTheResultAreAccepted(t *testing.T) {
 	for _, triggers := range []string{
 		"on: {push: {branches: ['feature/**', '!feature/a*', 'feature/**']}}\n",
 		"on: {push: {paths: ['!docs/**', '**', '!docs/**']}}\n",
-		"on: {push: {branches: [main], tags: [main], paths: [main]}, pull_request: {branches: [main]}}\n",
+		"on: {push: {branches: [master], tags: [master], paths: [master]}, pull_request: {branches: [master]}}\n",
 		"on: {issues: {types: [opened]}, pull_request: {types: [opened]}}\n",
-		"on: {push: {branches: [main, Main]}}\n",
+		"on: {push: {branches: [master, Master]}}\n",
 		"on: {schedule: [{cron: '0 5 * * *'}, {cron: '0 5 * * *', timezone: Europe/Amsterdam}]}\n",
 		"on: {workflow_run: {workflows: [Build, \"${{ '!Build' }}\", Build]}}\n",
 	} {

@@ -30,13 +30,13 @@ func TestFixRepeatedTriggerValues(t *testing.T) {
 		},
 		{
 			"three times in a block list",
-			"on:\n  push:\n    branches:\n      - main\n      - main\n      - main\n      - dev\n",
-			"on:\n  push:\n    branches:\n      - main\n      - dev\n",
+			"on:\n  push:\n    branches:\n      - master\n      - master\n      - master\n      - dev\n",
+			"on:\n  push:\n    branches:\n      - master\n      - dev\n",
 		},
 		{
 			"comment on the kept block entry",
-			"on:\n  push:\n    branches:\n      - main # default\n\n      -   main  \n    tags: [v1]\n",
-			"on:\n  push:\n    branches:\n      - main # default\n    tags: [v1]\n",
+			"on:\n  push:\n    branches:\n      - master # default\n\n      -   master  \n    tags: [v1]\n",
+			"on:\n  push:\n    branches:\n      - master # default\n    tags: [v1]\n",
 		},
 		{
 			"options of a choice input",
@@ -92,13 +92,13 @@ func TestFixRepeatedCronNeedsReview(t *testing.T) {
 func TestRepeatedTriggerValuesWithoutAFix(t *testing.T) {
 	t.Parallel()
 	for name, triggers := range map[string]string{
-		"comment on the repeated block entry":    "on:\n  push:\n    branches:\n      - main\n      - main # default\n",
-		"comment above the repeated block entry": "on:\n  push:\n    branches:\n      - main\n      # default\n      - main\n",
-		"comment between flow entries":           "on:\n  push:\n    branches: [\n      main, # default\n      main\n    ]\n",
-		"comment on the repeated flow entry":     "on:\n  push:\n    branches: [\n      main,\n      main # default\n    ]\n",
-		"alias of the first entry":               "on: {push: {branches: [&default main, *default]}}\n",
-		"anchor on the repeated entry":           "on: {push: {branches: [main, &default main]}, pull_request: {branches: [*default]}}\n",
-		"escaped entry":                          "on: {push: {branches: [main, \"m\\u0061in\"]}}\n",
+		"comment on the repeated block entry":    "on:\n  push:\n    branches:\n      - master\n      - master # default\n",
+		"comment above the repeated block entry": "on:\n  push:\n    branches:\n      - master\n      # default\n      - master\n",
+		"comment between flow entries":           "on:\n  push:\n    branches: [\n      master, # default\n      master\n    ]\n",
+		"comment on the repeated flow entry":     "on:\n  push:\n    branches: [\n      master,\n      master # default\n    ]\n",
+		"alias of the first entry":               "on: {push: {branches: [&default master, *default]}}\n",
+		"anchor on the repeated entry":           "on: {push: {branches: [master, &default master]}, pull_request: {branches: [*default]}}\n",
+		"escaped entry":                          "on: {push: {branches: [master, \"m\\u0061ster\"]}}\n",
 		"cron with a time zone":                  "on:\n  schedule:\n    - cron: '0 5 * * *'\n      timezone: Europe/Amsterdam\n    - cron: '0 5 * * *'\n      timezone: Europe/Amsterdam\n",
 	} {
 		t.Run(name, func(t *testing.T) {
