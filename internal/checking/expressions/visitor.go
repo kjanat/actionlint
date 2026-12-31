@@ -69,7 +69,7 @@ type Visitor struct {
 	stepEnvironment        *stepEnvironmentScope
 	stepLocalEnv           suspicious.EarlierStepEnvironment
 	stepName, stepInputs   contexts.EvaluationMoment
-	ownStepEnv             func(string) bool
+	ownStepEnv             func(variable, reference string) bool
 	envVariable            string
 }
 

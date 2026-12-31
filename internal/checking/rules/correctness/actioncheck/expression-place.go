@@ -61,7 +61,7 @@ func compositeStepPlace(meta *actionmeta.Metadata, index int, key, field string)
 		place.variable = strings.TrimPrefix(key, "env.")
 		place.stepEnvironment = func(name string) bool {
 			return name != place.variable && declaresEnvironment(step, name) &&
-				!slices.ContainsFunc(meta.Runs.Steps[:index], func(earlier *actionmeta.CompositeStep) bool { return writesEnvironment(earlier, name) })
+				!slices.ContainsFunc(meta.Runs.Steps[:index], func(earlier *actionmeta.CompositeStep) bool { return mayExportEnvironment(earlier, name) })
 		}
 	}
 	return place
@@ -90,6 +90,15 @@ func compositeStepMoment(step *actionmeta.CompositeStep, field string) contexts.
 
 func declaresEnvironment(step *actionmeta.CompositeStep, name string) bool {
 	return slices.ContainsFunc(step.Env, func(variable *actionmeta.KeyValue) bool { return variable.Name == name })
+}
+
+func mayExportEnvironment(step *actionmeta.CompositeStep, name string) bool {
+	mayExport := func(text *actionmeta.ExprString) bool { return text != nil && scripts.MayExportEnvironment(text.Value) }
+	return step.WithExpression != nil || mayExport(step.Run) || mayExport(step.Shell) || mayExport(step.EnvExpression) ||
+		slices.ContainsFunc(step.Env, func(variable *actionmeta.KeyValue) bool { return mayExport(&variable.Value) }) ||
+		slices.ContainsFunc(step.With, func(input *actionmeta.KeyValue) bool {
+			return strings.EqualFold(input.Name, name) || mayExport(&input.Value)
+		})
 }
 
 func writesEnvironment(step *actionmeta.CompositeStep, name string) bool {

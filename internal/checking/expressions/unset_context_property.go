@@ -13,13 +13,18 @@ import (
 )
 
 func (rule *Visitor) unsetContextProperties(root syntax.Node, evaluation typecheck.EvaluationResults, workflowKey string) []*typecheck.Error {
-	findings := suspicious.UnsetContextProperties(root, evaluation, rule.evaluationMoment(workflowKey), rule.envVariable)
+	variable := rule.envVariable
+	if strings.HasPrefix(workflowKey, "jobs.<job_id>.services.") {
+		// The runner sets GITHUB_* variables for steps, and no step runs in a service container.
+		variable = ""
+	}
+	findings := suspicious.UnsetContextProperties(root, evaluation, rule.evaluationMoment(workflowKey), variable)
 	if job := rule.scriptJob.Job; job != nil && readsJobContainers(workflowKey) {
 		findings = append(findings, suspicious.UndeclaredJobContainers(root, evaluation, suspicious.JobContainers{Container: job.Container != nil, Services: job.Services != nil, Service: rule.declaresService})...)
 	}
 	if rule.ownStepEnv != nil {
 		findings = append(findings, suspicious.OwnStepEnvironmentReferences(root, evaluation, func(name string) bool {
-			return name != rule.envVariable && rule.ownStepEnv(name)
+			return rule.ownStepEnv(rule.envVariable, name)
 		})...)
 	}
 	return findings
@@ -79,7 +84,7 @@ func stepInputsMoment(step workflows.BoundStep) contexts.EvaluationMoment {
 // https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Worker/JobExtension.cs#L345-L354
 func stepNameMoment(name string) contexts.EvaluationMoment {
 	sent := true
-	complete := visitExpressions(name, func(node syntax.Node) {
+	complete := syntax.VisitEmbedded(name, func(node syntax.Node) {
 		switch node := node.(type) {
 		case *syntax.VariableNode:
 			sent = sent && slices.Contains([]string{"github", "inputs", "matrix", "needs", "strategy", "vars"}, strings.ToLower(node.Name))
@@ -91,25 +96,4 @@ func stepNameMoment(name string) contexts.EvaluationMoment {
 		return contexts.StepNameAtJobSetup
 	}
 	return contexts.StepStart
-}
-
-func visitExpressions(text string, visit func(syntax.Node)) (complete bool) {
-	for {
-		start := strings.Index(text, "${{")
-		if start < 0 {
-			return true
-		}
-		text = text[start+3:]
-		lexer := syntax.NewLexer(text)
-		expr, err := syntax.NewParser().ParseExpression(lexer)
-		if err != nil {
-			return false
-		}
-		syntax.Visit(expr, func(node, _ syntax.Node, entering bool) {
-			if entering {
-				visit(node)
-			}
-		})
-		text = text[lexer.Offset():]
-	}
 }

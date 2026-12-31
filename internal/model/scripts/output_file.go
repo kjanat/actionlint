@@ -11,14 +11,14 @@ import (
 // src/Runner.Worker/FileCommandManager.cs, EnvFileKeyValuePairs.
 func NamedFileCommandError(text string) string {
 	// The runner removes CR before LF on Windows only.
-	unix := namedFileCommandError(text, false)
-	if unix == "" || namedFileCommandError(text, true) == "" {
+	_, unix := namedFileCommandRecords(text, false)
+	if _, windows := namedFileCommandRecords(text, true); windows == "" {
 		return ""
 	}
 	return unix
 }
 
-func namedFileCommandError(text string, windows bool) string {
+func namedFileCommandRecords(text string, windows bool) (names []string, problem string) {
 	readLine := func() (string, bool) {
 		if text == "" {
 			return "", false
@@ -33,7 +33,7 @@ func namedFileCommandError(text string, windows bool) string {
 	for {
 		line, exists := readLine()
 		if !exists {
-			return ""
+			return names, ""
 		}
 		if line == "" {
 			continue
@@ -42,23 +42,25 @@ func namedFileCommandError(text string, windows bool) string {
 		switch {
 		case equal >= 0 && (heredoc < 0 || equal < heredoc):
 			// The runner accepts an empty key in NAME=value records.
-			continue
+			names = append(names, line[:equal])
 		case heredoc >= 0 && (equal < 0 || heredoc < equal):
 			name, delimiter := line[:heredoc], line[heredoc+2:]
 			if name == "" || delimiter == "" {
-				return "a multiline record has an empty name or delimiter"
+				return names, "a multiline record has an empty name or delimiter"
 			}
 			for {
 				value, exists := readLine()
 				if !exists {
-					return fmt.Sprintf("multiline record %q has no matching delimiter %q", name, delimiter)
+					return names, fmt.Sprintf("multiline record %q has no matching delimiter %q", name, delimiter)
 				}
 				if value == delimiter {
 					break
 				}
 			}
+			names = append(names, name)
+		case strings.Contains(line, unknownText):
 		default:
-			return fmt.Sprintf("line %q is neither NAME=value nor NAME<<delimiter", line)
+			return names, fmt.Sprintf("line %q is neither NAME=value nor NAME<<delimiter", line)
 		}
 	}
 }
@@ -349,12 +351,15 @@ func outputFileWord(word *syntax.Word) bool {
 		// An unquoted path could split into words or expand wildcards.
 		return false
 	}
-	parts = quoted.Parts
+	return plainParameter(quoted.Parts, "GITHUB_OUTPUT")
+}
+
+func plainParameter(parts []syntax.WordPart, name string) bool {
 	if len(parts) != 1 {
 		return false
 	}
 	parameter, ok := parts[0].(*syntax.ParamExp)
-	return ok && parameter.Param != nil && parameter.Param.Value == "GITHUB_OUTPUT" &&
+	return ok && parameter.Param != nil && parameter.Param.Value == name &&
 		!parameter.Excl && !parameter.Length && !parameter.Width && !parameter.IsSet &&
 		parameter.Index == nil && parameter.Exp == nil && parameter.Repl == nil && parameter.Slice == nil &&
 		parameter.Flags == nil && len(parameter.Modifiers) == 0

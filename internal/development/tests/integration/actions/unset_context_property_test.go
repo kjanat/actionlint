@@ -128,6 +128,47 @@ runs:
 `,
 		},
 		{
+			name: "env that an earlier step may export",
+			metadata: `runs:
+  using: composite
+  steps:
+    - run: key=A; echo "$key=old" >> "$GITHUB_ENV"
+      shell: bash
+    - run: echo "$B"
+      shell: bash
+      env: { A: new, B: '${{ env.A }}' }
+`,
+		},
+		{
+			name: "env that an input of an earlier action names",
+			metadata: `runs:
+  using: composite
+  steps:
+    - uses: example/export@v1
+      with: { a: old }
+    - run: echo "$B$D"
+      shell: bash
+      env: { A: new, B: '${{ env.A }}', C: new, D: '${{ env.C }}' }
+`,
+			want: []string{"10:57 env-of-the-same-step"},
+		},
+		{
+			name: "env that an output shares with other text in a script",
+			metadata: `outputs:
+  version:
+    description: test
+    value: ${{ env.VERSION }}
+runs:
+  using: composite
+  steps:
+    - run: |
+        echo "MESSAGE=Use VERSION=1" >> "$GITHUB_ENV"
+        echo VERSION=1 >> "${GITHUB_ENV}.backup"
+        echo VERSION=1 | grep "$GITHUB_ENV"
+      shell: bash
+`,
+		},
+		{
 			name: "output of a JavaScript action",
 			metadata: `outputs:
   dir:

@@ -26,9 +26,11 @@ var UnsetContextPropertyRule = &define.Rule{
 	Recommended:  true,
 	DefaultLevel: "warn",
 	Explanation: "GitHub accepts a context wherever the context availability table allows it. The runner sets some properties of these contexts only during a step, " +
-		"so the same property is empty in one field and set in another. For example, github.action_path is set in the steps of a composite action and empty in its outputs. " +
+		"so the same property has different values in different fields. For example, github.action_path holds the directory of a composite action in the steps of that action. " +
+		"In the outputs of the action it is empty when a workflow calls the action, and it holds the directory of the calling action when a composite action calls it. " +
 		"This rule reports properties of the github, job and env contexts that are empty in the field that reads them, or that hold the value of another step.",
-	Help: "Read the property in a step where the runner sets it, and pass the value on through a step output.",
+	Help: "Read the property in a step where the runner sets it. Pass the value through a step output to fields that the runner evaluates after that step. " +
+		"In a field that GitHub evaluates before the job starts, such as concurrency, write the job ID instead of github.job.",
 	Examples: []rule.Example{rule.WorkflowExample("",
 		"    concurrency:\n      group: ${{ github.workflow }}-${{ github.job }}\n    steps:\n      - run: make\n",
 		"    concurrency:\n      group: ${{ github.workflow }}-build\n    steps:\n      - run: make\n")},
@@ -42,8 +44,8 @@ func contextPropertyFinding(node syntax.Node, code, message string) *typecheck.E
 	return finding
 }
 
-func visitEvaluatedReferences(root syntax.Node, evaluation typecheck.EvaluationResults, visit func(node, parent syntax.Node, path []string)) {
-	syntax.Visit(root, func(node, parent syntax.Node, entering bool) {
+func visitEvaluatedReferences(root syntax.Node, evaluation typecheck.EvaluationResults, visit func(node syntax.Node, path []string)) {
+	syntax.Visit(root, func(node, _ syntax.Node, entering bool) {
 		if !entering {
 			return
 		}
@@ -52,7 +54,7 @@ func visitEvaluatedReferences(root syntax.Node, evaluation typecheck.EvaluationR
 			return
 		}
 		if _, reachable := evaluation.Result(node); reachable {
-			visit(node, parent, path)
+			visit(node, path)
 		}
 	})
 }
@@ -60,7 +62,7 @@ func visitEvaluatedReferences(root syntax.Node, evaluation typecheck.EvaluationR
 // UnsetContextProperties takes the env variable that the expression sets, or an empty name outside env.
 func UnsetContextProperties(root syntax.Node, evaluation typecheck.EvaluationResults, moment contexts.EvaluationMoment, variable string) []*typecheck.Error {
 	var findings []*typecheck.Error
-	visitEvaluatedReferences(root, evaluation, func(node, _ syntax.Node, path []string) {
+	visitEvaluatedReferences(root, evaluation, func(node syntax.Node, path []string) {
 		if len(path) != 2 {
 			return
 		}
@@ -137,13 +139,14 @@ type JobContainers struct {
 	Service func(id string) (declared, known bool)
 }
 
-// UndeclaredJobContainers skips comparisons with an empty value, which test for the container.
+// UndeclaredJobContainers skips expressions that handle an empty value.
 // The runner sets job.container.network for a job with only services:
 // https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Worker/ContainerOperationProvider.cs#L96-L98
 func UndeclaredJobContainers(root syntax.Node, evaluation typecheck.EvaluationResults, job JobContainers) []*typecheck.Error {
 	var findings []*typecheck.Error
-	visitEvaluatedReferences(root, evaluation, func(node, parent syntax.Node, path []string) {
-		if len(path) != 3 || path[0] != "job" || comparesWithEmptyValue(parent) {
+	handled := handledEmptyValues(root)
+	visitEvaluatedReferences(root, evaluation, func(node syntax.Node, path []string) {
+		if len(path) != 3 || path[0] != "job" || handled[node] {
 			return
 		}
 		reason := ""
@@ -164,9 +167,39 @@ func UndeclaredJobContainers(root syntax.Node, evaluation typecheck.EvaluationRe
 	return findings
 }
 
-func comparesWithEmptyValue(node syntax.Node) bool {
-	comparison, ok := node.(*syntax.CompareOpNode)
-	return ok && (emptyLiteral(comparison.Left) || emptyLiteral(comparison.Right))
+// handledEmptyValues returns the nodes for which the expression handles an empty value.
+func handledEmptyValues(root syntax.Node) map[syntax.Node]bool {
+	handled := make(map[syntax.Node]bool)
+	syntax.Visit(root, func(node, parent syntax.Node, entering bool) {
+		if entering {
+			handled[node] = testsValue(parent, node) || handled[parent] && belongsToTest(parent, node)
+		}
+	})
+	return handled
+}
+
+func testsValue(parent, node syntax.Node) bool {
+	switch parent := parent.(type) {
+	case *syntax.CompareOpNode:
+		return emptyLiteral(parent.Left) || emptyLiteral(parent.Right)
+	case *syntax.LogicalOpNode:
+		return parent.Left == node
+	case *syntax.NotOpNode:
+		return true
+	default:
+		return false
+	}
+}
+
+func belongsToTest(parent, node syntax.Node) bool {
+	switch parent := parent.(type) {
+	case *syntax.ObjectDerefNode, *syntax.LogicalOpNode:
+		return true
+	case *syntax.IndexAccessNode:
+		return parent.Operand == node
+	default:
+		return false
+	}
 }
 
 func emptyLiteral(node syntax.Node) bool {
@@ -191,7 +224,7 @@ func ActionStepEnvironmentReferences(root syntax.Node, evaluation typecheck.Eval
 
 func environmentFindings(root syntax.Node, evaluation typecheck.EvaluationResults, matches func(string) bool, code string, message func(string) string) []*typecheck.Error {
 	var findings []*typecheck.Error
-	visitEvaluatedReferences(root, evaluation, func(node, _ syntax.Node, path []string) {
+	visitEvaluatedReferences(root, evaluation, func(node syntax.Node, path []string) {
 		spelled, _ := syntax.SpelledReferencePath(node)
 		if len(path) == 2 && path[0] == "env" && matches(spelled[1]) {
 			findings = append(findings, contextPropertyFinding(node, code, message(spelled[1])))

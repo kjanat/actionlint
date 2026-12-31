@@ -8,6 +8,54 @@ import (
 	"actionlint.kjanat.dev/v2/internal/development/tests/testutil"
 )
 
+func TestUnsetContextPropertyWithRunnerVariables(t *testing.T) {
+	t.Parallel()
+	const source = `on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: node:24
+      env:
+        OUT: ${{ github.output }}
+        GITHUB_OUTPUT: ${{ github.output }}
+    services:
+      db:
+        image: postgres
+        env:
+          OUT: ${{ github.output }}
+          GITHUB_OUTPUT: ${{ github.output }}
+    steps:
+      - run: make
+`
+	want := []string{"9:18 empty-context-property", "15:20 empty-context-property", "16:30 empty-context-property"}
+	if got := unsetContextPropertyFindings(t, source, ""); !slices.Equal(got, want) {
+		t.Fatalf("findings=%q, want %q", got, want)
+	}
+}
+
+func TestOwnStepEnvironmentNamesByRunner(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		runner string
+		want   []string
+	}{
+		{"windows-latest", []string{"7:40 env-of-the-same-step", "7:66 env-of-the-same-step"}},
+		{"ubuntu-latest", []string{"7:66 env-of-the-same-step"}},
+		{"[self-hosted]", []string{"7:66 env-of-the-same-step"}},
+	} {
+		t.Run(tc.runner, func(t *testing.T) {
+			t.Parallel()
+			source := "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: " + tc.runner + "\n    steps:\n" +
+				"      - env: { FILE: a.txt, COPY: '${{ env.file }}', OTHER: '${{ env.FILE }}', Own: '${{ env.own }}' }\n        run: make\n"
+			if got := unsetContextPropertyFindings(t, source, ""); !slices.Equal(got, tc.want) {
+				t.Fatalf("findings=%q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func unsetContextPropertyFindings(t *testing.T, source, config string) []string {
 	t.Helper()
 	var got []string

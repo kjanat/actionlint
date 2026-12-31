@@ -2009,7 +2009,11 @@ runs:
 The runner reads the `env` context before it adds new values to it. actionlint reports `env.NAME` in the `env` of the step
 that declares `NAME`, and in the `outputs` of a composite action whose steps set `NAME`.
 
-actionlint accepts `GITHUB_OUTPUT: ${{ github.output }}` in `env`. The runner replaces this variable when the step starts.
+actionlint accepts `GITHUB_OUTPUT: ${{ github.output }}` in the `env` of a workflow, a job, a job container or a step. The
+runner replaces this variable when a step starts.
+
+actionlint accepts `job.container` and `job.services` properties in expressions that handle an empty value, such as
+`job.container.id != ''` and `job.services.db.ports['5432'] || 5432`.
 
 <a id="cache-mode"></a>
 
