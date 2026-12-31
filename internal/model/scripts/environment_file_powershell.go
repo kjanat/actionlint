@@ -14,7 +14,9 @@ var (
 func powerShellEnvironmentFile(text string) string {
 	var file strings.Builder
 	for _, write := range powerShellWrite.FindAllStringSubmatch(text, -1) {
-		file.WriteString(powerShellEscapes.Replace(powerShellVariable.ReplaceAllString(write[1], unknownText)) + write[2] + "\n")
+		file.WriteString(powerShellEscapes.Replace(powerShellVariable.ReplaceAllString(write[1], unknownText)))
+		file.WriteString(write[2])
+		file.WriteString("\n")
 	}
 	return file.String()
 }
