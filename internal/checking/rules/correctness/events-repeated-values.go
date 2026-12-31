@@ -174,10 +174,15 @@ func entryDeletion(indexed indexedSource, previous, repeated listedValue, blockE
 }
 
 func lengthInSource(source, value string) (int, bool) {
-	for _, spelling := range []string{value, `"` + value + `"`, "'" + value + "'"} {
-		if len(source) >= len(spelling) && strings.EqualFold(source[:len(spelling)], spelling) {
-			return len(spelling), true
-		}
+	spelling := value
+	switch {
+	case strings.HasPrefix(source, "'"):
+		spelling = "'" + strings.ReplaceAll(value, "'", "''") + "'"
+	case strings.HasPrefix(source, `"`):
+		spelling = `"` + value + `"`
 	}
-	return 0, false
+	if len(source) < len(spelling) || !strings.EqualFold(source[:len(spelling)], spelling) {
+		return 0, false
+	}
+	return len(spelling), true
 }

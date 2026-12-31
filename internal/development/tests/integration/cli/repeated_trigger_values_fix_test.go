@@ -23,6 +23,8 @@ func TestFixRepeatedTriggerValues(t *testing.T) {
 		{"comment after a flow list", "on: [push, push] # both\n", "on: [push] # both\n"},
 		{"event in another case", "on: [push, PUSH, workflow_dispatch]\n", "on: [push, workflow_dispatch]\n"},
 		{"quoted patterns", "on: {push: {paths: ['é/**', \"é/**\", 'src/**']}}\n", "on: {push: {paths: ['é/**', 'src/**']}}\n"},
+		{"apostrophe in both quoting styles", "on: {push: {paths: [\"'\", '''']}}\n", "on: {push: {paths: [\"'\"]}}\n"},
+		{"apostrophe at the end of a pattern", "on: {push: {paths: ['a''', 'a''', b]}}\n", "on: {push: {paths: ['a''', b]}}\n"},
 		{
 			"flow list on several lines",
 			"on:\n  issues:\n    types: [\n      opened,\n      reopened,\n      reopened,\n    ]\n",
@@ -98,6 +100,7 @@ func TestRepeatedTriggerValuesWithoutAFix(t *testing.T) {
 		"comment on the repeated flow entry":     "on:\n  push:\n    branches: [\n      master,\n      master # default\n    ]\n",
 		"alias of the first entry":               "on: {push: {branches: [&default master, *default]}}\n",
 		"anchor on the repeated entry":           "on: {push: {branches: [master, &default master]}, pull_request: {branches: [*default]}}\n",
+		"escaped quotation mark":                 "on: {push: {paths: ['\"', \"\\\"\"]}}\n",
 		"escaped entry":                          "on: {push: {branches: [master, \"m\\u0061ster\"]}}\n",
 		"cron with a time zone":                  "on:\n  schedule:\n    - cron: '0 5 * * *'\n      timezone: Europe/Amsterdam\n    - cron: '0 5 * * *'\n      timezone: Europe/Amsterdam\n",
 	} {
