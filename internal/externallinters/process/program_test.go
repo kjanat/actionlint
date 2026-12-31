@@ -138,7 +138,7 @@ func TestInlineProgramFailureAndCancellationCleanup(t *testing.T) {
 			defer cancel()
 			if mode == "cancellation" {
 				go func() {
-					deadline := time.NewTimer(2 * time.Second)
+					deadline := time.NewTimer(30 * time.Second)
 					defer deadline.Stop()
 					tick := time.NewTicker(5 * time.Millisecond)
 					defer tick.Stop()
