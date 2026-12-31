@@ -6,6 +6,8 @@
 
 - Add the rule `unset-context-property`. It warns about properties of the `github`, `job` and `env` contexts that are empty in the field that reads them, or that hold the value of another step. Examples are `github.action_path` in the outputs of a composite action, `github.job` in `concurrency` and `github.action_ref` in `run`. See [Context properties without a value](docs/checks.md#check-unset-context-property).
 
+- Warn about a repeated event, activity type, filter pattern or cron schedule under `on`. `actionlint fix` deletes the repeated entry. A repeated cron schedule needs `--include-suggested`. (kjanat/actionlint#800)
+
 - Apply the `exclude` option of `unpinned-reference`. The rule ignored the list in configuration files and reported excluded actions. (kjanat/actionlint#732)
 
 - Read Git references and objects from `github.com` over the Git protocol with [git-remote-refs](https://github.com/kjanat/git-remote-refs). A tag that points to a commit outside every branch, such as `actions/setup-go@v7`, cost at least four GitHub REST API requests before and costs none now. An unauthenticated run keeps its 60 REST requests an hour for other reads. When `github.com` serves no reference list, a named ref is unavailable and a full commit SHA still falls back to the REST API. actionlint confirms an action directory with only a `Dockerfile` by reading its Git trees. The confirmation cost three REST API requests plus one per directory level before. It now costs two REST API requests for the repository ID, or one when the resolver returned that ID. The REST API fallback no longer confirms such a directory. (kjanat/actionlint#709)
