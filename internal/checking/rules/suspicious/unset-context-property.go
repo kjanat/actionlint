@@ -2,6 +2,7 @@ package suspicious
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/checking/define"
@@ -132,11 +133,20 @@ func emptyPropertyReason(property string, moment contexts.EvaluationMoment) stri
 	}
 }
 
-// JobContainers describes the containers that a job declares.
+type ContainerState uint8
+
+const (
+	// PossibleContainer also covers an image or a service that an expression sets.
+	PossibleContainer ContainerState = iota
+	MissingContainer
+	EmptyImageContainer
+)
+
 type JobContainers struct {
-	Container, Services bool
-	// Service reports known=false when an expression can add services.
-	Service func(id string) (declared, known bool)
+	Container ContainerState
+	// Services is false for a job that starts no service.
+	Services bool
+	Service  func(id string) ContainerState
 }
 
 // UndeclaredJobContainers skips expressions that handle an empty value.
@@ -151,14 +161,12 @@ func UndeclaredJobContainers(root syntax.Node, evaluation typecheck.EvaluationRe
 		}
 		reason := ""
 		switch {
-		case path[1] == "container" && path[2] == "id" && !job.Container:
-			reason = "This job has no container"
-		case path[1] == "container" && path[2] == "network" && !job.Container && !job.Services:
-			reason = "This job has no container and no services"
+		case path[1] == "container" && path[2] == "id":
+			reason = absentContainerReason(job.Container, "container")
+		case path[1] == "container" && path[2] == "network" && job.Container != PossibleContainer && !job.Services:
+			reason = "This job starts no container and no services"
 		case path[1] == "services":
-			if declared, known := job.Service(path[2]); known && !declared {
-				reason = fmt.Sprintf("This job has no service %q", path[2])
-			}
+			reason = absentContainerReason(job.Service(path[2]), fmt.Sprintf("service %q", path[2]))
 		}
 		if reason != "" {
 			findings = append(findings, contextPropertyFinding(node, EmptyContextProperty, fmt.Sprintf("%s is empty. %s", syntax.DisplayReference(node), reason)))
@@ -167,15 +175,73 @@ func UndeclaredJobContainers(root syntax.Node, evaluation typecheck.EvaluationRe
 	return findings
 }
 
+func absentContainerReason(state ContainerState, name string) string {
+	switch state {
+	case MissingContainer:
+		return "This job has no " + name
+	case EmptyImageContainer:
+		return fmt.Sprintf("The %s of this job has an empty image, and GitHub does not start it", name)
+	default:
+		return ""
+	}
+}
+
 // handledEmptyValues returns the nodes for which the expression handles an empty value.
 func handledEmptyValues(root syntax.Node) map[syntax.Node]bool {
 	handled := make(map[syntax.Node]bool)
 	syntax.Visit(root, func(node, parent syntax.Node, entering bool) {
-		if entering {
-			handled[node] = testsValue(parent, node) || handled[parent] && belongsToTest(parent, node)
+		if !entering {
+			return
+		}
+		if testsValue(parent, node) || handled[parent] && belongsToTest(parent, node) {
+			handled[node] = true
+		}
+		if operation, ok := node.(*syntax.LogicalOpNode); ok {
+			present := presentReferences(operation.Left, operation.Kind == syntax.LogicalOpNodeKindAnd)
+			syntax.Visit(operation.Right, func(right, _ syntax.Node, _ bool) {
+				if reference := containerReference(right); reference != "" && slices.Contains(present, reference) {
+					handled[right] = true
+				}
+			})
 		}
 	})
 	return handled
+}
+
+// presentReferences returns the container references that have a value when the node evaluates to result.
+func presentReferences(node syntax.Node, result bool) []string {
+	switch node := node.(type) {
+	case *syntax.NotOpNode:
+		return presentReferences(node.Operand, !result)
+	case *syntax.LogicalOpNode:
+		if (node.Kind == syntax.LogicalOpNodeKindAnd) == result {
+			return append(presentReferences(node.Left, result), presentReferences(node.Right, result)...)
+		}
+	case *syntax.CompareOpNode:
+		if !node.Kind.IsEqualityOp() || (node.Kind == syntax.CompareOpNodeKindNotEq) != result {
+			return nil
+		}
+		if emptyLiteral(node.Right) {
+			return presentReferences(node.Left, true)
+		}
+		if emptyLiteral(node.Left) {
+			return presentReferences(node.Right, true)
+		}
+	default:
+		if reference := containerReference(node); result && reference != "" {
+			return []string{reference}
+		}
+	}
+	return nil
+}
+
+// containerReference returns "job.services.db" for job.services.db and for each property of that service.
+func containerReference(node syntax.Node) string {
+	path, _ := syntax.ReferencePath(node)
+	if len(path) < 3 || path[0] != "job" {
+		return ""
+	}
+	return strings.Join(path[:3], ".")
 }
 
 func testsValue(parent, node syntax.Node) bool {

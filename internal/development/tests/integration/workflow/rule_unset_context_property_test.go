@@ -233,6 +233,29 @@ func TestUnsetContextPropertyByStepField(t *testing.T) {
 			steps: "      - run: echo ${{ job.services.web.id }}\n",
 		},
 		{
+			name:  "services without an image",
+			job:   "    container: { image: 'docker://' }\n    services: { db: { image: '' } }\n",
+			steps: "      - run: echo ${{ job.container.id }} ${{ job.container.network }} ${{ job.services.db.id }}\n",
+			want:  []string{"9:23 empty-context-property", "9:47 empty-context-property", "9:76 empty-context-property"},
+		},
+		{
+			name:  "empty container",
+			job:   "    container: ''\n",
+			steps: "      - run: echo ${{ job.container.id }}\n",
+			want:  []string{"8:23 empty-context-property"},
+		},
+		{
+			name:  "one service with an image",
+			job:   "    services: { db: { image: '' }, web: { image: nginx } }\n",
+			steps: "      - run: echo ${{ job.container.network }} ${{ job.services.db.id }} ${{ job.services.web.id }}\n",
+			want:  []string{"8:52 empty-context-property"},
+		},
+		{
+			name:  "images from an expression",
+			job:   "    container: { image: '${{ matrix.image }}' }\n    services: { db: { image: '${{ matrix.image }}' } }\n",
+			steps: "      - run: echo ${{ job.container.id }} ${{ job.services.db.id }}\n",
+		},
+		{
 			name:  "env of the same step",
 			steps: "      - env:\n          A: a\n          B: ${{ env.A }}\n          C: ${{ env.C || 'c' }}\n        if: env.A == 'a'\n        run: echo \"$B\" ${{ env.A }}\n",
 			want:  []string{"9:18 env-of-the-same-step"},

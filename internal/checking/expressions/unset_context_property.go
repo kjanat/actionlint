@@ -1,6 +1,7 @@
 package expressions
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/calls/callreferences"
 	"actionlint.kjanat.dev/v2/internal/model/contexts"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
+	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 )
 
 func (rule *Visitor) unsetContextProperties(root syntax.Node, evaluation typecheck.EvaluationResults, workflowKey string) []*typecheck.Error {
@@ -20,7 +22,7 @@ func (rule *Visitor) unsetContextProperties(root syntax.Node, evaluation typeche
 	}
 	findings := suspicious.UnsetContextProperties(root, evaluation, rule.evaluationMoment(workflowKey), variable)
 	if job := rule.scriptJob.Job; job != nil && readsJobContainers(workflowKey) {
-		findings = append(findings, suspicious.UndeclaredJobContainers(root, evaluation, suspicious.JobContainers{Container: job.Container != nil, Services: job.Services != nil, Service: rule.declaresService})...)
+		findings = append(findings, suspicious.UndeclaredJobContainers(root, evaluation, rule.jobContainers(job))...)
 	}
 	if rule.ownStepEnv != nil {
 		findings = append(findings, suspicious.OwnStepEnvironmentReferences(root, evaluation, func(name string) bool {
@@ -45,21 +47,45 @@ func readsJobContainers(workflowKey string) bool {
 	return strings.HasPrefix(workflowKey, "jobs.<job_id>.steps.") || contexts.WorkflowFieldMoment(workflowKey) == contexts.JobEnd
 }
 
-func (rule *Visitor) declaresService(id string) (declared, known bool) {
-	services := rule.scriptJob.Services
-	if services == nil {
-		return false, true
-	}
-	if services.Expression != nil {
-		return false, false
-	}
-	for name := range services.Value {
-		if strings.Contains(name, "${{") {
-			return false, false
+func (rule *Visitor) jobContainers(job *definition.Job) suspicious.JobContainers {
+	dynamic := false
+	states := make(map[string]suspicious.ContainerState)
+	if job.Services != nil {
+		dynamic = job.Services.Expression != nil
+		for id, service := range job.Services.Value {
+			dynamic = dynamic || strings.Contains(id, "${{")
+			states[id] = suspicious.PossibleContainer
+			if service != nil {
+				states[id] = containerState(service.Container)
+			}
 		}
 	}
-	_, declared = services.Value[id]
-	return declared, true
+	return suspicious.JobContainers{
+		Container: containerState(job.Container),
+		Services:  dynamic || slices.Contains(slices.Collect(maps.Values(states)), suspicious.PossibleContainer),
+		Service: func(id string) suspicious.ContainerState {
+			if state, declared := states[id]; declared {
+				return state
+			}
+			if dynamic {
+				return suspicious.PossibleContainer
+			}
+			return suspicious.MissingContainer
+		},
+	}
+}
+
+// The runner drops a container with an empty image:
+// https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Sdk/DTPipelines/Pipelines/ObjectTemplating/PipelineTemplateConverter.cs#L341-L349
+func containerState(container *definition.Container) suspicious.ContainerState {
+	switch {
+	case container == nil:
+		return suspicious.MissingContainer
+	case container.Expression == nil && container.Image != nil && strings.TrimPrefix(container.Image.Value, "docker://") == "":
+		return suspicious.EmptyImageContainer
+	default:
+		return suspicious.PossibleContainer
+	}
 }
 
 func stepInputsMoment(step workflows.BoundStep) contexts.EvaluationMoment {

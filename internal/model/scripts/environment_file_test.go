@@ -1,6 +1,7 @@
 package scripts
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,9 @@ func TestEnvironmentFileNames(t *testing.T) {
 		{"PowerShell overwrite with other text", "pwsh", "'A=1' >> $env:GITHUB_ENV\nSet-Content $env:GITHUB_ENV 'B=1'\n'C=1' >> $env:GITHUB_ENV\n", []string{"C"}},
 		{"PowerShell append of other text", "pwsh", "'A<<EOF' >> $env:GITHUB_ENV\nGet-Date | Out-File $env:GITHUB_ENV -Append\n'EOF' >> $env:GITHUB_ENV\n", []string{"A"}},
 		{"PowerShell writes on one line", "pwsh", "'A=1' >> $env:GITHUB_ENV; 'B=1' > $env:GITHUB_ENV\n'C=1' >> $env:GITHUB_ENV\n", []string{"C"}},
+		{"PowerShell escapes", "pwsh", "\"A=1`nB=2\" >> $env:GITHUB_ENV\n'C=1`nD=2' >> $env:GITHUB_ENV\n", []string{"A", "B", "C"}},
+		{"PowerShell reads", "pwsh", "'A=1' >> $env:GITHUB_ENV\n# $env:GITHUB_ENV\nGet-Content $env:GITHUB_ENV\n", []string{"A"}},
+		{"PowerShell read into the file", "pwsh", "'A=1' >> $env:GITHUB_ENV\nGet-Content names.txt > $env:GITHUB_ENV\n", nil},
 		{"PowerShell variable name", "pwsh", "\"$name=1\" >> $env:GITHUB_ENV\n\"${env:NAME}=1\" >> $env:GITHUB_ENV\n", nil},
 		{"PowerShell copy of the file", "pwsh", "\"A=1\" >> \"$env:GITHUB_ENV.backup\"\n", nil},
 		{"unparsed Bash", "bash", "if\necho VERSION=1 >> \"$GITHUB_ENV\"", nil},
@@ -72,6 +76,29 @@ func TestEnvironmentFileNames(t *testing.T) {
 		{"function without a call", "bash", "save() { echo A=1 >> \"$GITHUB_ENV\"; }\necho B=1 >> \"$GITHUB_ENV\"", []string{"B"}},
 		{"repeated function call", "bash", "save() { echo A=1 >> \"$GITHUB_ENV\"; }\nsave\nsave", []string{"A"}},
 		{"input for the first reader", "bash", "{ echo A=1; cat; cat; } >> \"$GITHUB_ENV\" <<END\nB=1\nEND", []string{"A", "B"}},
+		{"repeated function call after another output", "bash", "save() { echo A=1; }\nsave > /dev/null\nsave >> \"$GITHUB_ENV\"", []string{"A"}},
+		{"recursive function", "bash", "save() { echo A=1; [ \"$1\" = x ] || save x; }\nsave >> \"$GITHUB_ENV\"", []string{"A"}},
+		{"function that returns", "bash", "save() { echo A=1; return; echo B=1; }\n{ save; echo C=1; } >> \"$GITHUB_ENV\"", []string{"A", "C"}},
+		{"function that exits", "bash", "stop() { exit 0; }\necho A=1 >> \"$GITHUB_ENV\"\nstop\necho B=1 >> \"$GITHUB_ENV\"", []string{"A"}},
+		{"exit", "bash", `exit 0; echo A=1 >> "$GITHUB_ENV"`, nil},
+		{"exit in a subshell", "bash", `(echo A=1; exit; echo B=1) >> "$GITHUB_ENV"; echo C=1 >> "$GITHUB_ENV"`, []string{"A", "C"}},
+		{"exit in a pipeline", "bash", `{ echo A=1; exit; } | cat >> "$GITHUB_ENV"; echo B=1 >> "$GITHUB_ENV"`, []string{"A", "B"}},
+		{"exit in the background", "bash", `exit 0 & echo A=1 >> "$GITHUB_ENV"`, []string{"A"}},
+		{"exit on one path", "bash", `if [ "$MISSING" ]; then exit; fi; echo A=1 >> "$GITHUB_ENV"`, []string{"A"}},
+		{"exit on both paths", "bash", `if [ "$MISSING" ]; then exit; else exit; fi; echo A=1 >> "$GITHUB_ENV"`, nil},
+		{"exit in a known branch", "bash", `if true; then exit; fi; echo A=1 >> "$GITHUB_ENV"`, nil},
+		{"exit in a condition", "bash", `exit && echo A=1 >> "$GITHUB_ENV"; echo B=1 >> "$GITHUB_ENV"`, nil},
+		{"skipped branch", "bash", "if false; then echo A=1; elif ! true; then echo B=1; else echo C=1; fi >> \"$GITHUB_ENV\"", []string{"C"}},
+		{"taken branch", "bash", "if true; then echo A=1; else echo B=1; fi >> \"$GITHUB_ENV\"", []string{"A"}},
+		{"known lists", "bash", `{ false && echo A=1; true || echo B=1; true && echo C=1; false || echo D=1; } >> "$GITHUB_ENV"`, []string{"C", "D"}},
+		{"known loops", "bash", "{ while false; do echo A=1; done; until true; do echo B=1; done; while true; do echo C=1; break; echo D=1; done; echo E=1; } >> \"$GITHUB_ENV\"", []string{"C", "E"}},
+		{"timed command", "bash", `time echo A=1 >> "$GITHUB_ENV"`, []string{"A"}},
+		{"later redirect", "bash", "echo A=1 >> \"$GITHUB_ENV\"\necho B=1 > \"$GITHUB_ENV\" > /dev/null", nil},
+		{"standard error overwrites the file", "bash", `echo A=1 >> "$GITHUB_ENV"; echo B=1 2> "$GITHUB_ENV"`, nil},
+		{"standard output to itself", "bash", `echo A=1 >> "$GITHUB_ENV" >&1`, []string{"A"}},
+		{"inner append", "bash", "{ echo 'A<<EOF'; echo B=1 >> \"$GITHUB_ENV\"; echo EOF; } >> \"$GITHUB_ENV\"", []string{"A"}},
+		{"echo options in order", "bash", `echo -e -E 'A=1\nB=2' >> "$GITHUB_ENV"; echo -Een 'C=1\nD=2' >> "$GITHUB_ENV"`, []string{"A", "C", "D"}},
+		{"printf conversions", "bash", `printf 'A%d=1\nB%i=1\n' 1 -2 >> "$GITHUB_ENV"; printf 'C%d=1\n' >> "$GITHUB_ENV"`, []string{"A1", "B-2", "C0"}},
 		{"assignment only", "bash", `A=1 >> "$GITHUB_ENV"; >> "$GITHUB_ENV"`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,6 +110,34 @@ func TestEnvironmentFileNames(t *testing.T) {
 				if got := slices.Compact(namesWrittenByBash(t, tc.text)); !slices.Equal(got, tc.want) {
 					t.Fatalf("Bash wrote %q, want %q", got, tc.want)
 				}
+			}
+		})
+	}
+}
+
+func TestEnvironmentFileNamesOmitUnknownNames(t *testing.T) {
+	t.Parallel()
+	var calls strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&calls, "f%d() { f%d; f%d; }\n", i, i+1, i+1)
+	}
+	for _, tc := range []struct {
+		name, text string
+		want       []string
+	}{
+		{"printf width", `printf 'A%02d=1\nB=1\n' 1 >> "$GITHUB_ENV"`, []string{"B"}},
+		{"printf octal number", `printf 'A%d=1\nB=1\n' 010 >> "$GITHUB_ENV"`, []string{"B"}},
+		{"paths", `if [ -f x ]; then echo A=1; else echo B=1; fi >> "$GITHUB_ENV"`, []string{"A", "B"}},
+		{"case paths", `case "$x" in a) echo A=1; exit ;; *) echo B=1 ;; esac >> "$GITHUB_ENV"`, []string{"A", "B"}},
+		{"overwrite on one path", `echo A=1 >> "$GITHUB_ENV"; if [ -f x ]; then echo B=1 > "$GITHUB_ENV"; fi`, []string{"B", "A"}},
+		{"overwrite on both paths", `if [ -f x ]; then echo A=1 > "$GITHUB_ENV"; else echo B=1 > "$GITHUB_ENV"; fi`, []string{"A", "B"}},
+		{"overlapping writes", `{ echo A=1; echo B=1 > "$GITHUB_ENV"; } > "$GITHUB_ENV"`, nil},
+		{"calls without a bound", calls.String() + `f0 >> "$GITHUB_ENV"; echo A=1 >> "$GITHUB_ENV"`, []string{"A"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := EnvironmentFileNames(tc.text, "bash"); !slices.Equal(got, tc.want) {
+				t.Fatalf("names=%q, want %q", got, tc.want)
 			}
 		})
 	}

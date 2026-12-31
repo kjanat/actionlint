@@ -74,40 +74,63 @@ func TestUnsetContextProperties(t *testing.T) {
 
 func TestUndeclaredJobContainers(t *testing.T) {
 	t.Parallel()
-	web := func(id string) (bool, bool) { return id == "web", true }
-	unknown := func(string) (bool, bool) { return false, false }
+	web := func(id string) ContainerState {
+		if id == "web" {
+			return PossibleContainer
+		}
+		return MissingContainer
+	}
+	unknown := func(string) ContainerState { return PossibleContainer }
+	disabled := func(string) ContainerState { return EmptyImageContainer }
 	const (
 		id      = "empty-context-property job.container.id job.container.id is empty. This job has no container"
-		network = "empty-context-property job.container.network job.container.network is empty. This job has no container and no services"
+		network = "empty-context-property job.container.network job.container.network is empty. This job starts no container and no services"
 		db      = `empty-context-property job.services.db job.services.db is empty. This job has no service "db"`
+		emptyDB = `empty-context-property job.services.db job.services.db is empty. The service "db" of this job has an empty image, and GitHub does not start it`
+		emptyID = "empty-context-property job.container.id job.container.id is empty. The container of this job has an empty image, and GitHub does not start it"
 	)
 	for _, tc := range []struct {
 		name, expression string
 		job              JobContainers
 		want             []string
 	}{
-		{"no container", "job.container.id", JobContainers{Service: web}, []string{id}},
-		{"no network", "job.container.network", JobContainers{Service: web}, []string{network}},
-		{"container", "format('{0}{1}', job.container.id, job.container.network)", JobContainers{Container: true, Service: web}, nil},
-		{"network of services", "job.container.network", JobContainers{Services: true, Service: web}, nil},
-		{"ID beside services", "job.container.id", JobContainers{Services: true, Service: web}, []string{id}},
-		{"declared service", "job.services.web.ports['80']", JobContainers{Services: true, Service: web}, nil},
-		{"missing service", "job.services.db.id", JobContainers{Services: true, Service: web}, []string{db}},
-		{"services from an expression", "job.services.db.id", JobContainers{Services: true, Service: unknown}, nil},
-		{"test for a container", "job.container.id != ''", JobContainers{Service: web}, nil},
-		{"reversed test", "null == job.container.id", JobContainers{Service: web}, nil},
-		{"comparison with a value", "job.container.id == 'x'", JobContainers{Service: web}, []string{id}},
-		{"test for a service", "job.services.db.id != ''", JobContainers{Services: true, Service: web}, nil},
-		{"test for a port", "null == job.services.db.ports['5432']", JobContainers{Services: true, Service: web}, nil},
-		{"fallback", "job.services.db.ports['5432'] || 5432", JobContainers{Services: true, Service: web}, nil},
-		{"negated test", "!job.container.id", JobContainers{Service: web}, nil},
-		{"combined tests", "(job.container.id || job.services.db.id) && 'container' || 'host'", JobContainers{Service: web}, nil},
-		{"value after a test", "github.job && job.container.id", JobContainers{Service: web}, []string{id}},
-		{"index of a tested value", "matrix.names[job.container.id] == ''", JobContainers{Service: web}, []string{id}},
-		{"service with a value", "job.services.db.id == 'x'", JobContainers{Services: true, Service: web}, []string{db}},
-		{"whole container", "toJSON(job.container)", JobContainers{Service: web}, nil},
-		{"other property", "job.container.other", JobContainers{Service: web}, nil},
-		{"other context", "matrix.container.id", JobContainers{Service: web}, nil},
+		{"no container", "job.container.id", JobContainers{Container: MissingContainer, Service: web}, []string{id}},
+		{"no network", "job.container.network", JobContainers{Container: MissingContainer, Service: web}, []string{network}},
+		{"container", "format('{0}{1}', job.container.id, job.container.network)", JobContainers{Service: web}, nil},
+		{"network of services", "job.container.network", JobContainers{Container: MissingContainer, Services: true, Service: web}, nil},
+		{"ID beside services", "job.container.id", JobContainers{Container: MissingContainer, Services: true, Service: web}, []string{id}},
+		{"declared service", "job.services.web.ports['80']", JobContainers{Container: MissingContainer, Services: true, Service: web}, nil},
+		{"missing service", "job.services.db.id", JobContainers{Container: MissingContainer, Services: true, Service: web}, []string{db}},
+		{"services from an expression", "job.services.db.id", JobContainers{Container: MissingContainer, Services: true, Service: unknown}, nil},
+		{"test for a container", "job.container.id != ''", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"reversed test", "null == job.container.id", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"comparison with a value", "job.container.id == 'x'", JobContainers{Container: MissingContainer, Service: web}, []string{id}},
+		{"test for a service", "job.services.db.id != ''", JobContainers{Container: MissingContainer, Services: true, Service: web}, nil},
+		{"test for a port", "null == job.services.db.ports['5432']", JobContainers{Container: MissingContainer, Services: true, Service: web}, nil},
+		{"fallback", "job.services.db.ports['5432'] || 5432", JobContainers{Container: MissingContainer, Services: true, Service: web}, nil},
+		{"negated test", "!job.container.id", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"combined tests", "(job.container.id || job.services.db.id) && 'container' || 'host'", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"value after a test", "github.job && job.container.id", JobContainers{Container: MissingContainer, Service: web}, []string{id}},
+		{"index of a tested value", "matrix.names[job.container.id] == ''", JobContainers{Container: MissingContainer, Service: web}, []string{id}},
+		{"service with a value", "job.services.db.id == 'x'", JobContainers{Container: MissingContainer, Services: true, Service: web}, []string{db}},
+		{"guarded argument", "job.container.id && format('--network container:{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"guard with a comparison", "'' != job.container.id && format('{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"guarded property of a service", "job.services.db && job.services.db.ports['5432'] == '5432'", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"guard among other tests", "github.job && (job.container.id && inputs.x) && format('{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"guard for the other path", "!job.container.id || format('{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"guard with an empty value for the other path", "(job.container.id == '' || inputs.x) || format('{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"value after a negated test", "!job.container.id && format('{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, []string{id}},
+		{"value after a test for an empty value", "job.container.id == null && format('{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, []string{id}},
+		{"value after an uncertain guard", "(job.container.id || inputs.x) && format('{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, []string{id}},
+		{"value after a comparison of two values", "job.container.id != inputs.x && format('{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, []string{id, id}},
+		{"value after an order comparison", "job.container.id > '' && format('{0}', job.container.id)", JobContainers{Container: MissingContainer, Service: web}, []string{id}},
+		{"guard for another service", "job.services.web && job.services.db.id == 'x'", JobContainers{Services: true, Service: web}, []string{db}},
+		{"service with an empty image", "job.services.db.id", JobContainers{Service: disabled}, []string{emptyDB}},
+		{"container with an empty image", "job.container.id", JobContainers{Container: EmptyImageContainer, Service: web}, []string{emptyID}},
+		{"network without a running container", "job.container.network", JobContainers{Container: EmptyImageContainer, Service: disabled}, []string{network}},
+		{"whole container", "toJSON(job.container)", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"other property", "job.container.other", JobContainers{Container: MissingContainer, Service: web}, nil},
+		{"other context", "matrix.container.id", JobContainers{Container: MissingContainer, Service: web}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

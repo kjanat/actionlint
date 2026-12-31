@@ -1989,7 +1989,7 @@ an expression in another field reads an empty string or the value of another ste
 | `github.env`, `github.output`, `github.path`, `github.state`, `github.step_summary` | `run`, `shell`, `working-directory` and `with`                                                     |
 | `github.event_path`                                                                 | steps, except `env` and `if` of the first step                                                     |
 | `github.job`, `github.token`, `github.workspace`                                    | `env`, `container`, `services`, `defaults`, `outputs` and steps                                    |
-| `job.container.id`, `job.container.network`, `job.services.<id>`                    | steps and `outputs` of a job that declares the container or service                                |
+| `job.container.id`, `job.container.network`, `job.services.<id>`                    | steps and `outputs` of a job that declares the container or service with an image                  |
 
 In action metadata, actionlint reports `github.action_path` and `github.action_status` in `outputs` and input defaults. A
 composite action returns its own path through a step:
