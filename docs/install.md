@@ -4,7 +4,7 @@
 
 Several registries publish [rhysd/actionlint][upstream] under the plain name `actionlint`. Use the package names below to install this fork.
 
-Action discovery inside a Git repository needs `git` 2.8 or newer. The Docker image and the Nix, AUR and Scoop packages include it. Other installs need `git` on `PATH`.
+Action discovery inside a Git repository needs `git` 2.8 or newer. The Docker image, Nix package and AUR packages include it. Other installs need `git` on `PATH`.
 
 ShellCheck and Ruff run as Wasm plugins. Run `actionlint config init` in a new project, or follow [configuration migration](config-migration.md) in an existing one. Commit the configuration with its pinned plugin versions. See [plugin installation](plugins.md#install-from-the-registry).
 

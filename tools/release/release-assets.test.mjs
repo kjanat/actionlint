@@ -17,51 +17,42 @@ async function fixture(t) {
 	return root;
 }
 
-test('collect preserves release bytes and generated package manifests without uploading build metadata', async (t) => {
+test('collect preserves release assets and AUR manifests without Homebrew or Scoop outputs', async (t) => {
 	const root = await fixture(t);
 	const output = join(root, 'assets');
 	await mkdir(output);
-	const files = [
-		'homebrew/Casks/actionlint.rb',
-		'scoop/bucket/actionlint.json',
+	const manifests = [
 		'aur/actionlint-kjanat-bin.pkgbuild',
 		'aur/actionlint-kjanat-bin.srcinfo',
 		'aur/actionlint-kjanat.pkgbuild',
 		'aur/actionlint-kjanat.srcinfo',
-		'actionlint_1.2.3_linux_amd64.tar.gz',
-		'actionlint_1.2.3_checksums.txt',
-		'actionlint.sbom.json',
-		'linux_amd64_v1/actionlint',
 	];
-	for (const file of files) {
+	const assets = [
+		{ type: 'Archive', name: 'actionlint_1.2.3_linux_amd64.tar.gz' },
+		{ type: 'Checksum', name: 'actionlint_1.2.3_checksums.txt' },
+		{ type: 'SBOM', name: 'actionlint.sbom.json' },
+	];
+	const binary = 'linux_amd64_v1/actionlint';
+	const files = [...manifests, ...assets.map(asset => asset.name)];
+	for (const file of [...files, binary]) {
 		const path = join(root, 'dist', file);
 		await mkdir(dirname(path), { recursive: true });
 		await writeFile(path, `${file}\r\nbytes\0`);
 	}
-	await writeFile(join(output, 'actionlint-action_1.2.3.mjs'), 'bundle');
+	const bundle = 'actionlint-action_1.2.3.mjs';
+	await writeFile(join(output, bundle), 'bundle');
 	await writeFile(
 		join(root, 'dist/artifacts.json'),
 		JSON.stringify([
-			{ type: 'Archive', name: files[6], path: `dist/${files[6]}` },
-			{ type: 'Checksum', name: files[7], path: `dist/${files[7]}` },
-			{ type: 'SBOM', name: files[8], path: `dist/${files[8]}` },
-			{ type: 'Binary', internal_type: 4, name: 'actionlint', path: `dist/${files[9]}` },
-			{ type: 'File', name: 'actionlint-action_1.2.3.mjs', path: join(output, 'actionlint-action_1.2.3.mjs') },
+			...assets.map(asset => ({ ...asset, path: `dist/${asset.name}` })),
+			{ type: 'Binary', internal_type: 4, name: 'actionlint', path: `dist/${binary}` },
+			{ type: 'File', name: bundle, path: join(output, bundle) },
 		]),
 	);
 	await collectAssets(root, output);
-	assert.equal((await readdir(output)).length, 10);
-	assert.deepEqual(await readFile(join(output, files[6])), await readFile(join(root, 'dist', files[6])));
-	assert.deepEqual(
-		await readFile(join(output, 'actionlint-homebrew.rb')),
-		await readFile(join(root, 'dist', files[0])),
-	);
-	assert.deepEqual(
-		await readFile(join(output, 'actionlint-kjanat.srcinfo')),
-		await readFile(join(root, 'dist', files[5])),
-	);
-	assert.ok(!(await readdir(output)).includes('artifacts.json'));
-	for (const file of files.slice(10)) {
+	assert.deepEqual((await readdir(output)).sort(), [...files.map(file => basename(file)), bundle].sort());
+	assert.equal(await readFile(join(output, bundle), 'utf8'), 'bundle');
+	for (const file of files) {
 		assert.deepEqual(await readFile(join(output, basename(file))), await readFile(join(root, 'dist', file)));
 	}
 });
