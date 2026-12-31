@@ -25,8 +25,10 @@ func CheckArguments(call *definition.WorkflowCall, m *calls.Metadata) []results.
 	report := func(pos sourcetext.Position, format string, args ...any) {
 		findings = append(findings, callFinding(pos, format, args...))
 	}
-	for _, i := range m.Inputs.MissingRequired(func(id string) bool { _, ok := call.Inputs[id]; return ok }) {
-		report(callPosition(u), "input %q is required by %q reusable workflow", i.Name, u.Value)
+	if !call.InvalidInputInsertion {
+		for _, i := range m.Inputs.MissingRequired(func(id string) bool { _, ok := call.Inputs[id]; return ok }) {
+			report(callPosition(u), "input %q is required by %q reusable workflow", i.Name, u.Value)
+		}
 	}
 	for n, i := range call.Inputs {
 		if _, ok := m.Inputs[n]; !ok {

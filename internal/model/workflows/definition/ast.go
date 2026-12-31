@@ -877,6 +877,8 @@ type WorkflowCall struct {
 	Uses *String
 	// Inputs maps lowercase input names to values from 'with:'.
 	Inputs map[string]*WorkflowCallInput
+	// InvalidInputInsertion means 'with:' contains a rejected mapping insertion.
+	InvalidInputInsertion bool
 	// Secrets maps lowercase secret names to values from 'secrets:'.
 	Secrets map[string]*WorkflowCallSecret
 	// InheritSecrets is true when 'secrets: inherit' is specified.
