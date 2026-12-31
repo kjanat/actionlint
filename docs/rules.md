@@ -1281,6 +1281,39 @@ Pin uses references to a full commit SHA and docker:// action images to a digest
 - Enabled by default: `false`
 - Setting: `lint.rules.security.unpinned-reference`
 
+## unset-context-property
+
+GitHub accepts a context wherever the context availability table allows it. The runner sets some properties of these contexts only during a step, so the same property is empty in one field and set in another. For example, github.action_path is set in the steps of a composite action and empty in its outputs. This rule reports properties of the github, job and env contexts that are empty in the field that reads them, or that hold the value of another step.
+
+Read the property in a step where the runner sets it, and pass the value on through a step output.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.unset-context-property`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.job }}
+    steps:
+      - run: make
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-build
+    steps:
+      - run: make
+```
+
 ## unsound-ternary
 
 Report a && b || c expressions where b is always falsy.

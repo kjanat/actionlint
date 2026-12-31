@@ -194,6 +194,7 @@ func workflowExpressionOptionsWithFacts(scope *rulebinding.Scope, host repositor
 		UnsoundTernary:                     level("unsound-ternary") != "off",
 		ScriptInjectionDisabled:            level("script-injection") == "off",
 		StepLocalEnvReference:              level("step-local-env-reference") != "off",
+		UnsetContextProperty:               level("unset-context-property") != "off",
 		ScriptInterpolation:                configuredScriptInterpolationOptions(ruleConfiguration("script-interpolation")),
 	}
 }

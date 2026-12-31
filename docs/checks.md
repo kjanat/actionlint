@@ -1935,6 +1935,82 @@ test.yaml:13:21: "FILE" is declared only at line 8, in the env of an earlier ste
 Linux and macOS runners compare `env` names case-sensitively, and Windows runners ignore case. actionlint compares names
 the way the job's runner does. On Linux, a job `env` entry named `file` leaves `env.FILE` reported.
 
+<a id="check-unset-context-property"></a>
+
+## Context properties without a value
+
+Example input:
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    concurrency:
+      # ERROR: Only the runner sets 'github.job'
+      group: ${{ github.workflow }}-${{ github.job }}
+    steps:
+      # ERROR: The runner sets 'github.action_path' only for the steps of a composite action
+      - run: make
+        working-directory: ${{ github.action_path }}
+      - run: ./report.sh
+        env:
+          # ERROR: This is the output file of the previous step
+          REPORT_FILE: ${{ github.output }}
+```
+
+Output:
+
+```console
+test.yaml:8:41: empty-context-property: github.job is empty here. GitHub evaluates this field without a runner, and only the runner sets github.job. Write the job ID instead [unset-context-property]
+  |
+8 |       group: ${{ github.workflow }}-${{ github.job }}
+  |                                         ^~~~~~~~~~
+test.yaml:12:32: empty-context-property: github.action_path is empty here. The runner sets it only for the steps of a composite action [unset-context-property]
+   |
+12 |         working-directory: ${{ github.action_path }}
+   |                                ^~~~~~~~~~~~~~~~~~
+test.yaml:16:28: context-property-of-another-step: github.output belongs to the previous step here, and it is empty in the first step. The runner evaluates this field before it sets github.output for this step [unset-context-property]
+   |
+16 |           REPORT_FILE: ${{ github.output }}
+   |                            ^~~~~~~~~~~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNpUzb9qwzAYBPA9T3FDV7m79hQKhZbQPViKaitx9InvT0MwevfitDHNJp10v6PiUU3GTU18ziKZinjMbXOkIH4DBMvTYTkAbEXcUrBgRc1NvSbR21OkEo05lXj9/QsMTFY9nuYZQ9bRQnchPn1NdEFr7l98pIDWbi3RVOUOuGXQ49yf0l8CLEQugztkTlGJrw8DfdRMZV97He/iynTPnCqxdjKuWirffr0Au+3H++5z//L6tn1gybSaorWfAQDl9F2t)
+
+GitHub accepts these expressions. The runner sets some properties of the `github` and `job` contexts only during a step, and
+an expression in another field reads an empty string or the value of another step.
+
+| Property                                                                            | Has its own value in                                                                               |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `github.action_path`, `github.action_status`                                        | steps of a composite action                                                                        |
+| `github.action_ref`, `github.action_repository`                                     | `with` of an action from a repository, and `env`, `if`, `name` and `outputs` of a composite action |
+| `github.env`, `github.output`, `github.path`, `github.state`, `github.step_summary` | `run`, `shell`, `working-directory` and `with`                                                     |
+| `github.event_path`                                                                 | steps, except `env` and `if` of the first step                                                     |
+| `github.job`, `github.token`, `github.workspace`                                    | `env`, `container`, `services`, `defaults`, `outputs` and steps                                    |
+| `job.container.id`, `job.container.network`, `job.services.<id>`                    | steps and `outputs` of a job that declares the container or service                                |
+
+In action metadata, actionlint reports `github.action_path` and `github.action_status` in `outputs` and input defaults. A
+composite action returns its own path through a step:
+
+```yaml
+outputs:
+  path:
+    value: ${{ steps.package.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: package
+      run: echo "path=$GITHUB_ACTION_PATH/artifacts" >> "$GITHUB_OUTPUT"
+      shell: bash
+```
+
+The runner reads the `env` context before it adds new values to it. actionlint reports `env.NAME` in the `env` of the step
+that declares `NAME`, and in the `outputs` of a composite action whose steps set `NAME`.
+
+actionlint accepts `GITHUB_OUTPUT: ${{ github.output }}` in `env`. The runner replaces this variable when the step starts.
+
 <a id="cache-mode"></a>
 
 ## Cache access

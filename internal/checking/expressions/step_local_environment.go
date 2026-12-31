@@ -84,7 +84,7 @@ func (scope *stepEnvironmentScope) candidates(step workflows.BoundStep) (fields,
 		return nil, nil
 	}
 	env = func(reference string) (suspicious.StepEnvironmentDeclaration, bool) {
-		if scope.declares(scope.shared, reference) || slices.ContainsFunc(scope.actionInputs, func(input string) bool { return sameEnvironmentName(input, reference) }) {
+		if scope.declares(scope.shared, reference) || scope.namesActionInput(reference) {
 			return suspicious.StepEnvironmentDeclaration{}, false
 		}
 		return scope.earlierDeclaration(reference)
@@ -100,6 +100,24 @@ func (scope *stepEnvironmentScope) candidates(step workflows.BoundStep) (fields,
 		return env(reference)
 	}
 	return fields, env
+}
+
+func (scope *stepEnvironmentScope) ownDeclarations(step workflows.BoundStep) func(reference string) bool {
+	if scope == nil || scope.exportsUnknown {
+		return nil
+	}
+	own, _ := environmentNames(step.Env)
+	if len(own) == 0 {
+		return nil
+	}
+	return func(reference string) bool {
+		_, earlier := scope.earlierDeclaration(reference)
+		return slices.Contains(own, reference) && !earlier && !scope.declares(scope.shared, reference) && !scope.namesActionInput(reference)
+	}
+}
+
+func (scope *stepEnvironmentScope) namesActionInput(reference string) bool {
+	return slices.ContainsFunc(scope.actionInputs, func(input string) bool { return sameEnvironmentName(input, reference) })
 }
 
 func (scope *stepEnvironmentScope) declares(names []string, reference string) bool {
@@ -197,26 +215,9 @@ func mentionsExport(text *definition.String) bool {
 }
 
 func expressionsMayReadEnvironmentFile(text string) bool {
-	for {
-		start := strings.Index(text, "${{")
-		if start < 0 {
-			return false
-		}
-		text = text[start+3:]
-		lexer := syntax.NewLexer(text)
-		expr, err := syntax.NewParser().ParseExpression(lexer)
-		if err != nil {
-			return true
-		}
-		found := false
-		syntax.Visit(expr, func(node, _ syntax.Node, entering bool) {
-			found = found || entering && readsEnvironmentFile(node)
-		})
-		if found {
-			return true
-		}
-		text = text[lexer.Offset():]
-	}
+	found := false
+	complete := visitExpressions(text, func(node syntax.Node) { found = found || readsEnvironmentFile(node) })
+	return found || !complete
 }
 
 func readsEnvironmentFile(node syntax.Node) bool {

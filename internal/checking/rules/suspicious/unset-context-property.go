@@ -1,0 +1,201 @@
+package suspicious
+
+import (
+	"fmt"
+	"strings"
+
+	"actionlint.kjanat.dev/v2/internal/checking/define"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
+	"actionlint.kjanat.dev/v2/internal/languages/expressions/typecheck"
+	"actionlint.kjanat.dev/v2/internal/model/contexts"
+	"actionlint.kjanat.dev/v2/internal/model/rule"
+)
+
+const (
+	EmptyContextProperty   = "empty-context-property"
+	ForeignContextProperty = "context-property-of-another-step"
+	OwnStepEnvironment     = "env-of-the-same-step"
+	ActionStepEnvironment  = "env-of-action-steps"
+)
+
+var UnsetContextPropertyRule = &define.Rule{
+	Name:         "unset-context-property",
+	Description:  "Detect context properties that are empty or belong to another step where GitHub evaluates them",
+	Category:     "suspicious",
+	Subcategory:  "contexts",
+	Recommended:  true,
+	DefaultLevel: "warn",
+	Explanation: "GitHub accepts a context wherever the context availability table allows it. The runner sets some properties of these contexts only during a step, " +
+		"so the same property is empty in one field and set in another. For example, github.action_path is set in the steps of a composite action and empty in its outputs. " +
+		"This rule reports properties of the github, job and env contexts that are empty in the field that reads them, or that hold the value of another step.",
+	Help: "Read the property in a step where the runner sets it, and pass the value on through a step output.",
+	Examples: []rule.Example{rule.WorkflowExample("",
+		"    concurrency:\n      group: ${{ github.workflow }}-${{ github.job }}\n    steps:\n      - run: make\n",
+		"    concurrency:\n      group: ${{ github.workflow }}-build\n    steps:\n      - run: make\n")},
+	SupportsActions: true,
+	DeclaredBy:      "expression",
+}
+
+func contextPropertyFinding(node syntax.Node, code, message string) *typecheck.Error {
+	finding := expressionFinding(node, "unset-context-property", message)
+	finding.Code = code
+	return finding
+}
+
+func visitEvaluatedReferences(root syntax.Node, evaluation typecheck.EvaluationResults, visit func(node, parent syntax.Node, path []string)) {
+	syntax.Visit(root, func(node, parent syntax.Node, entering bool) {
+		if !entering {
+			return
+		}
+		path, static := syntax.ReferencePath(node)
+		if !static || len(path) < 2 {
+			return
+		}
+		if _, reachable := evaluation.Result(node); reachable {
+			visit(node, parent, path)
+		}
+	})
+}
+
+// UnsetContextProperties takes the env variable that the expression sets, or an empty name outside env.
+func UnsetContextProperties(root syntax.Node, evaluation typecheck.EvaluationResults, moment contexts.EvaluationMoment, variable string) []*typecheck.Error {
+	var findings []*typecheck.Error
+	visitEvaluatedReferences(root, evaluation, func(node, _ syntax.Node, path []string) {
+		if len(path) != 2 {
+			return
+		}
+		property := strings.Join(path, ".")
+		value := contexts.PropertyValueAt(property, moment)
+		if value == contexts.SetProperty || contexts.RunnerReplacesVariable(variable, property) {
+			return
+		}
+		code := ForeignContextProperty
+		if value == contexts.EmptyProperty {
+			code = EmptyContextProperty
+		}
+		findings = append(findings, contextPropertyFinding(node, code, unsetPropertyMessage(property, value, moment)))
+	})
+	return findings
+}
+
+func unsetPropertyMessage(property string, value contexts.PropertyValue, moment contexts.EvaluationMoment) string {
+	switch value {
+	case contexts.EmptyProperty:
+		return property + " is empty here. " + emptyPropertyReason(property, moment)
+	case contexts.PropertyOfPreviousStep:
+		return fmt.Sprintf("%s belongs to the previous step here, and it is empty in the first step. The runner evaluates this field before it sets %s for this step", property, property)
+	case contexts.PropertyOfLastStep:
+		return property + " belongs to the last step of the job here. The runner evaluates this field after all steps"
+	case contexts.PropertyOfCallingStep:
+		return fmt.Sprintf("%s belongs to the step that calls this action here. The runner evaluates this field before it sets %s for this step", property, property)
+	case contexts.PropertyOfCallingAction:
+		message := fmt.Sprintf("%s does not belong to this action here. It is empty when a workflow calls the action, and it belongs to the calling action when a composite action calls it. "+
+			"The runner sets %s only for the steps of a composite action", property, property)
+		if moment == contexts.CompositeOutput {
+			message += ". Write the value to GITHUB_OUTPUT in a step, and return steps.<step_id>.outputs.<name>"
+		}
+		return message
+	default:
+		return ""
+	}
+}
+
+func emptyPropertyReason(property string, moment contexts.EvaluationMoment) string {
+	switch property {
+	case "github.action_path", "github.action_status":
+		return "The runner sets it only for the steps of a composite action"
+	case "github.action_ref", "github.action_repository":
+		switch moment {
+		case contexts.CompositeRunStepInputs, contexts.CompositeLocalActionInputs:
+			return "The runner clears it before it evaluates this field. Read it in the env of the step"
+		case contexts.RunStepInputs, contexts.LocalActionInputs:
+			return "The runner sets it only for a step that uses an action from a repository"
+		default:
+		}
+	}
+	switch moment {
+	case contexts.WorkflowWithoutRunner, contexts.JobWithoutRunner:
+		reason := "GitHub evaluates this field without a runner, and only the runner sets " + property
+		switch {
+		case property == "github.job" && moment == contexts.JobWithoutRunner:
+			reason += ". Write the job ID instead"
+		case property == "github.token" && moment == contexts.JobWithoutRunner:
+			reason += ". In the secrets of a called workflow, write secrets.GITHUB_TOKEN instead"
+		}
+		return reason
+	case contexts.StepNameAtJobSetup:
+		return fmt.Sprintf("The runner evaluates this name before the first step, with only the values that GitHub sent with the job, and %s is not one of them", property)
+	default:
+		return fmt.Sprintf("The runner evaluates this field before the first step and sets %s later", property)
+	}
+}
+
+// JobContainers describes the containers that a job declares.
+type JobContainers struct {
+	Container, Services bool
+	// Service reports known=false when an expression can add services.
+	Service func(id string) (declared, known bool)
+}
+
+// UndeclaredJobContainers skips comparisons with an empty value, which test for the container.
+// The runner sets job.container.network for a job with only services:
+// https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Worker/ContainerOperationProvider.cs#L96-L98
+func UndeclaredJobContainers(root syntax.Node, evaluation typecheck.EvaluationResults, job JobContainers) []*typecheck.Error {
+	var findings []*typecheck.Error
+	visitEvaluatedReferences(root, evaluation, func(node, parent syntax.Node, path []string) {
+		if len(path) != 3 || path[0] != "job" || comparesWithEmptyValue(parent) {
+			return
+		}
+		reason := ""
+		switch {
+		case path[1] == "container" && path[2] == "id" && !job.Container:
+			reason = "This job has no container"
+		case path[1] == "container" && path[2] == "network" && !job.Container && !job.Services:
+			reason = "This job has no container and no services"
+		case path[1] == "services":
+			if declared, known := job.Service(path[2]); known && !declared {
+				reason = fmt.Sprintf("This job has no service %q", path[2])
+			}
+		}
+		if reason != "" {
+			findings = append(findings, contextPropertyFinding(node, EmptyContextProperty, fmt.Sprintf("%s is empty. %s", syntax.DisplayReference(node), reason)))
+		}
+	})
+	return findings
+}
+
+func comparesWithEmptyValue(node syntax.Node) bool {
+	comparison, ok := node.(*syntax.CompareOpNode)
+	return ok && (emptyLiteral(comparison.Left) || emptyLiteral(comparison.Right))
+}
+
+func emptyLiteral(node syntax.Node) bool {
+	if text, ok := node.(*syntax.StringNode); ok {
+		return text.Value == ""
+	}
+	_, null := node.(*syntax.NullNode)
+	return null
+}
+
+func OwnStepEnvironmentReferences(root syntax.Node, evaluation typecheck.EvaluationResults, declares func(name string) bool) []*typecheck.Error {
+	return environmentFindings(root, evaluation, declares, OwnStepEnvironment, func(name string) string {
+		return fmt.Sprintf("env.%s does not have the value from this step's env here. The runner evaluates all values of a step's env before it adds them to the env context. Repeat the value", name)
+	})
+}
+
+func ActionStepEnvironmentReferences(root syntax.Node, evaluation typecheck.EvaluationResults, sets func(name string) bool) []*typecheck.Error {
+	return environmentFindings(root, evaluation, sets, ActionStepEnvironment, func(name string) string {
+		return fmt.Sprintf("env.%s does not have the value from the steps of this action here. The runner evaluates outputs with the env context from before the first step. Write the value to GITHUB_OUTPUT in a step, and return steps.<step_id>.outputs.<name>", name)
+	})
+}
+
+func environmentFindings(root syntax.Node, evaluation typecheck.EvaluationResults, matches func(string) bool, code string, message func(string) string) []*typecheck.Error {
+	var findings []*typecheck.Error
+	visitEvaluatedReferences(root, evaluation, func(node, _ syntax.Node, path []string) {
+		spelled, _ := syntax.SpelledReferencePath(node)
+		if len(path) == 2 && path[0] == "env" && matches(spelled[1]) {
+			findings = append(findings, contextPropertyFinding(node, code, message(spelled[1])))
+		}
+	})
+	return findings
+}

@@ -35,7 +35,8 @@ func expressionResultTypeMismatch(requirement actionmeta.ExpressionResultTypeReq
 	return result.Valid && kind != exprtypes.KindAny && kind != requirement.Expected
 }
 
-func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field string, advisories bool) []actionmeta.ExpressionProblem {
+func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, place expressionPlace, advisories bool) []actionmeta.ExpressionProblem {
+	field := place.field
 	var findings []actionmeta.ExpressionProblem
 	for _, expression := range expressions {
 		checker := actionExpressionChecker(field)
@@ -47,6 +48,7 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 			semantic = append(semantic, suspicious.JoinLiteral(expression.Node, result.Calls)...)
 			semantic = append(semantic, suspicious.SwappedStartsWithEndsWithArguments(expression.Node, result.Calls)...)
 			semantic = append(semantic, suspicious.CollectionComparison(expression.Node, result.Types, evaluation)...)
+			semantic = append(semantic, place.unsetContextProperties(expression.Node, evaluation)...)
 			if strings.HasSuffix(field, ".if") {
 				semantic = append(semantic, suspicious.StringConditions(expression.Node, result.Types)...)
 			}
@@ -64,6 +66,8 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, field
 				code = actionmeta.CodeSwappedStartsWithEndsWithArguments
 			case "collection-comparison":
 				code = actionmeta.CodeCollectionComparison
+			case "unset-context-property":
+				code = actionmeta.ProblemCode(finding.Code)
 			case "expression-call":
 				switch finding.Code {
 				case "invalid-json":

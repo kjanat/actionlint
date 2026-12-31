@@ -212,6 +212,9 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	if rule.stepLocalEnv != nil {
 		errs = append(errs, suspicious.StepLocalEnvReference(expr, evaluation, rule.stepLocalEnv)...)
 	}
+	if rule.options.UnsetContextProperty && !rule.compositeScript {
+		errs = append(errs, rule.unsetContextProperties(expr, evaluation, workflowKey)...)
+	}
 	if strings.HasSuffix(workflowKey, ".if") {
 		if rule.options.CaseInsensitiveConditions {
 			errs = append(errs, suspicious.CaseInsensitiveConditions(expr, result.Types, result.Calls)...)

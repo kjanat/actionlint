@@ -137,7 +137,9 @@ func (rule *Visitor) checkEnv(env *definition.Env, workflowKey string) {
 		for _, variable := range current.Vars {
 			if variable != nil {
 				rule.checkString(variable.Name, workflowKey)
+				rule.envVariable = variable.Name.Text()
 				rule.checkString(variable.Value, workflowKey)
+				rule.envVariable = ""
 			}
 		}
 		for _, insertion := range current.Insertions {
