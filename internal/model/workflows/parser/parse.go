@@ -1153,13 +1153,21 @@ func (p *Parser) parseEnvironment(pos *sourcetext.Position, n *codec.Node) *defi
 
 func (p *Parser) parseOutputs(n *codec.Node) map[string]*definition.Output {
 	ret := map[string]*definition.Output{}
+	rejectedInsertion := false
 	for e := range p.parseSectionMapping("outputs", n, false, false) {
+		if syntax.IsMappingInsertion(e.key.Value) {
+			p.errorAt(e.key.Pos, CodeExpressionForm, `a template expression is not allowed in an "outputs" mapping key`)
+			rejectedInsertion = true
+			continue
+		}
 		ret[e.id] = &definition.Output{
 			Name:  e.key,
 			Value: p.parseString(e.val, true),
 		}
 	}
-	p.checkNotEmpty("outputs", len(ret), n)
+	if !rejectedInsertion {
+		p.checkNotEmpty("outputs", len(ret), n)
+	}
 	return ret
 }
 
@@ -2004,6 +2012,11 @@ func (p *Parser) parseJob(id *definition.String, n *codec.Node) *definition.Job 
 		case "with":
 			call.Inputs = map[string]*definition.WorkflowCallInput{}
 			for e := range p.parseSectionMapping("with", v, false, false) {
+				if syntax.IsMappingInsertion(e.key.Value) {
+					p.errorAt(e.key.Pos, CodeExpressionForm, `a template expression is not allowed in a "with" mapping key of a reusable workflow call`)
+					call.InvalidInputInsertion = true
+					continue
+				}
 				call.Inputs[e.id] = &definition.WorkflowCallInput{
 					Name:  e.key,
 					Value: p.parseString(e.val, true),
