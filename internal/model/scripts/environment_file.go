@@ -20,7 +20,8 @@ var (
 	escapeSequences     = strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\r`, "\r", `\t`, "\t")
 	doubleQuotedEscapes = strings.NewReplacer(`\\`, `\`, `\"`, `"`, `\$`, `$`, "\\`", "`")
 
-	powerShellWrite    = regexp.MustCompile(`(?mi)^[ \t]*(?:(?:echo|Write-Output)[ \t]+)?(?:"([^"\n]*)"|'([^'\n]*)')[ \t]*(?:>>?|\|[ \t]*(?:Out-File|Add-Content|Tee-Object)\b[^|;\n]*?)[ \t]*"?\$env:GITHUB_ENV"?(?:[ \t;]|$)`)
+	powerShellWrite    = regexp.MustCompile(`(?i)^[ \t]*(?:(?:echo|Write-Output)[ \t]+)?(?:"([^"]*)"|'([^']*)')[ \t]*((?:>>?|\|[ \t]*(?:Out-File|Add-Content|Tee-Object)\b[^|;]*?)[ \t]*"?\$env:GITHUB_ENV"?(?:[ \t;].*)?)$`)
+	powerShellAppend   = regexp.MustCompile(`(?i)>>|[ \t]-Append\b|\bAdd-Content\b`)
 	powerShellVariable = regexp.MustCompile(`\$(?:\([^)]*\)|\{[^}]*\}|[\w:]+)`)
 )
 
@@ -39,8 +40,8 @@ func EnvironmentFileNames(text, shell string) []string {
 		}
 		file.statements(script.Stmts, new(string))
 	case "pwsh", "powershell":
-		for _, write := range powerShellWrite.FindAllStringSubmatch(text, -1) {
-			file.text += powerShellVariable.ReplaceAllString(write[1], unknownText) + write[2] + "\n"
+		for line := range strings.Lines(text) {
+			file.powerShellLine(strings.TrimRight(line, "\r\n"))
 		}
 	}
 	names, _ := namedFileCommandRecords(file.text, false)
@@ -59,6 +60,19 @@ func (f *environmentFile) write(text string, appends bool) {
 		f.text = ""
 	}
 	f.text += text
+}
+
+// powerShellLine treats a line with an unfamiliar use of the file as a write of unknown text.
+func (f *environmentFile) powerShellLine(line string) {
+	uses := strings.Count(strings.ToUpper(line), "GITHUB_ENV")
+	if uses == 0 {
+		return
+	}
+	content, target := unknownText, line
+	if write := powerShellWrite.FindStringSubmatch(line); write != nil && uses == 1 {
+		content, target = powerShellVariable.ReplaceAllString(write[1], unknownText)+write[2], write[3]
+	}
+	f.write(content+"\n", uses == 1 && powerShellAppend.MatchString(target))
 }
 
 func (f *environmentFile) statements(statements []*syntax.Stmt, input *string) string {
