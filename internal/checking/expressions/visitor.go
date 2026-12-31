@@ -14,6 +14,7 @@ import (
 
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/calls"
+	"actionlint.kjanat.dev/v2/internal/model/contexts"
 
 	"actionlint.kjanat.dev/v2/internal/model/runners"
 
@@ -67,6 +68,9 @@ type Visitor struct {
 	jobReferences          *ReferenceNames
 	stepEnvironment        *stepEnvironmentScope
 	stepLocalEnv           suspicious.EarlierStepEnvironment
+	stepName, stepInputs   contexts.EvaluationMoment
+	ownStepEnv             func(variable, reference string) bool
+	envVariable            string
 }
 
 // ReferenceNames contains complete name sets; nil leaves membership unknown.
@@ -87,6 +91,7 @@ type Options struct {
 	CaseInsensitiveConditions          bool
 	ScriptInjectionDisabled            bool
 	StepLocalEnvReference              bool
+	UnsetContextProperty               bool
 	ScriptInterpolation                *ruleconfig.ScriptInterpolationOptions
 	JobReferences                      func(workflows.BoundJob) ReferenceNames
 }

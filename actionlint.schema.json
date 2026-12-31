@@ -624,6 +624,12 @@
           "const": "unpinned-reference"
         },
         {
+          "description": "Detect context properties that are empty or belong to another step where GitHub evaluates them",
+          "markdownDescription": "Detect context properties that are empty or belong to another step where GitHub evaluates them",
+          "type": "string",
+          "const": "unset-context-property"
+        },
+        {
           "description": "Report a && b || c expressions where b is always falsy",
           "markdownDescription": "Report a && b || c expressions where b is always falsy",
           "type": "string",
@@ -746,6 +752,7 @@
         "uncancellable-condition",
         "unknown-input",
         "unpinned-reference",
+        "unset-context-property",
         "unsound-ternary",
         "unused-suppression",
         "vendor-lock-in",
@@ -1750,6 +1757,7 @@
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
                                 "step-local-env-reference",
+                                "unset-context-property",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2409,6 +2417,7 @@
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
                                 "step-local-env-reference",
+                                "unset-context-property",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2734,6 +2743,7 @@
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
                                 "step-local-env-reference",
+                                "unset-context-property",
                                 "coercion",
                                 "suspicious-coercion",
                                 "mixed-type-comparisons",
@@ -2984,6 +2994,16 @@
                               "title": "uncancellable-condition",
                               "description": "Review jobs that can continue after cancellation. Stable; not enabled by the recommended preset.",
                               "markdownDescription": "Review jobs that can continue after cancellation. Stable; not enabled by the recommended preset.",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
+                            "unset-context-property": {
+                              "title": "unset-context-property",
+                              "description": "Detect context properties that are empty or belong to another step where GitHub evaluates them",
+                              "markdownDescription": "Detect context properties that are empty or belong to another step where GitHub evaluates them",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -4035,6 +4055,7 @@
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
                                           "step-local-env-reference",
+                                          "unset-context-property",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -4694,6 +4715,7 @@
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
                                           "step-local-env-reference",
+                                          "unset-context-property",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -5019,6 +5041,7 @@
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
                                           "step-local-env-reference",
+                                          "unset-context-property",
                                           "coercion",
                                           "suspicious-coercion",
                                           "mixed-type-comparisons",
@@ -5269,6 +5292,16 @@
                                         "title": "uncancellable-condition",
                                         "description": "Review jobs that can continue after cancellation. Stable; not enabled by the recommended preset.",
                                         "markdownDescription": "Review jobs that can continue after cancellation. Stable; not enabled by the recommended preset.",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
+                                      "unset-context-property": {
+                                        "title": "unset-context-property",
+                                        "description": "Detect context properties that are empty or belong to another step where GitHub evaluates them",
+                                        "markdownDescription": "Detect context properties that are empty or belong to another step where GitHub evaluates them",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"

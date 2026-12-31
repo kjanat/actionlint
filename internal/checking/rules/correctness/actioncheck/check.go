@@ -16,6 +16,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/model/actionmeta"
 	"actionlint.kjanat.dev/v2/internal/model/applicability"
 	"actionlint.kjanat.dev/v2/internal/model/calls"
+	"actionlint.kjanat.dev/v2/internal/model/contexts"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/value"
 	"actionlint.kjanat.dev/v2/internal/model/severity"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
@@ -46,9 +47,9 @@ func StandaloneWithAdvisories(meta *actionmeta.Metadata, files actionmeta.Refere
 	return rule.errs
 }
 
-func (rule *validator) expressionFindings(s string, bare bool, field string, inputs calls.Inputs) []actionmeta.ExpressionProblem {
-	read := actionmeta.ReadExpressions(s, bare, field, inputs)
-	return append(read.Problems, expressionSemanticFindings(read.Expressions, field, rule.advisories)...)
+func (rule *validator) expressionFindings(s string, bare bool, place expressionPlace, inputs calls.Inputs) []actionmeta.ExpressionProblem {
+	read := actionmeta.ReadExpressions(s, bare, place.field, inputs)
+	return append(read.Problems, expressionSemanticFindings(read.Expressions, place, rule.advisories)...)
 }
 
 func (rule *validator) Error(pos *sourcetext.Position, code actionmeta.ProblemCode, message string) {
@@ -223,8 +224,12 @@ func (rule *validator) compositeStepValueErrorf(meta *actionmeta.Metadata, s *ac
 
 func (rule *validator) compositeStepErrorfAt(meta *actionmeta.Metadata, idx, line, col int, end *sourcetext.Position, code actionmeta.ProblemCode, format string, args ...any) {
 	m := fmt.Sprintf(format, args...)
+	rule.compositeStepFindingAt(meta, idx, line, col, end, code, fmt.Sprintf(`"runs.steps[%d]" in metadata of %q action %s`, idx, meta.Name, m))
+}
+
+func (rule *validator) compositeStepFindingAt(meta *actionmeta.Metadata, idx, line, col int, end *sourcetext.Position, code actionmeta.ProblemCode, message string) {
 	ruleName, diagnosticCode := ProblemRule(code)
-	err := finding.At(&sourcetext.Position{Line: line, Column: col}, ruleName, fmt.Sprintf(`"runs.steps[%d]" in metadata of %q action %s`, idx, meta.Name, m))
+	err := finding.At(&sourcetext.Position{Line: line, Column: col}, ruleName, message)
 	err.Path = meta.Path()
 	err.Code = diagnosticCode
 	err.Severity = problemSeverity(code)
@@ -271,8 +276,12 @@ func (rule *validator) metadataErrorfAt(meta *actionmeta.Metadata, line, col int
 
 func (rule *validator) checkActionInputDefaults(meta *actionmeta.Metadata) {
 	for _, kv := range meta.InputDefaults {
-		for _, v := range rule.expressionFindings(kv.Value.Value, false, inputDefaultField, meta.Inputs) {
+		for _, v := range rule.expressionFindings(kv.Value.Value, false, expressionPlace{field: inputDefaultField, moment: contexts.ActionInputDefault}, meta.Inputs) {
 			pos := actionmeta.ExpressionPosition(meta, &kv.Value, v.Offset)
+			if unsetContextProperty(v.Code) {
+				rule.metadataErrorfAt(meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, &kv.Value, v), v.Code, "%s", v.Message)
+				continue
+			}
 			message := v.Message
 			switch {
 			case v.Context != "":
@@ -337,10 +346,12 @@ func (rule *validator) checkCompositeActionStepExprs(meta *actionmeta.Metadata, 
 		if v == nil {
 			return
 		}
-		for _, violation := range rule.expressionFindings(v.Value, bare, "runs.steps.*."+field, meta.Inputs) {
+		for _, violation := range rule.expressionFindings(v.Value, bare, compositeStepPlace(meta, idx, key, field), meta.Inputs) {
 			pos := actionmeta.ExpressionPosition(meta, v, violation.Offset)
 			end := actionmeta.ExpressionEndPosition(meta, v, violation)
-			if ctx := violation.Context; ctx != "" {
+			if unsetContextProperty(violation.Code) {
+				rule.compositeStepFindingAt(meta, idx, pos.Line, pos.Column, end, violation.Code, violation.Message)
+			} else if ctx := violation.Context; ctx != "" {
 				rule.compositeStepErrorfAt(
 					meta, idx, pos.Line, pos.Column, end, violation.Code,
 					`uses context %q at %q key which is not available in a composite action. %s`,
@@ -424,13 +435,16 @@ func (rule *validator) checkLifecycleConditions(meta *actionmeta.Metadata) {
 			continue
 		}
 		value := &actionmeta.ExprString{Value: node.Value, Position: sourcetext.Position{Line: node.Line, Column: node.Column}}
-		for _, v := range rule.expressionFindings(value.Value, true, schemaPath, meta.Inputs) {
+		for _, v := range rule.expressionFindings(value.Value, true, expressionPlace{field: schemaPath, moment: contexts.ActionCondition}, meta.Inputs) {
 			pos := actionmeta.ExpressionPosition(meta, value, v.Offset)
 			message := v.Message
 			if v.Context != "" {
 				message = fmt.Sprintf("uses context %q which is not available. available contexts are %s", v.Context, messages.Quotes(actionmeta.AllowedContexts(schemaPath)))
 			}
-			rule.metadataErrorfAt(meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, value, v), v.Code, "%s at %q in action metadata", message, schemaPath)
+			if !unsetContextProperty(v.Code) {
+				message = fmt.Sprintf("%s at %q in action metadata", message, schemaPath)
+			}
+			rule.metadataErrorfAt(meta, pos.Line, pos.Column, actionmeta.ExpressionEndPosition(meta, value, v), v.Code, "%s", message)
 		}
 	}
 }
@@ -632,14 +646,18 @@ func (rule *validator) checkActionMetadataSchema(meta *actionmeta.Metadata) {
 		problems = append(problems, validation.Advisories...)
 	}
 	for _, field := range validation.ExpressionFields {
-		items := expressionSemanticFindings(field.Expressions, field.SchemaPath, rule.advisories)
+		items := expressionSemanticFindings(field.Expressions, metadataPlace(meta, field.SchemaPath), rule.advisories)
 		if containerRunsField(field.SchemaPath) {
 			items = append(items, undeclaredInputFindings(field.Expressions, field.SchemaPath, actionmeta.NewDefinition(meta).AvailableInputNames())...)
 		}
 		for _, item := range items {
 			position := actionmeta.ExpressionPosition(meta, &field.Value, item.Offset)
 			end := actionmeta.ExpressionEndPosition(meta, &field.Value, item)
-			problem := actionmeta.MetadataProblem{Path: meta.Path(), Code: item.Code, Message: fmt.Sprintf("%s at %q in action metadata", item.Message, field.FieldPath), Start: *position}
+			message := item.Message
+			if !unsetContextProperty(item.Code) {
+				message = fmt.Sprintf("%s at %q in action metadata", message, field.FieldPath)
+			}
+			problem := actionmeta.MetadataProblem{Path: meta.Path(), Code: item.Code, Message: message, Start: *position}
 			if end != nil {
 				problem.End = *end
 			}
@@ -758,6 +776,8 @@ func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) 
 	switch code {
 	case actionmeta.CodeCoercion, actionmeta.CodeStringCondition, actionmeta.CodeJoinLiteral, actionmeta.CodeSwappedStartsWithEndsWithArguments, actionmeta.CodeCollectionComparison:
 		ruleName = string(code)
+	case actionmeta.CodeEmptyContextProperty, actionmeta.CodeForeignContextProperty, actionmeta.CodeOwnStepEnvironment, actionmeta.CodeActionStepEnvironment:
+		ruleName = unsetContextPropertyRule
 	case actionmeta.CodeInvalidJSON, actionmeta.CodeFormatPlaceholder, actionmeta.CodeUnusedFormatArgument, actionmeta.CodeJSONMemberCollision, actionmeta.CodeExpressionCall:
 		ruleName = "expression-call"
 	case actionmeta.CodeConstantCondition:

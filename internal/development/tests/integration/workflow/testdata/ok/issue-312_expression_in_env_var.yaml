@@ -4,7 +4,7 @@ env:
   ${{ github.event_name }}: ''
   foo-${{ github.event_name }}: ''
   ${{ github.event_name }}-bar: ''
-  ${{ github.event_name }}-${{ github.event_path }}: ''
+  ${{ github.event_name }}-${{ github.ref_name }}: ''
 
 jobs:
   test:
@@ -15,17 +15,17 @@ jobs:
         ${{ github.event_name }}: ''
         foo-${{ github.event_name }}: ''
         ${{ github.event_name }}-bar: ''
-        ${{ github.event_name }}-${{ github.event_path }}: ''
+        ${{ github.event_name }}-${{ github.ref_name }}: ''
     env:
       ${{ github.event_name }}: ''
       foo-${{ github.event_name }}: ''
       ${{ github.event_name }}-bar: ''
-      ${{ github.event_name }}-${{ github.event_path }}: ''
+      ${{ github.event_name }}-${{ github.ref_name }}: ''
     steps:
       - run: echo "$push"
         env:
           ${{ github.event_name }}: ''
           foo-${{ github.event_name }}: ''
           ${{ github.event_name }}-bar: ''
-          ${{ github.event_name }}-${{ github.event_path }}: ''
+          ${{ github.event_name }}-${{ github.ref_name }}: ''
 permissions: {}

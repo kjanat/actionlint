@@ -2,12 +2,11 @@ package expressions
 
 import (
 	"slices"
-	"strings"
 
 	"actionlint.kjanat.dev/v2/internal/checking/rules/suspicious"
-	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/languages/runnerjson"
 	"actionlint.kjanat.dev/v2/internal/model/runners/runnerapi"
+	"actionlint.kjanat.dev/v2/internal/model/scripts"
 	"actionlint.kjanat.dev/v2/internal/model/workflows"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/definition"
 	"actionlint.kjanat.dev/v2/internal/model/workflows/mappings"
@@ -84,7 +83,7 @@ func (scope *stepEnvironmentScope) candidates(step workflows.BoundStep) (fields,
 		return nil, nil
 	}
 	env = func(reference string) (suspicious.StepEnvironmentDeclaration, bool) {
-		if scope.declares(scope.shared, reference) || slices.ContainsFunc(scope.actionInputs, func(input string) bool { return sameEnvironmentName(input, reference) }) {
+		if scope.declares(scope.shared, reference) || scope.namesActionInput(reference) {
 			return suspicious.StepEnvironmentDeclaration{}, false
 		}
 		return scope.earlierDeclaration(reference)
@@ -100,6 +99,24 @@ func (scope *stepEnvironmentScope) candidates(step workflows.BoundStep) (fields,
 		return env(reference)
 	}
 	return fields, env
+}
+
+func (scope *stepEnvironmentScope) ownDeclarations(step workflows.BoundStep) func(variable, reference string) bool {
+	if scope == nil || scope.exportsUnknown {
+		return nil
+	}
+	own, _ := environmentNames(step.Env)
+	if len(own) == 0 {
+		return nil
+	}
+	return func(variable, reference string) bool {
+		_, earlier := scope.earlierDeclaration(reference)
+		return scope.declares(own, reference) && !scope.names.mayName(variable, reference) && !earlier && !scope.declares(scope.shared, reference) && !scope.namesActionInput(reference)
+	}
+}
+
+func (scope *stepEnvironmentScope) namesActionInput(reference string) bool {
+	return slices.ContainsFunc(scope.actionInputs, func(input string) bool { return sameEnvironmentName(input, reference) })
 }
 
 func (scope *stepEnvironmentScope) declares(names []string, reference string) bool {
@@ -187,51 +204,5 @@ func environmentMentionsExport(env *definition.Env) bool {
 }
 
 func mentionsExport(text *definition.String) bool {
-	lower := strings.ToLower(text.Text())
-	for _, marker := range []string{"github_env", "set-env", "exportvariable"} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return expressionsMayReadEnvironmentFile(text.Text())
-}
-
-func expressionsMayReadEnvironmentFile(text string) bool {
-	for {
-		start := strings.Index(text, "${{")
-		if start < 0 {
-			return false
-		}
-		text = text[start+3:]
-		lexer := syntax.NewLexer(text)
-		expr, err := syntax.NewParser().ParseExpression(lexer)
-		if err != nil {
-			return true
-		}
-		found := false
-		syntax.Visit(expr, func(node, _ syntax.Node, entering bool) {
-			found = found || entering && readsEnvironmentFile(node)
-		})
-		if found {
-			return true
-		}
-		text = text[lexer.Offset():]
-	}
-}
-
-func readsEnvironmentFile(node syntax.Node) bool {
-	switch node := node.(type) {
-	case *syntax.ObjectDerefNode:
-		variable, ok := node.Receiver.(*syntax.VariableNode)
-		return ok && strings.EqualFold(variable.Name, "github") && strings.EqualFold(node.Property, "env")
-	case *syntax.IndexAccessNode:
-		variable, ok := node.Operand.(*syntax.VariableNode)
-		if !ok || !strings.EqualFold(variable.Name, "github") {
-			return false
-		}
-		key, literal := node.Index.(*syntax.StringNode)
-		return !literal || strings.EqualFold(key.Value, "env")
-	default:
-		return false
-	}
+	return scripts.MayExportEnvironment(text.Text())
 }

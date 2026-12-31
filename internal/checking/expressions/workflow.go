@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"actionlint.kjanat.dev/v2/internal/base/sourcetext"
+	"actionlint.kjanat.dev/v2/internal/checking/rules/suspicious"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/exprtypes"
 	"actionlint.kjanat.dev/v2/internal/model/contexts/outputs"
 
@@ -201,7 +202,7 @@ func (rule *Visitor) VisitJobPre(n workflows.BoundJob) error {
 	}
 	rule.checkWorkflowCall(n.WorkflowCall)
 	rule.stepsTy = new(exprtypes.NewEmptyStrictObjectType())
-	if rule.options.StepLocalEnvReference {
+	if rule.options.StepLocalEnvReference || rule.options.UnsetContextProperty {
 		rule.stepEnvironment = newStepEnvironmentScope(rule.workflow.Workflow, n.Job, rule.dependencies.Runners.Job(n).OperatingSystems())
 	}
 	return nil
@@ -230,12 +231,16 @@ func (rule *Visitor) VisitJobPost(n workflows.BoundJob) error {
 
 func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 	rule.scriptEnv = n.Env
-	fieldCandidates, envCandidates := rule.stepEnvironment.candidates(n)
+	var fieldCandidates, envCandidates suspicious.EarlierStepEnvironment
+	if rule.options.StepLocalEnvReference {
+		fieldCandidates, envCandidates = rule.stepEnvironment.candidates(n)
+	}
 	rule.stepLocalEnv = fieldCandidates
 	defer func() {
 		rule.scriptEnv, rule.stepLocalEnv = nil, nil
 		rule.stepEnvironment.record(n)
 	}()
+	rule.stepName, rule.stepInputs = stepNameMoment(n.Name.Text()), stepInputsMoment(n)
 	rule.checkString(n.Name, "jobs.<job_id>.steps.name")
 	rule.checkIfCondition(n.If, "jobs.<job_id>.steps.if")
 	var spec *definition.String
@@ -257,9 +262,9 @@ func (rule *Visitor) VisitStep(n workflows.BoundStep) error {
 		}
 		spec = action.Uses
 	}
-	rule.stepLocalEnv = envCandidates
+	rule.stepLocalEnv, rule.ownStepEnv = envCandidates, rule.stepEnvironment.ownDeclarations(n)
 	rule.checkEnv(n.Env, "jobs.<job_id>.steps.env")
-	rule.stepLocalEnv = fieldCandidates
+	rule.stepLocalEnv, rule.ownStepEnv = fieldCandidates, nil
 	rule.checkBool(n.ContinueOnError, "jobs.<job_id>.steps.continue-on-error")
 	rule.checkFloat(n.TimeoutMinutes, "jobs.<job_id>.steps.timeout-minutes")
 	if n.ID != nil {

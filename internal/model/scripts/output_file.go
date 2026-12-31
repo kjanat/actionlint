@@ -19,48 +19,49 @@ func NamedFileCommandError(text string) string {
 }
 
 func namedFileCommandError(text string, windows bool) string {
-	readLine := func() (string, bool) {
-		if text == "" {
-			return "", false
-		}
-		line, rest, found := strings.Cut(text, "\n")
-		text = rest
-		if windows && found {
+	state := recordState{}
+	for line := range strings.Lines(text) {
+		line, terminated := strings.CutSuffix(line, "\n")
+		if windows && terminated {
 			line = strings.TrimSuffix(line, "\r")
 		}
-		return line, true
-	}
-	for {
-		line, exists := readLine()
-		if !exists {
-			return ""
-		}
-		if line == "" {
-			continue
-		}
-		equal, heredoc := strings.IndexByte(line, '='), strings.Index(line, "<<")
-		switch {
-		case equal >= 0 && (heredoc < 0 || equal < heredoc):
-			// The runner accepts an empty key in NAME=value records.
-			continue
-		case heredoc >= 0 && (equal < 0 || heredoc < equal):
-			name, delimiter := line[:heredoc], line[heredoc+2:]
-			if name == "" || delimiter == "" {
-				return "a multiline record has an empty name or delimiter"
-			}
-			for {
-				value, exists := readLine()
-				if !exists {
-					return fmt.Sprintf("multiline record %q has no matching delimiter %q", name, delimiter)
-				}
-				if value == delimiter {
-					break
-				}
-			}
-		default:
-			return fmt.Sprintf("line %q is neither NAME=value nor NAME<<delimiter", line)
+		var problem string
+		if state, _, problem = state.readLine(line); problem != "" {
+			return problem
 		}
 	}
+	if state.delimiter != "" {
+		return fmt.Sprintf("multiline record %q has no matching delimiter %q", state.name, state.delimiter)
+	}
+	return ""
+}
+
+// recordState holds the name and the delimiter of an open multiline value.
+type recordState struct{ name, delimiter string }
+
+// readLine returns the name of the record that the line completes.
+func (s recordState) readLine(line string) (next recordState, name, problem string) {
+	if s.delimiter != "" {
+		if line == s.delimiter {
+			return recordState{}, s.name, ""
+		}
+		return s, "", ""
+	}
+	equal, heredoc := strings.IndexByte(line, '='), strings.Index(line, "<<")
+	switch {
+	case line == "":
+	case equal >= 0 && (heredoc < 0 || equal < heredoc):
+		// The runner accepts an empty key in NAME=value records.
+		name = line[:equal]
+	case heredoc >= 0:
+		next = recordState{name: line[:heredoc], delimiter: line[heredoc+2:]}
+		if next.name == "" || next.delimiter == "" {
+			problem = "a multiline record has an empty name or delimiter"
+		}
+	default:
+		problem = fmt.Sprintf("line %q is neither NAME=value nor NAME<<delimiter", line)
+	}
+	return next, name, problem
 }
 
 // OutputFileContents holds byte offsets of the destination word of the write that starts the final contents.
@@ -349,12 +350,15 @@ func outputFileWord(word *syntax.Word) bool {
 		// An unquoted path could split into words or expand wildcards.
 		return false
 	}
-	parts = quoted.Parts
+	return plainParameter(quoted.Parts, "GITHUB_OUTPUT")
+}
+
+func plainParameter(parts []syntax.WordPart, name string) bool {
 	if len(parts) != 1 {
 		return false
 	}
 	parameter, ok := parts[0].(*syntax.ParamExp)
-	return ok && parameter.Param != nil && parameter.Param.Value == "GITHUB_OUTPUT" &&
+	return ok && parameter.Param != nil && parameter.Param.Value == name &&
 		!parameter.Excl && !parameter.Length && !parameter.Width && !parameter.IsSet &&
 		parameter.Index == nil && parameter.Exp == nil && parameter.Repl == nil && parameter.Slice == nil &&
 		parameter.Flags == nil && len(parameter.Modifiers) == 0
