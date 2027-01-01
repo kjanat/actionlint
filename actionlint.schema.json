@@ -218,6 +218,12 @@
           "const": "collection-comparison"
         },
         {
+          "description": "Report workspace checkouts that run at the same time as another step writing into the workspace",
+          "markdownDescription": "Report workspace checkouts that run at the same time as another step writing into the workspace",
+          "type": "string",
+          "const": "concurrent-workspace-checkout"
+        },
+        {
           "description": "Report when the manifest supplies a Docker command field also supplied by the caller",
           "markdownDescription": "Report when the manifest supplies a Docker command field also supplied by the caller",
           "type": "string",
@@ -686,6 +692,7 @@
         "case-insensitive-conditions",
         "coercion",
         "collection-comparison",
+        "concurrent-workspace-checkout",
         "container-action-override-precedence",
         "container-runner",
         "context-availability",
@@ -1771,6 +1778,7 @@
                                 "events",
                                 "job-needs",
                                 "parallel-steps",
+                                "concurrent-workspace-checkout",
                                 "invalid-action-reference",
                                 "missing-file",
                                 "unknown-input",
@@ -2426,6 +2434,7 @@
                                 "forbidden-suppression",
                                 "disallow-suppressions",
                                 "credentials",
+                                "concurrent-workspace-checkout",
                                 "misspelled-action-metadata-key",
                                 "action-lifecycle-condition",
                                 "errexit-status",
@@ -2758,6 +2767,7 @@
                                 "events",
                                 "job-needs",
                                 "parallel-steps",
+                                "concurrent-workspace-checkout",
                                 "invalid-action-reference",
                                 "missing-file",
                                 "unknown-input",
@@ -2850,6 +2860,16 @@
                               "title": "collection-comparison",
                               "description": "Detect equality checks between object or array instances",
                               "markdownDescription": "Detect equality checks between object or array instances",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
+                            "concurrent-workspace-checkout": {
+                              "title": "concurrent-workspace-checkout",
+                              "description": "Report workspace checkouts that run at the same time as another step writing into the workspace. Nursery; disabled by default and excluded from stable presets.",
+                              "markdownDescription": "Report workspace checkouts that run at the same time as another step writing into the workspace. Nursery; disabled by default and excluded from stable presets.",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -4069,6 +4089,7 @@
                                           "events",
                                           "job-needs",
                                           "parallel-steps",
+                                          "concurrent-workspace-checkout",
                                           "invalid-action-reference",
                                           "missing-file",
                                           "unknown-input",
@@ -4724,6 +4745,7 @@
                                           "forbidden-suppression",
                                           "disallow-suppressions",
                                           "credentials",
+                                          "concurrent-workspace-checkout",
                                           "misspelled-action-metadata-key",
                                           "action-lifecycle-condition",
                                           "errexit-status",
@@ -5056,6 +5078,7 @@
                                           "events",
                                           "job-needs",
                                           "parallel-steps",
+                                          "concurrent-workspace-checkout",
                                           "invalid-action-reference",
                                           "missing-file",
                                           "unknown-input",
@@ -5148,6 +5171,16 @@
                                         "title": "collection-comparison",
                                         "description": "Detect equality checks between object or array instances",
                                         "markdownDescription": "Detect equality checks between object or array instances",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
+                                      "concurrent-workspace-checkout": {
+                                        "title": "concurrent-workspace-checkout",
+                                        "description": "Report workspace checkouts that run at the same time as another step writing into the workspace. Nursery; disabled by default and excluded from stable presets.",
+                                        "markdownDescription": "Report workspace checkouts that run at the same time as another step writing into the workspace. Nursery; disabled by default and excluded from stable presets.",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"

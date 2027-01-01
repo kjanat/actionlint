@@ -1,0 +1,12 @@
+on: push
+permissions: {}
+jobs:
+  build:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - parallel:
+          - uses: actions/checkout@v6
+            with: { path: ./. }
+          - uses: actions/checkout@v6
+            with: { repository: o/w, path: wiki }

@@ -50,6 +50,7 @@ var All = []*define.Rule{
 	correctness.EventsRule,
 	correctness.JobNeedsRule,
 	correctness.ParallelStepsRule,
+	suspicious.ConcurrentWorkspaceCheckoutRule,
 	correctness.InvalidActionReferenceRule,
 	correctness.MissingFileRule,
 	correctness.UnknownInputRule,
