@@ -172,29 +172,41 @@ func TestMatrixConcurrencyCollisionOnlyLinuxLegsDoNotUnsuppressMacOSWarning(t *t
 func TestMatrixConcurrencyCollisionNumericAndEmptyMacOS(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, group, left, right string
-		want                     bool
+		name, group, left, right              string
+		cancel                                bool
+		wantCollision, wantMacOS, wantSibling int
 	}{
-		{"safe decimal", "${{ github.ref }}-${{ matrix.variant }}", "1000000", "'1000000'", true},
-		{"distinct exponent", "${{ github.ref }}-${{ matrix.variant }}", "1000000", "'1e+06'", false},
-		{"prefixed empty", "${{ github.ref }}-${{ matrix.variant }}", "''", "''", true},
-		{"empty group", "${{ matrix.variant }}", "''", "''", false},
+		{"safe decimal", "${{ github.ref }}-${{ matrix.variant }}", "1000000", "'1000000'", true, 1, 1, 1},
+		{"distinct exponent", "${{ github.ref }}-${{ matrix.variant }}", "1000000", "'1e+06'", true, 0, 0, 0},
+		{"prefixed empty", "${{ github.ref }}-${{ matrix.variant }}", "''", "''", true, 1, 1, 1},
+		{"empty group", "${{ matrix.variant }}", "''", "''", true, 0, 0, 0},
+		{"generic warning without cancellation", "${{ github.ref }}-${{ matrix.variant }}", "1000000", "'1e+06'", false, 0, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			cancel := "false"
+			if tc.cancel {
+				cancel = "true"
+			}
 			source := "on: pull_request\npermissions: {}\njobs:\n  test:\n    concurrency:\n      group: " + tc.group +
-				"\n      cancel-in-progress: true\n    strategy:\n      matrix:\n        include: [{os: macos-15, variant: " + tc.left +
+				"\n      cancel-in-progress: " + cancel + "\n    strategy:\n      matrix:\n        include: [{os: macos-15, variant: " + tc.left +
 				"}, {os: macos-26, variant: " + tc.right + "}]\n    runs-on: ${{ matrix.os }}\n    steps: [{run: echo ok}]\n"
 			const config = "lint: {rules: {suspicious: {matrix-concurrency-collision: warn}, conventions: {excessive-macos-runner-usage: on}}}"
-			collision, macOS := false, false
+			collisions, macOSWarnings, siblingWarnings := 0, 0, 0
 			for _, finding := range testutil.WorkflowDiagnostics(t, source, config) {
-				collision = collision || finding.Rule == "matrix-concurrency-collision"
+				if finding.Rule == "matrix-concurrency-collision" {
+					collisions++
+				}
 				if finding.Rule == "excessive-macos-runner-usage" && finding.Code == "superseded-pull-request-runs" {
-					macOS = strings.Contains(finding.Message, "cancel siblings")
+					macOSWarnings++
+					if strings.Contains(finding.Message, "cancel siblings") {
+						siblingWarnings++
+					}
 				}
 			}
-			if collision != tc.want || macOS != tc.want {
-				t.Fatalf("collision=%t, macOS sibling warning=%t, want both %t", collision, macOS, tc.want)
+			if collisions != tc.wantCollision || macOSWarnings != tc.wantMacOS || siblingWarnings != tc.wantSibling {
+				t.Fatalf("collision=%d, macOS warning=%d, sibling wording=%d; want %d/%d/%d",
+					collisions, macOSWarnings, siblingWarnings, tc.wantCollision, tc.wantMacOS, tc.wantSibling)
 			}
 		})
 	}
