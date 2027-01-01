@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "columnKind": "utf16CodeUnits",
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "results": [
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/captured.yml"
+                },
+                "region": {
+                  "endColumn": 34,
+                  "startColumn": 15,
+                  "startLine": 6
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "actions/checkout@v3: current major tag commit diverges from release v7; reference retained"
+          },
+          "partialFingerprints": {
+            "actup/v1": ".github/workflows/captured.yml|error|actions/checkout|v3"
+          },
+          "ruleId": "actup/error",
+          "ruleIndex": 0
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/captured.yml"
+                },
+                "region": {
+                  "endColumn": 31,
+                  "startColumn": 15,
+                  "startLine": 8
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "actions/cache@v4: v4 -> v6 (v6.1.0)"
+          },
+          "partialFingerprints": {
+            "actup/v1": ".github/workflows/captured.yml|outdated|actions/cache|v4"
+          },
+          "ruleId": "actup/outdated",
+          "ruleIndex": 1
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/kjanat/actup",
+          "name": "actup",
+          "rules": [
+            {
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "helpUri": "https://github.com/kjanat/actup",
+              "id": "actup/error",
+              "name": "Check failed",
+              "shortDescription": {
+                "text": "A network, authentication or rate limit error stopped the check."
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "helpUri": "https://github.com/kjanat/actup",
+              "id": "actup/outdated",
+              "name": "Outdated action",
+              "shortDescription": {
+                "text": "A newer version of the action is available under the update policy."
+              }
+            }
+          ],
+          "semanticVersion": "0.1.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}
