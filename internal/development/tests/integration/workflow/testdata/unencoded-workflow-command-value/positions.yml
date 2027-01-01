@@ -1,0 +1,19 @@
+on: issues
+permissions: {}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Q1 folded
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: >
+          true &&
+          echo "::notice::${TITLE}"
+      - name: Q2 double-quoted yaml with escapes
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: "echo \"::notice::\\t${TITLE}\""
+      - name: Q3 block with indentation indicator
+        env: { TITLE: "${{ github.event.issue.title }}" }
+        run: |2
+             echo "::notice::${TITLE}"

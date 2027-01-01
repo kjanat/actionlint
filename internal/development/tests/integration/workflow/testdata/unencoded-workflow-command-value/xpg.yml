@@ -1,0 +1,92 @@
+on: issues
+permissions: {}
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      JSON: ${{ toJSON(github.event.issue.title) }}
+    steps:
+      - name: X01 expect report, shopt -s
+        run: |
+          shopt -s xpg_echo
+          echo "::notice::${JSON}"
+      - name: X02 expect silent, set then unset
+        run: |
+          shopt -s xpg_echo
+          shopt -u xpg_echo
+          echo "::notice::${JSON}"
+      - name: X03 expect report, set in one branch
+        run: |
+          if [ -n "${CI:-}" ]; then shopt -s xpg_echo; fi
+          echo "::notice::${JSON}"
+      - name: X04 expect silent, set only in a subshell
+        run: |
+          ( shopt -s xpg_echo )
+          echo "::notice::${JSON}"
+      - name: X05 expect silent, set in an uncalled function
+        run: |
+          enable_xpg() { shopt -s xpg_echo; }
+          echo "::notice::${JSON}"
+      - name: X06 expect report, set in a called function
+        run: |
+          enable_xpg() { shopt -s xpg_echo; }
+          enable_xpg
+          echo "::notice::${JSON}"
+      - name: X07 expect report, several options
+        run: |
+          shopt -s extglob xpg_echo
+          echo "::notice::${JSON}"
+      - name: X08 expect report, quiet set
+        run: |
+          shopt -qs xpg_echo
+          echo "::notice::${JSON}"
+      - name: X09 expect report, shell line -O
+        shell: bash -O xpg_echo {0}
+        run: echo "::notice::${JSON}"
+      - name: X10 expect report, shell line with other options first
+        shell: bash --noprofile --norc -eo pipefail -O xpg_echo {0}
+        run: echo "::notice::${JSON}"
+      - name: X11 expect report, +O on the line and shopt -s in the script
+        shell: bash +O xpg_echo {0}
+        run: |
+          shopt -s xpg_echo
+          echo "::notice::${JSON}"
+      - name: X12 expect silent, -O on the line and shopt -u in the script
+        shell: bash -O xpg_echo {0}
+        run: |
+          shopt -u xpg_echo
+          echo "::notice::${JSON}"
+      - name: X13 expect silent, -O after the script placeholder
+        shell: bash {0} -O xpg_echo
+        run: echo "::notice::${JSON}"
+      - name: X14 expect report, BASHOPTS in the environment
+        env:
+          BASHOPTS: xpg_echo
+        run: echo "::notice::${JSON}"
+      - name: X15 expect silent, set after the echo
+        run: |
+          echo "::notice::${JSON}"
+          shopt -s xpg_echo
+      - name: X16 expect report, shopt -s in a sourced-style block
+        run: |
+          { shopt -s xpg_echo; }
+          echo "::notice::${JSON}"
+      - name: X17 expect silent, set in a pipeline stage
+        run: |
+          shopt -s xpg_echo | cat
+          echo "::notice::${JSON}"
+  defaults-job:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash -O xpg_echo {0}
+    env:
+      JSON: ${{ toJSON(github.event.issue.title) }}
+    steps:
+      - name: X18 expect report, job default shell line
+        run: echo "::notice::${JSON}"
+      - name: X19 expect silent, step shell overrides job default
+        shell: bash
+        run: echo "::notice::${JSON}"
