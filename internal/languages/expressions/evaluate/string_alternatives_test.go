@@ -73,3 +73,29 @@ func TestTemplateExpressions(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplateExpressionsWithLiteral(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source             string
+		expressions        int
+		hasLiteral, parsed bool
+	}{
+		{"ci", 0, true, true},
+		{"${{ '' }}", 1, false, true},
+		{"${{ '}}' }}", 1, false, true},
+		{"${{ 'a''}}' }}", 1, false, true},
+		{"ci-${{ '' }}", 1, true, true},
+		{"${{ '' }}-ci", 1, true, true},
+		{"${{ '}}' }}${{ '' }}", 2, false, true},
+		{"${{ '}}' }}-${{ '' }}", 2, true, true},
+		{"ci-${{ ( }}", 0, false, false},
+		{"ci-${{ ''", 0, false, false},
+	} {
+		expressions, hasLiteral, parsed := TemplateExpressionsWithLiteral(tc.source)
+		if len(expressions) != tc.expressions || hasLiteral != tc.hasLiteral || parsed != tc.parsed {
+			t.Errorf("TemplateExpressionsWithLiteral(%q) = %d, %t, %t; want %d, %t, %t",
+				tc.source, len(expressions), hasLiteral, parsed, tc.expressions, tc.hasLiteral, tc.parsed)
+		}
+	}
+}
