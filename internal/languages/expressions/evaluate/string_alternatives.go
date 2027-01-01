@@ -196,15 +196,23 @@ func TemplateStringAlternatives(source string) ([]string, bool) {
 }
 
 func TemplateExpressions(source string) ([]syntax.Node, bool) {
-	var expressions []syntax.Node
-	parsed := visitTemplateParts(source, func(string) bool { return true }, func(expression syntax.Node) bool {
+	expressions, _, parsed := TemplateExpressionsWithLiteral(source)
+	return expressions, parsed
+}
+
+// TemplateExpressionsWithLiteral also reports whether the template has nonempty literal text.
+func TemplateExpressionsWithLiteral(source string) (expressions []syntax.Node, hasLiteral, parsed bool) {
+	parsed = visitTemplateParts(source, func(literal string) bool {
+		hasLiteral = hasLiteral || literal != ""
+		return true
+	}, func(expression syntax.Node) bool {
 		expressions = append(expressions, expression)
 		return true
 	})
 	if !parsed {
-		return nil, false
+		return nil, false, false
 	}
-	return expressions, true
+	return expressions, hasLiteral, true
 }
 
 func visitTemplateParts(source string, visitLiteral func(string) bool, visitExpression func(syntax.Node) bool) bool {

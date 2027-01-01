@@ -68,6 +68,34 @@ func TestMatrixConcurrencyCollision(t *testing.T) {
 		{name: "mixed caller event is unknown", group: "ci", strategy: matrix, option: cancel, trigger: "[push, workflow_call]", condition: "    if: github.event_name == 'workflow_call'\n"},
 		{name: "condition limits to pull request", group: "${{ github.head_ref }}", strategy: matrix, option: cancel, trigger: "[push, pull_request]", condition: "    if: github.event_name == 'pull_request'\n", want: true},
 		{name: "missing include property last", group: "${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        include: [{os: macos-15, variant: debug}, {os: macos-15, variant: release}, {variant: impossible}]\n", option: cancel},
+		{name: "million exponent string distinct", group: "${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: [1000000, '1e+06']\n", option: cancel},
+		{name: "million decimal string collision", group: "${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: [1000000, '1000000']\n", option: cancel, want: true},
+		{name: "two million exponent string distinct", group: "${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: [2000000, '2e+06']\n", option: cancel},
+		{name: "two million decimal string collision", group: "${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: [2000000, '2000000']\n", option: cancel, want: true},
+		{name: "fractional number uncertain", group: "prefix-${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: [1.25, '1.25']\n", option: cancel},
+		{name: "large integer uncertain", group: "prefix-${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: [1000000000000000, '1e+15']\n", option: cancel},
+		{name: "signed zero uncertain", group: "prefix-${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: [-0.0, '-0']\n", option: cancel},
+		{name: "empty axis with prefix", group: "prefix-${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: ['', '']\n", option: cancel, want: true},
+		{name: "empty axis and no prefix", group: "${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: ['', '']\n", option: cancel},
+		{name: "empty axis with known other axis", group: "${{ matrix.os }}${{ matrix.variant }}", strategy: "    strategy:\n      matrix:\n        os: ['', '']\n        variant: [debug, release]\n", option: cancel, want: true},
+		{name: "prefixed empty constant", group: "ci-${{ '' }}", strategy: matrix, option: cancel, want: true},
+		{name: "prefixed null constant", group: "ci-${{ null }}", strategy: matrix, option: cancel, want: true},
+		{name: "prefixed mixed event head ref", group: "ci-${{ github.head_ref }}", strategy: matrix, option: cancel, trigger: "[push, pull_request]", want: true},
+		{name: "some empty keys on push", group: "${{ github.head_ref }}${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: [foo, foo, '']\n", option: cancel, trigger: "[push, pull_request]"},
+		{name: "all keys nonempty with prefix", group: "ci-${{ github.head_ref }}${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        os: [foo, foo, '']\n", option: cancel, trigger: "[push, pull_request]", want: true},
+		{name: "prefixed missing head ref", group: "ci-${{ github.head_ref }}", strategy: matrix, option: cancel, trigger: "push", want: true},
+		{name: "prefix unknown expression", group: "ci-${{ vars.UNKNOWN }}", strategy: matrix, option: cancel},
+		{name: "prefix unresolved matrix axis", group: "ci-${{ matrix.none }}", strategy: matrix, option: cancel},
+		{name: "optional event ref and known invariant", group: "${{ github.head_ref }}${{ github.run_id }}", strategy: matrix, option: cancel, trigger: "push", want: true},
+		{name: "known false scalar", group: "${{ false }}", strategy: matrix, option: cancel, want: true},
+		{name: "known zero scalar", group: "${{ 0 }}", strategy: matrix, option: cancel, want: true},
+		{name: "falsy OR empty", group: "${{ 0 || github.head_ref }}", strategy: matrix, option: cancel, trigger: "push"},
+		{name: "false OR empty", group: "${{ false || github.head_ref }}", strategy: matrix, option: cancel, trigger: "push"},
+		{name: "empty first OR zero output", group: "${{ '' || 0 }}", strategy: matrix, option: cancel, want: true},
+		{name: "optional ref OR false", group: "${{ github.head_ref || false }}", strategy: matrix, option: cancel, trigger: "push", want: true},
+		{name: "uncertain numeric constant", group: "ci-${{ 1.25 }}", strategy: matrix, option: cancel},
+		{name: "unknown OR fallback", group: "ci-${{ vars.UNKNOWN || github.run_id }}", strategy: matrix, option: cancel},
+		{name: "quoted expression delimiter with empty suffix", group: "ci-${{ '' }}${{ '}}' }}", strategy: matrix, option: cancel, want: true},
 		{name: "missing include property first", group: "${{ matrix.os }}", strategy: "    strategy:\n      matrix:\n        include: [{variant: impossible}, {os: macos-15, variant: debug}, {os: macos-15, variant: release}]\n", option: cancel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,5 +166,36 @@ func TestMatrixConcurrencyCollisionOnlyLinuxLegsDoNotUnsuppressMacOSWarning(t *t
 	}
 	if collisions != 1 {
 		t.Fatalf("Linux legs still collide, got %d diagnostics", collisions)
+	}
+}
+
+func TestMatrixConcurrencyCollisionNumericAndEmptyMacOS(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, group, left, right string
+		want                     bool
+	}{
+		{"safe decimal", "${{ github.ref }}-${{ matrix.variant }}", "1000000", "'1000000'", true},
+		{"distinct exponent", "${{ github.ref }}-${{ matrix.variant }}", "1000000", "'1e+06'", false},
+		{"prefixed empty", "${{ github.ref }}-${{ matrix.variant }}", "''", "''", true},
+		{"empty group", "${{ matrix.variant }}", "''", "''", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source := "on: pull_request\npermissions: {}\njobs:\n  test:\n    concurrency:\n      group: " + tc.group +
+				"\n      cancel-in-progress: true\n    strategy:\n      matrix:\n        include: [{os: macos-15, variant: " + tc.left +
+				"}, {os: macos-26, variant: " + tc.right + "}]\n    runs-on: ${{ matrix.os }}\n    steps: [{run: echo ok}]\n"
+			const config = "lint: {rules: {suspicious: {matrix-concurrency-collision: warn}, conventions: {excessive-macos-runner-usage: on}}}"
+			collision, macOS := false, false
+			for _, finding := range testutil.WorkflowDiagnostics(t, source, config) {
+				collision = collision || finding.Rule == "matrix-concurrency-collision"
+				if finding.Rule == "excessive-macos-runner-usage" && finding.Code == "superseded-pull-request-runs" {
+					macOS = strings.Contains(finding.Message, "cancel siblings")
+				}
+			}
+			if collision != tc.want || macOS != tc.want {
+				t.Fatalf("collision=%t, macOS sibling warning=%t, want both %t", collision, macOS, tc.want)
+			}
+		})
 	}
 }

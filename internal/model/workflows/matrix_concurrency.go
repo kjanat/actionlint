@@ -42,12 +42,6 @@ func matrixConcurrencyCollision(job BoundJob, selectedRows []matrix.Combination)
 		concurrency.Queue != nil || concurrency.CancelInProgress == nil {
 		return false
 	}
-	if result, known := concurrency.Group.ConstantValue(); known {
-		text, scalar := value.FromJSON(result, value.Origin{}).ScalarString()
-		if !scalar || text == "" {
-			return false
-		}
-	}
 	cancel := concurrency.CancelInProgress
 	if cancel.Expression != nil {
 		if result, known := cancel.Expression.ConstantValue(); !known || result != true {
@@ -72,8 +66,7 @@ func matrixConcurrencyCollision(job BoundJob, selectedRows []matrix.Combination)
 	var events []string
 	for _, event := range workflow.On {
 		name := event.EventName()
-		// The github context of a reusable workflow belongs to its caller,
-		// whose triggering event and condition outcomes are not known here.
+		// Reusable workflows inherit the caller's github context and may have unknown conditions.
 		// https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context
 		if name == "workflow_call" && job.If.Text() != "" {
 			return false
@@ -88,32 +81,37 @@ func matrixConcurrencyCollision(job BoundJob, selectedRows []matrix.Combination)
 	if !complete || len(rows) < 2 {
 		return false
 	}
-	expressions, parsed := evaluate.TemplateExpressions(concurrency.Group.Value)
+	expressions, hasLiteral, parsed := evaluate.TemplateExpressionsWithLiteral(concurrency.Group.Value)
 	if !parsed {
 		return false
 	}
-	// The template literals and run-invariant expressions are identical in all
-	// legs. Equal scalar values at every matrix substitution prove equal keys;
-	// different substitutions might still concatenate to one key, but are left
-	// undiagnosed. Concurrency keys are case insensitive.
+	// Run-invariant fragments match across legs. Compare each matrix substitution case-insensitively;
+	// collisions from different substitutions joining to equal strings are left undiagnosed.
+	nonemptyByEvent := make([]bool, len(events))
+	for i := range nonemptyByEvent {
+		nonemptyByEvent[i] = hasLiteral
+	}
 	var axes []string
 	for _, expression := range expressions {
 		if path, known := syntax.ReferencePath(expression); known && len(path) == 2 && path[0] == "matrix" {
 			axes = append(axes, path[1])
 			continue
 		}
-		for _, event := range events {
-			if known, nonempty := concurrencyRunInvariant(expression, event); !known || !nonempty {
+		for i, event := range events {
+			proof := concurrencyRunInvariant(expression, event)
+			if !proof.known {
 				return false
 			}
+			nonemptyByEvent[i] = nonemptyByEvent[i] || proof.nonempty
 		}
 	}
-	keys, known := matrixConcurrencyKeys(rows, axes)
+	nonemptyInvariant := !slices.Contains(nonemptyByEvent, false)
+	keys, known := matrixConcurrencyKeys(rows, axes, nonemptyInvariant)
 	if !known {
 		return false
 	}
 	if selectedRows != nil {
-		keys, known = matrixConcurrencyKeys(selectedRows, axes)
+		keys, known = matrixConcurrencyKeys(selectedRows, axes, nonemptyInvariant)
 		if !known {
 			return false
 		}
@@ -128,63 +126,76 @@ func matrixConcurrencyCollision(job BoundJob, selectedRows []matrix.Combination)
 	return false
 }
 
-// Validate every row before returning a collision. Missing or empty values
-// cannot prove a valid nonempty key, regardless of the declaration order.
-func matrixConcurrencyKeys(rows []matrix.Combination, axes []string) ([][]string, bool) {
+// Validate each row before comparing keys. Every row must have a nonempty whole key on all reachable events.
+func matrixConcurrencyKeys(rows []matrix.Combination, axes []string, nonemptyInvariant bool) ([][]string, bool) {
 	keys := make([][]string, 0, len(rows))
 	for _, row := range rows {
 		key := make([]string, 0, len(axes))
+		nonempty := nonemptyInvariant
 		for _, axis := range axes {
 			item, present := row.Get(axis)
-			text, known := item.ScalarString()
-			if !present || !known || text == "" {
+			if !present {
 				return nil, false
 			}
+			text, known := concurrencyScalarString(item)
+			if !known {
+				return nil, false
+			}
+			nonempty = nonempty || text != ""
 			key = append(key, text)
+		}
+		if !nonempty {
+			return nil, false
 		}
 		keys = append(keys, key)
 	}
 	return keys, true
 }
 
-// Recognize only run-level, truthy scalar references and disjunctions with a
-// proven truthy alternative on each reachable event. Optional PR references
-// require a fallback when a non-PR event can run the job. See
-// https://docs.github.com/en/actions/reference/workflows-and-actions/contexts
-// and the documented concurrency fallback example at
-// https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
-func concurrencyRunInvariant(expression syntax.Node, event string) (known, nonempty bool) {
+func concurrencyScalarString(item value.Value) (string, bool) {
+	if number, known := item.Number(); known {
+		return exprvalues.PredicateString(number)
+	}
+	return item.ScalarString()
+}
+
+type concurrencyInvariant struct {
+	known, nonempty, mayBeFalsy bool
+}
+
+// A known string conversion can be nonempty even when its expression value is falsy.
+func concurrencyRunInvariant(expression syntax.Node, event string) concurrencyInvariant {
 	if constant, known := evaluate.ConditionConstantValue(expression); known {
-		text, scalar := value.FromJSON(constant, value.Origin{}).ScalarString()
-		return scalar, scalar && text != "" && exprvalues.ExpressionTruthy(constant)
+		text, scalar := exprvalues.PredicateString(constant)
+		return concurrencyInvariant{scalar, scalar && text != "", !exprvalues.ExpressionTruthy(constant)}
 	}
 	if path, known := syntax.ReferencePath(expression); known && len(path) >= 2 && path[0] == "github" {
 		isPullRequest := event == "pull_request" || event == "pull_request_target"
 		if slices.Equal(path, []string{"github", "event", "pull_request", "number"}) {
-			// The pull_request webhook payload can be empty, including for
-			// merged pull requests and forks, per GitHub's event reference:
+			// Pull request payloads can be empty for merged pull requests and forks.
 			// https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request
-			return true, false
+			return concurrencyInvariant{true, false, true}
 		}
 		if len(path) == 2 {
 			switch path[1] {
 			case "workflow", "run_id", "run_number", "run_attempt", "event_name":
-				return true, true
+				return concurrencyInvariant{true, true, false}
 			case "head_ref", "base_ref":
-				return true, isPullRequest
+				return concurrencyInvariant{true, isPullRequest, !isPullRequest}
 			case "ref", "ref_name":
-				// GitHub documents a ref for these events. Other events
-				// may not provide a branch or tag (e.g. workflow_call).
-				return true, isPullRequest || event == "push" || event == "release"
+				// Other events may not provide a branch or tag (e.g. workflow_call).
+				nonempty := isPullRequest || event == "push" || event == "release"
+				return concurrencyInvariant{true, nonempty, !nonempty}
 			}
 		}
 	}
 	if logical, ok := expression.(*syntax.LogicalOpNode); ok && logical.Kind == syntax.LogicalOpNodeKindOr {
-		leftKnown, leftNonempty := concurrencyRunInvariant(logical.Left, event)
-		rightKnown, rightNonempty := concurrencyRunInvariant(logical.Right, event)
-		return leftKnown && rightKnown, leftNonempty || rightNonempty
+		left := concurrencyRunInvariant(logical.Left, event)
+		right := concurrencyRunInvariant(logical.Right, event)
+		// A truthy left operand contributes a nonempty scalar; a falsy one selects the right operand.
+		return concurrencyInvariant{left.known && right.known, !left.mayBeFalsy || right.nonempty, left.mayBeFalsy && right.mayBeFalsy}
 	}
-	return false, false
+	return concurrencyInvariant{}
 }
 
 // GitHub documents case-insensitive concurrency keys but not Unicode folding.
