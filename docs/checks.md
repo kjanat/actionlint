@@ -2051,8 +2051,11 @@ test.yaml:6:27: comparing an object with a string using == is always false. gith
 GitHub converts an object to `NaN` before it compares the object with a string. `==` is always false and `!=` is always
 true. actionlint reports these comparisons when one side is a string literal and the other side is a known object.
 
+A payload property such as `github.event.pull_request` is null when the event does not provide it, and null equals an
+empty string. actionlint accepts `github.event.pull_request != ''` as a check for a pull request.
+
 When the string is the name of an event, the message points to `github.event_name`. In a called workflow that property
-holds the event of the caller, so it is never `workflow_call`.
+holds the name of the caller's event.
 
 <a id="cache-mode"></a>
 

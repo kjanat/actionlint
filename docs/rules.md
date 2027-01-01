@@ -865,7 +865,7 @@ jobs:
 
 ## object-string-comparison
 
-Report == and != between a known object and a string literal. GitHub converts the object to NaN, so == is always false and != is always true.
+Report == and != between a known object and a string literal. GitHub converts the object to NaN, so == is always false and != is always true. Comparisons with an empty string or a string that converts to zero are accepted when the object can be null.
 
 Compare a property of the object. Read github.event_name for the name of the event.
 

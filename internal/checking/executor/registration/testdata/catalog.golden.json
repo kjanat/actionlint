@@ -540,7 +540,7 @@
 			"maturity": "stable",
 			"provider": "actionlint",
 			"recommended": true,
-			"explanation": "Report == and != between a known object and a string literal. GitHub converts the object to NaN, so == is always false and != is always true.",
+			"explanation": "Report == and != between a known object and a string literal. GitHub converts the object to NaN, so == is always false and != is always true. Comparisons with an empty string or a string that converts to zero are accepted when the object can be null.",
 			"help": "Compare a property of the object. Read github.event_name for the name of the event.",
 			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#object-string-comparison",
 			"examples": [

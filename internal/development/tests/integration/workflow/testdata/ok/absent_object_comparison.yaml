@@ -1,0 +1,19 @@
+# GitHub reads a property that the event or matrix row lacks as null, and null equals an empty string.
+on: [push, pull_request]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - os: linux
+            cache: { path: dist }
+          - os: windows
+    steps:
+      - run: echo pull request
+        if: github.event.pull_request != ''
+      - run: echo push
+        if: "'' == github.event.pull_request"
+      - run: echo cached
+        if: matrix.cache != ''

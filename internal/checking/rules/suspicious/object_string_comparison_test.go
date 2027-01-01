@@ -9,6 +9,7 @@ import (
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/syntax"
 	"actionlint.kjanat.dev/v2/internal/languages/expressions/typecheck"
 	"actionlint.kjanat.dev/v2/internal/model/contexts"
+	"actionlint.kjanat.dev/v2/internal/model/contexts/events"
 )
 
 func TestObjectStringComparison(t *testing.T) {
@@ -33,13 +34,19 @@ func TestObjectStringComparison(t *testing.T) {
 		{`github.event == 'workflow_call'`, "false", payload},
 		{`github.event == 'opened'`, "false", payload},
 		{`github.event == ''`, "false", payload},
+		{`github.event.pull_request == 'x'`, "false", property},
+		{`github.event.pull_request != '1'`, "true", property},
 		{`github == 'push'`, "false", property},
 		{`fromJSON('{}') != 'x'`, "true", property},
 		{`github.ref == 'refs/heads/main' && github.event == 'push'`, "false", eventName},
 
+		// An absent property is null, which equals a string that converts to zero.
+		{`github.event.pull_request != ''`, "", ""},
+		{`'' == github.event.pull_request`, "", ""},
+		{`github.event.pull_request == '0'`, "", ""},
+		{`github.event.pull_request == ' 0.0 '`, "", ""},
 		{`github.event.action == 'opened'`, "", ""},
 		{`github.event_name == 'push'`, "", ""},
-		{`github.event.unknown == 'push'`, "", ""},
 		{`github.event == github.ref`, "", ""},
 		{`github.event == null`, "", ""},
 		{`github.event == 1`, "", ""},
@@ -59,6 +66,7 @@ func TestObjectStringComparison(t *testing.T) {
 			checker := typecheck.NewChecker(contexts.DefaultExpressionScope(), nil)
 			checker.SetAvailability(contexts.WorkflowExpressionScope("jobs.<job_id>.steps.if"))
 			checker.SetContextType("inputs", exprtypes.NewMapObjectType(exprtypes.StringType()).Type())
+			contexts.SetEventPayloadType(checker, events.FromTriggers([]events.Trigger{{Name: "push"}, {Name: "pull_request"}}))
 			result := checker.CheckResult(evaluation)
 			if !result.Valid || len(result.Findings) != 0 {
 				t.Fatalf("valid expression rejected by type checking: %+v", result)
