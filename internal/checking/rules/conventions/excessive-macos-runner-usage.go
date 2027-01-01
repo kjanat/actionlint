@@ -41,6 +41,7 @@ var ExcessiveMacOSRunnerUsageRule = &define.Rule{
 	Maturity:     rule.NurseryMaturity,
 	DefaultLevel: "on",
 	Explanation: "Warn when a pull request workflow starts two or more GitHub-hosted macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. " +
+		"A job-level cancellation group shared by macOS matrix siblings does not suppress the warning. " +
 		"Report an error when one job matrix starts more GitHub-hosted macOS jobs than max-macos-jobs-per-matrix.",
 	Help: "Add workflow concurrency with group " + pullRequestConcurrencyGroup + " and cancel-in-progress: true. " +
 		"Remove macOS matrix combinations, or raise max-macos-jobs-per-matrix for intended coverage.",
@@ -157,15 +158,30 @@ func supersededPullRequestRuns(workflow workflows.BoundWorkflow, event *definiti
 	}
 	total := 0
 	var counts []string
+	colliding := false
 	for _, candidate := range jobs {
-		if mayCancelInProgress(candidate.job.Concurrency, event.Hook.Value) || !alwaysRuns(candidate.job) {
+		if !alwaysRuns(candidate.job) {
 			continue
 		}
+		rows := make([]matrix.Combination, 0, len(candidate.runners))
+		for _, runner := range candidate.runners {
+			rows = append(rows, runner.Matrix)
+		}
+		conflict := workflows.MatrixConcurrencyCollisionAmong(candidate.job, rows)
+		if mayCancelInProgress(candidate.job.Concurrency, event.Hook.Value) && !conflict {
+			continue
+		}
+		colliding = colliding || conflict
 		total += len(candidate.runners)
 		counts = append(counts, fmt.Sprintf("job %q: %d", candidate.job.ID.Text(), len(candidate.runners)))
 	}
 	if total < 2 {
 		return reporting.StepFinding{}, false
+	}
+	if colliding {
+		return reporting.Warning(excessiveMacOSRunnerUsage, supersededPullRequestRunsCode, event.Pos,
+			"each new commit on a pull request starts another %q run with %d macOS jobs (%s); a job-level concurrency group can cancel siblings. add workflow-level concurrency with group %q and cancel-in-progress: true",
+			event.Hook.Value, total, strings.Join(counts, ", "), pullRequestConcurrencyGroup), true
 	}
 	finding := reporting.Warning(excessiveMacOSRunnerUsage, supersededPullRequestRunsCode, event.Pos,
 		"each new commit on a pull request starts another %q run while the superseded run can keep %d macOS jobs running (%s), "+

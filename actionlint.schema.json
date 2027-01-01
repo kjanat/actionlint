@@ -430,6 +430,12 @@
           "const": "matrix"
         },
         {
+          "description": "Report matrix siblings that can cancel each other through a shared concurrency group",
+          "markdownDescription": "Report matrix siblings that can cancel each other through a shared concurrency group",
+          "type": "string",
+          "const": "matrix-concurrency-collision"
+        },
+        {
           "description": "Require inspected metadata for remote actions",
           "markdownDescription": "Require inspected metadata for remote actions",
           "type": "string",
@@ -721,6 +727,7 @@
         "join-literal",
         "local-action-pre-hook",
         "matrix",
+        "matrix-concurrency-collision",
         "missing-action-metadata",
         "missing-file",
         "missing-local-action",
@@ -1802,6 +1809,7 @@
                                 "numeric-values",
                                 "empty-triggers",
                                 "duplicate-workflow-name",
+                                "matrix-concurrency-collision",
                                 "empty-job",
                                 "empty-run",
                                 "unpinned-reference",
@@ -2432,6 +2440,7 @@
                                 "workflow-command-syntax",
                                 "empty-triggers",
                                 "duplicate-workflow-name",
+                                "matrix-concurrency-collision",
                                 "empty-run",
                                 "unpinned-reference",
                                 "require-commit-hash",
@@ -2789,6 +2798,7 @@
                                 "numeric-values",
                                 "empty-triggers",
                                 "duplicate-workflow-name",
+                                "matrix-concurrency-collision",
                                 "empty-job",
                                 "empty-run",
                                 "job-timeout",
@@ -2911,6 +2921,16 @@
                               "title": "level",
                               "description": "Default diagnostic level for rules in this group.",
                               "markdownDescription": "Default diagnostic level for rules in this group."
+                            },
+                            "matrix-concurrency-collision": {
+                              "title": "matrix-concurrency-collision",
+                              "description": "Report matrix siblings that can cancel each other through a shared concurrency group. Nursery; disabled by default and excluded from stable presets.",
+                              "markdownDescription": "Report matrix siblings that can cancel each other through a shared concurrency group. Nursery; disabled by default and excluded from stable presets.",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
                             },
                             "misspelled-action-metadata-key": {
                               "title": "misspelled-action-metadata-key",
@@ -4100,6 +4120,7 @@
                                           "numeric-values",
                                           "empty-triggers",
                                           "duplicate-workflow-name",
+                                          "matrix-concurrency-collision",
                                           "empty-job",
                                           "empty-run",
                                           "unpinned-reference",
@@ -4730,6 +4751,7 @@
                                           "workflow-command-syntax",
                                           "empty-triggers",
                                           "duplicate-workflow-name",
+                                          "matrix-concurrency-collision",
                                           "empty-run",
                                           "unpinned-reference",
                                           "require-commit-hash",
@@ -5087,6 +5109,7 @@
                                           "numeric-values",
                                           "empty-triggers",
                                           "duplicate-workflow-name",
+                                          "matrix-concurrency-collision",
                                           "empty-job",
                                           "empty-run",
                                           "job-timeout",
@@ -5209,6 +5232,16 @@
                                         "title": "level",
                                         "description": "Default diagnostic level for rules in this group.",
                                         "markdownDescription": "Default diagnostic level for rules in this group."
+                                      },
+                                      "matrix-concurrency-collision": {
+                                        "title": "matrix-concurrency-collision",
+                                        "description": "Report matrix siblings that can cancel each other through a shared concurrency group. Nursery; disabled by default and excluded from stable presets.",
+                                        "markdownDescription": "Report matrix siblings that can cancel each other through a shared concurrency group. Nursery; disabled by default and excluded from stable presets.",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
                                       },
                                       "misspelled-action-metadata-key": {
                                         "title": "misspelled-action-metadata-key",

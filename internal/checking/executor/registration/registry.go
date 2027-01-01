@@ -81,6 +81,7 @@ var All = []*define.Rule{
 	correctness.NumericValuesRule,
 	suspicious.EmptyTriggersRule,
 	suspicious.DuplicateWorkflowNameRule,
+	suspicious.MatrixConcurrencyCollisionRule,
 	correctness.EmptyJobRule,
 	suspicious.EmptyRunRule,
 	security.UnpinnedReferenceRule,

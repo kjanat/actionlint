@@ -415,7 +415,7 @@ Fix the trigger name, activity type or filter.
 
 ## excessive-macos-runner-usage
 
-Warn when a pull request workflow starts two or more GitHub-hosted macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. Report an error when one job matrix starts more GitHub-hosted macOS jobs than max-macos-jobs-per-matrix.
+Warn when a pull request workflow starts two or more GitHub-hosted macOS jobs per run and no concurrency group cancels the run that a new commit supersedes. A job-level cancellation group shared by macOS matrix siblings does not suppress the warning. Report an error when one job matrix starts more GitHub-hosted macOS jobs than max-macos-jobs-per-matrix.
 
 Add workflow concurrency with group ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }} and cancel-in-progress: true. Remove macOS matrix combinations, or raise max-macos-jobs-per-matrix for intended coverage.
 
@@ -717,6 +717,16 @@ Fix the axis names and values, or the include and exclude entries.
 
 - Enabled by default: `true`
 - Setting: `lint.rules.correctness.matrix`
+
+## matrix-concurrency-collision
+
+A job-level group shared by matrix siblings can cause a leg to cancel another leg of the same run when cancel-in-progress is true. A max-parallel limit does not distinguish concurrency keys. The check covers known matrix combinations and nonempty shared keys that can be proved identical on the job's reachable events.
+
+Use workflow-level concurrency for inter-run cancellation, distinguish the matrix values in the group, or choose an explicit compatible queue policy for intended serialization.
+
+- Maturity: `nursery`
+- Enabled by default: `false`
+- Setting: `lint.rules.suspicious.matrix-concurrency-collision`
 
 ## missing-action-metadata
 

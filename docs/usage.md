@@ -153,6 +153,21 @@ actionlint check --strict --experimental
 enables nursery rules. Explicit rule exceptions in configuration still apply.
 `lint.experimental: true` enables nursery rules in configuration.
 
+To check matrix jobs whose sibling legs can cancel each other through a shared concurrency key, enable the nursery
+rule `suspicious.matrix-concurrency-collision`. The check requires a known matrix, `cancel-in-progress: true`, and
+nonempty shared keys on the job's reachable events. Explicit queue policies, `max-parallel: 1`, and unresolved values
+are left alone. Enable only this rule with:
+
+```yaml
+lint:
+  rules:
+    suspicious:
+      matrix-concurrency-collision: warn
+```
+
+Use workflow-level concurrency when the intent is to cancel superseded runs. For job-level cancellation, include the
+matrix values needed to distinguish sibling jobs. See [GitHub's concurrency documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+
 `--log-level` selects the messages that actionlint prints on stderr about its own run. Findings print
 at every level, and the level never changes the exit status.
 
