@@ -189,6 +189,7 @@ func workflowExpressionOptionsWithFacts(scope *rulebinding.Scope, host repositor
 		JoinLiteral:                        level("join-literal") != "off",
 		SwappedStartsWithEndsWithArguments: level("swapped-startswith-endswith-arguments") != "off",
 		CollectionComparison:               level("collection-comparison") != "off",
+		ObjectStringComparison:             level("object-string-comparison") != "off",
 		MixedTypeComparisons:               level("mixed-type-comparisons") != "off",
 		JobReferences:                      func(job workflows.BoundJob) ReferenceNames { return jobReferenceNames(facts, job) },
 		UnsoundTernary:                     level("unsound-ternary") != "off",

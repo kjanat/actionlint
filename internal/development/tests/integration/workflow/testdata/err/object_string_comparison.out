@@ -1,0 +1,3 @@
+test.yaml:5:27: comparing an object with a string using == is always false. github.event holds the event payload. Read the name of the event from github.event_name [object-string-comparison]
+test.yaml:9:10: comparing an object with a string using != is always true. github.event holds the event payload. Read the name of the event from github.event_name [object-string-comparison]
+test.yaml:16:13: comparing an object with a string using == is always false. Compare a property of the object [object-string-comparison]

@@ -863,6 +863,39 @@ jobs:
           python-version: "3.10"
 ```
 
+## object-string-comparison
+
+Report == and != between a known object and a string literal. GitHub converts the object to NaN, so == is always false and != is always true.
+
+Compare a property of the object. Read github.event_name for the name of the event.
+
+- Enabled by default: `true`
+- Setting: `lint.rules.suspicious.object-string-comparison`
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: github.event == 'push'
+    steps:
+      - run: echo ok
+
+```
+
+```yaml
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    steps:
+      - run: echo ok
+
+```
+
 ## parallel-steps
 
 Validate background-step references and restrictions within parallel groups.

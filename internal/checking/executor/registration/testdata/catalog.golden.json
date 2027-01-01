@@ -532,6 +532,34 @@
 	},
 	{
 		"descriptor": {
+			"default_level": "error",
+			"name": "object-string-comparison",
+			"description": "Detect equality checks between an object and a string literal",
+			"category": "suspicious",
+			"subcategory": "expressions",
+			"maturity": "stable",
+			"provider": "actionlint",
+			"recommended": true,
+			"explanation": "Report == and != between a known object and a string literal. GitHub converts the object to NaN, so == is always false and != is always true.",
+			"help": "Compare a property of the object. Read github.event_name for the name of the event.",
+			"documentation_url": "https://github.com/kjanat/actionlint/blob/master/docs/rules.md#object-string-comparison",
+			"examples": [
+				{
+					"description": "",
+					"before": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: github.event == 'push'\n    steps:\n      - run: echo ok\n",
+					"after": "on: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: github.event_name == 'push'\n    steps:\n      - run: echo ok\n"
+				}
+			]
+		},
+		"supports_actions": true,
+		"scope": 2,
+		"options": "",
+		"execution": "none",
+		"prepare": false,
+		"enabled": false
+	},
+	{
+		"descriptor": {
 			"default_level": "warn",
 			"name": "step-local-env-reference",
 			"description": "Detect env references to variables that only an earlier step declares",

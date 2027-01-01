@@ -774,7 +774,7 @@ func actionMetadataValuePosition(meta *actionmeta.Metadata, fallback *sourcetext
 
 func ProblemRule(code actionmeta.ProblemCode) (ruleName, diagnosticCode string) {
 	switch code {
-	case actionmeta.CodeCoercion, actionmeta.CodeStringCondition, actionmeta.CodeJoinLiteral, actionmeta.CodeSwappedStartsWithEndsWithArguments, actionmeta.CodeCollectionComparison:
+	case actionmeta.CodeCoercion, actionmeta.CodeStringCondition, actionmeta.CodeJoinLiteral, actionmeta.CodeSwappedStartsWithEndsWithArguments, actionmeta.CodeCollectionComparison, actionmeta.CodeObjectStringComparison:
 		ruleName = string(code)
 	case actionmeta.CodeEmptyContextProperty, actionmeta.CodeForeignContextProperty, actionmeta.CodeOwnStepEnvironment, actionmeta.CodeActionStepEnvironment:
 		ruleName = unsetContextPropertyRule

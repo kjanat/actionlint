@@ -14,7 +14,7 @@ jobs:
           - [{ }]
     steps:
       # String/object equality uses numeric coercion.
-      - run: echo '${{ 'foo' == matrix.o }}'
+      - run: echo '${{ github.ref == matrix.o }}'
       # An array converts to NaN for comparison with a number.
       - run: echo '${{ 42 != matrix.a }}'
       # Arrays are compared by instance identity.

@@ -209,6 +209,9 @@ func (rule *Visitor) checkSemanticsOfExprNode(expr syntax.Node, base sourcetext.
 	if rule.options.CollectionComparison {
 		errs = append(errs, suspicious.CollectionComparison(expr, result.Types, evaluation)...)
 	}
+	if rule.options.ObjectStringComparison {
+		errs = append(errs, suspicious.ObjectStringComparison(expr, result.Types, evaluation)...)
+	}
 	if rule.stepLocalEnv != nil {
 		errs = append(errs, suspicious.StepLocalEnvReference(expr, evaluation, rule.stepLocalEnv)...)
 	}
