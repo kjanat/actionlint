@@ -6,6 +6,8 @@
 
 - Add the rule `unset-context-property`. It warns about properties of the `github`, `job` and `env` contexts that are empty in the field that reads them, or that hold the value of another step. Examples are `github.action_path` in the outputs of a composite action, `github.job` in `concurrency` and `github.action_ref` in `run`. See [Context properties without a value](docs/checks.md#check-unset-context-property). (kjanat/actionlint#801)
 
+- Add the rule `object-string-comparison`, enabled by default. It reports `==` and `!=` between an object and a string literal, such as `github.event == 'push'`, because the result never changes. For an event name, the message points to `github.event_name`. The opt-in rule `coercion` no longer reports these comparisons. (kjanat/actionlint#714)
+
 - Warn about a repeated event, activity type, filter pattern or cron schedule under `on`. `actionlint fix` deletes the repeated entry. A repeated cron schedule needs `--include-suggested`. (kjanat/actionlint#800)
 
 - Apply the `exclude` option of `unpinned-reference`. The rule ignored the list in configuration files and reported excluded actions. (kjanat/actionlint#732)

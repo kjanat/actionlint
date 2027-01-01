@@ -37,7 +37,8 @@ func SuspiciousCoercion(root syntax.Node, types typecheck.InferredTypes, calls t
 		case *syntax.CompareOpNode:
 			left, leftKnown := types.TypeOf(node.Left)
 			right, rightKnown := types.TypeOf(node.Right)
-			if leftKnown && rightKnown && suspiciousComparison(node.Kind, left, right) {
+			_, _, reportedAsObjectString := objectAndStringLiteral(node, types)
+			if leftKnown && rightKnown && !reportedAsObjectString && suspiciousComparison(node.Kind, left, right) {
 				findings = append(findings, expressionFinding(node, "coercion", fmt.Sprintf("comparison of %s and %s with %s uses Actions coercion or NaN; check whether these operand types were intended", left, right, node.Kind)))
 			}
 		case *syntax.FuncCallNode:

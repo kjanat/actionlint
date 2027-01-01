@@ -86,6 +86,7 @@ type Options struct {
 	JoinLiteral                        bool
 	SwappedStartsWithEndsWithArguments bool
 	CollectionComparison               bool
+	ObjectStringComparison             bool
 	StringConditions                   bool
 	MixedTypeComparisons               bool
 	CaseInsensitiveConditions          bool

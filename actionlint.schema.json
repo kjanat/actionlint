@@ -478,6 +478,12 @@
           "const": "numeric-values"
         },
         {
+          "description": "Detect equality checks between an object and a string literal",
+          "markdownDescription": "Detect equality checks between an object and a string literal",
+          "type": "string",
+          "const": "object-string-comparison"
+        },
+        {
           "description": "Validate background-step references and restrictions within parallel groups",
           "markdownDescription": "Validate background-step references and restrictions within parallel groups",
           "type": "string",
@@ -729,6 +735,7 @@
         "mixed-type-comparisons",
         "mixed-type-matrix-filters",
         "numeric-values",
+        "object-string-comparison",
         "parallel-steps",
         "permissions",
         "require-action-metadata",
@@ -1756,6 +1763,7 @@
                                 "join-literal",
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
+                                "object-string-comparison",
                                 "step-local-env-reference",
                                 "unset-context-property",
                                 "coercion",
@@ -2416,6 +2424,7 @@
                                 "join-literal",
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
+                                "object-string-comparison",
                                 "step-local-env-reference",
                                 "unset-context-property",
                                 "coercion",
@@ -2742,6 +2751,7 @@
                                 "join-literal",
                                 "swapped-startswith-endswith-arguments",
                                 "collection-comparison",
+                                "object-string-comparison",
                                 "step-local-env-reference",
                                 "unset-context-property",
                                 "coercion",
@@ -2936,6 +2946,16 @@
                               "title": "mixed-type-matrix-filters",
                               "description": "Flag matrix filters that compare different or unknown scalar types. Stable; not enabled by the recommended preset.",
                               "markdownDescription": "Flag matrix filters that compare different or unknown scalar types. Stable; not enabled by the recommended preset.",
+                              "allOf": [
+                                {
+                                  "$ref": "#/$defs/rule-setting"
+                                }
+                              ]
+                            },
+                            "object-string-comparison": {
+                              "title": "object-string-comparison",
+                              "description": "Detect equality checks between an object and a string literal",
+                              "markdownDescription": "Detect equality checks between an object and a string literal",
                               "allOf": [
                                 {
                                   "$ref": "#/$defs/rule-setting"
@@ -4054,6 +4074,7 @@
                                           "join-literal",
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
+                                          "object-string-comparison",
                                           "step-local-env-reference",
                                           "unset-context-property",
                                           "coercion",
@@ -4714,6 +4735,7 @@
                                           "join-literal",
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
+                                          "object-string-comparison",
                                           "step-local-env-reference",
                                           "unset-context-property",
                                           "coercion",
@@ -5040,6 +5062,7 @@
                                           "join-literal",
                                           "swapped-startswith-endswith-arguments",
                                           "collection-comparison",
+                                          "object-string-comparison",
                                           "step-local-env-reference",
                                           "unset-context-property",
                                           "coercion",
@@ -5234,6 +5257,16 @@
                                         "title": "mixed-type-matrix-filters",
                                         "description": "Flag matrix filters that compare different or unknown scalar types. Stable; not enabled by the recommended preset.",
                                         "markdownDescription": "Flag matrix filters that compare different or unknown scalar types. Stable; not enabled by the recommended preset.",
+                                        "allOf": [
+                                          {
+                                            "$ref": "#/$defs/rule-setting"
+                                          }
+                                        ]
+                                      },
+                                      "object-string-comparison": {
+                                        "title": "object-string-comparison",
+                                        "description": "Detect equality checks between an object and a string literal",
+                                        "markdownDescription": "Detect equality checks between an object and a string literal",
                                         "allOf": [
                                           {
                                             "$ref": "#/$defs/rule-setting"

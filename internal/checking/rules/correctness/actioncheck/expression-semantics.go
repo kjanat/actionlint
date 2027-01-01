@@ -48,6 +48,7 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, place
 			semantic = append(semantic, suspicious.JoinLiteral(expression.Node, result.Calls)...)
 			semantic = append(semantic, suspicious.SwappedStartsWithEndsWithArguments(expression.Node, result.Calls)...)
 			semantic = append(semantic, suspicious.CollectionComparison(expression.Node, result.Types, evaluation)...)
+			semantic = append(semantic, suspicious.ObjectStringComparison(expression.Node, result.Types, evaluation)...)
 			semantic = append(semantic, place.unsetContextProperties(expression.Node, evaluation)...)
 			if strings.HasSuffix(field, ".if") {
 				semantic = append(semantic, suspicious.StringConditions(expression.Node, result.Types)...)
@@ -66,6 +67,8 @@ func expressionSemanticFindings(expressions []actionmeta.ParsedExpression, place
 				code = actionmeta.CodeSwappedStartsWithEndsWithArguments
 			case "collection-comparison":
 				code = actionmeta.CodeCollectionComparison
+			case "object-string-comparison":
+				code = actionmeta.CodeObjectStringComparison
 			case "unset-context-property":
 				code = actionmeta.ProblemCode(finding.Code)
 			case "expression-call":

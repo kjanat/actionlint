@@ -2015,6 +2015,48 @@ runner replaces this variable when a step starts.
 actionlint accepts `job.container` and `job.services` properties in expressions that handle an empty value, such as
 `job.container.id != ''` and `job.services.db.ports['5432'] || 5432`.
 
+<a id="check-object-string-comparison"></a>
+
+## Objects compared with strings
+
+Example input:
+
+```yaml
+on: [push, pull_request]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # ERROR: 'github.event' is the event payload
+  cancel-in-progress: ${{ github.event == 'pull_request' }}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # OK: 'github.event_name' is the name of the event
+    if: github.event_name == 'push'
+    steps:
+      - run: echo deploy
+```
+
+Output:
+
+```console
+test.yaml:6:27: comparing an object with a string using == is always false. github.event holds the event payload. Read the name of the event from github.event_name [object-string-comparison]
+  |
+6 |   cancel-in-progress: ${{ github.event == 'pull_request' }}
+  |                           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+```
+
+[Playground](https://kjanat.github.io/actionlint/#eNpUjktuwzAMRPc+xSwKeFP1AAJykqIIbJX+tAqpkmKDwtDdCztZJFty5r0Rjngvbssriud8VvpxsvrRFdLLarYKW8TWuiScXJU4/cUOmFW8RLxsG+a1Lj6+XUW/pyxXtBYezkoTWuuANHCiHFYORWVWMnuq0y9xxemE/nFHv3e/ZLTd+Ukly2EH1NnCPt5H5+ohD5WsHq91ik/QMw8XupNt6Y+MVSp2IwFhp0VQWuTu+B8AjoFeVQ==)
+
+GitHub converts an object to `NaN` before it compares the object with a string. `==` is always false and `!=` is always
+true. actionlint reports these comparisons when one side is a string literal and the other side is a known object.
+
+A payload property such as `github.event.pull_request` is null when the event does not provide it, and null equals an
+empty string. actionlint accepts `github.event.pull_request != ''` as a check for a pull request.
+
+When the string is the name of an event, the message points to `github.event_name`. In a called workflow that property
+holds the name of the caller's event.
+
 <a id="cache-mode"></a>
 
 ## Cache access

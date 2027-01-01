@@ -1,0 +1,20 @@
+on: [push, pull_request]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    if: "'push' != github.event"
+    strategy:
+      matrix:
+        target:
+          - { os: linux }
+    steps:
+      - run: echo linux
+        if: matrix.target == 'linux'
+      - run: echo linux
+        if: matrix.target.os == 'linux'
+      - run: echo opened
+        if: github.event.action == 'opened'

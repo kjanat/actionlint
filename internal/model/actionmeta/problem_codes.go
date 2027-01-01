@@ -9,6 +9,7 @@ const (
 	CodeJoinLiteral                        ProblemCode = "join-literal"
 	CodeSwappedStartsWithEndsWithArguments ProblemCode = "swapped-startswith-endswith-arguments"
 	CodeCollectionComparison               ProblemCode = "collection-comparison"
+	CodeObjectStringComparison             ProblemCode = "object-string-comparison"
 	CodeEmptyContextProperty               ProblemCode = "empty-context-property"
 	CodeForeignContextProperty             ProblemCode = "context-property-of-another-step"
 	CodeOwnStepEnvironment                 ProblemCode = "env-of-the-same-step"
